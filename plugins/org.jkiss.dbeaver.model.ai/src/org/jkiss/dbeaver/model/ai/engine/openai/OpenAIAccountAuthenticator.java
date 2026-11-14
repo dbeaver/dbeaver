@@ -20,29 +20,31 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.access.DBAuthUtils;
+import org.jkiss.dbeaver.model.ai.engine.AIModel;
+import org.jkiss.dbeaver.model.ai.engine.AIModelCatalog;
+import org.jkiss.dbeaver.model.ai.engine.AIModelCatalogEntry;
+import org.jkiss.dbeaver.model.ai.engine.OAuthDeviceCodeFlow;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.HttpConstants;
-import org.jkiss.utils.HttpUtils;
+import org.jkiss.utils.oauth.OAuthConstants;
+import org.jkiss.utils.oauth.OAuthUtils;
+import org.jkiss.utils.oauth.code.IOAuthCodeResponseHandler;
+import org.jkiss.utils.oauth.code.OAuthCodeResponseHandler;
+import org.jkiss.utils.oauth.code.OAuthRequestURLBuilder;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.net.BindException;
-import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
@@ -55,8 +57,8 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
     private static final String CODEX_MODELS_ENDPOINT = "https://chatgpt.com/backend-api/codex/models";
     private static final String CALLBACK_PATH = "/auth/callback";
     private static final int CALLBACK_PORT = 1455;
-    private static final int POLLING_SAFETY_MARGIN_SECONDS = 3;
     private static final Duration AUTHORIZATION_TIMEOUT = Duration.ofMinutes(15);
+    private static final OAuthDeviceCodeFlow DEVICE_CODE_FLOW = new OAuthDeviceCodeFlow();
 
     private final Duration requestTimeout;
     private final HttpClient httpClient;
@@ -83,61 +85,58 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
         }
         synchronized (OpenAIAccountAuthenticator.class) {
             if (pendingAuthorization != null) {
-                pendingAuthorization.authorizationCode().completeExceptionally(
-                    new DBException("OpenAI authorization was replaced by a new sign-in attempt")
-                );
                 stopAuthorization(pendingAuthorization);
                 pendingAuthorization = null;
             }
 
-            String verifier = randomUrlSafe(43);
-            String state = randomUrlSafe(32);
+            String verifier = OAuthUtils.generateRandomUrlSafeValue(43);
+            String state = OAuthUtils.generateRandomUrlSafeValue(32);
             String redirectUri = "http://localhost:" + CALLBACK_PORT + CALLBACK_PATH;
-            CompletableFuture<String> authorizationCode = new CompletableFuture<>();
-            ExecutorService callbackExecutor = Executors.newSingleThreadExecutor();
+            IOAuthCodeResponseHandler responseHandler = new OAuthCodeResponseHandler(
+                CALLBACK_PORT,
+                CALLBACK_PATH,
+                state,
+                DBAuthUtils.getExternalBrowserSuccessResponse("OpenAI")
+            );
             try {
-                HttpServer callbackServer = HttpServer.create(new InetSocketAddress("localhost", CALLBACK_PORT), 0);
-                callbackServer.createContext(
-                    CALLBACK_PATH,
-                    exchange -> handleCallback(exchange, state, authorizationCode)
-                );
-                callbackServer.setExecutor(callbackExecutor);
-                callbackServer.start();
+                responseHandler.initServer();
                 pendingAuthorization = new PendingAuthorization(
-                    callbackServer,
-                    callbackExecutor,
-                    authorizationCode,
+                    responseHandler,
+                    responseHandler.requestCode(),
                     verifier,
                     redirectUri
                 );
             } catch (IOException e) {
-                callbackExecutor.shutdownNow();
-                if (e instanceof BindException) {
+                closeResponseHandler(responseHandler);
+                if (e instanceof BindException || e.getCause() instanceof BindException) {
                     throw new DBException("OpenAI callback port 1455 is in use by another application", e);
                 }
                 throw new DBException("Unable to start local OpenAI authorization callback server", e);
             }
 
-            Map<String, String> parameters = new LinkedHashMap<>();
-            parameters.put("response_type", "code");
-            parameters.put("client_id", CLIENT_ID);
-            parameters.put("redirect_uri", redirectUri);
-            parameters.put("scope", "openid profile email offline_access");
-            parameters.put("code_challenge", codeChallenge(verifier));
-            parameters.put("code_challenge_method", "S256");
-            parameters.put("id_token_add_organizations", "true");
-            parameters.put("codex_cli_simplified_flow", "true");
-            parameters.put("state", state);
-            parameters.put("originator", "dbeaver");
-            return new AIAccountAuthenticator.BrowserAuthorization(URI.create(ISSUER + "/oauth/authorize?" + toForm(parameters)));
+            try {
+                String authorizationUrl = new OAuthRequestURLBuilder(ISSUER + "/oauth/authorize")
+                    .withClientId(CLIENT_ID)
+                    .withRedirectURI(redirectUri)
+                    .withScope("openid profile email offline_access")
+                    .withCodeChallenge(OAuthUtils.generateCodeChallenge(verifier))
+                    .withState(state)
+                    .disableNonce()
+                    .withParam("id_token_add_organizations", "true")
+                    .withParam("codex_cli_simplified_flow", "true")
+                    .withParam("originator", "dbeaver")
+                    .build();
+                return new AIAccountAuthenticator.BrowserAuthorization(URI.create(authorizationUrl));
+            } catch (IOException e) {
+                stopAuthorization(pendingAuthorization);
+                pendingAuthorization = null;
+                throw new DBException("Unable to create OpenAI authorization request", e);
+            }
         }
     }
 
     @NotNull
     public AIAccountAuthenticator.DeviceAuthorization startDeviceAuthorization() throws DBException {
-        if (!isSupported()) {
-            throw new DBException("ChatGPT account authentication is available only in standalone desktop applications");
-        }
         JsonObject request = new JsonObject();
         request.addProperty("client_id", CLIENT_ID);
         JsonObject response = sendJson(ISSUER + "/api/accounts/deviceauth/usercode", request);
@@ -155,37 +154,44 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
         @NotNull AIAccountAuthenticator.DeviceAuthorization authorization,
         @NotNull CompletableFuture<Void> cancellation
     ) throws DBException {
-        long deadline = System.nanoTime() + AUTHORIZATION_TIMEOUT.toNanos();
-        while (System.nanoTime() < deadline) {
-            if (cancellation.isCancelled()) {
-                throw new DBException("OpenAI device authorization was cancelled");
-            }
-            JsonObject response = pollDeviceAuthorization(authorization);
-            if (response != null) {
-                if (cancellation.isCancelled()) {
-                    throw new DBException("OpenAI device authorization was cancelled");
-                }
-                Tokens tokens = exchangeCode(
-                    getRequiredString(response, "authorization_code"),
-                    getRequiredString(response, "code_verifier"),
-                    ISSUER + "/deviceauth/callback"
-                );
-                if (cancellation.isCancelled()) {
-                    throw new DBException("OpenAI device authorization was cancelled");
-                }
-                return tokens;
-            }
-            sleep(authorization.intervalSeconds() + POLLING_SAFETY_MARGIN_SECONDS);
-        }
-        throw new DBException("OpenAI device authorization timed out");
+        return DEVICE_CODE_FLOW.complete(this, authorization, cancellation, "OpenAI");
     }
 
     @NotNull
-    public synchronized AIAccountAuthenticator.Tokens completeBrowserAuthorization() throws DBException {
-        if (pendingAuthorization == null) {
-            throw new DBException("OpenAI authorization has not been started");
+    @Override
+    public DeviceAuthorizationPollResult pollDeviceAuthorization(
+        @NotNull AIAccountAuthenticator.DeviceAuthorization authorization,
+        @NotNull CompletableFuture<Void> cancellation
+    ) throws DBException {
+        JsonObject response = requestDeviceAuthorizationStatus(authorization);
+        if (response == null) {
+            return DeviceAuthorizationPollResult.pending();
         }
-        PendingAuthorization authorization = pendingAuthorization;
+        checkDeviceAuthorizationCancellation(cancellation);
+        return DeviceAuthorizationPollResult.complete(exchangeCode(
+            getRequiredString(response, "authorization_code"),
+            getRequiredString(response, "code_verifier"),
+            ISSUER + "/deviceauth/callback"
+        ));
+    }
+
+    private static void checkDeviceAuthorizationCancellation(
+        @NotNull CompletableFuture<Void> cancellation
+    ) throws DBException {
+        if (cancellation.isCancelled()) {
+            throw new DBException("OpenAI device authorization was cancelled");
+        }
+    }
+
+    @NotNull
+    public AIAccountAuthenticator.Tokens completeBrowserAuthorization() throws DBException {
+        PendingAuthorization authorization;
+        synchronized (OpenAIAccountAuthenticator.class) {
+            if (pendingAuthorization == null) {
+                throw new DBException("OpenAI authorization has not been started");
+            }
+            authorization = pendingAuthorization;
+        }
         try {
             String code = authorization.authorizationCode().get(AUTHORIZATION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
             return exchangeCode(code, authorization.verifier(), authorization.redirectUri());
@@ -194,7 +200,7 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
             throw new DBException("OpenAI authorization was interrupted", e);
         } catch (TimeoutException e) {
             throw new DBException("OpenAI authorization timed out", e);
-        } catch (ExecutionException e) {
+        } catch (ExecutionException | CancellationException e) {
             Throwable cause = e.getCause();
             if (cause instanceof DBException dbException) {
                 throw dbException;
@@ -202,8 +208,10 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
             throw new DBException("OpenAI authorization failed", cause);
         } finally {
             stopAuthorization(authorization);
-            if (pendingAuthorization == authorization) {
-                pendingAuthorization = null;
+            synchronized (OpenAIAccountAuthenticator.class) {
+                if (pendingAuthorization == authorization) {
+                    pendingAuthorization = null;
+                }
             }
         }
     }
@@ -213,9 +221,6 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
             if (pendingAuthorization == null) {
                 return;
             }
-            pendingAuthorization.authorizationCode().completeExceptionally(
-                new DBException("OpenAI authorization was cancelled")
-            );
             stopAuthorization(pendingAuthorization);
             pendingAuthorization = null;
         }
@@ -224,19 +229,29 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
     @NotNull
     public AIAccountAuthenticator.Tokens refresh(@NotNull String refreshToken) throws DBException {
         return sendTokenRequest(Map.of(
-            "grant_type", "refresh_token",
-            "refresh_token", refreshToken,
-            "client_id", CLIENT_ID
+            OAuthConstants.PARAM_GRANT_TYPE, OAuthConstants.GRANT_TYPE_REFRESH_TOKEN,
+            OAuthConstants.RESPONSE_PARAM_REFRESH_TOKEN, refreshToken,
+            OAuthConstants.AUTH_PROP_CLIENT_ID, CLIENT_ID
         ));
     }
 
     @NotNull
     public List<String> listModels(@NotNull OpenAIProperties properties) throws DBException {
+        return listModelDetails(properties).stream().map(AIModel::name).toList();
+    }
+
+    @NotNull
+    public List<AIModel> listModelDetails(@NotNull OpenAIProperties properties) throws DBException {
+        return listModelDetails(new VoidProgressMonitor(), properties);
+    }
+
+    @NotNull
+    public List<AIModel> listModelDetails(@NotNull DBRProgressMonitor monitor, @NotNull OpenAIProperties properties) throws DBException {
         var productVersion = GeneralUtils.getProductVersion();
         String clientVersion = productVersion.getMajor() + "." + productVersion.getMinor() + "." + productVersion.getMicro();
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(CODEX_MODELS_ENDPOINT + "?client_version=" + clientVersion))
             .timeout(requestTimeout)
-            .header(HttpConstants.HEADER_AUTHORIZATION, "Bearer " + properties.getValidAccessToken(this))
+            .header(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + properties.getValidAccessToken(this))
             .header(HttpConstants.HEADER_USER_AGENT, GeneralUtils.getProductTitle())
             .header("originator", "dbeaver")
             .GET();
@@ -246,11 +261,22 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
         }
 
         JsonObject response = send(request.build());
-        return parseModels(response);
+        Map<String, AIModelCatalogEntry> catalog = AIModelCatalog.getInstance().getModels(monitor, OpenAIModels.CATALOG_PROVIDER_ID);
+        return parseModelDetails(response).stream()
+            .map(model -> {
+                AIModelCatalogEntry entry = OpenAIModels.findCatalogEntry(catalog, model.name());
+                return entry == null ? model : entry.enrich(model);
+            })
+            .toList();
     }
 
     @NotNull
     static List<String> parseModels(@NotNull JsonObject response) {
+        return parseModelDetails(response).stream().map(AIModel::name).toList();
+    }
+
+    @NotNull
+    static List<AIModel> parseModelDetails(@NotNull JsonObject response) {
         List<CatalogModel> models = new ArrayList<>();
         JsonArray catalog = response.has("models") ? response.getAsJsonArray("models") : new JsonArray();
         for (JsonElement element : catalog) {
@@ -261,14 +287,22 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
             if (!model.has("slug") || !model.has("visibility") || !"list".equals(model.get("visibility").getAsString())) {
                 continue;
             }
+            String name = model.get("slug").getAsString();
+            JsonElement contextWindow = model.get("context_window");
+            Integer contextSize = contextWindow == null || contextWindow.isJsonNull() ? null : contextWindow.getAsInt();
+            if (contextSize == null || contextSize <= 0) {
+                contextSize = null;
+            }
             models.add(new CatalogModel(
-                model.get("slug").getAsString(),
+                new AIModel(
+                    name, contextSize, OpenAIModels.detectModelFeatures(name)
+                ),
                 model.has("priority") ? model.get("priority").getAsInt() : Integer.MAX_VALUE
             ));
         }
         return models.stream()
             .sorted(Comparator.comparingInt(CatalogModel::priority))
-            .map(CatalogModel::slug)
+            .map(CatalogModel::model)
             .toList();
     }
 
@@ -279,11 +313,11 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
         @NotNull String redirectUri
     ) throws DBException {
         return sendTokenRequest(Map.of(
-            "grant_type", "authorization_code",
-            "code", code,
-            "redirect_uri", redirectUri,
-            "client_id", CLIENT_ID,
-            "code_verifier", verifier
+            OAuthConstants.PARAM_GRANT_TYPE, OAuthConstants.GRANT_TYPE_AUTH_CODE,
+            OAuthConstants.PARAM_CODE, code,
+            OAuthConstants.PARAM_REDIRECT_URI, redirectUri,
+            OAuthConstants.AUTH_PROP_CLIENT_ID, CLIENT_ID,
+            OAuthConstants.PARAM_CODE_VERIFIER, verifier
         ));
     }
 
@@ -306,7 +340,7 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
             .timeout(requestTimeout)
             .header(HttpConstants.HEADER_CONTENT_TYPE, HttpConstants.CONTENT_TYPE_APP_FORM)
-            .POST(HttpRequest.BodyPublishers.ofString(toForm(parameters)))
+            .POST(HttpRequest.BodyPublishers.ofString(OAuthRequestURLBuilder.buildURLParameters(parameters)))
             .build();
         return send(request);
     }
@@ -323,7 +357,9 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
     }
 
     @Nullable
-    private JsonObject pollDeviceAuthorization(@NotNull AIAccountAuthenticator.DeviceAuthorization authorization) throws DBException {
+    private JsonObject requestDeviceAuthorizationStatus(
+        @NotNull AIAccountAuthenticator.DeviceAuthorization authorization
+    ) throws DBException {
         JsonObject body = new JsonObject();
         body.addProperty("device_auth_id", authorization.deviceCode());
         body.addProperty("user_code", authorization.userCode());
@@ -335,7 +371,7 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
             .build();
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() == 403 || response.statusCode() == 404) {
+            if (isDeviceAuthorizationPendingStatus(response.statusCode())) {
                 return null;
             }
             return parseResponse(response);
@@ -345,6 +381,10 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
         } catch (IOException e) {
             throw new DBException("OpenAI device authorization request failed", e);
         }
+    }
+
+    static boolean isDeviceAuthorizationPendingStatus(int statusCode) {
+        return statusCode == HttpConstants.CODE_FORBIDDEN || statusCode == HttpConstants.CODE_NOT_FOUND;
     }
 
     @NotNull
@@ -365,7 +405,7 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
 
     @NotNull
     private static JsonObject parseResponse(@NotNull HttpResponse<String> response) throws DBException {
-        if (response.statusCode() < HttpConstants.CODE_OK || response.statusCode() >= 300) {
+        if (response.statusCode() / 100 != 2) {
             String responseBody = response.body();
             if (responseBody.length() > 1_000) {
                 responseBody = responseBody.substring(0, 1_000) + "...";
@@ -375,49 +415,8 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
         return JsonParser.parseString(response.body()).getAsJsonObject();
     }
 
-    private static void sleep(int seconds) throws DBException {
-        try {
-            Thread.sleep(Duration.ofSeconds(seconds));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new DBException("OpenAI device authorization was interrupted", e);
-        }
-    }
-
-    private static void handleCallback(
-        @NotNull HttpExchange exchange,
-        @NotNull String expectedState,
-        @NotNull CompletableFuture<String> authorizationCode
-    ) throws IOException {
-        Map<String, String> parameters = HttpUtils.parseQuery(exchange.getRequestURI().getRawQuery());
-        String error = parameters.get("error");
-        if (!expectedState.equals(parameters.get("state"))) {
-            writeCallbackResponse(exchange, HttpConstants.CODE_BAD_REQUEST, "OpenAI authorization failed: invalid state.");
-        } else if (error != null) {
-            String description = parameters.get("error_description");
-            authorizationCode.completeExceptionally(new DBException(description == null ? error : description));
-            writeCallbackResponse(exchange, HttpConstants.CODE_OK, "OpenAI authorization was cancelled. You can close this tab.");
-        } else if (parameters.get("code") == null) {
-            authorizationCode.completeExceptionally(new DBException("OpenAI callback did not contain authorization code"));
-            writeCallbackResponse(exchange, HttpConstants.CODE_BAD_REQUEST, "OpenAI authorization failed: authorization code is missing.");
-        } else {
-            authorizationCode.complete(parameters.get("code"));
-            writeCallbackResponse(exchange, HttpConstants.CODE_OK, "OpenAI authorization succeeded. You can close this tab.");
-        }
-    }
-
-    private static void writeCallbackResponse(@NotNull HttpExchange exchange, int status, @NotNull String message) throws IOException {
-        String authStatus = DBAuthUtils.getExternalBrowserSuccessResponse(message);
-        exchange.getResponseHeaders().set(HttpConstants.HEADER_CONTENT_TYPE, "text/html; charset=UTF-8");
-        exchange.sendResponseHeaders(status, authStatus.length());
-        try (OutputStream stream = exchange.getResponseBody()) {
-            stream.write(authStatus.getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
     private static void stopAuthorization(@NotNull PendingAuthorization authorization) {
-        authorization.server().stop(0);
-        authorization.executor().shutdownNow();
+        closeResponseHandler(authorization.responseHandler());
     }
 
     @NotNull
@@ -429,28 +428,10 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
     }
 
     @NotNull
-    private static String toForm(@NotNull Map<String, String> parameters) {
-        return parameters.entrySet().stream()
-            .map(entry -> URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8)
-                + "=" + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8))
-            .reduce((left, right) -> left + "&" + right)
-            .orElse("");
-    }
-
-    @NotNull
-    private static String randomUrlSafe(int bytesLength) {
-        byte[] bytes = new byte[bytesLength];
-        new SecureRandom().nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    @NotNull
-    private static String codeChallenge(@NotNull String verifier) throws DBException {
+    private static void closeResponseHandler(@NotNull IOAuthCodeResponseHandler responseHandler) {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new DBException("SHA-256 is not available", e);
+            responseHandler.close();
+        } catch (IOException ignored) {
         }
     }
 
@@ -541,15 +522,14 @@ public class OpenAIAccountAuthenticator implements AIAccountAuthenticator {
     }
 
     private record PendingAuthorization(
-        @NotNull HttpServer server,
-        @NotNull ExecutorService executor,
-        @NotNull CompletableFuture<String> authorizationCode,
+        @NotNull IOAuthCodeResponseHandler responseHandler,
+        @NotNull Future<String> authorizationCode,
         @NotNull String verifier,
         @NotNull String redirectUri
     ) {
     }
 
-    private record CatalogModel(@NotNull String slug, int priority) {
+    private record CatalogModel(@NotNull AIModel model, int priority) {
     }
 
 }

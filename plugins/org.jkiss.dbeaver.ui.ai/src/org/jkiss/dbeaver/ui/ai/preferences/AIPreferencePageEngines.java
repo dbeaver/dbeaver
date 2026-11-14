@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ui.ai.preferences;
 
 import org.eclipse.core.runtime.IAdaptable;
+import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.viewers.*;
@@ -83,6 +84,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
     private Composite settingsStack;
     private StackLayout settingsStackLayout;
     private Composite noProfilePanel;
+    private Label noProfileLabel;
     private CustomSashForm partDivider;
     private Composite profilesPanel;
     private int pinnedTableHeight;
@@ -90,7 +92,6 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
 
     public AIPreferencePageEngines() {
         this.settings = AISettingsManager.getInstance().getSettings();
-        this.settings.resolveSecrets();
         this.selectedProfile = settings.getDefaultConfigurationOrNull();
     }
 
@@ -128,10 +129,14 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             return false;
         }
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        this.settings.setDefaultConfiguration(selectedProfile);
+        if (selectedProfile != null && selectedProfile.isAvailable()
+            && selectedProfile != settings.getDefaultConfigurationOrNull()) {
+            AISettingsManager.getInstance().setDefaultConfiguration(selectedProfile);
+        }
         flushSelectedProfile();
         reloadEngines();
         AISettingsManager.getInstance().saveSettings(this.settings);
+        AISettingsManager.getInstance().notifyProfilesChanged();
         try {
             store.save();
         } catch (IOException e) {
@@ -182,7 +187,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
                 UIIcon.ROW_COPY,
                 SelectionListener.widgetSelectedAdapter(e -> duplicateProfile())
             );
-            duplicateProfileBtn.setEnabled(selectedProfile != null);
+            duplicateProfileBtn.setEnabled(selectedProfile != null && selectedProfile.isAvailable());
             deleteProfileBtn = UIUtils.createPushButton(
                 buttonsPanel,
                 null,
@@ -199,7 +204,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             settingsStack.setLayout(settingsStackLayout);
 
             noProfilePanel = UIUtils.createComposite(settingsStack, 1);
-            Label noProfileLabel = new Label(noProfilePanel, SWT.CENTER);
+            noProfileLabel = new Label(noProfilePanel, SWT.WRAP | SWT.CENTER);
             noProfileLabel.setText(AIUIMessages.ai_engines_page_no_active_engine);
             noProfileLabel.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, true, true));
             noProfileLabel.setFont(BaseThemeSettings.instance.baseFont);
@@ -234,7 +239,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             profilesViewer.addSelectionChangedListener(event -> {
                 Object selItem = profilesViewer.getStructuredSelection().getFirstElement();
                 AIConfigurationProfile profile = selItem instanceof AIConfigurationProfile p ? p : null;
-                duplicateProfileBtn.setEnabled(profile != null);
+                duplicateProfileBtn.setEnabled(profile != null && profile.isAvailable());
                 deleteProfileBtn.setEnabled(profile != null);
                 if (profile == selectedProfile) {
                     return;
@@ -275,6 +280,14 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
                 table.setHeaderVisible(false);
             });
         }
+        UIUtils.asyncExec(() -> {
+            if (partDivider.isDisposed()) {
+                return;
+            }
+            settings.resolveSecrets();
+            loadSelectedProfileSettings();
+            relayoutPage();
+        });
 
         return composite;
     }
@@ -324,6 +337,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             DBWorkbench.getPlatformUI().showError(
                 AIUIMessages.ai_engines_page_create_error_title, AIUIMessages.ai_engines_page_create_error_message, e);
         }
+        UIUtils.packColumns(profilesViewer.getTable(), true);
     }
 
     private void duplicateProfile() {
@@ -334,11 +348,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             selectedProfile.setProfileName(profileNameText.getText());
             activeEngineConfiguratorPage.saveSettings(selectedProfile.getConfiguration());
 
-            AIConfigurationProfile newProfile = settings.copyConfiguration(
-                selectedProfile,
-                AIProfileCreateDialog.genProfileId(selectedProfile.getEngineDescriptor()),
-                AIProfileCreateDialog.genProfileName(selectedProfile.getProfileName())
-            );
+            AIConfigurationProfile newProfile = settings.copyConfiguration(selectedProfile);
             reloadEngines();
             profilesViewer.setSelection(new StructuredSelection(newProfile));
 
@@ -376,6 +386,9 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
     }
 
     private void createProfilesColumns() {
+        Dialog.applyDialogFont(profilesViewer.getTable());
+        Font defaultProfileFont = UIUtils.makeBoldFont(profilesViewer.getTable().getFont());
+        profilesViewer.getTable().addDisposeListener(event -> defaultProfileFont.dispose());
         TableViewerColumn nameColumn = new TableViewerColumn(profilesViewer, SWT.LEFT);
         nameColumn.getColumn().setText(AIUIMessages.ai_engines_page_column_name);
         nameColumn.getColumn().setWidth(200);
@@ -384,6 +397,9 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             public Image getImage(Object element) {
                 if (!(element instanceof AIConfigurationProfile profile)) {
                     return null;
+                }
+                if (!profile.isAvailable()) {
+                    return DBeaverIcons.getImage(UIIcon.REJECT);
                 }
                 try {
                     return DBeaverIcons.getImage(profile.getEngineDescriptor().getIcon());
@@ -407,7 +423,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
                     return null;
                 }
                 if (profile == settings.getDefaultConfigurationOrNull()) {
-                    return BaseThemeSettings.instance.baseFontBold;
+                    return defaultProfileFont;
                 }
                 return super.getFont(element);
             }
@@ -421,6 +437,9 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             public String getText(Object element) {
                 if (!(element instanceof AIConfigurationProfile profile)) {
                     return null;
+                }
+                if (!profile.isAvailable()) {
+                    return AIUIMessages.ai_engines_page_provider_unavailable;
                 }
                 try {
                     String engineName = profile.getEngineDescriptor().getLabel();
@@ -446,7 +465,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             }
             return;
         }
-        settingsScroll.setMinSize(settingsPanel.computeSize(SWT.DEFAULT, SWT.DEFAULT));
+        UIUtils.refreshScrolledComposite(settingsScroll);
     }
 
     private int updateSashWeights() {
@@ -463,12 +482,17 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
     private void showProfileSettings() {
         if (activeEngineConfiguratorPage != null) {
             activeEngineConfiguratorPage.disposeControl();
+            activeEngineConfiguratorPage = null;
         }
-        if (selectedProfile == null) {
+        if (selectedProfile == null || !selectedProfile.isAvailable()) {
+            noProfileLabel.setText(selectedProfile == null
+                ? AIUIMessages.ai_engines_page_no_active_engine
+                : NLS.bind(AIUIMessages.ai_engines_page_provider_unavailable_details, selectedProfile.getProfileName()));
             profileIdText.setText("");
             profileNameText.setText("");
             settingsStackLayout.topControl = noProfilePanel;
             settingsStack.layout(true, true);
+            updateTestConnectionButton();
             return;
         }
         settingsStackLayout.topControl = settingsScroll;
@@ -507,6 +531,13 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             activeEngineConfiguratorPage.createControl(engineGroup, engineDescriptor, this::handleConfiguratorChange);
         }
 
+        loadSelectedProfileSettings();
+    }
+
+    private void loadSelectedProfileSettings() {
+        if (selectedProfile == null || activeEngineConfiguratorPage == null) {
+            return;
+        }
         try {
             activeEngineConfiguratorPage.loadSettings(selectedProfile.getConfiguration());
         } catch (DBException e) {

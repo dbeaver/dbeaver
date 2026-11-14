@@ -2,23 +2,12 @@
 <?eclipse version="3.2"?>
 
 <plugin>
-
-    <extension-point id="org.jkiss.dbeaver.dataSourceView" name="%extension-point.org.jkiss.dbeaver.dataSourceView.name" schema="schema/org.jkiss.dbeaver.dataSourceView.exsd"/>
-    <extension-point id="org.jkiss.dbeaver.ui.dataSourceConfigurator" name="%extension-point.org.jkiss.dbeaver.ui.dataSourceConfigurator.name" schema="schema/org.jkiss.dbeaver.ui.dataSourceConfigurator.exsd"/>
+    <extension-point id="org.jkiss.dbeaver.dataSourceConfigurator" name="Data source configurators" schema="schema/org.jkiss.dbeaver.dataSourceConfigurator.exsd"/>
+    <extension-point id="org.jkiss.dbeaver.connectionPageConfigurator" name="Connection page configurators" schema="schema/org.jkiss.dbeaver.connectionPageConfigurator.exsd"/>
 
     <extension point="org.jkiss.dbeaver.ui.propertyConfigurator">
         <propertyConfigurator class="org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative" uiClass="org.jkiss.dbeaver.ui.dialogs.connection.DatabaseNativeAuthModelConfigurator"/>
         <propertyConfigurator class="org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseShellCommand" uiClass="org.jkiss.dbeaver.ui.dialogs.connection.ShellCommandAuthModelConfigurator"/>
-    </extension>
-
-    <extension point="org.jkiss.dbeaver.ui.dataSourceConfigurator">
-        <dataSourceConfigurator>
-<!--
-            <dataSourcePage class="org.jkiss.dbeaver.ui.dialogs.connection.ConnectionPageGeneral"/>
-            <dataSourcePage class="org.jkiss.dbeaver.ui.preferences.PrefPageMetaData"/>
-            <dataSourcePage class="org.jkiss.dbeaver.ui.preferences.PrefPageErrorHandle"/>
--->
-        </dataSourceConfigurator>
     </extension>
 
     <extension point="org.eclipse.ui.commands">
@@ -195,6 +184,15 @@
                 message="%confirm.reconnect_txn.message"
                 toggleMessage="default"
                 group="Connections"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.keywords">
+        <keyword id="org.jkiss.dbeaver.ui.editors.connection.keyword.pref.errors" label="%keyword.org.jkiss.dbeaver.ui.editors.connection.keyword.pref.errors.label"/>
+        <keyword id="org.jkiss.dbeaver.ui.editors.connection.keyword.pref.client" label="%keyword.org.jkiss.dbeaver.ui.editors.connection.keyword.pref.client.label"/>
+        <keyword id="org.jkiss.dbeaver.ui.editors.connection.keyword.pref.transactions" label="%keyword.org.jkiss.dbeaver.ui.editors.connection.keyword.pref.transactions.label"/>
+        <keyword id="org.jkiss.dbeaver.ui.editors.connection.keyword.pref.maven" label="%keyword.org.jkiss.dbeaver.ui.editors.connection.keyword.pref.maven.label"/>
+        <keyword id="org.jkiss.dbeaver.ui.editors.connection.keyword.pref.classpath" label="%keyword.org.jkiss.dbeaver.ui.editors.connection.keyword.pref.classpath.label"/>
+        <keyword id="org.jkiss.dbeaver.ui.editors.connection.keyword.pref.connection.types" label="%keyword.org.jkiss.dbeaver.ui.editors.connection.keyword.pref.connection.types.label"/>
     </extension>
 
 </plugin>

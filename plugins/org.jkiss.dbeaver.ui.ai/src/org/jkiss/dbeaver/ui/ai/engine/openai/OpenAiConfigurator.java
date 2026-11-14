@@ -20,8 +20,7 @@ import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
@@ -37,6 +36,7 @@ import org.jkiss.dbeaver.model.ai.engine.AIModel;
 import org.jkiss.dbeaver.model.ai.engine.AIModelFeature;
 import org.jkiss.dbeaver.model.ai.engine.openai.AIAccountAuthenticator;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIAccountAuthenticator;
+import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIBaseProperties;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIClientResponses;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIEngine;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIModels;
@@ -50,24 +50,26 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.ai.model.CachedValue;
 import org.jkiss.dbeaver.ui.ai.model.ContextWindowSizeField;
+import org.jkiss.dbeaver.ui.ai.model.HttpHeadersField;
 import org.jkiss.dbeaver.ui.ai.model.ModelSelectorField;
 import org.jkiss.dbeaver.ui.ai.preferences.AbstractAIEngineConfigurator;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Collections;
-import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
 public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES extends OpenAIProperties>
     extends AbstractAIEngineConfigurator<ENGINE, PROPERTIES> {
-
     private static final String API_KEY_URL = "https://platform.openai.com/account/api-keys";
     protected String baseUrl;
     protected volatile String token = "";
     private String temperature = "0.0";
+    private volatile Map<String, String> customHeaders = Map.of();
+    private HttpHeadersField headersField;
 
     @Nullable
     protected Text baseUrlText;
@@ -124,12 +126,13 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         token = CommonUtils.toString(configuration.getToken());
         apiToken = token;
         modelSelectorField.setSelectedModel(CommonUtils.toString(configuration.getModel()));
-        temperature = CommonUtils.toString(configuration.getTemperature(), "0.0");
+        temperature = configuration.getRequestTemperature() == null ? "" : String.valueOf(configuration.getTemperature());
 
         applySettings();
         loadAdvancedSettings(configuration);
 
-        contextWindowSizeField.setValue(configuration.getContextWindowSize());
+        contextWindowSizeField.setValue(configuration.getConfiguredContextWindowSize());
+        contextWindowSizeField.setDefaultValue(configuration.getContextWindowSize());
 
         boolean useAccountAuthentication = isAccountAuthenticationSupported()
             && configuration.isAccountAuthentication();
@@ -158,7 +161,7 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         }
         configuration.setModel(modelSelectorField.getSelectedModelName());
         configuration.setContextWindowSize(contextWindowSizeField.getValue());
-        configuration.setTemperature(CommonUtils.toDouble(temperature));
+        saveTemperature(configuration, temperature);
         saveAdvancedSettings(configuration);
     }
 
@@ -168,39 +171,55 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
     }
 
     protected void createAdditionalSettings(@NotNull Composite parent) {
-        createAdvancedSettings(parent);
+        Composite advancedSettings = createAdvancedSettings(parent);
+        createEnvironmentSettings(propertyChangeListener);
+        if (baseUrlText != null) {
+            headersField = new HttpHeadersField(advancedSettings, () -> {
+                customHeaders = headersField.getHeaders();
+                settingsGeneration++;
+                propertyChangeListener.run();
+            });
+        }
+    }
+
+    @Override
+    protected void loadAdvancedSettings(@NotNull AIEngineProperties configuration) {
+        super.loadAdvancedSettings(configuration);
+        if (configuration instanceof OpenAIProperties openAIProperties) {
+            customHeaders = openAIProperties.getCustomHeaders();
+            if (headersField != null) {
+                headersField.setHeaders(customHeaders);
+            }
+        }
+    }
+
+    @Override
+    protected void saveAdvancedSettings(@NotNull AIEngineProperties configuration) {
+        super.saveAdvancedSettings(configuration);
+        if (configuration instanceof OpenAIProperties openAIProperties) {
+            openAIProperties.setCustomHeaders(customHeaders);
+        }
     }
 
     protected void createModelParameters(@NotNull Composite parent) {
         modelSelectorField = ModelSelectorField.builder()
             .withParent(parent)
             .withGridData(new GridData(GridData.FILL_HORIZONTAL))
-            .withRequiredSetting(tokenText, AIUIMessages.model_selector_token_required)
             .withModelListSupplier(
                 (monitor, forceRefresh) -> modelsCache.get(monitor, forceRefresh).stream()
                     .filter(it -> it.features().contains(AIModelFeature.CHAT))
                     .toList()
             )
-            .withModifyListener(() -> {
-                OpenAIModels.getModelByName(modelSelectorField.getSelectedModelName())
-                    .ifPresentOrElse(
-                        model -> {
-                            contextWindowSizeField.setValue(model.contextWindowSize());
-                            temperatureText.setText(String.valueOf(model.defaultTemperature()));
-                            temperatureText.setEnabled(OpenAIModels.isTemperatureEditable(model));
-                        }, () -> {
-                            contextWindowSizeField.setValue(null);
-                            temperatureText.setText("0.0");
-                            temperatureText.setEnabled(true);
-                        }
-                    );
-
+            .withModelChangeListener(modelChanged -> {
                 AIModel selectedModel = modelSelectorField.getSelectedModel();
-                    if (selectedModel != null && selectedModel.contextWindowSize() != null) {
-                        contextWindowSizeField.setValue(selectedModel.contextWindowSize());
-                    }
-                })
-                .build();
+                if (selectedModel == null && (OpenAIModels.isOpenAIEndpoint(createConnectionProperties().getEffectiveBaseUrl())
+                    || isAccountAuthentication() && accountAuthenticator instanceof OpenAIAccountAuthenticator)
+                ) {
+                    selectedModel = OpenAIModels.getModelByName(modelSelectorField.getSelectedModelName()).orElse(null);
+                }
+                updateModelParameters(selectedModel, temperatureText, contextWindowSizeField, modelChanged);
+            })
+            .build();
 
         contextWindowSizeField = ContextWindowSizeField.builder()
             .withParent(parent)
@@ -211,6 +230,7 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         temperatureText.addVerifyListener(UIUtils.getNumberVerifyListener(Locale.getDefault()));
         temperatureText.setLayoutData(GridDataFactory.fillDefaults().span(2, 1).create());
         temperatureText.setToolTipText(AIUIMessages.openai_configurator_temperature_tip);
+        temperatureText.setMessage(AIUIMessages.ai_engine_configurator_temperature_default);
         temperatureText.addModifyListener((e) -> temperature = temperatureText.getText());
     }
 
@@ -222,31 +242,31 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         String currentToken = useAccountAuthentication ? apiToken : token;
         String currentBaseUrl = baseUrl;
         if (currentProperties != null && useAccountAuthentication) {
-            return fetchAccountModels(currentProperties, currentAuthenticator).stream()
-                .map(model -> new AIModel(
-                    model,
-                    OpenAIProperties.DEFAULT_ACCOUNT_CONTEXT_WINDOW_SIZE,
-                    OpenAIModels.detectModelFeatures(model)
-                ))
-                .toList();
+            return fetchAccountModelDetails(monitor, currentProperties, currentAuthenticator);
         }
         OpenAIProperties properties = new OpenAIProperties();
+        saveAdvancedSettings(properties);
         properties.setToken(currentToken);
         properties.setBaseUrl(currentBaseUrl);
-        if (!CommonUtils.isEmpty(currentToken)) {
-            try (OpenAIEngine<OpenAIProperties> engine = new OpenAIEngine<>(properties)) {
-                return engine.getModels(monitor);
-            }
+        properties.setCustomHeaders(customHeaders);
+        if (currentProperties != null) {
+            properties.setTimeout(currentProperties.getTimeout());
         }
-        return Collections.emptyList();
+        if (properties.isTokenRequired() && CommonUtils.isEmptyTrimmed(properties.getEffectiveToken())) {
+            return Collections.emptyList();
+        }
+        try (OpenAIEngine<OpenAIProperties> engine = new OpenAIEngine<>(properties)) {
+            return engine.getModels(monitor);
+        }
     }
 
     @NotNull
-    protected List<String> fetchAccountModels(
+    protected List<AIModel> fetchAccountModelDetails(
+        @NotNull DBRProgressMonitor monitor,
         @NotNull PROPERTIES properties,
         @NotNull AIAccountAuthenticator authenticator
     ) throws DBException {
-        return ((OpenAIAccountAuthenticator) authenticator).listModels(properties);
+        return ((OpenAIAccountAuthenticator) authenticator).listModelDetails(monitor, properties);
     }
 
     @NotNull
@@ -296,8 +316,12 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         gd.widthHint = 150;
         tokenText.setLayoutData(gd);
         tokenText.addModifyListener(e -> {
+            if (isUpdatingEnvironmentControls()) {
+                return;
+            }
             token = tokenText.getText();
             settingsGeneration++;
+            updateModelRefreshState();
         });
         tokenText.setMessage(AIUIMessages.openai_configurator_token_placeholder);
         createURLInfoLink(parent);
@@ -320,8 +344,12 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         baseUrlText = new Text(parent, SWT.BORDER);
         baseUrlText.setData("label", baseUrlLabel);
         baseUrlText.addModifyListener(e -> {
+            if (isUpdatingEnvironmentControls()) {
+                return;
+            }
             baseUrl = baseUrlText.getText();
             settingsGeneration++;
+            updateModelRefreshState();
         });
         GridData gd = new GridData(GridData.FILL_HORIZONTAL);
         gd.horizontalSpan = 2;
@@ -333,12 +361,7 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         tokenInfoLink = UIUtils.createLink(
             parent,
             NLS.bind(AIUIMessages.gpt_preference_page_token_info, getApiKeyURL()),
-            new SelectionAdapter() {
-                @Override
-                public void widgetSelected(@NotNull SelectionEvent e) {
-                    UIUtils.openWebBrowser(getApiKeyURL());
-                }
-            }
+            SelectionListener.widgetSelectedAdapter(e -> UIUtils.openWebBrowser(getApiKeyURL()))
         );
         GridData gd = new GridData(GridData.FILL_HORIZONTAL);
         gd.horizontalSpan = 3;
@@ -363,12 +386,18 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
 
     @Override
     public boolean isComplete() {
-        if (!contextWindowSizeField.isComplete()) {
+        if (!contextWindowSizeField.isComplete() || headersField != null && !headersField.isComplete()) {
             return false;
         }
         return isAccountAuthentication()
             ? properties != null && properties.isAccountConnected()
-            : tokenText != null && !tokenText.getText().isEmpty();
+            : hasApiCredentials();
+    }
+
+    @Nullable
+    @Override
+    public String getErrorMessage() {
+        return headersField == null ? null : headersField.getErrorMessage();
     }
 
     @Override
@@ -386,7 +415,7 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         }
         propertiesCopy.setModel(modelSelectorField.getSelectedModelName());
         propertiesCopy.setContextWindowSize(contextWindowSizeField.getValue());
-        propertiesCopy.setTemperature(CommonUtils.toDouble(temperature));
+        saveTemperature(propertiesCopy, temperature);
         saveAdvancedSettings(propertiesCopy);
         return Optional.of(propertiesCopy);
     }
@@ -399,7 +428,8 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         boolean account = isAccountAuthentication();
         String accountTokenPlaceholder = getAccountProviderName() + " account";
         if (account && !accountTokenPlaceholder.equals(tokenText.getText())) {
-            apiToken = tokenText.getText();
+            apiToken = token;
+            updateEnvironmentText(tokenText, token, null);
             tokenText.setText(accountTokenPlaceholder);
         } else if (!account) {
             tokenText.setText(CommonUtils.notEmpty(apiToken));
@@ -415,12 +445,7 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
             ? AIUIMessages.openai_configurator_sign_out
             : NLS.bind(AIUIMessages.openai_configurator_sign_in, getAccountProviderName()));
         accountActionButton.setEnabled(true);
-        if (modelSelectorField != null) {
-            modelSelectorField.setRefreshEnabled(
-                !account || connected,
-                NLS.bind(AIUIMessages.openai_configurator_sign_in_to_refresh_models, getAccountProviderName())
-            );
-        }
+        updateModelRefreshState();
         setVisible(accountLabel, account);
         setVisible(accountText, account);
         setVisible(accountActionButton, account);
@@ -430,6 +455,7 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         if (baseUrlText != null) {
             setVisible(baseUrlText, !account);
         }
+        updateEnvironmentControls();
         accountText.getParent().layout(true, true);
     }
 
@@ -439,9 +465,26 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         propertyChangeListener.run();
         boolean canLoadModels = properties != null && (isAccountAuthentication()
             ? properties.isAccountConnected()
-            : !CommonUtils.isEmpty(apiToken));
+            : hasApiCredentials());
         if (canLoadModels) {
             modelSelectorField.refreshModelListSilently(true);
+        }
+    }
+
+    protected boolean hasApiCredentials() {
+        OpenAIProperties currentProperties = createConnectionProperties();
+        return !CommonUtils.isEmptyTrimmed(currentProperties.getEffectiveToken())
+            || baseUrlText != null && !currentProperties.isTokenRequired();
+    }
+
+    protected void updateModelRefreshState() {
+        if (modelSelectorField != null) {
+            modelSelectorField.setRefreshEnabled(
+                isAccountAuthentication() ? properties != null && properties.isAccountConnected() : hasApiCredentials(),
+                isAccountAuthentication()
+                    ? NLS.bind(AIUIMessages.openai_configurator_sign_in_to_refresh_models, getAccountProviderName())
+                    : AIUIMessages.model_selector_token_required
+            );
         }
     }
 
@@ -607,13 +650,22 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         @NotNull AIAccountAuthenticator authenticator,
         @NotNull CompletableFuture<Void> popupCompletion
     ) throws DBException {
+        UIServiceAuth service = DBWorkbench.getService(UIServiceAuth.class);
+        if (service == null) {
+            throw new DBException("No authentication UI service is available");
+        }
         AIAccountAuthenticator.BrowserAuthorization authorization = authenticator.startBrowserAuthorization();
         popupCompletion.whenComplete((result, error) -> {
             if (popupCompletion.isCancelled()) {
                 authenticator.cancelBrowserAuthorization();
             }
         });
-        showBrowserAuthorizationPopup(authorization.authorizationUri(), popupCompletion);
+        try {
+            service.showBrowserPopup(authorization.authorizationUri(), popupCompletion);
+        } catch (UnsupportedOperationException e) {
+            authenticator.cancelBrowserAuthorization();
+            throw new DBException("Browser authentication is not supported by the current UI service", e);
+        }
         return authenticator.completeBrowserAuthorization();
     }
 
@@ -631,20 +683,42 @@ public class OpenAiConfigurator<ENGINE extends AIEngineDescriptor, PROPERTIES ex
         return authenticator.completeDeviceAuthorization(authorization, popupCompletion);
     }
 
-    private static void showBrowserAuthorizationPopup(
-        @NotNull URI authorizationUri,
-        @NotNull CompletableFuture<Void> completion
-    ) {
-        UIUtils.asyncExec(() -> {
-            var shell = UIUtils.getActiveWorkbenchShell();
-            if (shell == null) {
-                completion.cancel(false);
-                return;
-            }
-            OpenAIAccountAuthDialog dialog = new OpenAIAccountAuthDialog(shell, authorizationUri, completion);
-            completion.whenComplete((result, error) -> UIUtils.asyncExec(dialog::close));
-            UIUtils.openWebBrowser(authorizationUri.toString());
-            dialog.open();
-        });
+    @NotNull
+    protected OpenAIProperties createConnectionProperties() {
+        OpenAIProperties currentProperties = new OpenAIProperties();
+        currentProperties.setUseEnvVariables(useEnvVariables);
+        currentProperties.setToken(token);
+        currentProperties.setBaseUrl(baseUrl);
+        return currentProperties;
+    }
+
+    @Nullable
+    protected String getEnvironmentToken() {
+        return getEnvironmentValue(OpenAIProperties.ENV_API_KEY);
+    }
+
+    @Override
+    protected void updateEnvironmentControls() {
+        if (!isAccountAuthentication()) {
+            updateEnvironmentText(tokenText, token, getEnvironmentToken());
+        }
+        updateEnvironmentText(baseUrlText, baseUrl, isAccountAuthentication() ? null : getEnvironmentValue(OpenAIProperties.ENV_BASE_URL));
+        OpenAIProperties currentProperties = createConnectionProperties();
+        String environmentModel = currentProperties.isModelSelectionSupported() ? null : currentProperties.getEffectiveModel();
+        modelSelectorField.setEnvironmentModel(environmentModel);
+        String effectiveModel = environmentModel == null ? modelSelectorField.getSelectedModelName() : environmentModel;
+        temperatureText.setEnabled(OpenAIModels.getModelByName(effectiveModel)
+            .map(OpenAIModels::isTemperatureEditable)
+            .orElse(true));
+    }
+
+    @Override
+    protected void environmentSettingsChanged() {
+        super.environmentSettingsChanged();
+        settingsGeneration++;
+        updateModelRefreshState();
+        if (modelSelectorField != null) {
+            modelSelectorField.refreshModelListSilently(true);
+        }
     }
 }

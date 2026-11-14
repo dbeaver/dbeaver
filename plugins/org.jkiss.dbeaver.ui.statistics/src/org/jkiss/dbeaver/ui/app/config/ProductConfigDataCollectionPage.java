@@ -47,7 +47,7 @@ public class ProductConfigDataCollectionPage extends ProductConfigWizardPage {
         if (collectionRequired) {
             sendUsageStatistics.set(true);
         } else if (UIStatisticsActivator.isSkipDataShareConfirmation()) {
-            sendUsageStatistics.set(UIStatisticsActivator.isTrackingEnabled());
+            sendUsageStatistics.set(UIStatisticsActivator.getCurrentTrackingEnabled());
         }
     }
 

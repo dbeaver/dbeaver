@@ -23,8 +23,7 @@ import org.eclipse.jface.viewers.*;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -81,6 +80,7 @@ class FilterSettingsDialog extends HelpEnabledDialog {
     private ToolItem moveBottomButton;
     private final Comparator<DBDAttributeBinding> activeSorter = POSITION_SORTER;
     private FilterSettingsTreeEditor treeEditor;
+    private boolean showAllColumns;
 
     FilterSettingsDialog(ResultSetViewer resultSetViewer) {
         super(resultSetViewer.getControl().getShell(), IHelpContextIds.CTX_DATA_FILTER);
@@ -303,6 +303,7 @@ class FilterSettingsDialog extends HelpEnabledDialog {
                 });
                 UIUtils.createToolBarSeparator(toolbar, SWT.VERTICAL);
                 ToolItem showAllButton = createToolItem(toolbar, ResultSetMessages.dialog_toolbar_show_all, null, () -> {
+                    showAllColumns = true;
                     for (DBDAttributeConstraint constraint : constraints) {
                         constraint.setVisible(true);
                     }
@@ -507,6 +508,9 @@ class FilterSettingsDialog extends HelpEnabledDialog {
             // Only attribute visibility was changed
             filtersChanged = false;
         }
+        if (showAllColumns && resultSetViewer.getActivePresentation() instanceof SpreadsheetPresentation spreadsheet) {
+            spreadsheet.resetColumnFilter();
+        }
         resultSetViewer.setDataFilter(
             dataFilter,
             filtersChanged);
@@ -636,12 +640,7 @@ class FilterSettingsDialog extends HelpEnabledDialog {
             //item.setText(text);
             item.setToolTipText(text);
         }
-        item.addSelectionListener(new SelectionAdapter() {
-            @Override
-            public void widgetSelected(SelectionEvent e) {
-                action.run();
-            }
-        });
+        item.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> action.run()));
         return item;
     }
 
