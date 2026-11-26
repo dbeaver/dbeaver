@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,6 +28,13 @@ public class FireBirdTableTrigger extends FireBirdTrigger<GenericTableBase> impl
 
     public FireBirdTableTrigger(GenericTableBase container, String name, String description, FireBirdTriggerType type, int sequence, boolean isSystem) {
         super(container, name, description, type, sequence, isSystem);
+    }
+
+    /**
+     * Creates a new trigger which does not exist in the database yet.
+     */
+    public FireBirdTableTrigger(@NotNull GenericTableBase table, @NotNull String name) {
+        super(table, name, FireBirdTriggerType.BEFORE_INSERT);
     }
 
     @Override

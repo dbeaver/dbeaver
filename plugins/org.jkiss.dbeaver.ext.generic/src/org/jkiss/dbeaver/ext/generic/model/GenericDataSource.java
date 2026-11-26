@@ -391,6 +391,11 @@ public class GenericDataSource extends JDBCDataSource implements DBPTermProvider
     }
 
     @NotNull
+    public GenericObjectContainer.ContainerTriggerCache getContainerTriggerCache() {
+        return structureContainer.getContainerTriggerCache();
+    }
+
+    @NotNull
     @Override
     public GenericObjectContainer.GenericSequenceCache getSequenceCache() {
         return structureContainer.getSequenceCache();

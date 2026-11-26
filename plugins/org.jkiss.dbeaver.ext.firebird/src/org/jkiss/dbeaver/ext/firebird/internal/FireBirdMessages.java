@@ -21,7 +21,10 @@ import org.eclipse.osgi.util.NLS;
 public class FireBirdMessages extends NLS {
     private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.firebird.internal.FireBirdMessages";
 
+    public static String action_alter_trigger;
     public static String action_comment_index;
+    public static String action_comment_trigger;
+    public static String action_create_trigger;
     public static String action_set_column_domain;
     public static String action_set_index_state;
     public static String task_load_domain_types;

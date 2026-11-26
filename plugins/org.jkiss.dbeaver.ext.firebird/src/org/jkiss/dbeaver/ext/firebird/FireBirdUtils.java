@@ -22,6 +22,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdColumnDomain;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdConstants;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdProcedureParameter;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTrigger;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTriggerType;
@@ -125,14 +126,19 @@ public class FireBirdUtils {
     public static String getTriggerSource(DBRProgressMonitor monitor, FireBirdTrigger trigger)
         throws DBException
     {
+        String body = getTriggerBody(monitor, trigger);
+        return body == null ? null : getTriggerSourceWithHeader(trigger, body);
+    }
+
+    /**
+     * Reads the trigger source as Firebird stores it in RDB$TRIGGER_SOURCE, i.e. starting with AS.
+     */
+    @Nullable
+    public static String getTriggerBody(@NotNull DBRProgressMonitor monitor, @NotNull FireBirdTrigger<?> trigger) throws DBException {
         try (JDBCSession session = DBUtils.openMetaSession(monitor, trigger, "Load trigger source code")) {
             DatabaseMetaData fbMetaData = session.getOriginal().getMetaData();
             String source = (String) fbMetaData.getClass().getMethod("getTriggerSourceCode", String.class).invoke(fbMetaData, trigger.getName());
-            if (CommonUtils.isEmpty(source)) {
-                return null;
-            }
-
-            return getTriggerSourceWithHeader(monitor, trigger, source);
+            return CommonUtils.isEmpty(source) ? null : source;
         } catch (SQLException e) {
             throw new DBException("Can't read source code of trigger '" + trigger.getName() + "'", e);
         } catch (Exception e) {
@@ -229,7 +235,9 @@ public class FireBirdUtils {
         }
 
         if (sqlSecurity != null) {
-            sql.append("SQL SECURITY ").append(sqlSecurity ? "DEFINER" : "INVOKER").append("\n");
+            sql.append("SQL SECURITY ")
+                .append(sqlSecurity ? FireBirdConstants.SQL_SECURITY_DEFINER : FireBirdConstants.SQL_SECURITY_INVOKER)
+                .append("\n");
         }
 
         sql.append("AS\n").append(source);
@@ -309,22 +317,31 @@ public class FireBirdUtils {
 
     @NotNull
     public static String getTriggerSourceWithHeader(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull FireBirdTrigger trigger,
+        @NotNull FireBirdTrigger<?> trigger,
         @NotNull String source
-    ) throws DBException {
+    ) {
         StringBuilder sql = new StringBuilder();
-        sql.append("CREATE TRIGGER ").append(trigger.getName());
         FireBirdTriggerType type = trigger.getType();
-        if (type != null && type.isDbEvent()) {
-            sql.append(" ").append(type.getDisplayName());
-        } else if (trigger.getTable() != null) {
-            sql.append(" FOR ").append(DBUtils.getQuotedIdentifier(trigger.getTable()));
-            if (type != null) {
-                sql.append(" ").append(type.getDisplayName());
-            }
+        if (type == null) {
+            // Unknown trigger type (e.g. a DDL trigger): the header can't be restored, such triggers are read-only
+            sql.append("CREATE TRIGGER ").append(trigger.getName()).append("\n").append(source);
+            return sql.toString();
         }
-        sql.append("\n").append(source);
+        // CREATE OR ALTER keeps the comment and the privileges of an existing trigger
+        sql.append(trigger.isPersisted() ? "CREATE OR ALTER TRIGGER " : "CREATE TRIGGER ")
+            .append(DBUtils.getQuotedIdentifier(trigger));
+        if (!type.isDbEvent() && trigger.getTable() != null) {
+            sql.append(" FOR ").append(DBUtils.getQuotedIdentifier(trigger.getTable()));
+        }
+        sql.append("\n")
+            .append(trigger.isInactive() ? "INACTIVE " : "ACTIVE ")
+            .append(type.getDisplayName())
+            .append(" POSITION ").append(trigger.getSequence())
+            .append("\n");
+        if (trigger.getSqlSecurity() != null) {
+            sql.append("SQL SECURITY ").append(trigger.getSqlSecurity()).append("\n");
+        }
+        sql.append(source);
 
         return sql.toString();
     }
