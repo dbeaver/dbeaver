@@ -30,11 +30,12 @@ import org.jkiss.dbeaver.ui.services.UIServiceApplicationVersionUpdater;
 
 public class WorkbenchInitializerUpdateCheck implements IWorkbenchWindowInitializer {
     private static final String UPDATE_TOOLBAR_ID = "dbeaver-version-update";
+    private static final String DATADAM_TOOLBAR_ID = "dbeaver-datadam-monitor";
     private static final String PERSPECTIVE_SPACER_ID = "PerspectiveSpacer";
 
     @Override
     public void initializeWorkbenchWindow(@NotNull IWorkbenchWindowConfigurer configurer) {
-        positionUpdateToolbar(configurer);
+        positionNotificationToolbars(configurer);
 
         DBPApplication application = DBWorkbench.getPlatform().getApplication();
         if (isAutoupdateDisabled(application)) {
@@ -43,24 +44,21 @@ public class WorkbenchInitializerUpdateCheck implements IWorkbenchWindowInitiali
         new DBeaverVersionChecker(false).schedule();
     }
 
-    private static void positionUpdateToolbar(@NotNull IWorkbenchWindowConfigurer configurer) {
+    private static void positionNotificationToolbars(@NotNull IWorkbenchWindowConfigurer configurer) {
         if (!(configurer.getWindow() instanceof WorkbenchWindow window)) {
             return;
         }
         MTrimBar topTrim = window.getTopTrim();
-        MTrimElement updateToolbar = null;
-        boolean hasSpacer = false;
-        for (MTrimElement element : topTrim.getChildren()) {
-            if (UPDATE_TOOLBAR_ID.equals(element.getElementId())) {
-                updateToolbar = element;
-            } else if (PERSPECTIVE_SPACER_ID.equals(element.getElementId())) {
-                hasSpacer = true;
-            }
+        if (topTrim.getChildren().stream().noneMatch(element -> PERSPECTIVE_SPACER_ID.equals(element.getElementId()))) {
+            return;
         }
-        // TrimBarLayout uses SWT child order; moving only the model leaves the toolbar before the spacer on first launch.
-        if (hasSpacer && updateToolbar != null && updateToolbar.getWidget() instanceof Control control) {
-            control.moveBelow(null);
-            control.getParent().layout(true, true);
+        // TrimBarLayout uses SWT child order; moving only the model leaves the toolbars before the spacer on first launch.
+        for (MTrimElement element : topTrim.getChildren()) {
+            if ((UPDATE_TOOLBAR_ID.equals(element.getElementId()) || DATADAM_TOOLBAR_ID.equals(element.getElementId()))
+                && element.getWidget() instanceof Control control) {
+                control.moveBelow(null);
+                control.getParent().layout(true, true);
+            }
         }
     }
 

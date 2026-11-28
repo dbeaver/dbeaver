@@ -321,6 +321,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             if (damNameJob != null) {
                 damNameJob.cancel();
             }
+            damIdText.setText("");
             showDam(null);
             if (mcpJob != null) {
                 mcpJob.cancel();
@@ -347,14 +348,15 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         }
         DDConnectedRemoteDam cached = null;
         try {
-            cached = DBDamService.getInstance().getCachedDam();
+            var session = DBDamSessionService.getInstance();
+            damIdText.setText(session.getClientDamId());
+            cached = session.getCachedDam();
         } catch (DBException e) {
             log.debug("Cannot read cached DataDam desktop name", e);
         }
         if (cached != null) {
             showDam(cached);
         } else {
-            damIdText.setText("");
             setDamNameText(DDTrackingUIMessages.sync_preference_page_dam_name_connecting);
         }
         damNameText.setEnabled(false);
@@ -406,7 +408,6 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     private void showDam(@Nullable DDConnectedRemoteDam result) {
         dam = result;
-        damIdText.setText(result == null ? "" : result.damId());
         setDamNameText(result == null ? DDTrackingUIMessages.sync_preference_page_dam_name_unavailable
             : result.damName() == null ? "" : result.damName());
         damNameText.setEnabled(result != null && canRenameDam);
