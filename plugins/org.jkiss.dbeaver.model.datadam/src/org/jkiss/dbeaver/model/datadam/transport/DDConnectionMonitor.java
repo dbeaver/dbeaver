@@ -181,6 +181,10 @@ public final class DDConnectionMonitor {
         }
     }
 
+    public synchronized void damNameLoaded(@Nullable String name) {
+        damName = name;
+    }
+
     public synchronized void damNameChanged(@Nullable String name) {
         if (!Objects.equals(damName, name)) {
             damName = name;
