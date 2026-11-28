@@ -32,7 +32,6 @@ import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
-import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.jkiss.utils.BaseWebSocketClient;
 import org.junit.jupiter.api.Assertions;
@@ -63,10 +62,11 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 @Timeout(20)
-class DBDamChannelTest extends DBeaverUnitTest {
+public class DBDamChannelTest extends DBeaverUnitTest {
     private static final URI ENDPOINT = URI.create("wss://external.example/ws");
     private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
-        "deployment", "app-instance", "workspace", "d29ya3NwYWNlOjAwMDEyMzQ1NjdhYg", "DBeaver", GeneralUtils.getProductVersion().toString());
+        "deployment", "app-instance", "workspace", "d29ya3NwYWNlOjAwMDEyMzQ1NjdhYg", "DBeaver",
+        "1.0", "DBeaver: workstation");
     private static final DDRemoteDamMessage MESSAGE = message("topic", "value");
 
     @Test
@@ -437,8 +437,11 @@ class DBDamChannelTest extends DBeaverUnitTest {
             fails(channel.send(MESSAGE));
             peer.ready("first");
             Assertions.assertEquals(new DDRemoteDamSessionInfo("deployment", "app-instance", "first"), take(events.connected));
+            Assertions.assertTrue(channel.getMonitor().getEvents().stream()
+                .noneMatch(event -> event.type() == DDConnectionMonitor.EventType.NAME_CHANGED));
             channel.send(MESSAGE).toCompletableFuture().get(3, TimeUnit.SECONDS);
             Assertions.assertEquals(MESSAGE, DDRemoteDamProtocol.decode(peer.nextSent().text));
+            Assertions.assertTrue(peer.sent.isEmpty(), "Registration must not issue follow-up naming requests");
             Assertions.assertTrue(clients.attempts.isEmpty());
             channel.pause();
             Assertions.assertEquals("first", take(events.disconnected).damSessionId());
