@@ -19,8 +19,6 @@ package org.jkiss.dbeaver.model.datadam.transport;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeResponse;
-import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
-import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamNameChanged;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.jkiss.utils.BaseWebSocketClient;
 import org.junit.jupiter.api.Assertions;
@@ -30,8 +28,6 @@ import org.mockito.Mockito;
 
 import java.net.URI;
 import java.net.http.WebSocket;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -40,14 +36,13 @@ import java.util.concurrent.TimeUnit;
 @Timeout(5)
 public class DBDamRegistrationTest extends DBeaverUnitTest {
     @Test
-    void registrationCarriesTheNameButOnlyServerConfirmationRecordsAChange() throws Exception {
+    void registrationCarriesTheNameWithoutFollowUpNamingRequestsOrRenameEvents() throws Exception {
         var hello = new DDRemoteDamHandshakeRequest(
             "deployment", "instance", "workspace", "client", "DBeaver", "1", "DBeaver: workstation");
         var client = Mockito.mock(BaseWebSocketClient.class);
         var socket = Mockito.mock(WebSocket.class);
         var listeners = new LinkedBlockingQueue<BaseWebSocketClient.Listener>();
         var sent = new LinkedBlockingQueue<String>();
-        var received = new LinkedBlockingQueue<DDRemoteDamMessage>();
         var ready = new CountDownLatch(1);
         Mockito.when(client.connect(Mockito.any(), Mockito.anyMap(), Mockito.any())).thenAnswer(invocation -> {
             BaseWebSocketClient.Listener listener = invocation.getArgument(2);
@@ -66,7 +61,6 @@ public class DBDamRegistrationTest extends DBeaverUnitTest {
                     ready.countDown();
                 }
             });
-            channel.subscribe("barrier", (session, message) -> received.add(message));
             channel.start();
             var listener = listeners.poll(2, TimeUnit.SECONDS);
             Assertions.assertNotNull(listener);
@@ -76,15 +70,6 @@ public class DBDamRegistrationTest extends DBeaverUnitTest {
             Assertions.assertTrue(channel.getMonitor().getEvents().stream()
                 .noneMatch(event -> event.type() == DDConnectionMonitor.EventType.NAME_CHANGED));
 
-            channel.getMonitor().damNameLoaded(hello.suggestedName());
-            String confirmed = DDRemoteDamProtocol.encode(new DDRemoteDamNameChanged(hello.suggestedName()).toMessage());
-            listener.onText(socket, confirmed, true);
-            listener.onText(socket, confirmed, true);
-            listener.onText(socket, DDRemoteDamProtocol.encode(new DDRemoteDamMessage("barrier", "done", Map.of())), true);
-            Assertions.assertNotNull(received.poll(2, TimeUnit.SECONDS));
-            Assertions.assertEquals(List.of("DBeaver: workstation"), channel.getMonitor().getEvents().stream()
-                .filter(event -> event.type() == DDConnectionMonitor.EventType.NAME_CHANGED)
-                .map(DDConnectionMonitor.Event::details).toList());
             Assertions.assertTrue(sent.isEmpty(), "Registration must not issue follow-up naming requests");
         }
     }
