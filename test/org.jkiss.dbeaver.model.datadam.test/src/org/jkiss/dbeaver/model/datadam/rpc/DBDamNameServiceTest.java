@@ -17,13 +17,11 @@
 package org.jkiss.dbeaver.model.datadam.rpc;
 
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.model.datadam.DDAccountClient;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.Mockito;
 
 class DBDamNameServiceTest {
     @Test
@@ -36,14 +34,5 @@ class DBDamNameServiceTest {
     @ValueSource(strings = " ")
     void registrationNameFallsBackToProductWithoutAComputer(@Nullable String computer) {
         Assertions.assertEquals("DBeaver Test", DBDamNameService.formatName("DBeaver Test", computer));
-    }
-
-    @SuppressWarnings("deprecation")
-    @Test
-    void compatibilityLookupDoesNotInitializeOrRenameAfterRegistration() throws Exception {
-        var account = Mockito.mock(DDAccountClient.class);
-        Assertions.assertNull(DBDamNameService.getOrInitializeName(account, "client"));
-        Mockito.verify(account).getDam("client");
-        Mockito.verifyNoMoreInteractions(account);
     }
 }

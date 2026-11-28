@@ -16,11 +16,8 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
-import com.dbeaver.datadam.dam.remote.api.model.DDConnectedRemoteDam;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.datadam.DDAccountClient;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
 import java.net.InetAddress;
@@ -29,14 +26,6 @@ import java.net.UnknownHostException;
 /** Supplies the desktop name sent with the initial Dam registration. */
 public final class DBDamNameService {
     private DBDamNameService() {
-    }
-
-    /** Initial naming is now performed by registration; retained for callers that read the registered Dam. */
-    @Deprecated
-    @Nullable
-    public static DDConnectedRemoteDam getOrInitializeName(@NotNull DDAccountClient account, @NotNull String clientDamId)
-        throws DBException {
-        return account.getDam(clientDamId);
     }
 
     @NotNull
