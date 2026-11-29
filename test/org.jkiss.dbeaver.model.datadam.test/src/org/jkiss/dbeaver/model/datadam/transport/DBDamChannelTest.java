@@ -687,7 +687,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         String reason = "Your plan allows up to 5 registered Dams.";
         AtomicReference<String> observedReason = new AtomicReference<>();
         try (var channel = channel(clients, resource -> "token")) {
-            channel.addSessionListener(events);
+            channel.observeState(events);
             channel.observeState(status -> observedReason.set(channel.getMonitor().getRegistrationRejection()));
             channel.start();
             Peer peer = clients.next();
