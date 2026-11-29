@@ -310,6 +310,22 @@ class DBDamSessionServiceTest {
     }
 
     @Test
+    void clientDamIdentityIsAvailableWithoutServerMetadata() {
+        String clientDamId = DBDamSessionService.formatClientDamId("workspace", "HOST123");
+        Mockito.when(channel.getClientDamId()).thenReturn(clientDamId);
+
+        Assertions.assertNull(service.getCachedDam());
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
+
+        ready("session");
+        Assertions.assertNull(service.getCachedDam());
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
+
+        status.set(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
+    }
+
+    @Test
     void formatsClientDamIdentity() {
         Assertions.assertEquals("d29ya3NwYWNlOkhPU1QxMjM",
             DBDamSessionService.formatClientDamId("workspace", "HOST123"));
