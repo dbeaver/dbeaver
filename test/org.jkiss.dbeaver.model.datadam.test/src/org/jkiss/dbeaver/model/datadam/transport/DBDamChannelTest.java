@@ -77,7 +77,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         var jobs = new JobChangeAdapter() {
             @Override
             public void scheduled(@NotNull IJobChangeEvent event) {
-                if (event.getJob().getName().equals("Connect Desktop message channel") && event.getDelay() > 0) {
+                if (event.getJob().getName().equals("Connect client Dam message channel") && event.getDelay() > 0) {
                     retries.add(event);
                 }
             }
@@ -548,7 +548,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             channel.start();
             Peer peer = clients.next();
             AbstractJob deadline = Arrays.stream(Job.getJobManager().find(null))
-                .filter(job -> job.getName().equals("Desktop Dam session deadline"))
+                .filter(job -> job.getName().equals("Client Dam session deadline"))
                 .map(AbstractJob.class::cast)
                 .findFirst().orElseThrow();
             peer.open();

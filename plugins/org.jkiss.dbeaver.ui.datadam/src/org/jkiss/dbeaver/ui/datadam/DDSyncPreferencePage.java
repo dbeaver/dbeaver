@@ -337,6 +337,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             stopObservingDamConnection();
             showDamRegistrationWarning(null);
             cancelDamNameJob();
+            damIdText.setText("");
             showDam(null);
             if (mcpJob != null) {
                 mcpJob.cancel();
@@ -349,6 +350,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private boolean observeDamRegistration() {
         try {
             var session = DBDamSessionService.getInstance();
+            damIdText.setText(session.getClientDamId());
             if (damConnectionObservation == null) {
                 damConnectionObservation = session.getChannel().observeState(status -> UIUtils.asyncExec(() -> {
                     if (damRegistrationWarning.isDisposed() || !DDProductConfig.isIntegrationEnabled()
@@ -415,14 +417,13 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         cancelDamNameJob();
         DDConnectedRemoteDam cached = null;
         try {
-            cached = DBDamService.getInstance().getCachedDam();
+            cached = DBDamSessionService.getInstance().getCachedDam();
         } catch (DBException e) {
             log.debug("Cannot read cached DataDam desktop name", e);
         }
         if (cached != null) {
             showDam(cached);
         } else {
-            damIdText.setText("");
             setDamNameText(DDTrackingUIMessages.sync_preference_page_dam_name_connecting);
         }
         damNameText.setEnabled(false);
@@ -478,7 +479,6 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     private void showDam(@Nullable DDConnectedRemoteDam result, @NotNull String unavailableMessage) {
         dam = result;
-        damIdText.setText(result == null ? "" : result.damId());
         setDamNameText(result == null ? unavailableMessage : result.damName() == null ? "" : result.damName());
         damNameText.setEnabled(result != null && canRenameDam);
     }
