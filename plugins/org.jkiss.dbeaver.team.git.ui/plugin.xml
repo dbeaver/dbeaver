@@ -12,7 +12,7 @@
         <command categoryId="org.jkiss.dbeaver.git.commands.category" id="org.jkiss.dbeaver.git.commands.showHistory" name="%command.org.jkiss.dbeaver.git.commands.showHistory.name"/>
     </extension>
     <extension point="org.eclipse.ui.commandImages">
-        <image commandId="org.jkiss.dbeaver.git.commands.share" icon="icons/share.png"/>
+        <image commandId="org.jkiss.dbeaver.git.commands.share" icon="icons/share.svg"/>
         <image commandId="org.jkiss.dbeaver.git.commands.projectFromGit" icon="icons/clone.svg"/>
 
         <image commandId="org.jkiss.dbeaver.git.commands.update" icon="icons/pull.svg"/>
