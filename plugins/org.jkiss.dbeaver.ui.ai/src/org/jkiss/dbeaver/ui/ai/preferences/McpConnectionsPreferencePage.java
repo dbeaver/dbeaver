@@ -140,6 +140,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
             refreshConnections();
             loadAllHint.getParent().layout(true, true);
+            scheduleDialogResize();
         }));
     }
 
@@ -323,6 +324,17 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
             column.setResizable(visible);
         }
+        scheduleDialogResize();
+    }
+
+    private void scheduleDialogResize() {
+        // Wait until column packing, page creation and dialog font application have finished.
+        UIUtils.asyncExec(() -> {
+            Control control = getControl();
+            if (control != null && !control.isDisposed() && control.isVisible()) {
+                UIUtils.resizeShell(getShell());
+            }
+        });
     }
 
     private void createConnectionActions(@NotNull Composite parent) {
