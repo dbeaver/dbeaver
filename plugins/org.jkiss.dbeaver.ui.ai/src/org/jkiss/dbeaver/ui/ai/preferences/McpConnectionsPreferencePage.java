@@ -23,7 +23,6 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.viewers.*;
 import org.eclipse.jface.window.Window;
-import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CCombo;
 import org.eclipse.swt.events.SelectionListener;
@@ -348,38 +347,16 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         updateRemoveButton();
     }
 
-    private final class ConnectionLabelProvider extends StyledCellLabelProvider implements ILabelProvider {
-
-        @Override
-        public void update(@NotNull ViewerCell cell) {
-            StyledString styledText = getStyledText(cell.getElement());
-            cell.setText(styledText.getString());
-            cell.setStyleRanges(styledText.getStyleRanges());
-            cell.setImage(getImage(cell.getElement()));
-            super.update(cell);
-        }
-
-        @NotNull
-        public StyledString getStyledText(@Nullable Object element) {
-            if (element instanceof DBPProject project) {
-                ProjectEntry state = snapshot.get(project);
-                StyledString text = new StyledString(project.getName());
-                if (state.loaded()) {
-                    text.append("    " + NLS.bind(AIUIMessages.ai_mcp_connections_count, state.count()), StyledString.QUALIFIER_STYLER);
-                }
-                return text;
-            }
-            if (element instanceof DBPDataSourceContainer connection) {
-                return new StyledString(connection.getName());
-            }
-            return new StyledString();
-        }
+    private final class ConnectionLabelProvider extends ColumnLabelProvider {
 
         @NotNull
         @Override
         public String getText(@Nullable Object element) {
-            return element instanceof DBPProject project ? project.getName()
-                : element instanceof DBPDataSourceContainer connection ? connection.getName() : "";
+            if (element instanceof DBPProject project) {
+                ProjectEntry state = snapshot.get(project);
+                return state.loaded() ? project.getName() + " (" + state.count() + ")" : project.getName();
+            }
+            return element instanceof DBPDataSourceContainer connection ? connection.getName() : "";
         }
 
         @Nullable
