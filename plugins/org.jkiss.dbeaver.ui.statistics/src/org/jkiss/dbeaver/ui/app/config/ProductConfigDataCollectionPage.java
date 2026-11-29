@@ -44,10 +44,8 @@ public class ProductConfigDataCollectionPage extends ProductConfigWizardPage {
     public void loadSettings() {
         if (collectionRequired) {
             sendUsageStatistics.set(true);
-        } else if (UIStatisticsActivator.isSkipDataShareConfirmation()) {
-            sendUsageStatistics.set(UIStatisticsActivator.getCurrentTrackingEnabled());
         } else {
-            sendUsageStatistics.set(true);
+            sendUsageStatistics.set(UIStatisticsActivator.getCurrentTrackingEnabled());
         }
         // A preselected default is not a confirmation until the user has seen the page.
         setPageComplete(UIStatisticsActivator.isSkipDataShareConfirmation());
