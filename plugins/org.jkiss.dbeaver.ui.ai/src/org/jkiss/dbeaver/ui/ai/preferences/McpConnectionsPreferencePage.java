@@ -354,7 +354,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         public String getText(@Nullable Object element) {
             if (element instanceof DBPProject project) {
                 ProjectEntry state = snapshot.get(project);
-                return state.loaded() ? project.getName() + " (" + state.count() + ")" : project.getName();
+                int count = state.loaded() ? state.count() : 0;
+                return count > 0 ? project.getName() + " (" + count + ")" : project.getName();
             }
             return element instanceof DBPDataSourceContainer connection ? connection.getName() : "";
         }
