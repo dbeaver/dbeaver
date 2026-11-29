@@ -89,8 +89,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         String getAccessToken(@NotNull URI resource) throws DBException;
     }
 
-    public DBDamChannel(@NotNull URI endpoint, @NotNull DDRemoteDamHandshakeRequest hello, @NotNull TokenProvider tokens)
-            throws DBException {
+    public DBDamChannel(
+        @NotNull URI endpoint,
+        @NotNull DDRemoteDamHandshakeRequest hello,
+        @NotNull TokenProvider tokens
+    ) throws DBException {
         this(endpoint, hello, tokens, BaseWebSocketClient::new);
     }
 
@@ -585,7 +588,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private void recordFailure(@NotNull String failure, @Nullable Throwable cause) {
         if (!recovering) {
             monitor.failed(failure);
-            log.warn("DataDam desktop channel failed: " + failure, cause);
+            log.debug(new DBException("DataDam desktop channel failed ", cause));
         }
     }
 
@@ -620,15 +623,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         if (attempt.socket != null) {
             try {
                 attempt.listener.dispose(attempt.socket, attempt.failed.isEmpty());
-            } catch (RuntimeException e) {
-                log.debug("Desktop message socket could not be aborted");
+            } catch (Throwable e) {
+                log.debug("Dam client message socket could not be aborted", e);
             }
         }
         if (attempt.client != null) {
             try {
                 attempt.client.close();
-            } catch (RuntimeException e) {
-                log.debug("Desktop message client could not be closed");
+            } catch (Throwable e) {
+                log.debug("Dam message client could not be closed", e);
             }
         }
         DBException failure = new DBException("Desktop Dam session closed");
@@ -640,11 +643,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
     private final class Attempt {
         private final AttemptListener listener = new AttemptListener(this);
-        private final ChannelJob connect = new ChannelJob("Connect Desktop message channel", () -> connect(this));
-        private final ChannelJob connectDeadline = new ChannelJob("Desktop Dam session deadline", () -> deadline(this, false));
-        private final ChannelJob readyDeadline = new ChannelJob("Desktop ready deadline", () -> deadline(this, true));
-        private final ChannelJob sender = new ChannelJob("Send Desktop messages", () -> sendPending(this));
-        private final ChannelJob authentication = new ChannelJob("Renew Desktop authentication", () -> refreshAuthentication(this));
+        private final ChannelJob connect = new ChannelJob("Connect client Dam message channel", () -> connect(this));
+        private final ChannelJob connectDeadline = new ChannelJob("Client Dam session deadline", () -> deadline(this, false));
+        private final ChannelJob readyDeadline = new ChannelJob("Client Dam ready deadline", () -> deadline(this, true));
+        private final ChannelJob sender = new ChannelJob("Send Dam client messages", () -> sendPending(this));
+        private final ChannelJob authentication = new ChannelJob("Renew client Dam authentication", () -> refreshAuthentication(this));
         private final ArrayDeque<String> incoming = new ArrayDeque<>();
         private final ArrayDeque<Outgoing> outgoing = new ArrayDeque<>();
         private final List<Outgoing> failed = new ArrayList<>();
@@ -874,6 +877,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 synchronized (runnerLock) {
                     runner = null;
                     if (interrupted) {
+                        // Clear our cancellation interrupt before returning the worker to the job pool.
+                        //noinspection ResultOfMethodCallIgnored
                         Thread.interrupted();
                         interrupted = false;
                     }
