@@ -588,7 +588,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private void recordFailure(@NotNull String failure, @Nullable Throwable cause) {
         if (!recovering) {
             monitor.failed(failure);
-            log.debug(new DBException("DataDam desktop channel failed ", cause));
+            log.debug(new DBException("DataDam desktop channel failed: " + failure, cause));
         }
     }
 
