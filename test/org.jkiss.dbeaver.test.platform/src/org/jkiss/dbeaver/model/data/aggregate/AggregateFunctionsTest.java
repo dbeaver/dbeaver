@@ -24,6 +24,34 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 
 public class AggregateFunctionsTest extends DBeaverUnitTest {
+    private Number createFiniteFallbackNumber() {
+        return new Number() {
+            @Override
+            public int intValue() {
+                return 2;
+            }
+
+            @Override
+            public long longValue() {
+                return 2L;
+            }
+
+            @Override
+            public float floatValue() {
+                return 2.0f;
+            }
+
+            @Override
+            public double doubleValue() {
+                return 2.0;
+            }
+
+            @Override
+            public String toString() {
+                return "not-a-decimal";
+            }
+        };
+    }
 
     @Test
     public void testSumPreservesBigIntegerPrecision() {
@@ -192,5 +220,68 @@ public class AggregateFunctionsTest extends DBeaverUnitTest {
         sum.accumulate("-Infinity", false);
 
         Assertions.assertEquals(Double.NEGATIVE_INFINITY, sum.getResult(2));
+    }
+
+    @Test
+    public void testSumWithWhitespacePaddedNumericStrings() {
+        FunctionSum sum = new FunctionSum();
+
+        sum.accumulate(" 1 ", false);
+        sum.accumulate(" 2 ", false);
+
+        Assertions.assertEquals(new BigDecimal("3"), sum.getResult(2));
+    }
+
+    @Test
+    public void testAverageWithWhitespacePaddedNumericStrings() {
+        FunctionAvg average = new FunctionAvg();
+
+        average.accumulate(" 1 ", false);
+        average.accumulate(" 2 ", false);
+
+        Assertions.assertEquals(new BigDecimal("1.5"), average.getResult(2));
+    }
+
+    @Test
+    public void testAveragePreservesLargeExactIntegerPrecision() {
+        FunctionAvg average = new FunctionAvg();
+
+        average.accumulate(
+            new BigInteger("340282366920938463463374607431768211506"), false
+        );
+        average.accumulate(
+            new BigInteger("340282366920938463463374607431768211508"), false
+        );
+
+        Assertions.assertEquals(
+            new BigDecimal("340282366920938463463374607431768211507"),
+            average.getResult(2)
+        );
+    }
+
+    @Test
+    public void testSumCombinesPreciseAndSpecialResults() {
+        FunctionSum sum = new FunctionSum();
+
+        sum.accumulate(new BigDecimal("3"), false);
+        sum.accumulate(createFiniteFallbackNumber(), false);
+
+        Assertions.assertEquals(
+            new BigDecimal("5.0"),
+            sum.getResult(2)
+        );
+    }
+
+    @Test
+    public void testAverageCombinesPreciseAndSpecialResults() {
+        FunctionAvg average = new FunctionAvg();
+
+        average.accumulate(new BigDecimal("3"), false);
+        average.accumulate(createFiniteFallbackNumber(), false);
+
+        Assertions.assertEquals(
+            new BigDecimal("2.5"),
+            average.getResult(2)
+        );
     }
 }

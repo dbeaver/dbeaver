@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,10 +16,10 @@
  */
 package org.jkiss.dbeaver.model.data.aggregate;
 
+import org.jkiss.code.Nullable;
+
 import java.math.BigDecimal;
 import java.math.MathContext;
-
-import org.jkiss.code.Nullable;
 
 /**
  * FunctionAvg
@@ -57,17 +57,39 @@ public class FunctionAvg extends FunctionNumeric {
     @Nullable
     @Override
     public Object getResult(int valueCount) {
-        if (preciseResult == null && !hasSpecialValue) {
-            return null;
-        }
         if (valueCount <= 0) {
             return null;
         }
 
+        BigDecimal result = preciseResult;
+
         if (hasSpecialValue) {
-            return Double.isNaN(specialResult) ? null : specialResult / valueCount;
+            if (Double.isNaN(specialResult)) {
+                return null;
+            }
+
+            if (Double.isInfinite(specialResult)) {
+                return specialResult / valueCount;
+            }
+
+            BigDecimal specialDecimal = BigDecimal.valueOf(specialResult);
+
+            result = result == null
+                ? specialDecimal
+                : result.add(specialDecimal);
         }
 
-        return preciseResult.divide(BigDecimal.valueOf(valueCount), MathContext.DECIMAL128);
+        if (result == null) {
+            return null;
+        }
+
+        try {
+            return result.divide(BigDecimal.valueOf(valueCount));
+        } catch (ArithmeticException e) {
+            return result.divide(
+                BigDecimal.valueOf(valueCount),
+                MathContext.DECIMAL128
+            );
+        }
     }
 }

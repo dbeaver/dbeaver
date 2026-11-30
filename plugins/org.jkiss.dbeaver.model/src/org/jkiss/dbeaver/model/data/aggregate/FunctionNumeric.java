@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,10 +16,10 @@
  */
 package org.jkiss.dbeaver.model.data.aggregate;
 
+import org.jkiss.code.Nullable;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
-
-import org.jkiss.code.Nullable;
 
 /**
  * FunctionSum
@@ -39,7 +39,7 @@ public abstract class FunctionNumeric implements IAggregateFunction {
             try {
                 value = Double.parseDouble(strValue);
             } catch (NumberFormatException e) {
-                // Not a number. Its ok, do not warn  
+                // Not a number. Its ok, do not warn
             }
         }
         if (value instanceof Number) {
@@ -57,7 +57,7 @@ public abstract class FunctionNumeric implements IAggregateFunction {
             }
         }
         if (value instanceof Comparable) {
-            return (Comparable<?>)value;
+            return (Comparable<?>) value;
         }
         return null;
     }
@@ -80,7 +80,7 @@ public abstract class FunctionNumeric implements IAggregateFunction {
                 return BigDecimal.valueOf(((Number) value).longValue());
             }
 
-            return new BigDecimal(value.toString());
+            return new BigDecimal(value.toString().trim());
         } catch (NumberFormatException e) {
             return null;
         }
