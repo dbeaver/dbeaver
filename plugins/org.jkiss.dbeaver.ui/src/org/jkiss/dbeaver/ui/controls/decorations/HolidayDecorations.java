@@ -55,7 +55,7 @@ public class HolidayDecorations implements IDisposable {
     private final Painter painter;
     private final DecorationsToggle toggle;
     private final Runnable onDisable;
-    private double frameTime;
+    private long frameTime = System.nanoTime();
 
     private HolidayDecorations(@NotNull Control control, @Nullable Runnable onDisable) {
         this.control = control;
@@ -74,6 +74,7 @@ public class HolidayDecorations implements IDisposable {
         control.addListener(SWT.Resize, listener);
         control.addListener(SWT.Paint, listener);
         control.addListener(SWT.Dispose, listener);
+        reset(control.getSize());
     }
 
     public static boolean install(@NotNull Control control) {
@@ -188,7 +189,7 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        frameTime = System.currentTimeMillis() / 1000.0;
+        frameTime = System.nanoTime();
         painter.reset(size.x, size.y);
     }
 
@@ -197,8 +198,8 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        double currentTime = System.currentTimeMillis() / 1000.0;
-        double deltaTime = currentTime - frameTime;
+        long currentTime = System.nanoTime();
+        double deltaTime = (currentTime - frameTime) / 1e9;
 
         frameTime = currentTime;
         painter.update(size.x, size.y, deltaTime);
