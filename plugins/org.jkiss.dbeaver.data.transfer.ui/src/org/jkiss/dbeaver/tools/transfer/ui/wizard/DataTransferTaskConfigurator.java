@@ -109,7 +109,11 @@ public class DataTransferTaskConfigurator implements DBTTaskConfigurator, DBTTas
         }
 
         @Override
-        public void createControl(Composite parent, TaskConfigurationWizard wizard, Runnable propertyChangeListener) {
+        public void createControl(
+            @NotNull Composite parent,
+            @NotNull TaskConfigurationWizard wizard,
+            @NotNull Runnable propertyChangeListener
+        ) {
             dtWizard = (DataTransferWizard) wizard;
             boolean isExport = isExport();
 

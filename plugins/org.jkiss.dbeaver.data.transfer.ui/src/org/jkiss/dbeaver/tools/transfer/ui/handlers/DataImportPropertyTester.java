@@ -41,7 +41,8 @@ public class DataImportPropertyTester extends PropertyTester {
         }
         DBSObject publicObject = DBUtils.getPublicObject(object);
         DBPDataSource dataSource = publicObject == null ? null : publicObject.getDataSource();
-        return supportsImport(dataSource);
+        return supportsImport(dataSource)
+            && (!(publicObject instanceof DBSDataManipulator) || DatabaseTransferUtils.isValidTargetTable(publicObject));
     }
 
     public static boolean supportsImport(@Nullable DBPDataSource dataSource) {

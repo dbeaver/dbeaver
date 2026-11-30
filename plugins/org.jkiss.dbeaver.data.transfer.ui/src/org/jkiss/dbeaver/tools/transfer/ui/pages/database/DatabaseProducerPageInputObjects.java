@@ -26,6 +26,7 @@ import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
@@ -153,7 +154,7 @@ public class DatabaseProducerPageInputObjects extends DataTransferPageNodeSettin
         }
     }
 
-    private void autoAssignMappings(List<DBSObject> containerObjects) {
+    private void autoAssignMappings(@NotNull List<DBSObject> containerObjects) {
         boolean chooseConsumer = getWizard().getSettings().isConsumerOptional();
         boolean success = false;
 
@@ -168,15 +169,16 @@ public class DatabaseProducerPageInputObjects extends DataTransferPageNodeSettin
 
                 DBSObject object = DBUtils.findObject(containerObjects, objectToMap.getName());
                 if (object != null) {
-                    success = true;
                     if (chooseConsumer) {
                         if (DatabaseTransferUtils.isValidTargetTable(object)) {
                             pipe.setConsumer(new DatabaseTransferConsumer((DBSDataManipulator) object));
                             updateConsumerContainer(pipe);
+                            success = true;
                         }
                     } else {
                         if (object instanceof DBSDataContainer) {
                             pipe.setProducer(new DatabaseTransferProducer((DBSDataContainer) object));
+                            success = true;
                         }
                     }
                     updateItemData(item, pipe);
@@ -264,7 +266,7 @@ public class DatabaseProducerPageInputObjects extends DataTransferPageNodeSettin
         return (DBSObjectContainer) object;
     }
 
-    protected boolean chooseEntity(DataTransferPipe pipe)
+    protected boolean chooseEntity(@NotNull DataTransferPipe pipe)
     {
         DataTransferSettings settings = getWizard().getSettings();
 
