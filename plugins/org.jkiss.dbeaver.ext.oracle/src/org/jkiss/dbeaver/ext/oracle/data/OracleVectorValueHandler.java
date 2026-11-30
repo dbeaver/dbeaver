@@ -19,17 +19,23 @@ package org.jkiss.dbeaver.ext.oracle.data;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.oracle.model.OracleConstants;
+import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.data.DBDCollection;
+import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCLogicalOperator;
+import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.data.JDBCCollection;
 import org.jkiss.dbeaver.model.impl.jdbc.data.handlers.JDBCArrayValueHandler;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
+import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.List;
 
 /**
  * Value handler for Oracle VECTOR columns (Oracle Database 23ai and newer).
@@ -62,15 +68,19 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
         @Nullable Object value
     ) throws DBCException, SQLException {
         if (value == null) {
-            statement.setNull(paramIndex, Types.ARRAY);
+            statement.setNull(paramIndex, resolveVectorTypeCode(paramType));
             return;
         }
         if (!(value instanceof DBDCollection collection)) {
             throw new DBCException("Array parameter type '" + value.getClass().getName() + "' not supported");
         }
         if (collection.isNull()) {
-            statement.setNull(paramIndex, Types.ARRAY);
+            statement.setNull(paramIndex, resolveVectorTypeCode(paramType));
             return;
+        }
+        if (paramType.getTypeID() == OracleConstants.DATA_TYPE_VECTOR_BINARY) {
+            // The driver cannot convert double[] to VECTOR_BINARY (ORA-17004)
+            throw new DBCException("Editing VECTOR_BINARY columns is not supported");
         }
         statement.setObject(paramIndex, toVectorValues(collection), resolveVectorTypeCode(paramType));
     }
@@ -79,6 +89,24 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
     @Override
     public DBCLogicalOperator[] getSupportedOperators(@NotNull DBSTypedObject attribute) {
         return SUPPORTED_OPERATORS;
+    }
+
+    @Override
+    protected Object fetchColumnValue(
+        @NotNull DBCSession session,
+        @NotNull JDBCResultSet resultSet,
+        @NotNull DBSTypedObject type,
+        int index
+    ) throws DBCException, SQLException {
+        try {
+            return super.fetchColumnValue(session, resultSet, type, index);
+        } catch (SQLException e) {
+            if (e.getErrorCode() == 17004) {
+                // VECTOR_BINARY cannot be converted to double[] by the driver (ORA-17004); read it as text
+                return JDBCCollection.makeCollectionFromString((JDBCSession) session, resultSet.getString(index));
+            }
+            throw e;
+        }
     }
 
     private Object toVectorValues(@NotNull DBDCollection collection) throws DBCException {
@@ -117,6 +145,17 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
                 }
                 return values;
             }
+            case Types.VARCHAR:
+            case Types.NVARCHAR:
+            case Types.LONGVARCHAR:
+            case Types.CHAR: {
+                // Collections created from text (e.g. the collection editor) have string components
+                final double[] values = new double[size];
+                for (int i = 0; i < size; i++) {
+                    values[i] = toNumber(collection, i).doubleValue();
+                }
+                return values;
+            }
             default:
                 throw new DBCException("Unsupported VECTOR element type '" + collection.getComponentType().getName() + "'");
         }
@@ -125,25 +164,63 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
     @NotNull
     private Number toNumber(@NotNull DBDCollection collection, int index) throws DBCException {
         final Object element = collection.get(index);
-        if (element == null) {
-            throw new DBCException("NULL elements are not allowed in VECTOR");
-        }
-        if (element instanceof Number number) {
-            return number;
+        switch (element) {
+            case null -> throw new DBCException("NULL elements are not allowed in VECTOR");
+            case Number number -> {
+                return number;
+            }
+            case String string -> {
+                try {
+                    return Double.parseDouble(string.trim());
+                } catch (NumberFormatException e) {
+                    throw new DBCException("Invalid VECTOR element '" + string + "'");
+                }
+            }
+            default -> {
+            }
         }
         throw new DBCException("Unsupported VECTOR element '" + element.getClass().getName() + "'");
     }
 
     private int resolveVectorTypeCode(@NotNull DBSTypedObject paramType) {
-        switch (paramType.getTypeID()) {
-            case OracleConstants.DATA_TYPE_VECTOR:
-            case OracleConstants.DATA_TYPE_VECTOR_INT8:
-            case OracleConstants.DATA_TYPE_VECTOR_FLOAT32:
-            case OracleConstants.DATA_TYPE_VECTOR_FLOAT64:
-            case OracleConstants.DATA_TYPE_VECTOR_BINARY:
-                return paramType.getTypeID();
-            default:
-                return OracleConstants.DATA_TYPE_VECTOR;
+        return switch (paramType.getTypeID()) {
+            case OracleConstants.DATA_TYPE_VECTOR, OracleConstants.DATA_TYPE_VECTOR_INT8,
+                 OracleConstants.DATA_TYPE_VECTOR_FLOAT32, OracleConstants.DATA_TYPE_VECTOR_FLOAT64,
+                 OracleConstants.DATA_TYPE_VECTOR_BINARY -> paramType.getTypeID();
+            default -> OracleConstants.DATA_TYPE_VECTOR;
+        };
+    }
+
+    @Override
+    public String getValueDisplayString(DBSTypedObject column, Object value, DBDDisplayFormat format) {
+        if (value instanceof JDBCCollection collection) {
+            String vectorText = collection.makeArrayString('[', ']');
+            return format == DBDDisplayFormat.NATIVE
+                    ? "TO_VECTOR('" + vectorText + "')"
+                    : vectorText;
+        }
+        return super.getValueDisplayString(column, value, format);
+    }
+
+    @Override
+    public Object getValueFromObject(DBCSession session, DBSTypedObject type, Object object, boolean copy, boolean validateValue) throws DBCException {
+        if (object instanceof String string) {
+            if (string.trim().isEmpty()) {
+                return super.getValueFromObject(session, type, null, copy, validateValue);
+            }
+            double[] vector = parseVectorString(string);          // "[1, 2]" -> double[]
+            return JDBCCollection.makeCollectionFromJavaArray((JDBCSession) session, vector);
+        }
+        return super.getValueFromObject(session, type, object, copy, validateValue);
+    }
+
+    @NotNull
+    private double[] parseVectorString(@NotNull String value) throws DBCException {
+        List<String> items = DBUtils.convertArrayStringToList(value.trim()); // reuse: handles "[a,b]"
+        try {
+            return items.stream().mapToDouble(CommonUtils::toDouble).toArray();
+        } catch (NumberFormatException e) {
+            throw new DBCException("Invalid VECTOR literal: " + value);
         }
     }
 }
