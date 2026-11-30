@@ -208,7 +208,7 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
             if (string.trim().isEmpty()) {
                 return super.getValueFromObject(session, type, null, copy, validateValue);
             }
-            double[] vector = parseVectorString(string);          // "[1, 2]" -> double[]
+            double[] vector = parseVectorString(string);
             return JDBCCollection.makeCollectionFromJavaArray((JDBCSession) session, vector);
         }
         return super.getValueFromObject(session, type, object, copy, validateValue);
@@ -216,7 +216,7 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
 
     @NotNull
     private double[] parseVectorString(@NotNull String value) throws DBCException {
-        List<String> items = DBUtils.convertArrayStringToList(value.trim()); // reuse: handles "[a,b]"
+        List<String> items = DBUtils.convertArrayStringToList(value.trim());
         try {
             return items.stream().mapToDouble(CommonUtils::toDouble).toArray();
         } catch (NumberFormatException e) {
