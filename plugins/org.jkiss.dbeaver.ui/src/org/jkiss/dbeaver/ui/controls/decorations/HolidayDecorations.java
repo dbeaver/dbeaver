@@ -30,7 +30,6 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.utils.PrefUtils;
 
-import java.awt.*;
 import java.time.LocalDate;
 
 /**
@@ -48,6 +47,9 @@ public class HolidayDecorations implements IDisposable {
     public static final String PREF_UI_SHOW_HOLIDAY_DECORATIONS = "ui.show.holiday.decorations"; //$NON-NLS-1$
 
     private static final String DECORATIONS_KEY = HolidayDecorations.class.getName();
+    // Target roughly 30 FPS without rounding into a slower Windows timer interval.
+    private static final int FRAME_DELAY_MILLIS = 30;
+    private static final int PAUSED_POLL_DELAY_MILLIS = 250;
 
     private static boolean enabled = isEnabled0();
 
@@ -55,7 +57,7 @@ public class HolidayDecorations implements IDisposable {
     private final Painter painter;
     private final DecorationsToggle toggle;
     private final Runnable onDisable;
-    private long frameTime = System.nanoTime();
+    private final AnimationClock clock = new AnimationClock();
 
     private HolidayDecorations(@NotNull Control control, @Nullable Runnable onDisable) {
         this.control = control;
@@ -90,14 +92,9 @@ public class HolidayDecorations implements IDisposable {
             return true;
         }
 
-        // Is there any better way to obtain display's refresh rate?
-        final GraphicsEnvironment environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
-        final GraphicsDevice device = environment.getDefaultScreenDevice();
-        final int refreshRate = 1000 / Math.max(device.getDisplayMode().getRefreshRate(), 60);
-
         final HolidayDecorations decorations = new HolidayDecorations(control, onDisable);
         control.setData(DECORATIONS_KEY, decorations);
-        final Display display = Display.getCurrent();
+        final Display display = control.getDisplay();
 
         final Runnable timer = new Runnable() {
             @Override
@@ -106,24 +103,19 @@ public class HolidayDecorations implements IDisposable {
                     return;
                 }
 
-                decorations.update(control.getSize());
-
-                if (control.isVisible()) {
-                    display.asyncExec(() -> {
-                        if (!control.isDisposed()) {
-                            control.redraw();
-                        }
-                    });
-
-                    display.timerExec(refreshRate, this);
-                } else {
-                    // Throttle a bit
-                    display.timerExec(refreshRate * 10, this);
+                if (!control.isVisible() || control.getShell().getMinimized()) {
+                    decorations.clock.pause();
+                    display.timerExec(PAUSED_POLL_DELAY_MILLIS, this);
+                    return;
                 }
+
+                decorations.update(control.getSize());
+                control.redraw();
+                display.timerExec(FRAME_DELAY_MILLIS, this);
             }
         };
 
-        display.timerExec(refreshRate, timer);
+        display.timerExec(FRAME_DELAY_MILLIS, timer);
         UIUtils.enableDoubleBuffering(control);
 
         return true;
@@ -189,7 +181,7 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        frameTime = System.nanoTime();
+        clock.pause();
         painter.reset(size.x, size.y);
     }
 
@@ -198,10 +190,7 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        long currentTime = System.nanoTime();
-        double deltaTime = (currentTime - frameTime) / 1e9;
-
-        frameTime = currentTime;
+        double deltaTime = clock.advance(System.nanoTime());
         painter.update(size.x, size.y, deltaTime);
     }
 }
