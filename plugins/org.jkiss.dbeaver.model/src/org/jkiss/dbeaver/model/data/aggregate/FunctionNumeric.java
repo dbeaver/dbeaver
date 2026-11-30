@@ -42,8 +42,8 @@ public abstract class FunctionNumeric implements IAggregateFunction {
                 // Not a number. Its ok, do not warn
             }
         }
-        if (value instanceof Number) {
-            return (Number) value;
+        if (value instanceof Number number) {
+            return number;
         }
         return null;
     }
@@ -56,8 +56,8 @@ public abstract class FunctionNumeric implements IAggregateFunction {
                 value = num;
             }
         }
-        if (value instanceof Comparable) {
-            return (Comparable<?>) value;
+        if (value instanceof Comparable<?> comparable) {
+            return comparable;
         }
         return null;
     }
@@ -69,11 +69,11 @@ public abstract class FunctionNumeric implements IAggregateFunction {
         }
 
         try {
-            if (value instanceof BigDecimal) {
-                return (BigDecimal) value;
+            if (value instanceof BigDecimal decimal) {
+                return decimal;
             }
-            if (value instanceof BigInteger) {
-                return new BigDecimal((BigInteger) value);
+            if (value instanceof BigInteger integer) {
+                return new BigDecimal(integer);
             }
             if (value instanceof Byte || value instanceof Short
                 || value instanceof Integer || value instanceof Long) {
@@ -88,8 +88,8 @@ public abstract class FunctionNumeric implements IAggregateFunction {
 
     @Nullable
     protected static Number getNumericForAggregation(@Nullable Object value) {
-        if (value instanceof Number) {
-            return (Number) value;
+        if (value instanceof Number number) {
+            return number;
         }
 
         BigDecimal decimal = getBigDecimal(value);
