@@ -142,6 +142,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (closed || running) {
                 return;
             }
+            monitor.clearRegistrationRejection();
             running = true;
             recovering = false;
             scheduleAttempt(0);
@@ -570,6 +571,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     private void finish(@NotNull Attempt attempt, boolean retry, @NotNull String failure, @Nullable Throwable cause) {
+        finish(attempt, retry, failure, cause, false);
+    }
+
+    private void finish(
+        @NotNull Attempt attempt, boolean retry, @NotNull String failure, @Nullable Throwable cause, boolean registrationRejected
+    ) {
         synchronized (lock) {
             if (current != attempt) {
                 return;
@@ -578,7 +585,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 // Missing or rejected credentials end recovery and must remain visible to the user.
                 recovering = false;
             }
-            recordFailure(failure, cause);
+            if (registrationRejected) {
+                monitor.registrationRejected(failure);
+                log.warn("DataDam desktop channel registration rejected: " + failure);
+            } else {
+                recordFailure(failure, cause);
+            }
             detach(attempt, retry);
         }
         cleanup(attempt);
@@ -751,7 +763,13 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         @Override
         protected void closed(int statusCode, @NotNull String reason) {
-            finish(attempt, true, NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode)));
+            String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));
+            if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED) {
+                String safeReason = reason.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").strip();
+                finish(attempt, false, safeReason.isBlank() ? failure : safeReason, null, true);
+            } else {
+                finish(attempt, true, failure);
+            }
         }
 
         @Override
