@@ -379,7 +379,7 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
         consumerSettings.saveContainerExtraSettings(this, settings);
     }
 
-    public void loadSettings(DBRRunnableContext context, Map<String, Object> settings) {
+    public void loadSettings(@NotNull DBRRunnableContext context, @NotNull Map<String, Object> settings) {
         targetName = CommonUtils.toString(settings.get("targetName"), targetName);
         if (settings.get("mappingType") != null) {
             try {
@@ -404,6 +404,10 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
                         target = DatabaseTransferUtils.isValidTargetTable(child)
                             ? (DBSDataManipulator) child
                             : null;
+                        if (child != null && target == null && newMappingType != DatabaseMappingType.skip) {
+                            // An invalid existing object is a conflict, not a missing table to create.
+                            newMappingType = DatabaseMappingType.unspecified;
+                        }
                     }
                 }
 

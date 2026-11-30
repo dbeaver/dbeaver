@@ -674,10 +674,13 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
     }
 
     @Override
-    public void startTransfer(DBRProgressMonitor monitor) throws DBException {
+    public void startTransfer(@NotNull DBRProgressMonitor monitor) throws DBException {
         // Create all necessary database objects
         monitor.beginTask("Create necessary database objects", 1);
         try {
+            if (containerMapping != null && containerMapping.getMappingType() == DatabaseMappingType.unspecified) {
+                throw new DBCException("Target mapping is not specified for " + containerMapping.getTargetName());
+            }
             DBSObject dbObject = checkTargetContainer(monitor);
 
             if (!isPreview && containerMapping != null) {
