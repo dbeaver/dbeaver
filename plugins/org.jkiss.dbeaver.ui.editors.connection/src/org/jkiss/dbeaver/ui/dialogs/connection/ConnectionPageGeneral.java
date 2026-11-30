@@ -34,7 +34,6 @@ import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPConnectionType;
-import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.navigator.DBNBrowseSettings;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeDescriptor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
@@ -59,6 +58,7 @@ import org.jkiss.dbeaver.ui.controls.CSmartCombo;
 import org.jkiss.dbeaver.ui.controls.ConnectionFolderSelector;
 import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
 import org.jkiss.dbeaver.ui.navigator.dialogs.EditObjectFilterDialog;
+import org.jkiss.dbeaver.ui.preferences.ConnectionTypePropertyElement;
 import org.jkiss.dbeaver.ui.preferences.PrefPageConnectionTypes;
 import org.jkiss.dbeaver.utils.DataSourceUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -130,7 +130,7 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
 
         for (FilterInfo filterInfo : filters) {
             filterInfo.filter = dataSourceDescriptor.getObjectFilter(
-                getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
+                DBXTreeDescriptor.getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
                 null,
                 true
             );
@@ -412,7 +412,10 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
                         DataSourceDescriptor dataSource = getActiveDataSource();
                         UIUtils.showPreferencesFor(
                             ctGroup.getShell(),
-                            dataSource.getConnectionConfiguration().getConnectionType(),
+                            new ConnectionTypePropertyElement(
+                                dataSource.getConnectionConfiguration().getConnectionType(),
+                                connectionNameText.getText()
+                            ),
                             PrefPageConnectionTypes.PAGE_ID);
                         loadConnectionTypes(connectionTypeCombo);
                         if (!connectionTypeCombo.getItems().contains(curConType)) {
@@ -743,35 +746,12 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
         for (FilterInfo filterInfo : filters) {
             if (filterInfo.filter != null) {
                 dataSource.setObjectFilter(
-                    getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
+                    DBXTreeDescriptor.getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
                     null,
                     filterInfo.filter
                 );
             }
         }
-    }
-
-    @NotNull
-    public static Class<?> getDataSourceObjectType(
-        @NotNull DBPDataSourceContainer dataSourceDescriptor,
-        @NotNull Class<? extends DBSObject> baseType
-    ) {
-        DBPDriver driver = dataSourceDescriptor.getDriver();
-        Class<?> dataSourceClass = driver.getDataSourceProvider().getDataSourceClass();
-        DBXTreeDescriptor treeDescriptor = driver.getProviderDescriptor().getTreeDescriptor();
-        if (treeDescriptor != null) {
-            Class<?> type = DBXTreeDescriptor.findImplementorTypeInDataSourceTree(
-                treeDescriptor,
-                dataSourceClass,
-                baseType,
-                null
-            );
-            if (type != null) {
-                return type;
-            }
-        }
-
-        return baseType;
     }
 
     public void setDataSourceFolder(@Nullable DBPDataSourceFolder dataSourceFolder) {
