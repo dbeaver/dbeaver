@@ -17,7 +17,9 @@
 package org.jkiss.dbeaver.ui.editors.erd.editor;
 
 import org.eclipse.core.runtime.*;
+import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.draw2d.IFigure;
 import org.eclipse.draw2d.PrintFigureOperation;
 import org.eclipse.draw2d.geometry.Dimension;
@@ -174,6 +176,9 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
     private boolean isLoaded;
 
     protected LoadingJob<EntityDiagram> diagramLoadingJob;
+    private boolean attributeRefreshPending;
+    private boolean attributeVisibilityPending;
+    private boolean associationColorRefreshPending;
     private IPropertyChangeListener configPropertyListener;
     private PaletteRoot paletteRoot;
     @Nullable
@@ -1309,9 +1314,6 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
             if (diagram != null) {
                 if (defStyle) {
                     diagram.setAttributeVisibility(visibility);
-                    for (ERDEntity entity : diagram.getEntities()) {
-                        entity.reloadAttributes(diagram);
-                    }
                     refreshEntityAndAttributes();
                 } else {
                     for (Object object : ((IStructuredSelection) getGraphicalViewer().getSelection()).toArray()) {
@@ -1332,9 +1334,13 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
 
     private class ConfigPropertyListener implements IPropertyChangeListener {
         @Override
-        public void propertyChange(PropertyChangeEvent event) {
+        public void propertyChange(@NotNull PropertyChangeEvent event) {
+            if (Display.getCurrent() == null) {
+                UIUtils.asyncExec(() -> propertyChange(event));
+                return;
+            }
             GraphicalViewer graphicalViewer = getGraphicalViewer();
-            if (getDiagram() == null) {
+            if (!hasLiveDiagram()) {
                 return;
             }
             if (ERDUIConstants.PREF_GRID_ENABLED.equals(event.getProperty())) {
@@ -1351,12 +1357,7 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                     )
                 );
             } else if (ERDConstants.PREF_ATTR_VISIBILITY.equals(event.getProperty())) {
-                EntityDiagram diagram = getDiagram();
-                ERDAttributeVisibility attrVisibility = CommonUtils.valueOf(
-                    ERDAttributeVisibility.class,
-                    CommonUtils.toString(event.getNewValue())
-                );
-                diagram.setAttributeVisibility(attrVisibility);
+                attributeVisibilityPending = true;
                 refreshEntityAndAttributes();
             } else if (ERDConstants.PREF_ATTR_STYLES.equals(event.getProperty())) {
                 refreshEntityAndAttributes();
@@ -1374,20 +1375,73 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                 setDiagramRouter(defaultRouter);
                 doSave(new NullProgressMonitor());
                 refreshDiagram(true, false);
-            } else if (ERDUIConstants.PREF_LOAD_LAZY_DESCRIPTIONS.equals(event.getProperty())
-                || ERDUIConstants.PREF_DIAGRAM_CHANGE_ARROW_COLORS.equals(event.getProperty())) {
+            } else if (ERDUIConstants.PREF_DIAGRAM_CHANGE_ARROW_COLORS.equals(event.getProperty())) {
+                refreshAssociationColors();
+            } else if (ERDUIConstants.PREF_LOAD_LAZY_DESCRIPTIONS.equals(event.getProperty())) {
                 refreshDiagram(false, true);
             }
         }
     }
 
-    protected void refreshEntityAndAttributes() {
-        if (getDiagram() != null) {
-            getDiagram().getEntities().forEach(entity -> {
-                entity.reloadAttributes(getDiagram());
-            });
+    private boolean hasLiveDiagram() {
+        GraphicalViewer viewer = getGraphicalViewer();
+        Control control = viewer == null ? null : viewer.getControl();
+        return control != null && !control.isDisposed() && getDiagram() != null;
+    }
+
+    protected void addDiagramLoadCompletionListener(@NotNull LoadingJob<EntityDiagram> job) {
+        job.addJobChangeListener(new JobChangeAdapter() {
+            @Override
+            public void done(@NotNull IJobChangeEvent event) {
+                UIUtils.asyncExec(() -> {
+                    if (diagramLoadingJob != job) {
+                        return;
+                    }
+                    diagramLoadingJob = null;
+                    if (!hasLiveDiagram()) {
+                        return;
+                    }
+                    if (attributeRefreshPending) {
+                        refreshEntityAndAttributes();
+                    }
+                    if (associationColorRefreshPending) {
+                        refreshAssociationColors();
+                    }
+                });
+            }
+        });
+    }
+
+    private void refreshAssociationColors() {
+        if (diagramLoadingJob != null) {
+            associationColorRefreshPending = true;
+            return;
         }
-        getGraphicalViewer().getContents().getChildren().forEach(editPart -> {
+        associationColorRefreshPending = false;
+        DiagramPart diagramPart = getDiagramPart();
+        if (diagramPart != null) {
+            diagramPart.refreshAssociationColors();
+        }
+    }
+
+    protected void refreshEntityAndAttributes() {
+        // The loader can clear and repopulate the same entity list in the background.
+        if (diagramLoadingJob != null) {
+            attributeRefreshPending = true;
+            return;
+        }
+        DiagramPart diagramPart = getDiagramPart();
+        if (diagramPart == null) {
+            return;
+        }
+        attributeRefreshPending = false;
+        EntityDiagram diagram = diagramPart.getDiagram();
+        if (attributeVisibilityPending) {
+            attributeVisibilityPending = false;
+            diagram.setAttributeVisibility(ERDAttributeVisibility.getDefaultVisibility(ERDUIActivator.getDefault().getPreferences()));
+        }
+        diagram.getEntities().forEach(entity -> entity.reloadAttributes(diagram));
+        diagramPart.getChildren().forEach(editPart -> {
             if (editPart instanceof EntityPart entityPart) {
                 entityPart.refresh();
             }

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,9 +26,6 @@ import org.jkiss.dbeaver.model.erd.ERDEntity;
 import org.jkiss.dbeaver.model.erd.ERDUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
-import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKey;
-import org.jkiss.dbeaver.ui.editors.erd.ERDColors;
 import org.jkiss.dbeaver.ui.editors.erd.notations.ERDNotation;
 import org.jkiss.dbeaver.ui.editors.erd.notations.ERDNotationBase;
 import org.jkiss.dbeaver.ui.editors.erd.part.AssociationPart.CircleDecoration;
@@ -37,6 +34,11 @@ import org.jkiss.dbeaver.ui.editors.erd.router.ERDConnectionRouterDescriptor;
 import org.jkiss.dbeaver.ui.editors.erd.router.ERDConnectionRouterRegistry;
 
 public class IDEF1XDiagramNotation extends ERDNotationBase implements ERDNotation {
+    @Override
+    public boolean supportsDeleteRuleColors() {
+        return true;
+    }
+
     @Override
     public void applyNotationForArrows(
         @NotNull DBRProgressMonitor monitor,
@@ -76,12 +78,6 @@ public class IDEF1XDiagramNotation extends ERDNotationBase implements ERDNotatio
                 conn.setLineStyle(SWT.LINE_DOT);
             }
             conn.setLineDash(constraintType.isLogical() ? new float[] { 4 } : new float[] { 5 });
-        }
-
-        // Adjust the color of the arrow based on the delete-rule of the foreign key.
-        if (ERDColors.isForeignKeyModifyRuleColorEnabled() && association.getObject() instanceof DBSTableForeignKey foreignKey) {
-            DBSForeignKeyModifyRule deleteRule = foreignKey.getDeleteRule();
-            conn.setForegroundColor(ERDColors.getForeignKeyModifyRuleColor(deleteRule));
         }
     }
 

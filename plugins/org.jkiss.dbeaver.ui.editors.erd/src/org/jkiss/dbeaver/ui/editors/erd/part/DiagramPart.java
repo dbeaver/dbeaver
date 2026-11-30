@@ -58,6 +58,7 @@ import org.jkiss.utils.CommonUtils;
 import java.beans.PropertyChangeEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Edit part for Schema object, and uses a SchemaDiagram figure as
@@ -160,17 +161,25 @@ public class DiagramPart extends PropertyAwarePart {
     public void refreshTheme() {
         getFigure().setBackgroundColor(ERDThemeSettings.instance.diagramBackground);
         super.refreshTheme();
+        forEachAssociation(AssociationPart::refreshTheme);
+        getFigure().revalidate();
+        getFigure().repaint();
+    }
+
+    public void refreshAssociationColors() {
+        forEachAssociation(AssociationPart::refreshColors);
+    }
+
+    private void forEachAssociation(@NotNull Consumer<AssociationPart> action) {
         for (Object child : getChildren()) {
             if (child instanceof NodePart nodePart) {
                 for (Object connection : nodePart.getSourceConnections()) {
                     if (connection instanceof AssociationPart associationPart) {
-                        associationPart.refreshTheme();
+                        action.accept(associationPart);
                     }
                 }
             }
         }
-        getFigure().revalidate();
-        getFigure().repaint();
     }
 
     /**

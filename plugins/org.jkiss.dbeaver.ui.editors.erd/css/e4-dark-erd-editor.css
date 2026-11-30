@@ -35,7 +35,7 @@ ColorDefinition#org-jkiss-dbeaver-erd-diagram-lines-foreground {
 }
 
 ColorDefinition#org-jkiss-dbeaver-ui-presentation-erd-arrow-color-no-action {
-    color: #b07aff;
+    color: #64b5f6;
 }
 
 ColorDefinition#org-jkiss-dbeaver-ui-presentation-erd-arrow-color-cascade {
@@ -47,7 +47,7 @@ ColorDefinition#org-jkiss-dbeaver-ui-presentation-erd-arrow-color-set-null {
 }
 
 ColorDefinition#org-jkiss-dbeaver-ui-presentation-erd-arrow-color-set-default {
-    color: #64b5f6;
+    color: #b07aff;
 }
 
 ColorDefinition#org-jkiss-dbeaver-ui-presentation-erd-arrow-color-restrict {

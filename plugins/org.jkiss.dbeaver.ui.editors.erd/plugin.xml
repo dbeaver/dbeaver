@@ -382,7 +382,7 @@
                 label="%colorDefinition.org.jkiss.dbeaver.erd.diagram.arrow.color.no-action.label"
                 categoryId="org.jkiss.dbeaver.ui.presentation.erd.arrow"
                 id="org.jkiss.dbeaver.ui.presentation.erd.arrow.color.no-action"
-                value="126,87,194">
+                value="21,101,192">
         </colorDefinition>
         <colorDefinition
                 label="%colorDefinition.org.jkiss.dbeaver.erd.diagram.arrow.color.cascade.label"
@@ -400,7 +400,7 @@
                 label="%colorDefinition.org.jkiss.dbeaver.erd.diagram.arrow.color.set-default.label"
                 categoryId="org.jkiss.dbeaver.ui.presentation.erd.arrow"
                 id="org.jkiss.dbeaver.ui.presentation.erd.arrow.color.set-default"
-                value="21,101,192">
+                value="126,87,194">
         </colorDefinition>
         <colorDefinition
                 label="%colorDefinition.org.jkiss.dbeaver.erd.diagram.arrow.color.restrict.label"

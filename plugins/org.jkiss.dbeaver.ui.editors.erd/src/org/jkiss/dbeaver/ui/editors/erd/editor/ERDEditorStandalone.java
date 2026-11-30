@@ -20,8 +20,6 @@ import org.eclipse.core.filesystem.URIUtil;
 import org.eclipse.core.resources.*;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.core.runtime.jobs.IJobChangeEvent;
-import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.ui.IEditorInput;
@@ -193,12 +191,7 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
             },
             progressControl.createLoadVisualizer()
         );
-        diagramLoadingJob.addJobChangeListener(new JobChangeAdapter() {
-            @Override
-            public void done(IJobChangeEvent event) {
-                diagramLoadingJob = null;
-            }
-        });
+        addDiagramLoadCompletionListener(diagramLoadingJob);
         UIExecutionQueue.queueExec(diagramLoadingJob::schedule);
         setPartName(getEditorInput().getName());
     }

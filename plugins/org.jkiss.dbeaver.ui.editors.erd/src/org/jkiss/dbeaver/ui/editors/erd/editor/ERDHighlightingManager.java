@@ -149,6 +149,16 @@ public class ERDHighlightingManager {
         highlightedParts.values().forEach(PartHighlighter::restoreOriginalColor);
     }
 
+    public void setConnectionColor(@NotNull Connection connection, @NotNull Color color) {
+        PartHighlighter highlighter = highlightedParts.get(connection);
+        if (highlighter == null) {
+            connection.setForegroundColor(color);
+        } else {
+            highlighter.originalColor = color;
+            highlighter.refresh();
+        }
+    }
+
     public void reapplyHighlights() {
         highlightedParts.values().forEach(PartHighlighter::rebaseThemeColor);
     }
