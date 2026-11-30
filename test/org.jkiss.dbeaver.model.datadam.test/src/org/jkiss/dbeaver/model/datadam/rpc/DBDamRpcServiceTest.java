@@ -892,12 +892,6 @@ class DBDamRpcServiceTest {
             };
         }
 
-        @Override
-        @NotNull
-        public DDRemoteDamSubscription addSessionListener(@NotNull DDRemoteDamSessionListener listener) {
-            throw new UnsupportedOperationException();
-        }
-
         private void ready(@NotNull String damSessionId) {
             setStatus(new DDRemoteDamChannelStatus(
                 DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", damSessionId)));

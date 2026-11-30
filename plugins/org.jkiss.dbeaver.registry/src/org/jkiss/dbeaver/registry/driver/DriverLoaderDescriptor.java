@@ -287,6 +287,8 @@ public class DriverLoaderDescriptor implements DBPDriverLoader {
 
         // don't download driver libraries in web application
         if (!application.isMultiuser() && !downloadDriverLibraries(monitor, resetVersions, isShowExpanded)) {
+            // Stop connection setup rather than prompting again when the driver is loaded.
+            monitor.getNestedMonitor().setCanceled(true);
             return Collections.emptyList();
         }
 
