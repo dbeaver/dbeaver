@@ -25,7 +25,6 @@ import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.services.IDisposable;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
@@ -47,6 +46,8 @@ import java.time.LocalDate;
  */
 public class HolidayDecorations implements IDisposable {
     public static final String PREF_UI_SHOW_HOLIDAY_DECORATIONS = "ui.show.holiday.decorations"; //$NON-NLS-1$
+
+    private static final String DECORATIONS_KEY = HolidayDecorations.class.getName();
 
     private static boolean enabled = isEnabled0();
 
@@ -83,6 +84,10 @@ public class HolidayDecorations implements IDisposable {
         if (!isEnabled()) {
             return false;
         }
+        // Perspective switches can install decorations on the same control again.
+        if (control.getData(DECORATIONS_KEY) != null) {
+            return true;
+        }
 
         // Is there any better way to obtain display's refresh rate?
         final GraphicsEnvironment environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
@@ -90,6 +95,7 @@ public class HolidayDecorations implements IDisposable {
         final int refreshRate = 1000 / Math.max(device.getDisplayMode().getRefreshRate(), 60);
 
         final HolidayDecorations decorations = new HolidayDecorations(control, onDisable);
+        control.setData(DECORATIONS_KEY, decorations);
         final Display display = Display.getCurrent();
 
         final Runnable timer = new Runnable() {

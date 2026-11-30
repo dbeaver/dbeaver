@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui.controls.decorations;
 
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.RGB;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Display;
 import org.jkiss.code.NotNull;
 
@@ -35,6 +36,7 @@ final class SnowflakePainter implements Painter {
     private final List<Particle> particles;
     private final Random random;
     private final SnowflakeAtlas atlas;
+    private final Rectangle[][] clips;
 
     public SnowflakePainter(@NotNull Display display) {
         this.particles = new ArrayList<>();
@@ -60,25 +62,40 @@ final class SnowflakePainter implements Painter {
             8,
             4
         );
+        this.clips = new Rectangle[atlas.count()][atlas.mips()];
+        for (int type = 0; type < atlas.count(); type++) {
+            for (int mip = 0; mip < atlas.mips(); mip++) {
+                clips[type][mip] = atlas.getClip(type, mip);
+            }
+        }
     }
 
     @Override
     public void paint(@NotNull GC gc) {
+        Rectangle clipping = gc.getClipping();
+        if (clipping.isEmpty()) {
+            return;
+        }
         for (Particle particle : particles) {
-            paint(gc, particle);
+            paint(gc, clipping, particle);
         }
     }
 
-    private void paint(@NotNull GC gc, @NotNull Particle particle) {
-        var clip = atlas.getClip(particle.type, particle.mip);
+    private void paint(@NotNull GC gc, @NotNull Rectangle clipping, @NotNull Particle particle) {
+        Rectangle clip = clips[particle.type][particle.mip];
+        int x = (int) particle.position.x;
+        int y = (int) particle.position.y;
+        if (!clipping.intersects(x, y, clip.width, clip.height)) {
+            return;
+        }
         gc.drawImage(
             atlas.image(),
             clip.x,
             clip.y,
             clip.width,
             clip.height,
-            (int) particle.position.x,
-            (int) particle.position.y,
+            x,
+            y,
             clip.width,
             clip.height
         );
