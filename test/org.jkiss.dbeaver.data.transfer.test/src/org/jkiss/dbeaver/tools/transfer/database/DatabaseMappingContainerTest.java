@@ -859,6 +859,37 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void transformedCreateNameConflictsAreRejectedBeforeMetadataSession() throws Exception {
+        for (Class<? extends DBSObject> targetClass : List.of(DBSView.class, DBSSequence.class)) {
+            DBPDataSource dataSource = mockLowerCaseDataSource();
+            SQLDialect dialect = dataSource.getSQLDialect();
+            Mockito.when(dialect.getUnquotedIdentifier("version_A22", true)).thenReturn("version_A22");
+            Mockito.when(dialect.getUnquotedIdentifier("version_a22", true)).thenReturn("version_a22");
+            DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+            Mockito.when(container.getDataSource()).thenReturn(dataSource);
+            DBSObject invalidTarget = Mockito.mock(targetClass, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+            Mockito.when(invalidTarget.getName()).thenReturn("version_a22");
+            Mockito.when(container.getChild(Mockito.any(), Mockito.eq("version_a22"))).thenReturn(invalidTarget);
+            DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+            settings.setContainer(container);
+            DatabaseMappingContainer mapping = new DatabaseMappingContainer(settings, Mockito.mock(DBSDataContainer.class));
+            mapping.setTargetName("version_A22");
+            mapping.setMappingType(DatabaseMappingType.create);
+            DatabaseTransferConsumer consumer = new DatabaseTransferConsumer();
+            consumer.setSettings(settings);
+            consumer.setContainerMapping(mapping);
+
+            DBCException error = Assertions.assertThrows(
+                DBCException.class, () -> consumer.startTransfer(new VoidProgressMonitor()));
+
+            Assertions.assertEquals("Invalid data transfer target: version_a22", error.getMessage());
+            Mockito.verify(container).getChild(Mockito.any(), Mockito.eq("version_a22"));
+            Mockito.verify(dataSource, Mockito.never()).getDefaultInstance();
+            Assertions.assertEquals("version_A22", mapping.getTargetName());
+        }
+    }
+
+    @Test
     public void refreshDoesNotBindViewAsTarget() throws Exception {
         DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
         DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);

@@ -1498,6 +1498,25 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             .map(Widget::getData).collect(Collectors.toList());
         MappingRulesDialog dialog = new MappingRulesDialog(getShell(), dataSource, elementList);
         if (dialog.open() == IDialogConstants.OK_ID) {
+            getWizard().runWithProgress(monitor -> {
+                for (Object element : elementList) {
+                    if (element instanceof DatabaseMappingContainer mapping && mapping.hasNewTargetObject()
+                        && mapping.getTarget() == null
+                    ) {
+                        try {
+                            setMappingTargetContainer(
+                                monitor,
+                                mapping,
+                                getDatabaseConsumerSettings(),
+                                mapping.getTargetName(),
+                                mapping.isTargetNameRaw(),
+                                false);
+                        } catch (DBException e) {
+                            throw new InvocationTargetException(e);
+                        }
+                    }
+                }
+            });
             mappingViewer.refresh();
             updateMappingsAndButtons();
             updatePageCompletion();
