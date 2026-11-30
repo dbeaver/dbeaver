@@ -18,8 +18,8 @@
 package org.jkiss.dbeaver.ext.postgresql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreTestUtils;
-import org.jkiss.dbeaver.ext.postgresql.PostgreUtils;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -53,13 +53,13 @@ public class PostgreDataTypeTest extends DBeaverUnitTest {
         assertCatalogTypeSqlName("float4", "real");
         assertCatalogTypeSqlName("float8", "double precision");
         assertCatalogTypeSqlName("bool", "boolean");
-        assertCatalogTypeSqlName("bpchar", "character");
     }
 
     @Test
     public void getFullyQualifiedNameOfCatalogTypeWithoutSqlNameReturnsTypeName() {
         assertCatalogTypeSqlName("varchar", "varchar");
         assertCatalogTypeSqlName("text", "text");
+        assertCatalogTypeSqlName("bpchar", "bpchar");
     }
 
     @Test
@@ -69,20 +69,41 @@ public class PostgreDataTypeTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void resolveTypeFullNameWithSqlNameReturnsCatalogType() throws Exception {
-        PostgreDataType dataType = PostgreUtils.resolveTypeFullName(monitor, testSchema, "double precision");
-        Assertions.assertNotNull(dataType);
-        Assertions.assertEquals(PostgreOid.FLOAT8, dataType.getObjectId());
-        Assertions.assertEquals("double precision", dataType.getFullyQualifiedName(DBPEvaluationContext.DDL));
-    }
-
-    @Test
     public void getFullTypeNameOfColumnWithCatalogTypeReturnsSqlName() throws Exception {
         PostgreTableRegular table = new PostgreTableRegular(testSchema);
         table.setName("test_table");
         PostgreTestUtils.addColumn(table, "column1", "int4", 1);
 
         Assertions.assertEquals("integer", table.getCachedAttributes().get(0).getFullTypeName());
+    }
+
+    @Test
+    public void getFullTypeNameOfColumnWithBareBpcharKeepsTypeName() throws Exception {
+        PostgreTableRegular table = new PostgreTableRegular(testSchema);
+        table.setName("test_table");
+        PostgreTableColumn column = PostgreTestUtils.addColumn(table, "column1", "bpchar", 1);
+        setBpcharDataType(column);
+        column.setTypeMod(-1);
+
+        Assertions.assertEquals("bpchar", column.getFullTypeName());
+    }
+
+    @Test
+    public void getFullTypeNameOfColumnWithModifiedBpcharReturnsCharacterWithLength() throws Exception {
+        PostgreTableRegular table = new PostgreTableRegular(testSchema);
+        table.setName("test_table");
+        PostgreTableColumn column = PostgreTestUtils.addColumn(table, "column1", "bpchar", 1);
+        setBpcharDataType(column);
+        column.setTypeMod(14);
+
+        Assertions.assertEquals("character(10)", column.getFullTypeName());
+    }
+
+    private void setBpcharDataType(@NotNull PostgreTableColumn column) {
+        PostgreDataType dataType = testDataSource.getLocalDataType(PostgreConstants.TYPE_BPCHAR);
+        Assertions.assertNotNull(dataType);
+        dataType.setTypeId(PostgreOid.BPCHAR);
+        column.setDataType(dataType);
     }
 
     private void assertCatalogTypeSqlName(@NotNull String typeName, @NotNull String expectedSqlName) {

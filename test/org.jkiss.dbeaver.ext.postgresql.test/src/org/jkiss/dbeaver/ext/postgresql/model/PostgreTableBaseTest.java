@@ -17,7 +17,9 @@
 
 package org.jkiss.dbeaver.ext.postgresql.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreTestUtils;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -132,6 +134,52 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
                 "CREATE TABLE test_schema.test_table (" + lineBreak +
                 "\tcolumn1 integer NULL," + lineBreak +
                 "\tcolumn2 varchar NULL" + lineBreak +
+                ");" + lineBreak;
+
+        String tableDDL = tableRegular.getObjectDefinitionText(monitor, Collections.emptyMap());
+        Assertions.assertEquals(expectedDDL, tableDDL);
+    }
+
+    @Test
+    public void generateTableDDLWhenColumnHasBareBpcharKeepsTypeName() throws Exception {
+        PostgreTableRegular tableRegular = new PostgreTableRegular(testSchema) {
+            @Override
+            public boolean isTablespaceSpecified() {
+                return false;
+            }
+        };
+        tableRegular.setName("test_table");
+        tableRegular.setPartition(false);
+        PostgreTableColumn column = PostgreTestUtils.addColumn(tableRegular, "column1", "bpchar", 1);
+        setBpcharDataType(column);
+        column.setTypeMod(-1);
+
+        String expectedDDL =
+                "CREATE TABLE test_schema.test_table (" + lineBreak +
+                "\tcolumn1 bpchar NULL" + lineBreak +
+                ");" + lineBreak;
+
+        String tableDDL = tableRegular.getObjectDefinitionText(monitor, Collections.emptyMap());
+        Assertions.assertEquals(expectedDDL, tableDDL);
+    }
+
+    @Test
+    public void generateTableDDLWhenColumnHasModifiedBpcharUsesCharacterWithLength() throws Exception {
+        PostgreTableRegular tableRegular = new PostgreTableRegular(testSchema) {
+            @Override
+            public boolean isTablespaceSpecified() {
+                return false;
+            }
+        };
+        tableRegular.setName("test_table");
+        tableRegular.setPartition(false);
+        PostgreTableColumn column = PostgreTestUtils.addColumn(tableRegular, "column1", "bpchar", 1);
+        setBpcharDataType(column);
+        column.setTypeMod(14);
+
+        String expectedDDL =
+                "CREATE TABLE test_schema.test_table (" + lineBreak +
+                "\tcolumn1 character(10) NULL" + lineBreak +
                 ");" + lineBreak;
 
         String tableDDL = tableRegular.getObjectDefinitionText(monitor, Collections.emptyMap());
@@ -299,6 +347,13 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
                                 "VERSION null";
         String actualDDL = postgreExtension.getObjectDefinitionText(monitor, Collections.emptyMap());
         Assertions.assertEquals(expectedDDL, actualDDL);
+    }
+
+    private void setBpcharDataType(@NotNull PostgreTableColumn column) {
+        PostgreDataType dataType = testDataSource.getLocalDataType(PostgreConstants.TYPE_BPCHAR);
+        Assertions.assertNotNull(dataType);
+        dataType.setTypeId(PostgreOid.BPCHAR);
+        column.setDataType(dataType);
     }
 
 }
