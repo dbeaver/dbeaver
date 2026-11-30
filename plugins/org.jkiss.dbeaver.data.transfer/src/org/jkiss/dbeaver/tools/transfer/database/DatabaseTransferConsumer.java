@@ -678,6 +678,10 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
         // Create all necessary database objects
         monitor.beginTask("Create necessary database objects", 1);
         try {
+            DBSDataManipulator targetObject = getTargetObject();
+            if (targetObject != null && !DatabaseTransferUtils.isValidTargetTable(targetObject)) {
+                throw new DBCException("Invalid data transfer target: " + targetObject.getName());
+            }
             if (containerMapping != null && containerMapping.getMappingType() == DatabaseMappingType.unspecified) {
                 throw new DBCException("Target mapping is not specified for " + containerMapping.getTargetName());
             }

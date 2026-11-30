@@ -152,8 +152,7 @@ public class DataTransferTaskConfigurator implements DBTTaskConfigurator, DBTTas
                         new Class[]{DBSInstance.class, DBSObjectContainer.class, tableClass},
                         new Class[]{tableClass},
                         null,
-                        isExport ? null : node -> !(node instanceof DBNDatabaseNode databaseNode)
-                            || DataImportPropertyTester.supportsImport(databaseNode.getDataSource()));
+                        isExport ? null : DataImportPropertyTester::isValidTargetNode);
                     if (tables != null) {
                         for (DBNNode node : tables) {
                             if (node instanceof DBNDatabaseNode dbNode) {

@@ -832,6 +832,33 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void invalidDirectTargetsAreRejectedBeforeMetadataSession() {
+        for (Class<? extends DBSObject> targetClass : List.of(DBSView.class, DBSSequence.class)) {
+            DBSDataManipulator target = (DBSDataManipulator) Mockito.mock(
+                targetClass, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+            Mockito.when(target.getName()).thenReturn("invalid_target");
+            DatabaseTransferConsumer consumer = new DatabaseTransferConsumer(target);
+
+            DBCException error = Assertions.assertThrows(
+                DBCException.class, () -> consumer.startTransfer(new VoidProgressMonitor()));
+
+            Assertions.assertEquals("Invalid data transfer target: invalid_target", error.getMessage());
+            Mockito.verify(target, Mockito.never()).getDataSource();
+        }
+    }
+
+    @Test
+    public void validDirectTargetsRemainSupported() {
+        DBSDataManipulator table = (DBSDataManipulator) Mockito.mock(
+            DBSTable.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        for (DBSDataManipulator target : List.of(table, Mockito.mock(DBSDataManipulator.class))) {
+            DatabaseTransferConsumer consumer = new DatabaseTransferConsumer(target);
+
+            Assertions.assertDoesNotThrow(() -> consumer.startTransfer(new VoidProgressMonitor()));
+        }
+    }
+
+    @Test
     public void refreshDoesNotBindViewAsTarget() throws Exception {
         DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
         DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);

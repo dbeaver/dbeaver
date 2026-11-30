@@ -42,11 +42,14 @@ import org.jkiss.dbeaver.tools.transfer.IDataTransferSettings;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferProducer;
+import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferUtils;
+import org.jkiss.dbeaver.tools.transfer.ui.handlers.DataImportPropertyTester;
 import org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages;
 import org.jkiss.dbeaver.tools.transfer.ui.pages.DataTransferPageNodeSettings;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.navigator.dialogs.ObjectBrowserDialog;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
@@ -167,7 +170,7 @@ public class DatabaseProducerPageInputObjects extends DataTransferPageNodeSettin
                 if (object != null) {
                     success = true;
                     if (chooseConsumer) {
-                        if (object instanceof DBSDataManipulator) {
+                        if (DatabaseTransferUtils.isValidTargetTable(object)) {
                             pipe.setConsumer(new DatabaseTransferConsumer((DBSDataManipulator) object));
                             updateConsumerContainer(pipe);
                         }
@@ -269,7 +272,7 @@ public class DatabaseProducerPageInputObjects extends DataTransferPageNodeSettin
         final DBNNode rootNode = DBWorkbench.getPlatform().getWorkspace().getProjects().size() == 1 ?
             navigatorModel.getRoot().getProjectNode(DBWorkbench.getPlatform().getWorkspace().getActiveProject()) : navigatorModel.getRoot();
         boolean chooseConsumer = settings.isConsumerOptional();
-        DBNNode node = DBWorkbench.getPlatformUI().selectObject(
+        DBNNode node = ObjectBrowserDialog.selectObject(
             UIUtils.getActiveWorkbenchShell(),
             chooseConsumer ?
                 NLS.bind(DTUIMessages.database_producer_page_input_objects_node_select_target, pipe.getProducer().getDatabaseObject().getName()):
@@ -277,13 +280,16 @@ public class DatabaseProducerPageInputObjects extends DataTransferPageNodeSettin
             rootNode,
             lastSelection,
             new Class[] {DBSInstance.class, DBSObjectContainer.class, DBSDataContainer.class},
-            new Class[] {chooseConsumer ? DBSDataManipulator.class : DBSDataContainer.class}, null);
+            new Class[] {chooseConsumer ? DBSDataManipulator.class : DBSDataContainer.class},
+            null,
+            null,
+            chooseConsumer ? DataImportPropertyTester::isValidTargetNode : null);
         if (node instanceof DBNDatabaseNode) {
             lastSelection = (DBNDatabaseNode) node;
             DBSObject object = ((DBNDatabaseNode) node).getObject();
 
             if (chooseConsumer) {
-                if (object instanceof DBSDataManipulator) {
+                if (DatabaseTransferUtils.isValidTargetTable(object)) {
                     pipe.setConsumer(new DatabaseTransferConsumer((DBSDataManipulator) object));
                     updateConsumerContainer(pipe);
                 }

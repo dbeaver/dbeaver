@@ -880,8 +880,10 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             }
             container.refreshMappingType(
                 getWizard().getRunnableContext(),
-                container.getTarget() != null ? DatabaseMappingType.existing : DatabaseMappingType.create,
+                container.getTarget() != null ? DatabaseMappingType.existing : DatabaseMappingType.unspecified,
                 false);
+            // Re-enabling a row must resolve its name again, including existing-object conflicts.
+            setMappingTarget(new LoggingProgressMonitor(log), container, container.getTargetName(), false, false);
         }
     }
 
