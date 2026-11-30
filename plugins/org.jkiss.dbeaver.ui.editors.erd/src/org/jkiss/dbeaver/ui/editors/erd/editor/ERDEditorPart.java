@@ -52,6 +52,7 @@ import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
+import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.printing.PrintDialog;
 import org.eclipse.swt.printing.Printer;
 import org.eclipse.swt.printing.PrinterData;
@@ -1422,6 +1423,9 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
 
         @Override
         public void fillCustomActions(@NotNull IContributionManager toolBarManager) {
+            if (toolBarManager instanceof ToolBarManager manager) {
+                manager.setStyle(SWT.FLAT | SWT.HORIZONTAL | SWT.RIGHT | SWT.WRAP);
+            }
             fillDefaultEditorContributions(toolBarManager);
         }
 
@@ -1443,6 +1447,22 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                     }
                 }
                 contributionManager.update(true);
+            }
+            if (contributionManager instanceof ToolBarManager manager) {
+                ToolBar toolbar = manager.getControl();
+                if (toolbar != null) {
+                    // Both levels must shrink for SWT to calculate the wrapped toolbar height.
+                    toolbar.setLayoutData(GridDataFactory.fillDefaults().grab(true, false).create());
+                    Composite toolbarContainer = toolbar.getParent();
+                    toolbarContainer.setLayoutData(GridDataFactory.fillDefaults().grab(true, false).create());
+                    // Reserve the preferred width of the adjacent search/progress controls.
+                    for (Control control : toolbarContainer.getParent().getChildren()) {
+                        if (control != toolbarContainer && control.getLayoutData() instanceof GridData data
+                            && data.grabExcessHorizontalSpace) {
+                            data.minimumWidth = SWT.DEFAULT;
+                        }
+                    }
+                }
             }
         }
 
