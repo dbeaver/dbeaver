@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,10 +33,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
-import org.jkiss.dbeaver.model.navigator.DBNDataSource;
-import org.jkiss.dbeaver.model.navigator.DBNNode;
-import org.jkiss.dbeaver.model.navigator.DBNResource;
-import org.jkiss.dbeaver.model.navigator.DBNUtils;
+import org.jkiss.dbeaver.model.navigator.*;
 import org.jkiss.dbeaver.model.struct.DBSWrapper;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.*;
@@ -76,7 +73,6 @@ public class DatabaseNavigatorLabelProvider extends ColumnLabelProvider implemen
                 UIUtils.asyncExec(() -> {
                     themeRefreshPending = false;
                     if (!tree.isDisposed()) {
-                        NativeThemeUtils.updateNativeTheme(tree.getViewer().getControl());
                         tree.getViewer().refresh();
                     }
                 });
@@ -148,7 +144,7 @@ public class DatabaseNavigatorLabelProvider extends ColumnLabelProvider implemen
             image = DBeaverIcons.getImage(((DBNNode) obj).getNodeIconDefault());
         }
 
-        if (labelDecorator != null && obj instanceof DBNResource) {
+        if (labelDecorator != null && (obj instanceof DBNResource || obj instanceof DBNProject)) {
             image = labelDecorator.decorateImage(image, obj);
         }
         return image;
