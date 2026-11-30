@@ -16,7 +16,11 @@
  */
 package org.jkiss.dbeaver.ui.app.standalone.update;
 
+import org.eclipse.e4.ui.model.application.ui.basic.MTrimBar;
+import org.eclipse.e4.ui.model.application.ui.basic.MTrimElement;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.application.IWorkbenchWindowConfigurer;
+import org.eclipse.ui.internal.WorkbenchWindow;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.app.DBPApplication;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -25,13 +29,37 @@ import org.jkiss.dbeaver.ui.services.ApplicationPolicyService;
 import org.jkiss.dbeaver.ui.services.UIServiceApplicationVersionUpdater;
 
 public class WorkbenchInitializerUpdateCheck implements IWorkbenchWindowInitializer {
+    private static final String UPDATE_TOOLBAR_ID = "dbeaver-version-update";
+    private static final String DATADAM_TOOLBAR_ID = "dbeaver-datadam-monitor";
+    private static final String PERSPECTIVE_SPACER_ID = "PerspectiveSpacer";
+
     @Override
     public void initializeWorkbenchWindow(@NotNull IWorkbenchWindowConfigurer configurer) {
+        positionNotificationToolbars(configurer);
+
         DBPApplication application = DBWorkbench.getPlatform().getApplication();
         if (isAutoupdateDisabled(application)) {
             return;
         }
         new DBeaverVersionChecker(false).schedule();
+    }
+
+    private static void positionNotificationToolbars(@NotNull IWorkbenchWindowConfigurer configurer) {
+        if (!(configurer.getWindow() instanceof WorkbenchWindow window)) {
+            return;
+        }
+        MTrimBar topTrim = window.getTopTrim();
+        if (topTrim.getChildren().stream().noneMatch(element -> PERSPECTIVE_SPACER_ID.equals(element.getElementId()))) {
+            return;
+        }
+        // TrimBarLayout uses SWT child order; moving only the model leaves the toolbars before the spacer on first launch.
+        for (MTrimElement element : topTrim.getChildren()) {
+            if ((UPDATE_TOOLBAR_ID.equals(element.getElementId()) || DATADAM_TOOLBAR_ID.equals(element.getElementId()))
+                && element.getWidget() instanceof Control control) {
+                control.moveBelow(null);
+                control.getParent().layout(true, true);
+            }
+        }
     }
 
     private boolean isAutoupdateDisabled(@NotNull DBPApplication application) {

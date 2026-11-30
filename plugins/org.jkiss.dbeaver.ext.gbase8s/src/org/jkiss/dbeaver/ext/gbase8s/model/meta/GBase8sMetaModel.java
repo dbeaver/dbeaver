@@ -58,6 +58,7 @@ public class GBase8sMetaModel extends GenericMetaModel {
     private static final String[] VALID_TABLE_TYPES = { "T", "V" };
     // TABLE_TYPE: String {@code =>} table type. ('SYNONYM')
     private static final String[] VALID_SYNONYM_TYPES = { "S" };
+    private Boolean readDefaultStrAvailable;
 
     public GBase8sMetaModel() {
         super();
@@ -392,6 +393,9 @@ public class GBase8sMetaModel extends GenericMetaModel {
                 : JDBCUtils.escapeWildCards(session, owner.getSchema().getName());
         boolean isOracleMode = GBase8sUtils.isOracleSqlMode(owner.getDataSource().getContainer());
         String ownerPattern = "%s%s".formatted(isOracleMode ? schema : catalog, isOracleMode ? "." : ":");
+        String expressionDefault = hasReadDefaultStr(session)
+                ? "read_defaultstr(c.tabid, c.colno, c.coltype, c.collength, c.extended_id)::VARCHAR(32731)"
+                : "null::VARCHAR(32731)";
         String sql = """
                 SELECT
                     t.tabname::VARCHAR(128) AS TABLE_NAME,
@@ -404,7 +408,7 @@ public class GBase8sMetaModel extends GenericMetaModel {
                     schema_numprecradix(c.coltype)::INTEGER AS NUM_PREC_RADIX,
                     CASE d.type
                         WHEN 'L' THEN get_default_value(c.coltype, c.extended_id, c.collength, d.default::lvarchar(256))::VARCHAR(254)
-                        WHEN 'E' THEN read_defaultstr(c.tabid, c.colno, c.coltype, c.collength, c.extended_id)::VARCHAR(32731)
+                        WHEN 'E' THEN %s
                         WHEN 'C' THEN 'current' || replace(get_colname(c.coltype, c.collength, c.extended_id, 1), schema_coltypename(c.coltype, c.extended_id), '')::VARCHAR(254)
                         WHEN 'S' THEN 'dbservername'::VARCHAR(254)
                         WHEN 'U' THEN 'user'::VARCHAR(254)
@@ -437,10 +441,30 @@ public class GBase8sMetaModel extends GenericMetaModel {
                     AND c.colno = cc.colno
                     AND t.tabname = ?
                 """
-                .formatted(ownerPattern, ownerPattern, ownerPattern, ownerPattern);
+                .formatted(expressionDefault, ownerPattern, ownerPattern, ownerPattern, ownerPattern);
         JDBCPreparedStatement dbStat = session.prepareStatement(sql);
         dbStat.setString(1, tableName);
         return dbStat;
+    }
+
+    private synchronized boolean hasReadDefaultStr(@NotNull JDBCSession session) {
+        if (this.readDefaultStrAvailable == null) {
+            try {
+                try (JDBCPreparedStatement dbStat = session.prepareStatement("""
+                        SELECT FIRST 1 1
+                        FROM sysprocedures
+                        WHERE LOWER(procname) = 'read_defaultstr'
+                          AND isproc = 'f'
+                        """);
+                     JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    this.readDefaultStrAvailable = dbResult.next();
+                }
+            } catch (SQLException e) {
+                this.readDefaultStrAvailable = false;
+                log.debug("Can't detect read_defaultstr availability", e);
+            }
+        }
+        return Boolean.TRUE.equals(this.readDefaultStrAvailable);
     }
 
     @NotNull
@@ -463,22 +487,28 @@ public class GBase8sMetaModel extends GenericMetaModel {
     JDBCStatement prepareTSObjectLoadStatement(@NotNull JDBCSession session, @NotNull GenericStructContainer owner,
             @Nullable GenericTableBase object, @Nullable String objectName, @Nullable String[] types)
             throws SQLException {
-        String tableNamePattern;
-        if (object == null && objectName == null) {
-            final DBSObjectFilter tableFilters = session.getDataSource().getContainer()
-                    .getObjectFilter(GenericTable.class, owner, false);
-
-            if (tableFilters != null && tableFilters.hasSingleMask()) {
-                tableNamePattern = tableFilters.getSingleMask();
-                if (!CommonUtils.isEmpty(tableNamePattern)) {
-                    tableNamePattern = SQLUtils.makeSQLLike(tableNamePattern);
-                }
-            } else {
-                tableNamePattern = owner.getDataSource().getAllObjectsPattern();
+        String defaultPattern = object == null && objectName == null
+            ? owner.getDataSource().getAllObjectsPattern()
+            : null;
+        String tablePattern = null;
+        String viewPattern = null;
+        if (object == null && objectName == null && Arrays.equals(types, VALID_TABLE_TYPES)) {
+            DBSObjectFilter tableFilter = session.getDataSource().getContainer()
+                .getEffectiveObjectFilter(GenericTable.class, owner, false);
+            DBSObjectFilter viewFilter = session.getDataSource().getContainer()
+                .getEffectiveObjectFilter(GenericView.class, owner, false);
+            if (tableFilter != null && !tableFilter.isNotApplicable() && tableFilter.hasSingleMask()) {
+                tablePattern = SQLUtils.makeSQLLike(tableFilter.getSingleMask());
             }
-        } else {
-            tableNamePattern = JDBCUtils.escapeWildCards(session, (object != null ? object.getName() : objectName));
+            if (viewFilter != null && !viewFilter.isNotApplicable() && viewFilter.hasSingleMask()) {
+                viewPattern = SQLUtils.makeSQLLike(viewFilter.getSingleMask());
+            }
         }
+        // Tables and views share this cache query, but each navigator folder has its own filter.
+        boolean filterByType = tablePattern != null || viewPattern != null;
+        String nameCondition = filterByType
+            ? "WHERE ((t.tabtype = 'T' AND t.tabname LIKE ?) OR (t.tabtype = 'V' AND t.tabname LIKE ?))"
+            : "WHERE t.tabname LIKE ?";
 
         String catalog = owner.getCatalog() == null ? null : owner.getCatalog().getName();
         String schema = owner.getSchema() == null || DBUtils.isVirtualObject(owner.getSchema()) ? null
@@ -498,17 +528,26 @@ public class GBase8sMetaModel extends GenericMetaModel {
                     c.comments AS REMARKS
                 FROM %ssystables t
                 LEFT JOIN %ssyscomms c ON t.tabid = c.tabid
-                WHERE t.tabname LIKE ?
+                %s
                 %s
                 """
                 .formatted(isOracleMode ? "TABLE_SCHEM" : "TABLE_CATALOG", ownerPattern, ownerPattern,
+                        nameCondition,
                         (types != null
                                 ? " AND t.tabtype IN (" + String.join(", ", Collections.nCopies(types.length, "?"))
                                         + ")"
                                 : ""));
         JDBCPreparedStatement dbStat = session.prepareStatement(sql);
         int paramIndex = 1;
-        dbStat.setString(paramIndex++, tableNamePattern);
+        if (filterByType) {
+            String unfilteredPattern = defaultPattern == null ? "%" : defaultPattern;
+            dbStat.setString(paramIndex++, tablePattern == null ? unfilteredPattern : tablePattern);
+            dbStat.setString(paramIndex++, viewPattern == null ? unfilteredPattern : viewPattern);
+        } else {
+            dbStat.setString(paramIndex++, object == null && objectName == null
+                ? defaultPattern
+                : JDBCUtils.escapeWildCards(session, object != null ? object.getName() : objectName));
+        }
         if (types != null) {
             for (String type : types) {
                 dbStat.setString(paramIndex++, type);
