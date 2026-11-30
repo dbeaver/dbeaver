@@ -27,7 +27,8 @@ import org.jkiss.dbeaver.model.datadam.DDClient;
 import org.jkiss.dbeaver.model.datadam.auth.DDBundleCredentials;
 import org.jkiss.dbeaver.model.datadam.auth.DDCrypto;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.utils.GsonUtils;
 import org.jkiss.utils.Pair;
 
@@ -47,6 +48,7 @@ public class DDShareClient extends DDClient implements DDSharedProjectService {
     private static final int TIMEOUT_MS = 30000;
     private static final String FIELD_NAME = "name";
     private static final String FIELD_DESCRIPTION = "description";
+    private final DBDamKeyBundleService keys;
 
     static final String PROJECT_FIELDS = """
         id: projectId
@@ -122,8 +124,13 @@ public class DDShareClient extends DDClient implements DDSharedProjectService {
             }
         }""".formatted(REVISION_FIELDS.indent(8));
 
-    public DDShareClient(@NotNull String url, @NotNull DBDamAccessService accessService) {
-        super(url, DEFAULT_CONNECT_TIMEOUT, TIMEOUT_MS, List.of(), HttpClient.Redirect.NEVER, accessService);
+    public DDShareClient(@NotNull String url, @NotNull DBDamTokenManager tokens) {
+        this(url, tokens, DBDamKeyBundleService.getInstance());
+    }
+
+    DDShareClient(@NotNull String url, @NotNull DBDamTokenManager tokens, @NotNull DBDamKeyBundleService keys) {
+        super(url, DEFAULT_CONNECT_TIMEOUT, TIMEOUT_MS, List.of(), HttpClient.Redirect.NEVER, tokens);
+        this.keys = keys;
         this.gson = GsonUtils.gsonBuilder()
             .registerTypeAdapter(LocalDateTime.class, new LocalDateTimeIsoAdapter())
             .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
@@ -366,7 +373,8 @@ public class DDShareClient extends DDClient implements DDSharedProjectService {
 
     @NotNull
     private DDKeyBundle requireCredentialBundle() throws DBException {
-        DDKeyBundle bundle = accessService.getKeyBundle();
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null || bundle.apiKeyId() == null) {
             throw new DBException("Import the current DataDam encryption key before sharing projects");
         }
@@ -375,7 +383,8 @@ public class DDShareClient extends DDClient implements DDSharedProjectService {
 
     @NotNull
     private SecretKey getDataKey() throws DBException {
-        DDKeyBundle bundle = accessService.getKeyBundle();
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null) {
             throw new DBException("Import the encryption key for the current DataDam account before transferring files");
         }

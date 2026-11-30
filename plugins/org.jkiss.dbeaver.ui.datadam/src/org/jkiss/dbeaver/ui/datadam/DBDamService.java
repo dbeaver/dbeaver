@@ -27,7 +27,6 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.DDAccountClient;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamNameService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
@@ -46,8 +45,7 @@ public class DBDamService {
     @Nullable
     private static DBDamService instance;
 
-    private final DDAccountClient account = new DDAccountClient(
-        URI.create(DDEndpoints.getAccountBaseUrl()), DBDamAccessService.getInstance());
+    private final DDAccountClient account = new DDAccountClient(URI.create(DDEndpoints.getAccountBaseUrl()));
     @Nullable
     private volatile RenamePermission renamePermission;
     @Nullable

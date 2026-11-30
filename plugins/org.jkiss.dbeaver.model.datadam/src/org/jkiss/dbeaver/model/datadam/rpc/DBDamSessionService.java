@@ -22,6 +22,8 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import com.google.gson.JsonObject;
+import org.eclipse.core.runtime.jobs.Job;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -29,7 +31,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.internal.DDConnectionMessages;
 import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
@@ -44,6 +46,8 @@ import java.net.SocketException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -54,17 +58,18 @@ public final class DBDamSessionService implements AutoCloseable {
 
     private static final String APP_INSTANCE_ID = UUID.randomUUID().toString();
     private static final long RPC_RETRY_DELAY = 1_000;
+    private static final Duration AUTH_RETRY_DELAY = Duration.ofSeconds(30);
     private static final String RPC_INITIALIZATION_ERROR = DDConnectionMessages.rpc_initialization_failed;
 
     private static DBDamSessionService instance;
 
-    private final DBDamAccessService access;
+    private final DBDamTokenManager tokens;
     private final DBDamChannel channel;
     private final DBDamRpcService rpc;
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile boolean connectionEnabled = true;
-    private DBDamAccessService.Status accessStatus = DBDamAccessService.Status.UNLOADED;
+    private DBDamTokenManager.Status accessStatus = DBDamTokenManager.Status.UNLOADED;
     private String accessIdentity = "";
     @Nullable
     private DBPPreferenceStore preferenceStore;
@@ -78,17 +83,20 @@ public final class DBDamSessionService implements AutoCloseable {
     private final SystemJob rpcInitializationRetry = new SystemJob("Retry DataDam RPC initialization", monitor -> {
         initializeRpc();
     });
+    private final AtomicReference<RenewalJob> expiryJob = new AtomicReference<>();
 
     private final DBDamAccessListener accessListener = new DBDamAccessListener() {
 
         @Override
         public void accessTokenRefreshed() {
             channel.refreshAuthentication();
+            scheduleExpiry();
         }
 
         @Override
         public void accessChanging() {
-            accessStatus = access.getStatus();
+            accessStatus = tokens.getStatus();
+            cancelExpiry();
             rpc.suspend(false);
             rpcInitializationRetry.cancel();
             channel.pause();
@@ -96,19 +104,19 @@ public final class DBDamSessionService implements AutoCloseable {
 
         @Override
         public void accessChanged() {
-            var next = access.getStatus();
-            String identity = next == DBDamAccessService.Status.SIGNED_IN ? getUserIdentity() : "";
+            var next = tokens.getStatus();
+            String identity = next == DBDamTokenManager.Status.SIGNED_IN ? getUserIdentity() : "";
             if (accessStatus != next || !accessIdentity.equals(identity)) {
                 var previous = accessStatus;
                 accessStatus = next;
                 accessIdentity = identity;
                 DDConnectionMonitor monitor = channel.getMonitor();
-                if (next != DBDamAccessService.Status.SIGNED_IN) {
+                if (next != DBDamTokenManager.Status.SIGNED_IN) {
                     monitor.damNameLoaded(null);
                 }
                 var type = switch (next) {
                     case SIGNED_IN -> DDConnectionMonitor.EventType.SIGNED_IN;
-                    case SIGNED_OUT -> previous == DBDamAccessService.Status.UNLOADED
+                    case SIGNED_OUT -> previous == DBDamTokenManager.Status.UNLOADED
                         ? null : DDConnectionMonitor.EventType.SIGNED_OUT;
                     case INVALID_TOKEN -> DDConnectionMonitor.EventType.INVALID_TOKEN;
                     case UNLOADED -> null;
@@ -118,19 +126,20 @@ public final class DBDamSessionService implements AutoCloseable {
                 }
             }
             updateAccess(false);
+            scheduleExpiry();
         }
     };
 
-    public DBDamSessionService(@NotNull DBDamAccessService access, @NotNull DBDamChannel channel) {
-        this(access, channel, DBDamRpcRegistrationRegistry.getInstance());
+    public DBDamSessionService(@NotNull DBDamTokenManager tokens, @NotNull DBDamChannel channel) {
+        this(tokens, channel, DBDamRpcRegistrationRegistry.getInstance());
     }
 
     public DBDamSessionService(
-        @NotNull DBDamAccessService access,
+        @NotNull DBDamTokenManager tokens,
         @NotNull DBDamChannel channel,
         @NotNull DBDamRpcRegistrationRegistry registrations
     ) {
-        this.access = access;
+        this.tokens = tokens;
         this.channel = channel;
         this.rpc = new DBDamRpcService(channel, registrations);
     }
@@ -138,7 +147,7 @@ public final class DBDamSessionService implements AutoCloseable {
     @NotNull
     public static synchronized DBDamSessionService getInstance() throws DBException {
         if (instance == null) {
-            DBDamAccessService access = DBDamAccessService.getInstance();
+            DBDamTokenManager tokens = DBDamTokenManager.getInstance();
             String workspaceId = DBWorkbench.getPlatform().getWorkspace().getWorkspaceId();
             String clientDamId = formatClientDamId(workspaceId, readMacHash());
             DDRemoteDamHandshakeRequest hello = new DDRemoteDamHandshakeRequest(
@@ -147,9 +156,9 @@ public final class DBDamSessionService implements AutoCloseable {
                 GeneralUtils.getProductName(), GeneralUtils.getProductVersion().toString(), DBDamNameService.suggestDamName());
             DBDamChannel channel = new DBDamChannel(
                 URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello,
-                resource -> access.getStatus() == DBDamAccessService.Status.SIGNED_IN
-                    ? access.getAccessTokenForResource(resource) : null);
-            instance = new DBDamSessionService(access, channel);
+                resource -> tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
+                    ? tokens.getAccessTokenForResource(resource) : null);
+            instance = new DBDamSessionService(tokens, channel);
             instance.preferenceStore = DBWorkbench.getPlatform().getPreferenceStore();
             instance.connectionEnabled = DDProductConfig.isIntegrationEnabled();
             instance.preferenceStore.addPropertyChangeListener(instance.preferenceListener);
@@ -179,9 +188,9 @@ public final class DBDamSessionService implements AutoCloseable {
         if (closed.get() || !started.compareAndSet(false, true)) {
             return;
         }
-        access.addAccessListener(accessListener);
+        tokens.addAccessListener(accessListener);
         if (closed.get()) {
-            access.removeAccessListener(accessListener);
+            tokens.removeAccessListener(accessListener);
             return;
         }
         updateAccess(true);
@@ -189,8 +198,10 @@ public final class DBDamSessionService implements AutoCloseable {
             DDRemoteDamSubscription observation = channel.observeState(status -> {
                 if (status.isReady() && !closed.get()) {
                     DBDamSettingsStore.getInstance().updateSettings(status.session().settings());
+                    scheduleExpiry();
                     initializeRpc();
                 } else {
+                    cancelExpiry();
                     cachedDam.set(null);
                     DBDamSettingsStore.getInstance().updateSettings(null);
                     rpcInitializationRetry.cancel();
@@ -218,10 +229,66 @@ public final class DBDamSessionService implements AutoCloseable {
                 log.warn("Cannot open desktop DataDam RPC endpoint", e);
                 channel.getMonitor().failed(RPC_INITIALIZATION_ERROR);
             }
-            if (!closed.get() && channel.getStatus().isReady() && access.getStatus() == DBDamAccessService.Status.SIGNED_IN) {
+            if (!closed.get() && channel.getStatus().isReady() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                 rpcInitializationRetry.schedule(RPC_RETRY_DELAY);
             }
         }
+    }
+
+    private void cancelExpiry() {
+        RenewalJob previous = expiryJob.getAndSet(null);
+        if (previous != null) {
+            previous.job.cancel();
+        }
+    }
+
+    private void scheduleExpiry() {
+        if (closed.get() || !connectionEnabled || !channel.getStatus().isReady()
+            || tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
+            cancelExpiry();
+            return;
+        }
+        Instant expiresAt = tokens.getExpiresAt();
+        if (expiresAt == null) {
+            cancelExpiry();
+            return;
+        }
+        RenewalJob next = new RenewalJob();
+        RenewalJob previous = expiryJob.getAndSet(next);
+        if (previous != null) {
+            previous.job.cancel();
+        }
+        if (expiryJob.get() == next) {
+            long delay = Duration.between(Instant.now(), expiresAt).toMillis();
+            next.job.schedule(delay > 0 ? delay : AUTH_RETRY_DELAY.toMillis());
+        }
+    }
+
+    private void expire(@NotNull RenewalJob attempt) {
+        if (expiryJob.get() != attempt) {
+            return;
+        }
+        try {
+            if (!closed.get() && connectionEnabled && channel.getStatus().isReady()
+                && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
+                tokens.getAccessTokenForResource(URI.create(DDEndpoints.getRemoteDamWebSocketUrl()));
+            }
+        } catch (DBException e) {
+            log.debug("DataDam session authentication will be retried", e);
+        } finally {
+            if (tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
+                updateAccess(false);
+            }
+            if (expiryJob.compareAndSet(attempt, null)) {
+                scheduleExpiry();
+            }
+        }
+    }
+
+    private final class RenewalJob {
+        private final Job job = Job.createSystem("Renew DataDam desktop session", monitor -> {
+            expire(this);
+        });
     }
 
     @NotNull
@@ -275,8 +342,10 @@ public final class DBDamSessionService implements AutoCloseable {
 
     @NotNull
     private String getUserIdentity() {
-        var user = access.getLoggedUserIdentity();
-        return user.userName() == null ? "" : user.userName();
+        JsonObject claims = tokens.getUnverifiedTokenClaims();
+        var email = claims == null ? null : claims.get("email");
+        return email != null && email.isJsonPrimitive() && email.getAsJsonPrimitive().isString()
+            ? email.getAsString() : "";
     }
 
     public synchronized void setConnectionEnabled(boolean enabled) {
@@ -285,6 +354,7 @@ public final class DBDamSessionService implements AutoCloseable {
         }
         connectionEnabled = enabled;
         if (!enabled) {
+            cancelExpiry();
             rpcInitializationRetry.cancel();
             rpc.suspend(false);
             channel.pause();
@@ -301,12 +371,13 @@ public final class DBDamSessionService implements AutoCloseable {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
+            cancelExpiry();
             DBDamSettingsStore.getInstance().updateSettings(null);
             if (preferenceStore != null) {
                 preferenceStore.removePropertyChangeListener(preferenceListener);
             }
             rpcInitializationRetry.cancel();
-            access.removeAccessListener(accessListener);
+            tokens.removeAccessListener(accessListener);
             DDRemoteDamSubscription observation = readyObservation.getAndSet(null);
             if (observation != null) {
                 observation.close();
@@ -323,12 +394,12 @@ public final class DBDamSessionService implements AutoCloseable {
         if (closed.get() || !started.get()) {
             return;
         }
-        var status = access.getStatus();
+        var status = tokens.getStatus();
         synchronized (this) {
             if (closed.get()) {
                 return;
             }
-            if (connectionEnabled && status == DBDamAccessService.Status.SIGNED_IN) {
+            if (connectionEnabled && status == DBDamTokenManager.Status.SIGNED_IN) {
                 if (rpc.resume(initial)) {
                     channel.start();
                 }

@@ -39,7 +39,7 @@ import org.jkiss.dbeaver.model.datadam.DDAccountClient;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -66,7 +66,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     private static final String SYNC_TITLE = DDTrackingUIMessages.sync_preference_page_title;
     private static final String MCP_SETTINGS_URL = "remote-dams";
-    private final DBDamAccessService accessService = DBDamAccessService.getInstance();
+    private final DBDamTokenManager tokens = DBDamTokenManager.getInstance();
     private final DBDamAccessListener accessListener = new DBDamAccessListener() {
         @Override
         public void accessChanging() {
@@ -164,7 +164,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         formLayout.verticalIndent = 16;
         form.setLayoutData(formLayout);
 
-        accessService.addAccessListener(accessListener);
+        tokens.addAccessListener(accessListener);
         refresh();
         return content;
     }
@@ -213,8 +213,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         accountActionButton = UIUtils.createPushButton(
             accountActions, DDTrackingUIMessages.sync_preference_page_desktop_sign_in, null,
             SelectionListener.widgetSelectedAdapter(e -> {
-                DBDamAccessService.Status status = accessService.getStatus();
-                if (status == DBDamAccessService.Status.SIGNED_IN) {
+                DBDamTokenManager.Status status = tokens.getStatus();
+                if (status == DBDamTokenManager.Status.SIGNED_IN) {
                     logOut();
                 } else {
                     logIn();
@@ -257,7 +257,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     @Override
     public void dispose() {
-        accessService.removeAccessListener(accessListener);
+        tokens.removeAccessListener(accessListener);
         stopObservingDamConnection();
         if (mcpJob != null) {
             mcpJob.cancel();
@@ -288,7 +288,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     }
 
     private void logIn() {
-        runOperation(DDTrackingUIMessages.sync_preference_page_login_failed, accessService::signIn);
+        runOperation(DDTrackingUIMessages.sync_preference_page_login_failed, tokens::signIn);
     }
 
     private void logOut() {
@@ -313,12 +313,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     private void refresh() {
         boolean enabled = DDProductConfig.isIntegrationEnabled();
-        DBDamAccessService.Status status = accessService.getStatus();
-        boolean signedIn = status == DBDamAccessService.Status.SIGNED_IN;
-        var user = signedIn ? accessService.getLoggedUserIdentity() : null;
+        DBDamTokenManager.Status status = tokens.getStatus();
+        boolean signedIn = status == DBDamTokenManager.Status.SIGNED_IN;
+        String userName = signedIn ? getUserName() : null;
         userText.setText(!signedIn ? DDTrackingUIMessages.sync_preference_page_account_not_signed_in
-            : user.userName() == null ? DDTrackingUIMessages.sync_preference_page_account_signed_in
-            : NLS.bind(DDTrackingUIMessages.sync_preference_page_account_signed_in_as, user.userName()));
+            : userName == null ? DDTrackingUIMessages.sync_preference_page_account_signed_in
+            : NLS.bind(DDTrackingUIMessages.sync_preference_page_account_signed_in_as, userName));
         accountActionButton.setText(signedIn
             ? DDTrackingUIMessages.sync_preference_page_desktop_sign_out
             : DDTrackingUIMessages.sync_preference_page_desktop_sign_in);
@@ -347,6 +347,14 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         content.layout(true, true);
     }
 
+    @Nullable
+    private String getUserName() {
+        var claims = tokens.getUnverifiedTokenClaims();
+        var email = claims == null ? null : claims.get("email");
+        return email != null && email.isJsonPrimitive() && email.getAsJsonPrimitive().isString()
+            ? email.getAsString() : null;
+    }
+
     private boolean observeDamRegistration() {
         try {
             var session = DBDamSessionService.getInstance();
@@ -354,7 +362,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             if (damConnectionObservation == null) {
                 damConnectionObservation = session.getChannel().observeState(status -> UIUtils.asyncExec(() -> {
                     if (damRegistrationWarning.isDisposed() || !DDProductConfig.isIntegrationEnabled()
-                        || accessService.getStatus() != DBDamAccessService.Status.SIGNED_IN) {
+                        || tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
                         return;
                     }
                     boolean wasRejected = damRegistrationWarning.getVisible();
@@ -404,7 +412,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     private void updateAccountActionBackground() {
         if (!accountActionButton.isDisposed()) {
-            if (accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN) {
+            if (tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                 accountActionButton.setBackground(BaseThemeSettings.instance.colorError);
             } else {
                 accountActionButton.setBackground(null);
@@ -470,7 +478,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     private boolean isDamNameJobActive(@NotNull AbstractJob job, @NotNull DBRProgressMonitor monitor) {
         return !damNameText.isDisposed() && damNameJob == job && !monitor.isCanceled()
-            && accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN;
+            && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN;
     }
 
     private void showDam(@Nullable DDConnectedRemoteDam result) {
@@ -568,12 +576,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             "Read DataDam MCP status",
             account -> DBDamService.getInstance().getDamSettings(),
             status -> {
-                if (!mcpCheck.isDisposed() && accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN) {
+                if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                     showMcpStatus(status);
                 }
             },
             error -> {
-                if (!mcpCheck.isDisposed() && accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN) {
+                if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                     log.debug("Cannot read DataDam MCP status", error);
                     showMcpStatus(null);
                 }
@@ -595,12 +603,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                 DBDamSessionService.getInstance().getClientDamId(), DDRemoteDamSettingKeys.MCP_ENABLED,
                 Boolean.toString(enabled), previous.accountId()), previous.canManage()),
             updated -> {
-                if (!mcpCheck.isDisposed() && accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN) {
+                if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                     showMcpStatus(updated);
                 }
             },
             error -> {
-                if (!mcpCheck.isDisposed() && accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN) {
+                if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                     showMcpStatus(null);
                     DDUIUtils.showError(
                         SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_mcp_update_failed, error);

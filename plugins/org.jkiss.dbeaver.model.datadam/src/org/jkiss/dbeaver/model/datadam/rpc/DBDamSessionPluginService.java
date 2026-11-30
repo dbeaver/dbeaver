@@ -16,52 +16,58 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
+import org.eclipse.core.runtime.jobs.Job;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.datadam.DDEndpoints;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamDesktopLifecycle;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.runtime.IPluginService;
+
+import java.net.URI;
 
 public final class DBDamSessionPluginService implements IPluginService {
     private static final Log log = Log.getLog(DBDamSessionPluginService.class);
 
     @Nullable
-    private DBDamSessionService session;
+    private DBDamDesktopLifecycle lifecycle;
+    @Nullable
+    private Job startupJob;
     private boolean stopped;
 
     @Override
     public synchronized void activateService() {
-        if (stopped || session != null) {
+        if (stopped || lifecycle != null) {
             return;
         }
-        DBDamSessionService opened;
-        try {
-            opened = DBDamSessionService.getInstance();
-        } catch (DBException e) {
-            log.warn("DataDam desktop session could not be initialized", e);
-            return;
-        }
-        session = opened;
-        try {
-            opened.start();
-        } catch (RuntimeException | Error e) {
-            stopped = true;
-            session = null;
+        DBDamDesktopLifecycle opened = new DBDamDesktopLifecycle(
+            DBDamTokenManager.getInstance(),
+            DBDamKeyBundleService.getInstance(),
+            DBDamSessionService::getInstance, URI.create(DDEndpoints.getStorageBaseUrl()));
+        lifecycle = opened;
+        startupJob = Job.createSystem("Start DataDam desktop lifecycle", monitor -> {
             try {
-                opened.close();
-            } catch (RuntimeException closeFailure) {
-                e.addSuppressed(closeFailure);
+                opened.start();
+            } catch (DBException | RuntimeException e) {
+                log.warn("DataDam desktop lifecycle could not be started", e);
             }
-            throw e;
-        }
+        });
+        startupJob.schedule();
     }
 
     @Override
     public synchronized void deactivateService() {
         stopped = true;
-        DBDamSessionService stoppedSession = session;
-        session = null;
-        if (stoppedSession != null) {
-            stoppedSession.close();
+        if (startupJob != null) {
+            startupJob.cancel();
+            startupJob = null;
+        }
+        DBDamDesktopLifecycle stoppedLifecycle = lifecycle;
+        lifecycle = null;
+        if (stoppedLifecycle != null) {
+            stoppedLifecycle.close();
         }
     }
 }

@@ -25,7 +25,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DDCrypto;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.utils.Pair;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -71,13 +72,14 @@ class DDShareClientTest {
             }
         });
         server.start();
-        try (var session = Mockito.mockStatic(DBDamAccessService.class)) {
-            var manager = Mockito.mock(DBDamAccessService.class);
-            session.when(DBDamAccessService::getInstance).thenReturn(manager);
-            Mockito.when(manager.getAccessTokenForResource(Mockito.any())).thenReturn("test-token");
-            DDShareClient client = client("http://127.0.0.1:" + server.getAddress().getPort(), manager);
+        try {
+            var tokens = Mockito.mock(DBDamTokenManager.class);
+            var keys = Mockito.mock(DBDamKeyBundleService.class);
+            Mockito.when(tokens.getAccessTokenForResource(Mockito.any())).thenReturn("test-token");
+            DDShareClient client = client("http://127.0.0.1:" + server.getAddress().getPort(), tokens, keys);
 
-            Mockito.when(manager.getKeyBundle()).thenReturn(new DDKeyBundle(UUID.fromString(PROJECT_B), "unused", "unused", 1, keyId));
+            DDKeyBundle bundle = new DDKeyBundle(UUID.fromString(PROJECT_B), "unused", "unused", 1, keyId);
+            Mockito.when(keys.getBundle()).thenReturn(matching(bundle));
             response.set("{\"data\":{\"project\":" + project + "}}");
             var created = client.createProject(UUID.fromString(PROJECT_A), "Проект <test>", "Plain description");
             Assertions.assertEquals("Проект <test>", request.get().getAsJsonObject("variables").get("name").getAsString());
@@ -97,7 +99,7 @@ class DDShareClientTest {
 
             response.set("{\"data\":{\"projects\":[" + project + "]}}");
             Assertions.assertEquals(updated, client.listProjects().getFirst());
-            Mockito.verify(manager).getKeyBundle();
+            Mockito.verify(keys).getBundle();
         } finally {
             server.stop(0);
         }
@@ -124,11 +126,12 @@ class DDShareClientTest {
         });
         server.start();
         try {
-            var access = Mockito.mock(DBDamAccessService.class);
-            Mockito.when(access.getAccessTokenForResource(Mockito.any())).thenReturn("token");
-            Mockito.when(access.getKeyBundle())
-                .thenReturn(bundle, new DDKeyBundle(bundle.accountId(), "other", "other", 1, UUID.randomUUID()));
-            var client = client("http://127.0.0.1:" + server.getAddress().getPort(), access);
+            var tokens = Mockito.mock(DBDamTokenManager.class);
+            var keys = Mockito.mock(DBDamKeyBundleService.class);
+            Mockito.when(tokens.getAccessTokenForResource(Mockito.any())).thenReturn("token");
+            Mockito.when(keys.getBundle()).thenReturn(matching(bundle),
+                matching(new DDKeyBundle(bundle.accountId(), "other", "other", 1, UUID.randomUUID())));
+            var client = client("http://127.0.0.1:" + server.getAddress().getPort(), tokens, keys);
             byte[] contents = "project configuration".getBytes(StandardCharsets.UTF_8);
             client.pushFiles(UUID.fromString(PROJECT_A),
                 new PreparedFiles(Map.of("data-sources.json", new Pair<>("file", contents)), "next"), "old");
@@ -138,8 +141,8 @@ class DDShareClientTest {
                 .getAsJsonArray("files").get(0).getAsJsonObject().get("encryptedContents").getAsString();
             Assertions.assertArrayEquals(contents, DDCrypto.decrypt(key, Base64.getDecoder().decode(encrypted),
                 DDShareClient.aad(PROJECT_A, "data-sources.json")));
-            Mockito.verify(access).getKeyBundle();
-            Mockito.when(access.getKeyBundle()).thenReturn(new DDKeyBundle(bundle.accountId(), "old", "old", 1));
+            Mockito.verify(keys).getBundle();
+            Mockito.when(keys.getBundle()).thenReturn(matching(new DDKeyBundle(bundle.accountId(), "old", "old", 1)));
             Assertions.assertThrows(DDShareException.class, () -> client.createProject(UUID.randomUUID(), "Legacy", null));
         } finally {
             server.stop(0);
@@ -162,11 +165,12 @@ class DDShareClientTest {
         });
         server.start();
         try {
-            var manager = Mockito.mock(DBDamAccessService.class);
-            Mockito.when(manager.getAccessTokenForResource(Mockito.any())).thenReturn("test-token");
-            Mockito.when(manager.getKeyBundle())
-                .thenReturn(new DDKeyBundle(UUID.fromString(PROJECT_B), "unused", "unused", 1, UUID.randomUUID()));
-            var client = client("http://127.0.0.1:" + server.getAddress().getPort(), manager);
+            var tokens = Mockito.mock(DBDamTokenManager.class);
+            var keys = Mockito.mock(DBDamKeyBundleService.class);
+            Mockito.when(tokens.getAccessTokenForResource(Mockito.any())).thenReturn("test-token");
+            Mockito.when(keys.getBundle()).thenReturn(matching(
+                new DDKeyBundle(UUID.fromString(PROJECT_B), "unused", "unused", 1, UUID.randomUUID())));
+            var client = client("http://127.0.0.1:" + server.getAddress().getPort(), tokens, keys);
             String revision = """
                 {"id":"%s","userId":"%s","updateTime":"2026-09-29T08:00:00Z","configurationFingerprint":"fp"}
                 """.formatted(PROJECT_A, PROJECT_B).trim();
@@ -226,11 +230,10 @@ class DDShareClientTest {
             exchange.close();
         });
         server.start();
-        try (var session = Mockito.mockStatic(DBDamAccessService.class)) {
-            var manager = Mockito.mock(DBDamAccessService.class);
-            session.when(DBDamAccessService::getInstance).thenReturn(manager);
-            Mockito.when(manager.getAccessTokenForResource(Mockito.any())).thenReturn("test-token");
-            Assertions.assertThrows(DDShareException.class, () -> client(base, manager).listProjects());
+        try {
+            var tokens = Mockito.mock(DBDamTokenManager.class);
+            Mockito.when(tokens.getAccessTokenForResource(Mockito.any())).thenReturn("test-token");
+            Assertions.assertThrows(DDShareException.class, () -> client(base, tokens).listProjects());
             Assertions.assertEquals(0, redirected.get());
         } finally {
             server.stop(0);
@@ -239,14 +242,15 @@ class DDShareClientTest {
 
     @Test
     void storageCallsRequireSsoInsteadOfFallingBackToBundleSignatures() throws Exception {
-        DBDamAccessService accessService = Mockito.mock(DBDamAccessService.class);
-        Mockito.when(accessService.getAccessTokenForResource(Mockito.any()))
+        DBDamTokenManager tokens = Mockito.mock(DBDamTokenManager.class);
+        DBDamKeyBundleService keys = Mockito.mock(DBDamKeyBundleService.class);
+        Mockito.when(tokens.getAccessTokenForResource(Mockito.any()))
             .thenThrow(new DBException("Sign in to DataDam first"));
-        DDShareClient client = client("http://127.0.0.1:1", accessService);
+        DDShareClient client = client("http://127.0.0.1:1", tokens, keys);
 
         DDShareException error = Assertions.assertThrows(DDShareException.class, client::listProjects);
         Assertions.assertTrue(error.getCause().getMessage().contains("Sign in to DataDam"));
-        Mockito.verify(accessService, Mockito.never()).getKeyBundle();
+        Mockito.verifyNoInteractions(keys);
     }
 
     @Test
@@ -289,8 +293,26 @@ class DDShareClientTest {
     }
 
     @NotNull
-    private DDShareClient client(@NotNull String url, @NotNull DBDamAccessService accessService) {
-        return new DDShareClient(url, accessService) {
+    private static DBDamKeyBundleService.BundleState matching(@NotNull DDKeyBundle bundle) {
+        return new DBDamKeyBundleService.BundleState(DBDamKeyBundleService.Status.MATCHES_SESSION, bundle, bundle.accountId());
+    }
+
+    @NotNull
+    private DDShareClient client(@NotNull String url, @NotNull DBDamTokenManager tokens) {
+        return new DDShareClient(url, tokens) {
+            @NotNull
+            @Override
+            protected String getUserAgent() {
+                return "DataDam Share test";
+            }
+        };
+    }
+
+    @NotNull
+    private DDShareClient client(
+        @NotNull String url, @NotNull DBDamTokenManager tokens, @NotNull DBDamKeyBundleService keys
+    ) {
+        return new DDShareClient(url, tokens, keys) {
             @NotNull
             @Override
             protected String getUserAgent() {

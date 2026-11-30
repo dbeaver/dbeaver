@@ -66,7 +66,7 @@ class DBDamEncryptionKeyGenerationTest {
             Mockito.verify(fixture.phrases).generate();
             Mockito.verify(fixture.materials).generate(PHRASE);
             Mockito.verify(fixture.remote).registerKey(MATERIAL);
-            Mockito.verifyNoInteractions(fixture.access);
+            Mockito.verify(fixture.keys).getBundle();
             Mockito.verify(fixture.monitor, Mockito.times(DBDamEncryptionKeyService.GENERATION_WORK_UNITS)).worked(1);
         }
     }
@@ -76,11 +76,11 @@ class DBDamEncryptionKeyGenerationTest {
         try (Fixture fixture = new Fixture()) {
             Mockito.when(fixture.remote.registerKey(MATERIAL))
                 .thenThrow(new MessagingRpcException(MessagingRpcException.Reason.TIMEOUT));
-            Mockito.when(fixture.access.prepareKeyImport(PHRASE)).thenReturn(fixture.verified);
+            Mockito.when(fixture.keys.prepareKeyImport(PHRASE)).thenReturn(fixture.verified);
 
             Assertions.assertEquals(PHRASE, fixture.service.generateNewKey(fixture.monitor));
-            Mockito.verify(fixture.access).prepareKeyImport(PHRASE);
-            Mockito.verify(fixture.access, Mockito.never()).importKeys(Mockito.anyString());
+            Mockito.verify(fixture.keys).prepareKeyImport(PHRASE);
+            Mockito.verify(fixture.keys, Mockito.never()).importKeys(Mockito.anyString());
         }
     }
 
@@ -89,11 +89,11 @@ class DBDamEncryptionKeyGenerationTest {
         try (Fixture fixture = new Fixture()) {
             Mockito.when(fixture.session.getRpc()).thenReturn(fixture.rpc)
                 .thenThrow(new DBException("RPC channel unavailable"));
-            Mockito.when(fixture.access.prepareKeyImport(PHRASE)).thenReturn(fixture.verified);
+            Mockito.when(fixture.keys.prepareKeyImport(PHRASE)).thenReturn(fixture.verified);
 
             Assertions.assertEquals(PHRASE, fixture.service.generateNewKey(fixture.monitor));
             Mockito.verify(fixture.remote, Mockito.never()).registerKey(MATERIAL);
-            Mockito.verify(fixture.access).prepareKeyImport(PHRASE);
+            Mockito.verify(fixture.keys).prepareKeyImport(PHRASE);
         }
     }
 
@@ -112,7 +112,8 @@ class DBDamEncryptionKeyGenerationTest {
             Assertions.assertTrue(Assertions.assertThrows(DBException.class, () -> fixture.service.generateNewKey(fixture.monitor))
                 .getMessage().contains("cannot generate"));
 
-            Mockito.verifyNoInteractions(fixture.access);
+            Mockito.verify(fixture.keys, Mockito.times(3)).getBundle();
+            Mockito.verify(fixture.keys, Mockito.never()).prepareKeyImport(Mockito.anyString());
         }
     }
 
@@ -122,7 +123,7 @@ class DBDamEncryptionKeyGenerationTest {
             Mockito.when(fixture.remote.registerKey(MATERIAL))
                 .thenThrow(new MessagingRpcException(MessagingRpcException.Reason.TIMEOUT))
                 .thenReturn(DDGatewayKeyRegistrationStatus.REGISTERED);
-            Mockito.when(fixture.access.prepareKeyImport(PHRASE))
+            Mockito.when(fixture.keys.prepareKeyImport(PHRASE))
                 .thenThrow(new DBException("The encrypted bundle is not available yet"));
 
             DBException error = Assertions.assertThrows(DBException.class, () -> fixture.service.generateNewKey(fixture.monitor));
@@ -132,7 +133,7 @@ class DBDamEncryptionKeyGenerationTest {
 
             Mockito.verify(fixture.phrases, Mockito.times(2)).generate();
             Mockito.verify(fixture.materials, Mockito.times(2)).generate(PHRASE);
-            Mockito.verify(fixture.access).prepareKeyImport(PHRASE);
+            Mockito.verify(fixture.keys).prepareKeyImport(PHRASE);
         }
     }
 
@@ -148,7 +149,7 @@ class DBDamEncryptionKeyGenerationTest {
                 () -> fixture.service.generateNewKey(fixture.monitor))
                 .getMessage().contains("canceled"));
             Mockito.verify(fixture.remote, Mockito.never()).registerKey(MATERIAL);
-            Mockito.verifyNoInteractions(fixture.access);
+            Mockito.verify(fixture.keys, Mockito.never()).prepareKeyImport(Mockito.anyString());
 
             Mockito.doReturn(MATERIAL).when(fixture.materials).generate(PHRASE);
             Mockito.when(fixture.monitor.isCanceled()).thenReturn(false);
@@ -166,7 +167,7 @@ class DBDamEncryptionKeyGenerationTest {
             });
 
             Assertions.assertEquals(PHRASE, fixture.service.generateNewKey(fixture.monitor));
-            Mockito.verifyNoInteractions(fixture.access);
+            Mockito.verify(fixture.keys, Mockito.never()).prepareKeyImport(Mockito.anyString());
         }
     }
 
@@ -176,14 +177,14 @@ class DBDamEncryptionKeyGenerationTest {
             Mockito.when(fixture.monitor.isCanceled()).thenReturn(true);
 
             Assertions.assertThrows(InterruptedException.class, () -> fixture.service.generateNewKey(fixture.monitor));
-            Mockito.verifyNoInteractions(fixture.phrases, fixture.materials, fixture.remote, fixture.access);
+            Mockito.verifyNoInteractions(fixture.phrases, fixture.materials, fixture.remote, fixture.keys);
         }
     }
 
     private static final class Fixture implements AutoCloseable {
         private final UUID accountId = UUID.randomUUID();
         private final DDAccountClient account = Mockito.mock(DDAccountClient.class);
-        private final DBDamAccessService access = Mockito.mock(DBDamAccessService.class);
+        private final DBDamKeyBundleService keys = Mockito.mock(DBDamKeyBundleService.class);
         private final DDEncryptionKeyGenerator phrases = Mockito.mock(DDEncryptionKeyGenerator.class);
         private final DDGatewayKeyMaterialGenerator materials = Mockito.mock(DDGatewayKeyMaterialGenerator.class);
         private final DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
@@ -192,13 +193,15 @@ class DBDamEncryptionKeyGenerationTest {
         private final DDGatewayKeyService remote = Mockito.mock(DDGatewayKeyService.class);
         private final DDKeyBundle verified = new DDKeyBundle(accountId, "signing", "data", 1, UUID.randomUUID());
         private final MockedStatic<DBDamSessionService> sessions = Mockito.mockStatic(DBDamSessionService.class);
-        private final DBDamEncryptionKeyService service = new DBDamEncryptionKeyService(account, access, phrases, materials);
+        private final DBDamEncryptionKeyService service = new DBDamEncryptionKeyService(
+            account, keys, phrases, materials);
 
         private Fixture() throws Exception {
             sessions.when(DBDamSessionService::getInstance).thenReturn(session);
             Mockito.when(session.getRpc()).thenReturn(rpc);
             Mockito.when(rpc.proxy(DDGatewayKeyService.SERVICE_ID, DDGatewayKeyService.class)).thenReturn(remote);
-            Mockito.when(account.getAccountId()).thenReturn(accountId);
+            Mockito.when(keys.getBundle()).thenReturn(new DBDamKeyBundleService.BundleState(
+                DBDamKeyBundleService.Status.NO_BUNDLE, null, accountId));
             Mockito.when(account.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE)).thenReturn(true);
             Mockito.when(remote.isKeysPresent()).thenReturn(false);
             Mockito.when(phrases.generate()).thenReturn(PHRASE);

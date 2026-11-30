@@ -501,7 +501,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         if (session == null) {
             var response = DDRemoteDamProtocol.decodeHandshakeResponse(text);
             var ready = new DDRemoteDamSessionInfo(
-                hello.appDeploymentId(), hello.appInstanceId(), response.damSessionId(), response.settings());
+                hello.appDeploymentId(), hello.appInstanceId(), response.damSessionId(), response.settings(), response.accountId());
             synchronized (lock) {
                 if (current != attempt) {
                     return;

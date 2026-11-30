@@ -22,14 +22,13 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import java.net.InetSocketAddress;
@@ -56,8 +55,7 @@ class DDAccountClientTest {
     private final AtomicInteger requests = new AtomicInteger();
     private HttpServer server;
     private URI account;
-    private MockedStatic<DBDamAccessService> session;
-    private DBDamAccessService manager;
+    private DBDamTokenManager manager;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -77,15 +75,12 @@ class DDAccountClientTest {
             }
         });
         server.start();
-        manager = Mockito.mock(DBDamAccessService.class);
-        session = Mockito.mockStatic(DBDamAccessService.class);
-        session.when(DBDamAccessService::getInstance).thenReturn(manager);
+        manager = Mockito.mock(DBDamTokenManager.class);
         Mockito.when(manager.getAccessTokenForResource(account.resolve("/graphql"))).thenReturn("test-access-token");
     }
 
     @AfterEach
     void tearDown() {
-        session.close();
         server.stop(0);
     }
 
@@ -219,7 +214,7 @@ class DDAccountClientTest {
 
     @NotNull
     private DDAccountClient client() {
-        return new DDAccountClient(account) {
+        return new DDAccountClient(account, manager) {
             @NotNull
             @Override
             protected String getUserAgent() {

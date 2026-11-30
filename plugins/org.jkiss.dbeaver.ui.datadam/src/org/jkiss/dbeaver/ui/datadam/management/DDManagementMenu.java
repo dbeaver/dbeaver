@@ -17,18 +17,14 @@
 package org.jkiss.dbeaver.ui.datadam.management;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
-import org.eclipse.jface.action.Action;
-import org.eclipse.jface.action.ActionContributionItem;
-import org.eclipse.jface.action.IAction;
-import org.eclipse.jface.action.IContributionItem;
-import org.eclipse.jface.action.Separator;
+import org.eclipse.jface.action.*;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.actions.CompoundContributionItem;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.DDAccountClient;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
@@ -43,7 +39,7 @@ public class DDManagementMenu extends CompoundContributionItem {
     @NotNull
     protected IContributionItem[] getContributionItems() {
         boolean enabled = DDProductConfig.isIntegrationEnabled();
-        boolean signedIn = DBDamAccessService.getInstance().getStatus() == DBDamAccessService.Status.SIGNED_IN;
+        boolean signedIn = DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN;
         Action login = action(signedIn ? DDTrackingUIMessages.sync_preference_page_desktop_sign_out
             : DDTrackingUIMessages.sync_preference_page_desktop_sign_in, IAction.AS_PUSH_BUTTON, DDManagementActions::toggleLogin);
         login.setEnabled(enabled);
@@ -77,7 +73,7 @@ public class DDManagementMenu extends CompoundContributionItem {
             public void run() {
                 var previous = settings.get();
                 if (previous == null || !DDProductConfig.isIntegrationEnabled()
-                    || DBDamAccessService.getInstance().getStatus() != DBDamAccessService.Status.SIGNED_IN) {
+                    || DBDamTokenManager.getInstance().getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
                     return;
                 }
                 setEnabled(false);

@@ -33,13 +33,15 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Internal owner of desktop tokens. Valid-token reads are not synchronized; expired-token refreshes are.
  * Reading status never starts a browser flow.
  */
-class DBDamTokenManager {
-    public enum Status { SIGNED_OUT, SIGNED_IN, INVALID_TOKEN }
+public class DBDamTokenManager {
+    public enum Status { UNLOADED, SIGNED_OUT, SIGNED_IN, INVALID_TOKEN }
 
     private static final Log log = Log.getLog(DBDamTokenManager.class);
     private static final DBDamTokenManager INSTANCE = new DBDamTokenManager(
@@ -48,7 +50,8 @@ class DBDamTokenManager {
     private final DBDamTokenStore store;
     private final DBDamTokenValidator validator;
     private final DBDamSsoLogin login;
-    private volatile boolean sessionPresent;
+    private final CopyOnWriteArrayList<DBDamAccessListener> listeners = new CopyOnWriteArrayList<>();
+    private volatile Status status = Status.UNLOADED;
     @Nullable
     private volatile DBDamUserToken token;
 
@@ -62,63 +65,90 @@ class DBDamTokenManager {
     }
 
     @NotNull
-    static DBDamTokenManager getInstance() {
+    public static DBDamTokenManager getInstance() {
         return INSTANCE;
     }
 
+    public void addAccessListener(@NotNull DBDamAccessListener listener) {
+        listeners.add(listener);
+    }
+
+    public void removeAccessListener(@NotNull DBDamAccessListener listener) {
+        listeners.remove(listener);
+    }
+
     @NotNull
-    Status getStatus() {
+    public Status getStatus() {
         var current = token;
         if (current == null) {
-            return sessionPresent ? Status.INVALID_TOKEN : Status.SIGNED_OUT;
+            return status;
         }
         return validator.isExpired(current) && current.refreshToken() == null ? Status.INVALID_TOKEN : Status.SIGNED_IN;
     }
 
     @Nullable
-    Instant getExpiresAt() {
+    public Instant getExpiresAt() {
         DBDamUserToken current = token;
         return current == null ? null : validator.expiresAt(current);
     }
 
     /** Returns readable claims even for an expired token; these are not verified credentials. */
     @Nullable
-    JsonObject getUnverifiedTokenClaims() {
+    public JsonObject getUnverifiedTokenClaims() {
         var current = token;
         return current == null ? null : JSONUtils.parseJwtClaims(current.accessToken());
     }
 
-    synchronized void load(@NotNull URI resource) throws DBException {
-        // The token is shared by workspaces; checking its key does not decrypt its value.
-        sessionPresent = store.hasSavedToken();
-        if (!sessionPresent) {
+    public synchronized void load(@NotNull URI resource) throws DBException {
+        if (status != Status.UNLOADED) {
             return;
         }
-        log.debug("Loading DataDam desktop token");
-        DBDamUserToken saved = store.load();
-        if (saved != null && (!validator.matchesResource(saved, resource) || !validator.matchesIssuer(saved))) {
-            log.debug("Saved DataDam desktop token does not match the configured endpoints");
-            saved = null;
+        notifyListeners(DBDamAccessListener::accessChanging);
+        try {
+            // The token is shared by workspaces; checking its key does not decrypt its value.
+            status = store.hasSavedToken() ? Status.INVALID_TOKEN : Status.SIGNED_OUT;
+            if (status == Status.SIGNED_OUT) {
+                return;
+            }
+            log.debug("Loading DataDam desktop token");
+            DBDamUserToken saved = store.load();
+            if (saved != null && (!validator.matchesResource(saved, resource) || !validator.matchesIssuer(saved))) {
+                log.debug("Saved DataDam desktop token does not match the configured endpoints");
+                saved = null;
+            }
+            if (saved == null) {
+                signOut();
+                return;
+            }
+            token = saved;
+            log.debug("Loaded DataDam desktop token");
+            refreshIfExpired();
+        } finally {
+            notifyListeners(DBDamAccessListener::accessChanged);
         }
-        if (saved == null) {
-            signOut();
-            return;
-        }
-        token = saved;
-        log.debug("Loaded DataDam desktop token");
-        refreshIfExpired();
+    }
+
+    public void load() throws DBException {
+        load(URI.create(DDEndpoints.getStorageBaseUrl()));
     }
 
     @NotNull
-    String getAccessTokenForResource(@NotNull URI resource) throws DBException {
-        DBDamUserToken current = requireSignedInToken();
-        if (!validator.matchesResource(current, resource)) {
-            throw new DBException("DataDam token is not valid for this endpoint. Relogin to DataDam");
+    public String getAccessTokenForResource(@NotNull URI resource) throws DBException {
+        Status previous = getStatus();
+        try {
+            DBDamUserToken current = requireSignedInToken();
+            if (!validator.matchesResource(current, resource)) {
+                throw new DBException("DataDam token is not valid for this endpoint. Relogin to DataDam");
+            }
+            if (validator.isExpired(current)) {
+                current = refreshIfExpired();
+            }
+            return current.accessToken();
+        } finally {
+            if (previous != getStatus()) {
+                notifyListeners(DBDamAccessListener::accessChanged);
+            }
         }
-        if (validator.isExpired(current)) {
-            current = refreshIfExpired();
-        }
-        return current.accessToken();
     }
 
     @NotNull
@@ -131,7 +161,7 @@ class DBDamTokenManager {
     private DBDamUserToken requireSignedInToken() throws DBException {
         DBDamUserToken current = token;
         if (current == null) {
-            throw new DBException(sessionPresent
+            throw new DBException(status == Status.INVALID_TOKEN
                 ? "DataDam authorization is invalid. Sign in again" : "Sign in to DataDam first");
         }
         return current;
@@ -156,9 +186,11 @@ class DBDamTokenManager {
                 throw new DBException("Refreshed DataDam token has expired");
             }
             saveToken(rotated);
+            notifyListeners(DBDamAccessListener::accessTokenRefreshed);
             return rotated;
         } catch (DBDamSsoClient.InvalidGrantException e) {
             token = null;
+            status = Status.INVALID_TOKEN;
             store.clear();
             throw new DBException("DataDam token refresh failed. Sign in again", e);
         } catch (Exception e) {
@@ -168,9 +200,18 @@ class DBDamTokenManager {
         }
     }
 
-    void signIn(@NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor)
+    public void signIn(@NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor)
     throws DBException, InterruptedException {
-        signIn(accountUrl, storageUrl, monitor, DBDamSsoLogin::openBrowser);
+        notifyListeners(DBDamAccessListener::accessChanging);
+        try {
+            signIn(accountUrl, storageUrl, monitor, DBDamSsoLogin::openBrowser);
+        } finally {
+            notifyListeners(DBDamAccessListener::accessChanged);
+        }
+    }
+
+    public void signIn(@NotNull DBRProgressMonitor monitor) throws DBException, InterruptedException {
+        signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor);
     }
 
     private void signIn(
@@ -200,20 +241,32 @@ class DBDamTokenManager {
     private synchronized void saveToken(@NotNull DBDamUserToken saved) throws DBException {
         store.save(saved);
         token = saved;
-        sessionPresent = true;
+        status = Status.SIGNED_IN;
         log.debug("Stored DataDam desktop token");
     }
 
-    synchronized void signOut() throws DBException {
+    public synchronized void signOut() throws DBException {
+        notifyListeners(DBDamAccessListener::accessChanging);
         log.debug("Signing out of DataDam desktop access");
         DBDamUserToken previous = token;
         try {
             token = null;
-            sessionPresent = false;
+            status = Status.SIGNED_OUT;
             store.clear();
             log.debug("Cleared DataDam desktop token");
         } finally {
+            notifyListeners(DBDamAccessListener::accessChanged);
             revoke(previous);
+        }
+    }
+
+    private void notifyListeners(@NotNull Consumer<DBDamAccessListener> event) {
+        for (DBDamAccessListener listener : listeners) {
+            try {
+                event.accept(listener);
+            } catch (Exception e) {
+                log.warn("DataDam token listener failed", e);
+            }
         }
     }
 

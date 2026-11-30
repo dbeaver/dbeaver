@@ -26,7 +26,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DDCryptoState;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.utils.GsonUtils;
 
 import java.net.URI;
@@ -102,12 +102,12 @@ public class DDAccountClient extends DDClient {
         """.formatted(DAM_FIELDS);
 
     public DDAccountClient(@NotNull URI accountUrl) {
-        this(accountUrl, DBDamAccessService.getInstance());
+        this(accountUrl, DBDamTokenManager.getInstance());
     }
 
-    public DDAccountClient(@NotNull URI accountUrl, @NotNull DBDamAccessService accessService) {
+    public DDAccountClient(@NotNull URI accountUrl, @NotNull DBDamTokenManager tokens) {
         super(accountUrl.resolve("/").toString(), DEFAULT_CONNECT_TIMEOUT, 10_000, List.of(), HttpClient.Redirect.NEVER,
-            accessService);
+            tokens);
         gson = GsonUtils.gsonBuilder()
             .registerTypeAdapter(OffsetDateTime.class,
                 (JsonDeserializer<OffsetDateTime>) (json, type, context) -> OffsetDateTime.parse(json.getAsString()))

@@ -23,7 +23,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.sync.core.DDShareClient;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncBindingStore;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding;
@@ -54,16 +54,16 @@ class DDProjectManagerTest {
         DBPProject local = project("local", null);
         DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
         Mockito.when(workspace.getProjects()).thenAnswer(invocation -> List.of(shared, otherAccount, local));
-        var access = Mockito.mock(DBDamAccessService.class);
-        var client = new DDShareClient("https://example.invalid", access);
-        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client), access);
+        var tokens = Mockito.mock(DBDamTokenManager.class);
+        var client = new DDShareClient("https://example.invalid", tokens);
+        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client));
 
         manager.deleteAccountProjects(accountId);
 
         Mockito.verify(workspace).deleteProject(shared);
         Mockito.verify(workspace, Mockito.never()).deleteProject(otherAccount);
         Mockito.verify(workspace, Mockito.never()).deleteProject(local);
-        Mockito.verifyNoInteractions(access);
+        Mockito.verifyNoInteractions(tokens);
     }
 
     @Test
@@ -74,9 +74,9 @@ class DDProjectManagerTest {
         DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
         Mockito.when(workspace.getProjects()).thenAnswer(invocation -> List.of(first, active));
         Mockito.when(workspace.getActiveProject()).thenReturn(active);
-        var access = Mockito.mock(DBDamAccessService.class);
-        var client = new DDShareClient("https://example.invalid", access);
-        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client), access);
+        var tokens = Mockito.mock(DBDamTokenManager.class);
+        var client = new DDShareClient("https://example.invalid", tokens);
+        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client));
 
         Assertions.assertThrows(DBException.class, () -> manager.deleteAccountProjects(accountId));
 
@@ -91,9 +91,9 @@ class DDProjectManagerTest {
         Files.writeString(DDProjectSyncBindingStore.getBindingFile(corrupt), "{}");
         DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
         Mockito.when(workspace.getProjects()).thenAnswer(invocation -> List.of(first, corrupt));
-        var access = Mockito.mock(DBDamAccessService.class);
-        var client = new DDShareClient("https://example.invalid", access);
-        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client), access);
+        var tokens = Mockito.mock(DBDamTokenManager.class);
+        var client = new DDShareClient("https://example.invalid", tokens);
+        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client));
 
         Assertions.assertThrows(DBException.class, () -> manager.deleteAccountProjects(accountId));
 

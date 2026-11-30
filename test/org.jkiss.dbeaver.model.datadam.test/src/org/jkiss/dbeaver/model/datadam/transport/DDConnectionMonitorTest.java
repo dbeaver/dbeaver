@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.datadam.transport;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.google.gson.JsonParser;
@@ -25,9 +26,12 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 class DDConnectionMonitorTest {
+    private static final UUID ACCOUNT_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
     @Test
     void loadingAnExistingNameDoesNotReportARename() {
         var monitor = new DDConnectionMonitor();
@@ -35,7 +39,8 @@ class DDConnectionMonitorTest {
         monitor.damNameLoaded("Saved desktop");
         monitor.stateChanged(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null), false);
         monitor.stateChanged(new DDRemoteDamChannelStatus(
-            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", "session")), false);
+            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", "session",
+                DDRemoteDamSettings.EMPTY, ACCOUNT_ID)), false);
         monitor.damNameLoaded("Saved desktop");
         Assertions.assertTrue(monitor.getEvents().isEmpty());
 
@@ -88,7 +93,8 @@ class DDConnectionMonitorTest {
         Assertions.assertEquals("Offline", monitor.snapshot().error());
         Assertions.assertEquals(events, monitor.getEvents());
         monitor.stateChanged(new DDRemoteDamChannelStatus(
-            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", "session")));
+            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", "session",
+                DDRemoteDamSettings.EMPTY, ACCOUNT_ID)));
         Assertions.assertNull(monitor.snapshot().error());
         Assertions.assertEquals(DDConnectionMonitor.EventType.CONNECTED, monitor.getEvents().getLast().type());
     }
@@ -271,7 +277,7 @@ class DDConnectionMonitorTest {
         Assertions.assertEquals(0, monitor.snapshot().bytesReceived());
         Assertions.assertEquals("Connection lost", monitor.snapshot().error());
         monitor.stateChanged(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.CONNECTED,
-            new DDRemoteDamSessionInfo("deployment", "instance", "session")));
+            new DDRemoteDamSessionInfo("deployment", "instance", "session", DDRemoteDamSettings.EMPTY, ACCOUNT_ID)));
         Assertions.assertNull(monitor.snapshot().error());
     }
 

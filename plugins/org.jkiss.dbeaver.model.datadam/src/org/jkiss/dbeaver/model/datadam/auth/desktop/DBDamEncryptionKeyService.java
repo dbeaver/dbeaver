@@ -43,17 +43,17 @@ public final class DBDamEncryptionKeyService {
     private static DBDamEncryptionKeyService instance;
 
     private final DDAccountClient account;
-    private final DBDamAccessService access;
+    private final DBDamKeyBundleService keys;
     private final DDEncryptionKeyGenerator phraseGenerator;
     private final DDGatewayKeyMaterialGenerator materialGenerator;
     DBDamEncryptionKeyService(
         @NotNull DDAccountClient account,
-        @NotNull DBDamAccessService access,
+        @NotNull DBDamKeyBundleService keys,
         @NotNull DDEncryptionKeyGenerator phraseGenerator,
         @NotNull DDGatewayKeyMaterialGenerator materialGenerator
     ) {
         this.account = account;
-        this.access = access;
+        this.keys = keys;
         this.phraseGenerator = phraseGenerator;
         this.materialGenerator = materialGenerator;
     }
@@ -61,9 +61,8 @@ public final class DBDamEncryptionKeyService {
     @NotNull
     public static synchronized DBDamEncryptionKeyService getInstance() {
         if (instance == null) {
-            DBDamAccessService access = DBDamAccessService.getInstance();
             instance = new DBDamEncryptionKeyService(
-                new DDAccountClient(URI.create(DDEndpoints.getAccountBaseUrl()), access), access,
+                new DDAccountClient(URI.create(DDEndpoints.getAccountBaseUrl())), DBDamKeyBundleService.getInstance(),
                 new DDEncryptionKeyGenerator(), new DDGatewayKeyMaterialGenerator());
         }
         return instance;
@@ -123,7 +122,17 @@ public final class DBDamEncryptionKeyService {
 
     @NotNull
     private UUID prepareAccountForGeneration(@NotNull DBRProgressMonitor monitor) throws DBException, InterruptedException {
-        UUID accountId = account.getAccountId();
+        var localKeys = keys.getBundle();
+        if (localKeys.status() == DBDamKeyBundleService.Status.UNLOADED) {
+            throw new DBException("DataDam local keys have not been loaded");
+        }
+        UUID accountId = localKeys.sessionAccountId();
+        if (accountId == null) {
+            throw new DBException("Connect to DataDam before generating keys");
+        }
+        if (localKeys.status() == DBDamKeyBundleService.Status.OTHER_ACCOUNT) {
+            throw new DBException("Stored DataDam encryption keys belong to another account");
+        }
         if (!canManageKeys()) {
             throw new DBException("DataDam account cannot generate encryption keys");
         }
@@ -170,7 +179,7 @@ public final class DBDamEncryptionKeyService {
         @NotNull UUID accountId, @NotNull String phrase, @NotNull Exception registrationFailure
     ) throws DBException {
         try {
-            DDKeyBundle verified = access.prepareKeyImport(phrase);
+            DDKeyBundle verified = keys.prepareKeyImport(phrase);
             if (!accountId.equals(verified.accountId())) {
                 throw new DBException("DataDam account changed during encryption key generation");
             }
