@@ -287,11 +287,16 @@ public class ComplexObjectEditor extends TreeViewer {
         if (node instanceof CollectionElement collection) {
             boolean changed = false;
             if (originalValue instanceof Collection<?> originalCollection) {
-                final Object[] originalItems = originalCollection.toArray();
-                final int originalSize = originalItems.length;
+                final int originalSize = originalCollection.size();
                 final int size = collection.items.size();
                 // Size difference means that some elements were added or removed
                 changed = size != originalSize;
+                if (originalCollection instanceof Set<?> || collection.source instanceof Set<?>) {
+                    // Sets have no stable iteration order, so elements cannot be paired by index.
+                    // Mark the whole collection instead of highlighting unrelated members.
+                    return changed || !CommonUtils.equalObjects(collection.source, originalCollection);
+                }
+                final Object[] originalItems = originalCollection.toArray();
                 for (int i = 0; i < size; i++) {
                     if (i < originalSize) {
                         if (markChanges(collection.items.get(i), originalItems[i])) {
