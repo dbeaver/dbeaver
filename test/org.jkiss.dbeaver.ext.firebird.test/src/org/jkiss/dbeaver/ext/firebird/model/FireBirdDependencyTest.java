@@ -147,6 +147,34 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void checkConstraintKeepsItsNameAndLinksToTheBackingTrigger() throws Exception {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        FireBirdTable table = Mockito.mock(FireBirdTable.class);
+        FireBirdTableTrigger trigger = new FireBirdTableTrigger(table, "CHECK_1", null, null, 0, true);
+        Mockito.when(dataSource.getTable(monitor, "T1")).thenReturn(table);
+        Mockito.doReturn(List.of(trigger)).when(table).getTriggers(monitor);
+        DBSObject owner = Mockito.mock(DBSObject.class);
+        Mockito.when(owner.getName()).thenReturn("T1");
+        Mockito.when(owner.getDataSource()).thenReturn(dataSource);
+
+        List<FireBirdDependency> dependencies = FireBirdDependency.readDependencies(
+            mockSession(List.of(
+                row("CHECK_1", FireBirdDependency.TYPE_TRIGGER, "A", "T1", null, "CK_A"),
+                row("CHECK_2", FireBirdDependency.TYPE_TRIGGER, "B", "T1", null, "CK_A"))),
+            owner, FireBirdDependency.RELATION_TYPES, true);
+
+        Assertions.assertEquals(1, dependencies.size());
+        FireBirdDependency dependency = dependencies.getFirst();
+        Assertions.assertEquals(FireBirdDependency.Kind.CHECK_CONSTRAINT, dependency.getKind());
+        Assertions.assertEquals("CK_A", dependency.getName());
+        Assertions.assertEquals("A, B", dependency.getFieldNames());
+        Assertions.assertSame(trigger, dependency.getTargetObject(monitor));
+        Mockito.verify(table, Mockito.never()).getConstraints(monitor);
+    }
+
+    @Test
     public void resolvesCollationDependencyTarget() throws Exception {
         FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
         Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);

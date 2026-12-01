@@ -142,6 +142,8 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
     private final String tableName;
     @Nullable
     private final String packageName;
+    @Nullable
+    private final String backingTriggerName;
     private final Set<String> fieldNames = new LinkedHashSet<>();
     @Nullable
     private DBSObject targetObject;
@@ -158,11 +160,23 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
         @Nullable String tableName,
         @Nullable String packageName
     ) {
+        this(owner, name, kind, tableName, packageName, null);
+    }
+
+    private FireBirdDependency(
+        @NotNull DBSObject owner,
+        @NotNull String name,
+        @NotNull Kind kind,
+        @Nullable String tableName,
+        @Nullable String packageName,
+        @Nullable String backingTriggerName
+    ) {
         this.owner = owner;
         this.name = name;
         this.kind = kind;
         this.tableName = tableName;
         this.packageName = packageName;
+        this.backingTriggerName = backingTriggerName;
     }
 
     @NotNull
@@ -301,7 +315,9 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
                 : DBUtils.findObject(dataSource.getPackages(monitor), name);
             case DATABASE_TRIGGER -> DBUtils.findObject(dataSource.getTriggers(monitor), name);
             case TABLE_TRIGGER -> table == null ? null : DBUtils.findObject(table.getTriggers(monitor), name);
-            case CHECK_CONSTRAINT -> table == null ? null : DBUtils.findObject(table.getConstraints(monitor), name);
+            // The generic constraint cache contains unique keys only; CHECKs are represented by their backing triggers.
+            case CHECK_CONSTRAINT -> table == null || backingTriggerName == null
+                ? null : DBUtils.findObject(table.getTriggers(monitor), backingTriggerName);
             case COMPUTED_COLUMN -> table == null ? null : table.getAttribute(monitor, name);
             case INDEX -> table == null ? null : DBUtils.findObject(table.getIndexes(monitor), name);
             default -> null;
@@ -435,7 +451,7 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
                 objectType == TYPE_VIEW || JDBCUtils.safeGetBoolean(dbResult, "IS_VIEW") ? Kind.VIEW : Kind.TABLE, null);
             case TYPE_TRIGGER -> {
                 if (constraintName != null) {
-                    yield new FireBirdDependency(owner, constraintName, Kind.CHECK_CONSTRAINT, tableName);
+                    yield new FireBirdDependency(owner, constraintName, Kind.CHECK_CONSTRAINT, tableName, null, objectName);
                 }
                 yield tableName == null
                     ? new FireBirdDependency(owner, objectName, Kind.DATABASE_TRIGGER, null)
