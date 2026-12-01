@@ -377,10 +377,11 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
             Composite settingsGroup = UIUtils.createTitledComposite(
                 composite,
                 DTUIMessages.sql_script_task_page_settings_group_script,
-                3,
-                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
+                1,
+                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING,
+                1
             );
-            settingsGroup.setLayout(new RowLayout(SWT.HORIZONTAL));
+            settingsGroup.setLayout(new RowLayout(SWT.VERTICAL));
 
             ignoreErrorsCheck = UIUtils.createCheckbox(
                 settingsGroup,
