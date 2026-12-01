@@ -192,7 +192,7 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
                         }
                     }
 
-                    processScript(monitor, task, settings, executionContext, filePath, sqlScriptContent, log, logStream);
+                    processScript(monitor, task, settings, executionContext, sqlScriptContent, log, logStream);
                 }
             } catch (Throwable e) {
                 Throwable error = e instanceof InvocationTargetException ? ((InvocationTargetException) e).getTargetException() : e;
@@ -206,7 +206,6 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         @NotNull DBTTask task,
         @NotNull SQLScriptExecuteSettings settings,
         @NotNull DBCExecutionContext executionContext,
-        @NotNull String filePath,
         @NotNull String sqlScriptContent,
         @NotNull Log log,
         @NotNull PrintStream logStream

@@ -133,6 +133,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                     }
                     return "";
                 }
+
                 @Nullable
                 @Override
                 public Image getImage(@NotNull Object element) {
@@ -282,10 +283,11 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                 public String getText(@NotNull Object element) {
                     return ((DBNDataSource) element).getNodeDisplayName();
                 }
+
                 @Nullable
                 @Override
                 public Image getImage(@NotNull Object element) {
-                    return DBeaverIcons.getImage(((DBNDataSource)element).getNodeIcon());
+                    return DBeaverIcons.getImage(((DBNDataSource) element).getNodeIcon());
                 }
             });
             GridData gd = new GridData(GridData.FILL_BOTH);
@@ -380,8 +382,20 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
             );
             settingsGroup.setLayout(new RowLayout(SWT.HORIZONTAL));
 
-            ignoreErrorsCheck = UIUtils.createCheckbox(settingsGroup, DTUIMessages.sql_script_task_page_settings_option_ignore_errors, "", dtSettings.isIgnoreErrors(), 1);
-            dumpQueryCheck = UIUtils.createCheckbox(settingsGroup, DTUIMessages.sql_script_task_page_settings_option_dump_results, "", dtSettings.isDumpQueryResultsToLog(), 1);
+            ignoreErrorsCheck = UIUtils.createCheckbox(
+                settingsGroup,
+                DTUIMessages.sql_script_task_page_settings_option_ignore_errors,
+                "",
+                dtSettings.isIgnoreErrors(),
+                1
+            );
+            dumpQueryCheck = UIUtils.createCheckbox(
+                settingsGroup,
+                DTUIMessages.sql_script_task_page_settings_option_dump_results,
+                "",
+                dtSettings.isDumpQueryResultsToLog(),
+                1
+            );
             autoCommitCheck = UIUtils.createCheckbox(
                 settingsGroup,
                 DTUIMessages.sql_script_task_page_settings_option_auto_commit,

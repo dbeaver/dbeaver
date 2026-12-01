@@ -139,62 +139,77 @@ class SQLScriptTaskScriptSelectorDialog extends BaseDialog {
 
     static void createScriptColumns(@NotNull ColumnViewer viewer) {
         final ILabelProvider mainLabelProvider = (ILabelProvider) viewer.getLabelProvider();
-        ViewerColumnController<?,?> columnController = new ViewerColumnController<>("sqlTaskScriptViewer", viewer);
+        ViewerColumnController<?, ?> columnController = new ViewerColumnController<>("sqlTaskScriptViewer", viewer);
         columnController.setForceAutoSize(true);
-        columnController.addColumn(ModelMessages.model_navigator_Name, DTUIMessages.sql_script_task_selector_dialog_column_description_script, SWT.LEFT, true, true, new ColumnLabelProvider() {
-            @Nullable
-            @Override
-            public String getText(@NotNull Object element) {
-                return mainLabelProvider.getText(element);
-            }
-            @Nullable
-            @Override
-            public Image getImage(@NotNull Object element) {
-                return mainLabelProvider.getImage(element);
-            }
-            @Nullable
-            @Override
-            public String getToolTipText(@NotNull Object element) {
-                if (mainLabelProvider instanceof IToolTipProvider) {
-                    return ((IToolTipProvider) mainLabelProvider).getToolTipText(element);
+        columnController.addColumn(
+            ModelMessages.model_navigator_Name,
+            DTUIMessages.sql_script_task_selector_dialog_column_description_script,
+            SWT.LEFT,
+            true,
+            true,
+            new ColumnLabelProvider() {
+                @Nullable
+                @Override
+                public String getText(@NotNull Object element) {
+                    return mainLabelProvider.getText(element);
                 }
-                return null;
-            }
-        });
 
-        columnController.addColumn(ModelMessages.model_navigator_Connection, DTUIMessages.sql_script_task_selector_dialog_column_description_script_data_source, SWT.LEFT, true, true, new ColumnLabelProvider() {
-            @NotNull
-            @Override
-            public String getText(@NotNull Object element) {
-                if (element instanceof DBNResource) {
-                    Collection<DBPDataSourceContainer> containers = ((DBNResource) element).getAssociatedDataSources();
-                    if (!CommonUtils.isEmpty(containers)) {
-                        StringBuilder text = new StringBuilder();
-                        for (DBPDataSourceContainer container : containers) {
-                            if (!text.isEmpty()) {
-                                text.append(", ");
+                @Nullable
+                @Override
+                public Image getImage(@NotNull Object element) {
+                    return mainLabelProvider.getImage(element);
+                }
+
+                @Nullable
+                @Override
+                public String getToolTipText(@NotNull Object element) {
+                    if (mainLabelProvider instanceof IToolTipProvider) {
+                        return ((IToolTipProvider) mainLabelProvider).getToolTipText(element);
+                    }
+                    return null;
+                }
+            }
+        );
+
+        columnController.addColumn(
+            ModelMessages.model_navigator_Connection,
+            DTUIMessages.sql_script_task_selector_dialog_column_description_script_data_source,
+            SWT.LEFT,
+            true,
+            true,
+            new ColumnLabelProvider() {
+                @NotNull
+                @Override
+                public String getText(@NotNull Object element) {
+                    if (element instanceof DBNResource) {
+                        Collection<DBPDataSourceContainer> containers = ((DBNResource) element).getAssociatedDataSources();
+                        if (!CommonUtils.isEmpty(containers)) {
+                            StringBuilder text = new StringBuilder();
+                            for (DBPDataSourceContainer container : containers) {
+                                if (!text.isEmpty()) {
+                                    text.append(", ");
+                                }
+                                text.append(container.getName());
                             }
-                            text.append(container.getName());
+                            return text.toString();
                         }
-                        return text.toString();
                     }
+                    return "";
                 }
-                return "";
-            }
 
-            @Nullable
-            @Override
-            public Image getImage(@NotNull Object element) {
-                if (element instanceof DBNResource resource) {
-                    Collection<DBPDataSourceContainer> containers = resource.getAssociatedDataSources();
-                    if (!CommonUtils.isEmpty(containers)) {
-                        return DBeaverIcons.getImage(containers.iterator().next().getDriver().getIcon());
+                @Nullable
+                @Override
+                public Image getImage(@NotNull Object element) {
+                    if (element instanceof DBNResource resource) {
+                        Collection<DBPDataSourceContainer> containers = resource.getAssociatedDataSources();
+                        if (!CommonUtils.isEmpty(containers)) {
+                            return DBeaverIcons.getImage(containers.iterator().next().getDriver().getIcon());
+                        }
                     }
+                    return null;
                 }
-                return null;
             }
-
-        });
+        );
         columnController.createColumns(true);
     }
 
