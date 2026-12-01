@@ -74,6 +74,7 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
+    private final FireBirdUserCache userCache = new FireBirdUserCache();
     private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
     private final FireBirdRoleCache roleCache = new FireBirdRoleCache();
     private final FireBirdExceptionCache exceptionCache = new FireBirdExceptionCache();
@@ -154,6 +155,7 @@ public class FireBirdDataSource extends GenericDataSource
     @Nullable
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        userCache.clearCache();
         packageCache.clearCache();
         roleCache.clearCache();
         exceptionCache.clearCache();
@@ -277,6 +279,18 @@ public class FireBirdDataSource extends GenericDataSource
     @NotNull
     public Collection<FireBirdCollation> getCollations(@NotNull DBRProgressMonitor monitor) throws DBException {
         return collationCache.getAllObjects(monitor, this);
+    }
+
+    /**
+     * Users can be read with SQL (SEC$USERS) since Firebird 3.
+     */
+    public boolean supportsUsers() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
+    @NotNull
+    public Collection<FireBirdUser> getUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return userCache.getAllObjects(monitor, this);
     }
 
     /**
