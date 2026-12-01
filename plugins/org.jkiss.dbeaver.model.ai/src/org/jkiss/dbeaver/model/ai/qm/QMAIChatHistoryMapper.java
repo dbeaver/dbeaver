@@ -268,7 +268,7 @@ public class QMAIChatHistoryMapper {
         @NotNull AIFunctionType type,
         @NotNull JsonElement value,
         @Nullable JsonElement exception,
-        @Nullable AIFunctionResultContent resultContent
+        @Nullable AIFunctionResult.Content resultContent
     ) {
         private PersistedFunctionResult(@NotNull AIFunctionResult result) {
             // Preserve JSON output explicitly; arbitrary function values can contain cycles.
@@ -276,7 +276,7 @@ public class QMAIChatHistoryMapper {
                 result.getType(),
                 new JsonPrimitive(CommonUtils.toString(result.getValue())),
                 toJsonElement(result.getException()),
-                result.getValue() instanceof AIFunctionResultContent content ? content : null
+                result.getValue() instanceof AIFunctionResult.Content content ? content : null
             );
         }
 

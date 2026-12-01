@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.ai;
 
+import com.google.gson.JsonObject;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithReturn;
@@ -76,5 +77,13 @@ public class AIFunctionResult {
     @Nullable
     public Throwable getException() {
         return exception;
+    }
+
+    public record Content(@NotNull JsonObject data, @NotNull String text) {
+        @NotNull
+        @Override
+        public String toString() {
+            return text;
+        }
     }
 }

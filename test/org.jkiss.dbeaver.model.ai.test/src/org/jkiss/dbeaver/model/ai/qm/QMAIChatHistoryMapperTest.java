@@ -23,7 +23,6 @@ import org.jkiss.dbeaver.model.ai.AIAssistant;
 import org.jkiss.dbeaver.model.ai.AIChatMessage;
 import org.jkiss.dbeaver.model.ai.AIFunctionCall;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
-import org.jkiss.dbeaver.model.ai.AIFunctionResultContent;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.AIMessage;
 import org.jkiss.dbeaver.model.ai.AIMessageMeta;
@@ -160,11 +159,11 @@ public class QMAIChatHistoryMapperTest {
 
     @Test
     public void preservesStructuredFunctionResultAndErrorAcrossHistoryRoundTrip() {
-        AIFunctionResultContent content = JSONUtils.GSON.fromJson("""
+        AIFunctionResult.Content content = new AIFunctionResult.Content(JsonParser.parseString("""
             {"content":[{"type":"text","text":"Query failed","annotations":{"audience":["user"]}}],
              "structuredContent":{"code":42,"retry":false,"id":9007199254740993,"details":[null,{"line":3}]},
              "isError":true}
-            """, AIFunctionResultContent.class);
+            """).getAsJsonObject(), "Query failed");
         AIMessage original = new AIMessage(
             new AIFunctionCall("tool", Map.of()),
             new AIFunctionResult(AIFunctionType.INFORMATION, content, null, new DBException("Query failed")),
@@ -185,9 +184,8 @@ public class QMAIChatHistoryMapperTest {
 
     @Test
     public void preservesStructuredSuccessWithoutInventingError() {
-        AIFunctionResultContent content = JSONUtils.GSON.fromJson(
-            "{\"content\":[],\"structuredContent\":{\"rows\":[1,2]},\"isError\":false}",
-            AIFunctionResultContent.class);
+        AIFunctionResult.Content content = new AIFunctionResult.Content(JsonParser.parseString(
+            "{\"content\":[],\"structuredContent\":{\"rows\":[1,2]},\"isError\":false}").getAsJsonObject(), "Rows: 1, 2");
         AIMessage message = new AIMessage(new AIFunctionCall("tool", Map.of()),
             new AIFunctionResult(AIFunctionType.INFORMATION, content), LocalDateTime.now(), null);
         AIFunctionResult restored = QMAIChatHistoryMapper.fromFunctionResultJson(

@@ -105,9 +105,6 @@ public class AIMessage {
         this.meta = meta;
         this.role = AIMessageType.FUNCTION;
         String resultValue = CommonUtils.toString(result.getValue());
-        if (resultValue.isEmpty() && result.getException() != null) {
-            resultValue = CommonUtils.notEmpty(result.getException().getMessage());
-        }
         StringBuilder strResult = new StringBuilder();
         if (result.getException() != null) {
             strResult.append(resultValue);
