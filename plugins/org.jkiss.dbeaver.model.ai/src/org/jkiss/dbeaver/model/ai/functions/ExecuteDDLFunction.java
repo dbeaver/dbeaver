@@ -88,14 +88,19 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         if (table == null) {
             return false;
         }
+        int operationStart = table.end();
+        if (operationStart + 2 < tokens.size() && tokens.get(operationStart).equalsIgnoreCase("ON")
+            && tokens.get(operationStart + 1).equalsIgnoreCase("CLUSTER")) {
+            operationStart += 3;
+        }
         int depth = 0;
-        for (int i = table.end(); i + 1 < tokens.size(); i++) {
+        for (int i = operationStart; i + 1 < tokens.size(); i++) {
             String token = tokens.get(i);
             if (token.equals("(")) {
                 depth++;
             } else if (token.equals(")")) {
                 depth--;
-            } else if (depth == 0 && (i == table.end() || tokens.get(i - 1).equals(","))
+            } else if (depth == 0 && (i == operationStart || tokens.get(i - 1).equals(","))
                 && (token.equalsIgnoreCase("UPDATE") || token.equalsIgnoreCase("DELETE")
                     || (token.equalsIgnoreCase("TRUNCATE") || token.equalsIgnoreCase("DROP"))
                         && (tokens.get(i + 1).equalsIgnoreCase("PARTITION") || tokens.get(i + 1).equalsIgnoreCase("SUBPARTITION")))) {

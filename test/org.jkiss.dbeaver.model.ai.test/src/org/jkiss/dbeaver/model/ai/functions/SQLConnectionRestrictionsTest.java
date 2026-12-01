@@ -152,6 +152,9 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DROP PARTITION p1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DROP SUBPARTITION p1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DELETE WHERE id = 1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders ON CLUSTER production DELETE WHERE id = 1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(),
+                    "ALTER TABLE orders ON CLUSTER 'production' TRUNCATE PARTITION p1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders UPDATE amount = 1 WHERE id = 1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "REFRESH MATERIALIZED VIEW report"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE other(id integer)", "TRUNCATE TABLE orders"),
@@ -178,6 +181,7 @@ class SQLConnectionRestrictionsTest {
                 Assertions.assertAll(
                     () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY public.orders TO STDOUT"),
                     () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY public.orders (id, amount) TO STDOUT"),
+                    () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY public.orders (update, amount) TO STDOUT"),
                     () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY (SELECT id FROM public.orders) TO STDOUT"),
                     () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders FROM STDIN"),
                     () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders (id, amount) FROM STDIN"),
@@ -188,6 +192,26 @@ class SQLConnectionRestrictionsTest {
                 );
             }
         }
+    }
+
+    @Test
+    void importRestrictionsStopBulkLoadsButAllowOrdinaryEditsAndExports() {
+        for (boolean inherited : new boolean[] {false, true}) {
+            Fixture fixture = new Fixture();
+            fixture.restrict(DBPDataSourcePermission.PERMISSION_IMPORT_DATA, inherited);
+            Assertions.assertAll(
+                () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY orders FROM '/server/file.csv'"),
+                () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY orders (id, amount) FROM STDIN"),
+                () -> fixture.assertRestricted(new ExecuteDMLFunction(), "LOAD DATA INFILE '/server/file.csv' INTO TABLE orders"),
+                () -> fixture.assertAllowed(new ExecuteDMLFunction(), "UPDATE orders SET amount = 1"),
+                () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY orders TO STDOUT")
+            );
+        }
+        Fixture fixture = new Fixture();
+        Assertions.assertAll(
+            () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY orders FROM STDIN"),
+            () -> fixture.assertAllowed(new ExecuteDMLFunction(), "LOAD DATA INFILE '/server/file.csv' INTO TABLE orders")
+        );
     }
 
     private static class Fixture {

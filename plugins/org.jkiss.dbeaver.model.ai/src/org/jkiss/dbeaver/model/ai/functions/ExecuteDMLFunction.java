@@ -47,15 +47,38 @@ public class ExecuteDMLFunction extends ExecuteSQLFunction {
     }
 
     @Override
+    protected void verifyPermissions(@NotNull DBCExecutionContext executionContext, @NotNull SQLQuery query) throws DBException {
+        super.verifyPermissions(executionContext, query);
+        if (!executionContext.getDataSource().getContainer().hasModifyPermission(DBPDataSourcePermission.PERMISSION_IMPORT_DATA)) {
+            List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
+            int direction = getCopyDirection(tokens);
+            if (firstKeyword(tokens).equals("LOAD") || firstKeyword(tokens).equals("COPY")
+                && (direction < 0 || !tokens.get(direction).equalsIgnoreCase("TO")
+                    || tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER))) {
+                throw new DBException(CONNECTION_RESTRICTED_ERROR);
+            }
+        }
+    }
+
+    @Override
     protected boolean requiresModificationPermission(
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
         List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-        if (tokens.size() < 2 || !tokens.get(0).equalsIgnoreCase("COPY")
-            || containsKeyword(tokens, Set.of("INSERT", "UPDATE", "DELETE", "MERGE", "INTO"))
+        int direction = getCopyDirection(tokens);
+        if (direction < 0 || !tokens.get(direction).equalsIgnoreCase("TO")
             || tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER)) {
             return true;
+        }
+        int start = tokens.get(1).equalsIgnoreCase("BINARY") ? 2 : 1;
+        return tokens.get(start).equals("(")
+            && containsKeyword(tokens.subList(start, direction), Set.of("INSERT", "UPDATE", "DELETE", "MERGE", "INTO"));
+    }
+
+    private int getCopyDirection(@NotNull List<String> tokens) {
+        if (tokens.size() < 2 || !tokens.get(0).equalsIgnoreCase("COPY")) {
+            return -1;
         }
         int start = tokens.get(1).equalsIgnoreCase("BINARY") ? 2 : 1;
         int direction;
@@ -64,14 +87,14 @@ public class ExecuteDMLFunction extends ExecuteSQLFunction {
         } else {
             Identifier table = readIdentifier(tokens, start);
             if (table == null) {
-                return true;
+                return -1;
             }
             direction = table.end();
             if (direction < tokens.size() && tokens.get(direction).equals("(")) {
                 direction = skipParentheses(tokens, direction);
             }
         }
-        return direction >= tokens.size() || !tokens.get(direction).equalsIgnoreCase("TO");
+        return direction < tokens.size() ? direction : -1;
     }
 
     @NotNull
