@@ -43,6 +43,7 @@ import org.jkiss.utils.IntKeyMap;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +73,7 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
+    private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
 
     public FireBirdDataSource(DBRProgressMonitor monitor, DBPDataSourceContainer container, GenericMetaModel metaModel)
         throws DBException
@@ -147,6 +149,7 @@ public class FireBirdDataSource extends GenericDataSource
     @Nullable
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        packageCache.clearCache();
         // Domains live in the data type cache, which the generic refresh keeps. Clear it so that
         // initialize() reloads RDB$FIELDS and created or dropped domains become visible.
         getDataTypeCache().clearCache();
@@ -219,6 +222,18 @@ public class FireBirdDataSource extends GenericDataSource
             }
         }
         return result;
+    }
+
+    /**
+     * Packages exist since Firebird 3.
+     */
+    public boolean supportsPackages() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
+    @NotNull
+    public Collection<FireBirdPackage> getFireBirdPackages(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return packageCache.getAllObjects(monitor, this);
     }
 
     @NotNull
