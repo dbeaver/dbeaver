@@ -1084,6 +1084,9 @@ public class DataSourceDescriptor
         connecting = true;
         try {
             getDriver().validateFilesPresence(monitor, this);
+            if (monitor.isCanceled()) {
+                return false;
+            }
 
             this.dataSource = openConnectionDetached(monitor, detachedProcess);
             succeeded = this.dataSource != null;

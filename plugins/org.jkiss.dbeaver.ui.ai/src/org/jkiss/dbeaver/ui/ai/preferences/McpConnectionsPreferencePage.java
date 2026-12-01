@@ -23,7 +23,6 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.viewers.*;
 import org.eclipse.jface.window.Window;
-import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CCombo;
 import org.eclipse.swt.events.SelectionListener;
@@ -140,6 +139,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
             refreshConnections();
             loadAllHint.getParent().layout(true, true);
+            scheduleDialogResize();
         }));
     }
 
@@ -150,16 +150,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         listRow.setLayoutData(listLayout);
         createConnectionTree(listRow);
         createConnectionColumns();
-        columnController.createColumns(false);
+        columnController.createColumns();
         Tree tree = viewer.getTree();
-        for (int index = 0; index < tree.getColumnCount(); index++) {
-            TreeColumn column = tree.getColumn(index);
-            if (column.getWidth() == 0) {
-                String name = columnController.getColumnName(index);
-                column.setWidth(AIUIMessages.ai_mcp_connections_connection.equals(name) ? 350
-                    : AIUIMessages.ai_mcp_connections_scope.equals(name) ? 160 : 100);
-            }
-        }
         createConnectionActions(listRow);
         for (McpConnectionsPageRegistry.McpConnectionsPageContribution contribution : contributions) {
             Runnable onChange = () -> UIUtils.asyncExec(() -> {
@@ -191,6 +183,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         };
         filteredTree.setInitialText(AIUIMessages.ai_mcp_connections_filter);
         viewer = filteredTree.getViewer();
+        TreeViewerEditor.create(viewer, new ColumnViewerEditorActivationStrategy(viewer),
+            ColumnViewerEditor.DEFAULT | ColumnViewerEditor.KEEP_EDITOR_ON_DOUBLE_CLICK);
         Text filterControl = filteredTree.getFilterControl();
         if (filterControl != null) {
             UIUtils.installAndUpdateMainFont(filterControl);
@@ -202,6 +196,13 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         treeData.heightHint = tree.getItemHeight() * 12;
         filteredTree.setLayoutData(treeData);
         columnController = new ViewerColumnController<>(PAGE_ID, viewer) {
+            @Override
+            protected void repackColumns(boolean forceRepack) {
+                super.repackColumns(forceRepack);
+                // Packing also gives hidden contribution columns a non-zero width.
+                updateContributionVisibility();
+            }
+
             @Override
             public boolean configureColumns() {
                 boolean changed = super.configureColumns();
@@ -322,6 +323,17 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
             column.setResizable(visible);
         }
+        scheduleDialogResize();
+    }
+
+    private void scheduleDialogResize() {
+        // Wait until column packing, page creation and dialog font application have finished.
+        UIUtils.asyncExec(() -> {
+            Control control = getControl();
+            if (control != null && !control.isDisposed() && control.isVisible()) {
+                UIUtils.resizeShell(getShell());
+            }
+        });
     }
 
     private void createConnectionActions(@NotNull Composite parent) {
@@ -335,38 +347,17 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         updateRemoveButton();
     }
 
-    private final class ConnectionLabelProvider extends StyledCellLabelProvider implements ILabelProvider {
-
-        @Override
-        public void update(@NotNull ViewerCell cell) {
-            StyledString styledText = getStyledText(cell.getElement());
-            cell.setText(styledText.getString());
-            cell.setStyleRanges(styledText.getStyleRanges());
-            cell.setImage(getImage(cell.getElement()));
-            super.update(cell);
-        }
-
-        @NotNull
-        public StyledString getStyledText(@Nullable Object element) {
-            if (element instanceof DBPProject project) {
-                ProjectEntry state = snapshot.get(project);
-                StyledString text = new StyledString(project.getName());
-                if (state.loaded()) {
-                    text.append("    " + NLS.bind(AIUIMessages.ai_mcp_connections_count, state.count()), StyledString.QUALIFIER_STYLER);
-                }
-                return text;
-            }
-            if (element instanceof DBPDataSourceContainer connection) {
-                return new StyledString(connection.getName());
-            }
-            return new StyledString();
-        }
+    private final class ConnectionLabelProvider extends ColumnLabelProvider {
 
         @NotNull
         @Override
         public String getText(@Nullable Object element) {
-            return element instanceof DBPProject project ? project.getName()
-                : element instanceof DBPDataSourceContainer connection ? connection.getName() : "";
+            if (element instanceof DBPProject project) {
+                ProjectEntry state = snapshot.get(project);
+                int count = state.loaded() ? state.count() : 0;
+                return count > 0 ? project.getName() + " (" + count + ")" : project.getName();
+            }
+            return element instanceof DBPDataSourceContainer connection ? connection.getName() : "";
         }
 
         @Nullable
@@ -440,6 +431,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             private DBPDataSourceContainer editingConnection;
 
             {
+                editor.setActivationStyle(ComboBoxCellEditor.DROP_DOWN_ON_MOUSE_ACTIVATION
+                    | ComboBoxCellEditor.DROP_DOWN_ON_KEY_ACTIVATION);
                 ((CCombo) editor.getControl()).addSelectionListener(
                     SelectionListener.widgetSelectedAdapter(event -> {
                         boolean customSelected = ((CCombo) editor.getControl()).getSelectionIndex() == AIDatabaseScope.CUSTOM.ordinal();
