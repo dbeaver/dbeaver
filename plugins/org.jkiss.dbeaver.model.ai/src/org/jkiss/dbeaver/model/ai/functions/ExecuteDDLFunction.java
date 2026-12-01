@@ -85,7 +85,7 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         int type = 1;
         boolean materialized = false;
         while (type < tokens.size() && Set.of("OR", "REPLACE", "GLOBAL", "LOCAL", "TEMP", "TEMPORARY", "UNLOGGED", "MATERIALIZED",
-            "TRANSIENT", "DYNAMIC", "ICEBERG").contains(tokens.get(type).toUpperCase(Locale.ROOT))) {
+            "TRANSIENT", "DYNAMIC", "ICEBERG", "SNAPSHOT").contains(tokens.get(type).toUpperCase(Locale.ROOT))) {
             materialized |= tokens.get(type).equalsIgnoreCase("MATERIALIZED");
             type++;
         }
@@ -102,7 +102,7 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
             if (option < tokens.size() && tokens.get(option).equals("(")) {
                 option = skipParentheses(tokens, option);
             }
-            if (option < tokens.size() && tokens.get(option).equalsIgnoreCase("CLONE")) {
+            if (option < tokens.size() && Set.of("CLONE", "COPY").contains(tokens.get(option).toUpperCase(Locale.ROOT))) {
                 return true;
             }
             for (int i = option; materialized && i + 1 < tokens.size(); i++) {

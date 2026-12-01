@@ -234,6 +234,8 @@ class SQLConnectionRestrictionsTest {
             Assertions.assertAll(
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied AS SELECT * FROM orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied CLONE orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied COPY orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE SNAPSHOT TABLE copied CLONE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE SCHEMA copied CLONE source"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE DATABASE copied CLONE source"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE MATERIALIZED VIEW copied AS SELECT * FROM orders"),
