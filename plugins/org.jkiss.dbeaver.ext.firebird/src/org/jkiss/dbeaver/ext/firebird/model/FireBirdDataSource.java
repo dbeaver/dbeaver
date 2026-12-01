@@ -71,6 +71,7 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
+    private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
     private final FireBirdRoleCache roleCache = new FireBirdRoleCache();
 
     public FireBirdDataSource(DBRProgressMonitor monitor, DBPDataSourceContainer container, GenericMetaModel metaModel)
@@ -147,6 +148,7 @@ public class FireBirdDataSource extends GenericDataSource
     @Nullable
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        packageCache.clearCache();
         roleCache.clearCache();
         return super.refreshObject(monitor);
     }
@@ -188,6 +190,18 @@ public class FireBirdDataSource extends GenericDataSource
     @Nullable
     public FireBirdRole getRole(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
         return roleCache.getObject(monitor, this, name);
+    }
+
+    /**
+     * Packages exist since Firebird 3.
+     */
+    public boolean supportsPackages() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
+    @NotNull
+    public Collection<FireBirdPackage> getFireBirdPackages(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return packageCache.getAllObjects(monitor, this);
     }
 
     @NotNull
