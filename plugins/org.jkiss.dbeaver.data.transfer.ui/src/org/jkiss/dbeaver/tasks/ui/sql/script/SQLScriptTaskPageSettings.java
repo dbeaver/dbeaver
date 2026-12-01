@@ -26,7 +26,10 @@ import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.*;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
@@ -82,7 +85,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
     private final List<DBNNode> selectedScripts = new ArrayList<>();
     private final List<DBNDataSource> selectedDataSources = new ArrayList<>();
 
-    SQLScriptTaskPageSettings(SQLScriptTaskConfigurationWizard wizard) {
+    SQLScriptTaskPageSettings(@NotNull SQLScriptTaskConfigurationWizard wizard) {
         super(DTUIMessages.sql_script_task_title);
         setTitle(DTUIMessages.sql_script_task_page_settings_title);
         setDescription(DTUIMessages.sql_script_task_page_settings_description);
@@ -90,7 +93,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
     }
 
     @Override
-    public void createControl(Composite parent) {
+    public void createControl(@NotNull Composite parent) {
         initializeDialogUnits(parent);
 
         Composite composite = UIUtils.createComposite(parent, 2);
@@ -114,8 +117,9 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
             scriptsViewer.setContentProvider(new ListContentProvider());
             scriptsViewer.getTable().setHeaderVisible(true);
             scriptsViewer.setLabelProvider(new ColumnLabelProvider() {
+                @NotNull
                 @Override
-                public String getText(Object element) {
+                public String getText(@NotNull Object element) {
                     if (element instanceof DBNPathBase pathNode) {
                         return DBFUtils.convertPathToString(pathNode.getPath());
                     }
@@ -129,8 +133,9 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                     }
                     return "";
                 }
+                @Nullable
                 @Override
-                public Image getImage(Object element) {
+                public Image getImage(@NotNull Object element) {
                     DBNNode node = (DBNNode) element;
                     DBPImage icon;
                     if (node instanceof DBNPathBase) {
@@ -272,12 +277,14 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
             dataSourceViewer.setContentProvider(new ListContentProvider());
             //dataSourceViewer.getTable().setHeaderVisible(true);
             dataSourceViewer.setLabelProvider(new ColumnLabelProvider() {
+                @NotNull
                 @Override
-                public String getText(Object element) {
+                public String getText(@NotNull Object element) {
                     return ((DBNDataSource) element).getNodeDisplayName();
                 }
+                @Nullable
                 @Override
-                public Image getImage(Object element) {
+                public Image getImage(@NotNull Object element) {
                     return DBeaverIcons.getImage(((DBNDataSource)element).getNodeIcon());
                 }
             });
@@ -371,6 +378,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                 3,
                 GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
             );
+            settingsGroup.setLayout(new RowLayout(SWT.HORIZONTAL));
 
             ignoreErrorsCheck = UIUtils.createCheckbox(settingsGroup, DTUIMessages.sql_script_task_page_settings_option_ignore_errors, "", dtSettings.isIgnoreErrors(), 1);
             dumpQueryCheck = UIUtils.createCheckbox(settingsGroup, DTUIMessages.sql_script_task_page_settings_option_dump_results, "", dtSettings.isDumpQueryResultsToLog(), 1);
@@ -469,7 +477,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         return true;
     }
 
-    public void loadSettings(DBRProgressMonitor monitor) throws DBException {
+    public void loadSettings(@NotNull DBRProgressMonitor monitor) throws DBException {
         SQLScriptExecuteSettings settings = sqlWizard.getSettings();
 
         DBPProject project = getWizard().getProject();
@@ -530,7 +538,8 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         });
     }
 
-    private DBNDataSource getDataSourceNode(DBPDataSourceContainer dataSource) {
+    @Nullable
+    private DBNDataSource getDataSourceNode(@NotNull DBPDataSourceContainer dataSource) {
         DBPProject dataSourceProject = dataSource.getProject();
         DBNProject dataSourceProjectNode = dataSourceProject.getNavigatorModel().getRoot().getProjectNode(dataSourceProject);
         return dataSourceProjectNode == null ? null : dataSourceProjectNode.getDatabases().getDataSource(dataSource);

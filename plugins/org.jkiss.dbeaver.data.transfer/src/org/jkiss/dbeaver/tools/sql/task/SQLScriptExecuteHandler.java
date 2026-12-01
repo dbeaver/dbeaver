@@ -55,6 +55,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -62,9 +63,36 @@ import java.util.Map;
 /**
  * SQLScriptExecuteHandler
  */
-public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTransformer {
+public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTransformer, DBTTaskResourceUpdater {
 
     private final DBCStatistics totalStatistics = new DBCStatistics();
+
+    @Override
+    public boolean updateResourceReferences(
+        @NotNull Map<String, Object> state,
+        @NotNull String oldPath,
+        @NotNull String newPath
+    ) {
+        if (oldPath.isEmpty() || oldPath.equals(newPath)
+            || !(state.get(SQLScriptExecuteSettings.PROP_SCRIPT_FILES) instanceof List<?> scriptFiles)
+        ) {
+            return false;
+        }
+        List<Object> updatedFiles = new ArrayList<>(scriptFiles);
+        boolean changed = false;
+        for (int i = 0; i < scriptFiles.size(); i++) {
+            if (scriptFiles.get(i) instanceof String path
+                && (path.equals(oldPath) || path.startsWith(oldPath + "/"))
+            ) {
+                updatedFiles.set(i, newPath + path.substring(oldPath.length()));
+                changed = true;
+            }
+        }
+        if (changed) {
+            state.put(SQLScriptExecuteSettings.PROP_SCRIPT_FILES, updatedFiles);
+        }
+        return changed;
+    }
 
     @Override
     public boolean transformTaskState(@NotNull Map<String, Object> state, @NotNull Map<String, String> projectNames) {
@@ -129,7 +157,13 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         log.debug("SQL script execute completed");
     }
 
-    private void runScripts(DBRProgressMonitor monitor, DBTTask task, SQLScriptExecuteSettings settings, Log log, PrintStream logStream) throws DBException {
+    private void runScripts(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBTTask task,
+        @NotNull SQLScriptExecuteSettings settings,
+        @NotNull Log log,
+        @NotNull PrintStream logStream
+    ) throws DBException {
         List<DBPDataSourceContainer> dataSources = settings.getDataSources();
 
         for (String filePath : settings.getScriptFiles()) {
@@ -167,7 +201,16 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         }
     }
 
-    private void processScript(DBRProgressMonitor monitor, DBTTask task, SQLScriptExecuteSettings settings, DBCExecutionContext executionContext, String filePath, String sqlScriptContent, Log log, PrintStream logStream) throws DBException {
+    private void processScript(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBTTask task,
+        @NotNull SQLScriptExecuteSettings settings,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String filePath,
+        @NotNull String sqlScriptContent,
+        @NotNull Log log,
+        @NotNull PrintStream logStream
+    ) throws DBException {
         PrintWriter logWriter = new PrintWriter(logStream, true);
         List<SQLScriptElement> scriptElements = SQLScriptParser.parseScript(executionContext.getDataSource(), sqlScriptContent);
         SQLScriptContext scriptContext = new SQLScriptContext(null, () -> executionContext, null, logWriter, null);
@@ -186,6 +229,7 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         totalStatistics.accumulate(scriptProcessor.getTotalStatistics());
     }
 
+    @NotNull
     public static String readScriptContents(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPProject project,
