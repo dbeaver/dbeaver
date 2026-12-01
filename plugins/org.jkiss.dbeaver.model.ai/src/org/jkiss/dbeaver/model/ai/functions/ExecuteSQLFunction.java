@@ -66,10 +66,12 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
+import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.data.SQLQueryDataContainer;
 import org.jkiss.dbeaver.model.sql.exec.SQLScriptProcessor;
 import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
+import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraint;
@@ -103,7 +105,6 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     private static final Log log = Log.getLog(ExecuteSQLFunction.class);
 
     public static final String SQL_PARAM = "sqlQuery";
-    protected static final String CONNECTION_RESTRICTED_ERROR = "SQL execution is restricted by connection settings";
 
     protected record ExecutionResult(@NotNull String output, @NotNull DBCStatistics statistics) {
     }
@@ -111,18 +112,6 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     @NotNull
     protected final AIFunctionType getResultType() {
         return AIFunctionType.INFORMATION;
-    }
-
-    @NotNull
-    protected DBPDataSourcePermission getRequiredPermission() {
-        return DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS;
-    }
-
-    protected boolean requiresModificationPermission(
-        @NotNull DBCExecutionContext executionContext,
-        @NotNull SQLQuery query
-    ) throws DBException {
-        return true;
     }
 
     /** A semantic rejection is final; text fallback is only for statements the parser cannot represent. */
@@ -164,7 +153,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
         DBPDataSourceContainer container = databaseContext.getDataSource().getDataSourceContainer();
         if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)) {
-            throw new DBException(CONNECTION_RESTRICTED_ERROR);
+            throw new DBException("SQL execution is restricted by connection settings");
         }
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
@@ -197,18 +186,20 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         if (processor != null && queries.size() > 1 && !processor.isAppendable()) {
             throw new DBException("Format '" + processor.getAIFormatId() + "' supports only one statement per call");
         }
-        for (SQLQuery query : queries) {
-            verifyPermissions(executionContext, query);
-            verifyQuery(context, executionContext, query);
+        DBPDataSource dataSource = executionContext.getDataSource();
+        if (dataSource.getContainer().isConnectionReadOnly()) {
+            SQLSyntaxManager syntaxManager = new SQLSyntaxManager(dataSource.getContainer().getPreferenceStore());
+            syntaxManager.init(dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore());
+            for (SQLQuery query : queries) {
+                if (query.isMutatingStatement() || query.mayBeDDLStatement()
+                    && (!SQLObjectOperationRecognizer.recognizeAll(dataSource, dataSource.getSQLDialect(), syntaxManager, query).isEmpty()
+                        || query.getObjectOperation() != null)) {
+                    throw new DBException("SQL execution is restricted by read-only connection settings");
+                }
+            }
         }
-    }
-
-    protected void verifyPermissions(@NotNull DBCExecutionContext executionContext, @NotNull SQLQuery query) throws DBException {
-        DBPDataSourcePermission permission = getRequiredPermission();
-        if (permission != DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS
-            && !executionContext.getDataSource().getContainer().hasModifyPermission(permission)
-            && requiresModificationPermission(executionContext, query)) {
-            throw new DBException(CONNECTION_RESTRICTED_ERROR);
+        for (SQLQuery query : queries) {
+            verifyQuery(context, executionContext, query);
         }
     }
 

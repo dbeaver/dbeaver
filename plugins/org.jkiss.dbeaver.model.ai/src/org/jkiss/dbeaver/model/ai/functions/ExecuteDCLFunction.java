@@ -20,11 +20,9 @@ import net.sf.jsqlparser.statement.SetStatement;
 import net.sf.jsqlparser.statement.grant.Grant;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.utils.CommonUtils;
@@ -35,25 +33,6 @@ import java.util.Map;
 import java.util.Set;
 
 public class ExecuteDCLFunction extends ExecuteSQLFunction {
-    @NotNull
-    @Override
-    protected DBPDataSourcePermission getRequiredPermission() {
-        return DBPDataSourcePermission.PERMISSION_EDIT_METADATA;
-    }
-
-    @Override
-    protected boolean requiresModificationPermission(
-        @NotNull DBCExecutionContext executionContext,
-        @NotNull SQLQuery query
-    ) throws DBException {
-        List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-        return !(tokens.size() > 1 && !tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER)
-            && tokens.get(0).equalsIgnoreCase("SET") && (tokens.get(1).equalsIgnoreCase("ROLE")
-            || tokens.size() > 2 && Set.of("SESSION", "LOCAL").contains(tokens.get(1).toUpperCase(Locale.ROOT))
-                && tokens.get(2).equalsIgnoreCase("ROLE")
-            || tokens.size() > 2 && tokens.get(1).equalsIgnoreCase("SESSION") && tokens.get(2).equalsIgnoreCase("AUTHORIZATION")));
-    }
-
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {
