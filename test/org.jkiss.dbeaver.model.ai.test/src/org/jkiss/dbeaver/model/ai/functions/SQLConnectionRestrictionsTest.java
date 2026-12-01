@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.ai.functions;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceConfigurationStorage;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
@@ -28,9 +29,12 @@ import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPConnectionType;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
+import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.registry.DataSourceDescriptor;
 import org.jkiss.dbeaver.registry.DataSourceOriginLocal;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -38,6 +42,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -47,10 +52,14 @@ class SQLConnectionRestrictionsTest {
         for (boolean inherited : new boolean[] {false, true}) {
             Fixture fixture = new Fixture();
             fixture.restrict(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS, inherited);
-            fixture.assertRestricted(new ExecuteDQLFunction(), "SELECT 1");
-            fixture.assertRestricted(new ExecuteDMLFunction(), "UPDATE orders SET amount = 1");
-            fixture.assertRestricted(new ExecuteDDLFunction(), "DROP TABLE orders");
-            fixture.assertRestricted(new ExecuteDCLFunction(), "GRANT SELECT ON orders TO reader");
+            Assertions.assertAll(
+                () -> fixture.assertScriptRestricted(new ExecuteDQLFunction(), "SELECT 1"),
+                () -> fixture.assertScriptRestricted(new ExecuteDMLFunction(), "UPDATE orders SET amount = 1"),
+                () -> fixture.assertScriptRestricted(new ExecuteDDLFunction(), "DROP TABLE orders"),
+                () -> fixture.assertScriptRestricted(new ExecuteDCLFunction(), "GRANT SELECT ON orders TO reader"),
+                () -> fixture.assertScriptRestricted(new ExecuteDCLFunction(), "SET ROLE reader"),
+                () -> fixture.assertScriptRestricted(new ExecuteDDLFunction(), "ALTER SESSION SET CURRENT_SCHEMA = public")
+            );
         }
     }
 
@@ -59,15 +68,19 @@ class SQLConnectionRestrictionsTest {
         for (boolean inherited : new boolean[] {false, true}) {
             Fixture fixture = new Fixture();
             fixture.restrict(DBPDataSourcePermission.PERMISSION_EDIT_DATA, inherited);
-            fixture.assertRestricted(new ExecuteDMLFunction(), "DELETE FROM orders");
-            fixture.assertAllowed(new ExecuteDDLFunction());
-            fixture.assertAllowed(new ExecuteDQLFunction());
+            Assertions.assertAll(
+                () -> fixture.assertRestricted(new ExecuteDMLFunction(), "DELETE FROM orders"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction()),
+                () -> fixture.assertAllowed(new ExecuteDQLFunction())
+            );
 
             fixture.restrict(DBPDataSourcePermission.PERMISSION_EDIT_METADATA, inherited);
-            fixture.assertRestricted(new ExecuteDDLFunction(), "DROP TABLE orders");
-            fixture.assertRestricted(new ExecuteDCLFunction(), "REVOKE SELECT ON orders FROM reader");
-            fixture.assertAllowed(new ExecuteDMLFunction());
-            fixture.assertAllowed(new ExecuteDQLFunction());
+            Assertions.assertAll(
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "DROP TABLE orders"),
+                () -> fixture.assertRestricted(new ExecuteDCLFunction(), "REVOKE SELECT ON orders FROM reader"),
+                () -> fixture.assertAllowed(new ExecuteDMLFunction()),
+                () -> fixture.assertAllowed(new ExecuteDQLFunction())
+            );
         }
     }
 
@@ -75,10 +88,12 @@ class SQLConnectionRestrictionsTest {
     void readOnlyConnectionStopsModificationsButAllowsReads() {
         Fixture fixture = new Fixture();
         fixture.connection.setConnectionReadOnly(true);
-        fixture.assertRestricted(new ExecuteDMLFunction(), "DELETE FROM orders");
-        fixture.assertRestricted(new ExecuteDDLFunction(), "DROP TABLE orders");
-        fixture.assertRestricted(new ExecuteDCLFunction(), "GRANT SELECT ON orders TO reader");
-        fixture.assertAllowed(new ExecuteDQLFunction());
+        Assertions.assertAll(
+            () -> fixture.assertRestricted(new ExecuteDMLFunction(), "DELETE FROM orders"),
+            () -> fixture.assertRestricted(new ExecuteDDLFunction(), "DROP TABLE orders"),
+            () -> fixture.assertRestricted(new ExecuteDCLFunction(), "GRANT SELECT ON orders TO reader"),
+            () -> fixture.assertAllowed(new ExecuteDQLFunction())
+        );
     }
 
     @Test
@@ -87,23 +102,45 @@ class SQLConnectionRestrictionsTest {
         ExecuteDMLFunction function = new ExecuteDMLFunction();
         fixture.assertAllowed(function);
         fixture.restrict(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS, true);
-        fixture.assertRestricted(function, "DELETE FROM orders");
+        fixture.assertScriptRestricted(function, "DELETE FROM orders");
         // Explicit connection restrictions replace the connection type restrictions.
         fixture.connection.setModifyPermissions(List.of(DBPDataSourcePermission.PERMISSION_EDIT_METADATA));
         fixture.assertAllowed(function);
         fixture.connection.setModifyPermissions(null);
-        fixture.assertRestricted(function, "DELETE FROM orders");
+        fixture.assertScriptRestricted(function, "DELETE FROM orders");
         fixture.type.setModifyPermissions(null);
         fixture.assertAllowed(function);
         fixture.connection.setConnectionReadOnly(true);
         fixture.assertRestricted(function, "DELETE FROM orders");
         fixture.connection.setConnectionReadOnly(false);
-        fixture.assertAllowed(function);
+        DBException error = Assertions.assertThrows(DBException.class,
+            () -> function.executeQueries(fixture.context, Map.of(), null, 0));
+        Assertions.assertEquals("Parameter '" + ExecuteSQLFunction.SQL_PARAM + "' not specified", error.getMessage());
+    }
+
+    @Test
+    void metadataRestrictionsAndReadOnlyAllowSessionStatementsButRejectMixedScripts() {
+        for (boolean inherited : new boolean[] {false, true}) {
+            Fixture fixture = new Fixture();
+            fixture.restrict(DBPDataSourcePermission.PERMISSION_EDIT_METADATA, inherited);
+            for (boolean readOnly : new boolean[] {false, true}) {
+                fixture.connection.setConnectionReadOnly(readOnly);
+                Assertions.assertAll(
+                    () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET ROLE reader"),
+                    () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET SESSION AUTHORIZATION reader"),
+                    () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER SESSION SET CURRENT_SCHEMA = public"),
+                    () -> fixture.assertRestricted(new ExecuteDDLFunction(),
+                        "ALTER SESSION SET CURRENT_SCHEMA = public", "DROP TABLE orders"),
+                    () -> fixture.assertRestricted(new ExecuteDCLFunction(), "SET ROLE reader", "GRANT SELECT ON orders TO reader")
+                );
+            }
+        }
     }
 
     private static class Fixture {
         private final DBPConnectionType type = new DBPConnectionType(DBPConnectionType.DEV);
         private final DataSourceDescriptor connection;
+        private final DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
         private final AIDatabaseContext databaseContext = Mockito.mock(AIDatabaseContext.class);
         private final AIFunctionContext context = new AIFunctionContext(
             new VoidProgressMonitor(), databaseContext, new AIPromptGenerateSql());
@@ -130,8 +167,13 @@ class SQLConnectionRestrictionsTest {
                     registry, Mockito.mock(DBPDataSourceConfigurationStorage.class), DataSourceOriginLocal.INSTANCE,
                     "test-connection", driver, configuration);
             }
-            DBSLogicalDataSource dataSource = Mockito.mock(DBSLogicalDataSource.class);
+            DBSLogicalDataSource dataSource = Mockito.mock(DBSLogicalDataSource.class,
+                Mockito.withSettings().extraInterfaces(DBPDataSource.class));
+            DBPDataSource physicalDataSource = (DBPDataSource) dataSource;
             Mockito.when(dataSource.getDataSourceContainer()).thenReturn(connection);
+            Mockito.when(physicalDataSource.getContainer()).thenReturn(connection);
+            Mockito.when(physicalDataSource.getSQLDialect()).thenReturn(new BasicSQLDialect() {});
+            Mockito.when(executionContext.getDataSource()).thenReturn(physicalDataSource);
             Mockito.when(databaseContext.getDataSource()).thenReturn(dataSource);
         }
 
@@ -143,18 +185,28 @@ class SQLConnectionRestrictionsTest {
             }
         }
 
-        private void assertRestricted(@NotNull ExecuteSQLFunction function, @NotNull String sql) {
+        private void assertScriptRestricted(@NotNull ExecuteSQLFunction function, @NotNull String sql) {
             DBException error = Assertions.assertThrows(DBException.class,
                 () -> function.executeQueries(context, Map.of(ExecuteSQLFunction.SQL_PARAM, sql), null, 0));
             Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
             Mockito.verify(databaseContext, Mockito.never()).getExecutionContext();
         }
 
-        private void assertAllowed(@NotNull ExecuteSQLFunction function) {
-            // Stop at argument validation to verify authorization without executing SQL against a database.
-            DBException error = Assertions.assertThrows(DBException.class,
-                () -> function.executeQueries(context, Map.of(), null, 0));
-            Assertions.assertEquals("Parameter '" + ExecuteSQLFunction.SQL_PARAM + "' not specified", error.getMessage());
+        private void assertRestricted(@NotNull ExecuteSQLFunction function, @NotNull String... sql) {
+            DBException error = Assertions.assertThrows(DBException.class, () -> verifyPermissions(function, sql));
+            Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
+        }
+
+        private void assertAllowed(@NotNull ExecuteSQLFunction function, @NotNull String... sql) {
+            Assertions.assertDoesNotThrow(() -> verifyPermissions(function, sql.length == 0 ? new String[] {"SELECT 1"} : sql));
+        }
+
+        private void verifyPermissions(@NotNull ExecuteSQLFunction function, @NotNull String... sql) throws DBException {
+            // Scope validation has separate coverage; isolate permission checks without querying database metadata.
+            ExecuteSQLFunction checked = Mockito.spy(function);
+            Mockito.doNothing().when(checked).verifyQuery(Mockito.same(context), Mockito.same(executionContext), Mockito.any());
+            List<SQLQuery> queries = Arrays.stream(sql).map(text -> new SQLQuery(null, text)).toList();
+            checked.verifyQueries(context, executionContext, queries, null);
         }
     }
 }

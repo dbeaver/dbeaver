@@ -57,6 +57,15 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         return DBPDataSourcePermission.PERMISSION_EDIT_METADATA;
     }
 
+    @Override
+    protected boolean isSessionStatement(
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull SQLQuery query
+    ) throws DBException {
+        List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
+        return tokens.size() > 1 && tokens.get(0).equalsIgnoreCase("ALTER") && tokens.get(1).equalsIgnoreCase("SESSION");
+    }
+
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {

@@ -117,6 +117,13 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         return DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS;
     }
 
+    protected boolean isSessionStatement(
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull SQLQuery query
+    ) throws DBException {
+        return false;
+    }
+
     /** A semantic rejection is final; text fallback is only for statements the parser cannot represent. */
     protected final void verifyQuery(
         @NotNull AIFunctionContext context,
@@ -155,8 +162,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     ) throws DBException {
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
         DBPDataSourceContainer container = databaseContext.getDataSource().getDataSourceContainer();
-        if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)
-            || !container.hasModifyPermission(getRequiredPermission())) {
+        if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)) {
             throw new DBException("SQL execution is restricted by connection settings");
         }
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
@@ -190,7 +196,13 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         if (processor != null && queries.size() > 1 && !processor.isAppendable()) {
             throw new DBException("Format '" + processor.getAIFormatId() + "' supports only one statement per call");
         }
+        DBPDataSourcePermission permission = getRequiredPermission();
         for (SQLQuery query : queries) {
+            if (permission != DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS
+                && !executionContext.getDataSource().getContainer().hasModifyPermission(permission)
+                && !isSessionStatement(executionContext, query)) {
+                throw new DBException("SQL execution is restricted by connection settings");
+            }
             verifyQuery(context, executionContext, query);
         }
     }

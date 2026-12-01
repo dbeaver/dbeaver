@@ -20,6 +20,7 @@ import net.sf.jsqlparser.statement.UnsupportedStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
@@ -545,6 +546,9 @@ class SQLExecutionFunctionsTest {
         private final AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
 
         private ScopeFixture() throws DBException {
+            DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
+            Mockito.when(connection.hasModifyPermission(Mockito.any())).thenReturn(true);
+            Mockito.when(dataSource.getContainer()).thenReturn(connection);
             Mockito.when(dataSource.getSQLDialect()).thenReturn(new BasicSQLDialect() {
                 @Override
                 public DBPIdentifierCase storesUnquotedCase() {
