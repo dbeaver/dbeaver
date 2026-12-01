@@ -103,6 +103,9 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
             if (option < tokens.size() && tokens.get(option).equals("(")) {
                 option = skipParentheses(tokens, option);
             }
+            if (option < tokens.size() && Set.of("SHALLOW", "DEEP").contains(tokens.get(option).toUpperCase(Locale.ROOT))) {
+                option++;
+            }
             if (option < tokens.size() && Set.of("CLONE", "COPY").contains(tokens.get(option).toUpperCase(Locale.ROOT))) {
                 return true;
             }
@@ -128,6 +131,9 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
                     depth++;
                 } else if (token.equals("(")) {
                     depth--;
+                } else if (depth == 0 && i + 1 < tokens.size() && token.equalsIgnoreCase("AS")
+                    && Set.of("SELECT", "TABLE", "VALUES", "EXECUTE").contains(tokens.get(i + 1).toUpperCase(Locale.ROOT))) {
+                    return true;
                 } else if (depth == 0 && i + 1 < tokens.size() && token.equalsIgnoreCase("WITH")) {
                     if (tokens.get(i + 1).equalsIgnoreCase("DATA")) {
                         return true;
