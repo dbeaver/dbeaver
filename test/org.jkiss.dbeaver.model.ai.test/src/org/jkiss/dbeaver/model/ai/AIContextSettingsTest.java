@@ -23,7 +23,6 @@ import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
 import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -217,18 +216,16 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
 
     @Test
     public void dataReadingPermissionIsCopiedWithoutChangingCachedSettings() {
-        try (var preferences = Mockito.mockConstruction(BundlePreferenceStore.class)) {
-            AIContextSettings.PersistentSettings cached = new AIContextSettings.PersistentSettings();
-            cached.dataReadingAllowed = false;
-            DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
-            Mockito.when(container.getExtensionModel(
-                AIContextSettingsDataSource.AI_DS_EXTENSION, AIContextSettings.PersistentSettings.class)).thenReturn(cached);
-            AIContextSettingsDataSource settings = new AIContextSettingsDataSource(container);
-            Assertions.assertEquals(false, settings.getDataReadingAllowed());
-            settings.setDataReadingAllowed(true);
-            Assertions.assertEquals(false, cached.dataReadingAllowed);
-            Assertions.assertEquals(false, new AIContextSettingsDataSource(container).getDataReadingAllowed());
-        }
+        AIContextSettings.PersistentSettings cached = new AIContextSettings.PersistentSettings();
+        cached.dataReadingAllowed = false;
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(container.getExtensionModel(
+            AIContextSettingsDataSource.AI_DS_EXTENSION, AIContextSettings.PersistentSettings.class)).thenReturn(cached);
+        AIContextSettingsDataSource settings = new AIContextSettingsDataSource(container);
+        Assertions.assertEquals(false, settings.getDataReadingAllowed());
+        settings.setDataReadingAllowed(true);
+        Assertions.assertEquals(false, cached.dataReadingAllowed);
+        Assertions.assertEquals(false, new AIContextSettingsDataSource(container).getDataReadingAllowed());
     }
 
     @Test
@@ -283,37 +280,35 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
 
     @Test
     public void confirmationSavesPermissionToConnectionWithoutStaleConversationOverwrites() throws Exception {
-        try (var preferences = Mockito.mockConstruction(BundlePreferenceStore.class)) {
-            DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
-            Map<String, Object> config = new HashMap<>(Map.of("dataReadingAllowed", true));
-            Mockito.when(connection.getExtensionModel(
-                Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any()))
-                .thenAnswer(invocation -> JSONUtils.convertMapToObject(config, invocation.getArgument(1)));
-            Mockito.doAnswer(invocation -> {
-                Map<String, Object> updated = JSONUtils.convertObjectToMap(invocation.getArgument(1));
-                config.clear();
-                config.putAll(updated);
-                return null;
-            }).when(connection).setExtensionModel(Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any());
-            AIChatConversation conversation = Mockito.mock(AIChatConversation.class);
-            Mockito.when(conversation.getDataSource()).thenReturn(connection);
-            AIContextSettingsChatConversation settings = new AIContextSettingsChatConversation(
-                Mockito.mock(AIChatSession.class), conversation);
-            Assertions.assertEquals(true, settings.getDataReadingAllowed());
-            settings.loadDataSourceDefaults();
-            settings.setMetaTransferConfirmed(true);
-            settings.setDataReadingAllowed(false);
-            settings.saveSettings();
-            Assertions.assertEquals(false, new AIContextSettingsDataSource(connection).getDataReadingAllowed());
-            // A later connection change must survive an unrelated conversation save.
-            config.put("dataReadingAllowed", true);
-            settings.saveSettings();
-            Assertions.assertEquals(true, new AIContextSettingsDataSource(connection).getDataReadingAllowed());
-            // Explicitly returning to inheritance must also be persisted.
-            settings.setDataReadingAllowed(null);
-            settings.saveSettings();
-            Assertions.assertNull(new AIContextSettingsDataSource(connection).getDataReadingAllowed());
-        }
+        DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
+        Map<String, Object> config = new HashMap<>(Map.of("dataReadingAllowed", true));
+        Mockito.when(connection.getExtensionModel(
+            Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any()))
+            .thenAnswer(invocation -> JSONUtils.convertMapToObject(config, invocation.getArgument(1)));
+        Mockito.doAnswer(invocation -> {
+            Map<String, Object> updated = JSONUtils.convertObjectToMap(invocation.getArgument(1));
+            config.clear();
+            config.putAll(updated);
+            return null;
+        }).when(connection).setExtensionModel(Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any());
+        AIChatConversation conversation = Mockito.mock(AIChatConversation.class);
+        Mockito.when(conversation.getDataSource()).thenReturn(connection);
+        AIContextSettingsChatConversation settings = new AIContextSettingsChatConversation(
+            Mockito.mock(AIChatSession.class), conversation);
+        Assertions.assertEquals(true, settings.getDataReadingAllowed());
+        settings.loadDataSourceDefaults();
+        settings.setMetaTransferConfirmed(true);
+        settings.setDataReadingAllowed(false);
+        settings.saveSettings();
+        Assertions.assertEquals(false, new AIContextSettingsDataSource(connection).getDataReadingAllowed());
+        // A later connection change must survive an unrelated conversation save.
+        config.put("dataReadingAllowed", true);
+        settings.saveSettings();
+        Assertions.assertEquals(true, new AIContextSettingsDataSource(connection).getDataReadingAllowed());
+        // Explicitly returning to inheritance must also be persisted.
+        settings.setDataReadingAllowed(null);
+        settings.saveSettings();
+        Assertions.assertNull(new AIContextSettingsDataSource(connection).getDataReadingAllowed());
     }
 
     private static class TestContextSettings extends AIContextSettings {

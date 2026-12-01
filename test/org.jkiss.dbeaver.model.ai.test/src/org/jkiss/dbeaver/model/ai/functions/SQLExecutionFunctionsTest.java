@@ -31,7 +31,6 @@ import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.exec.DBCStatistics;
-import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
@@ -62,24 +61,22 @@ import java.util.Set;
 class SQLExecutionFunctionsTest {
     @Test
     void dataReadingDenialStopsSqlBeforeOpeningAnExecutionContext() {
-        try (var preferences = Mockito.mockConstruction(BundlePreferenceStore.class)) {
-            DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
-            Mockito.when(connection.getExtensionModel(
-                Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any()))
-                .thenAnswer(invocation -> JSONUtils.convertMapToObject(
-                    Map.of("dataReadingAllowed", false), invocation.getArgument(1)));
-            DBSLogicalDataSource dataSource = Mockito.mock(DBSLogicalDataSource.class);
-            Mockito.when(dataSource.getDataSourceContainer()).thenReturn(connection);
-            AIDatabaseContext databaseContext = Mockito.mock(AIDatabaseContext.class);
-            Mockito.when(databaseContext.getDataSource()).thenReturn(dataSource);
-            AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
-            Mockito.when(context.getContext()).thenReturn(databaseContext);
-            ExecuteDQLFunction function = new ExecuteDQLFunction();
-            DBException error = Assertions.assertThrows(DBException.class, () -> function.executeQueries(
-                context, Map.of("sql", "SELECT * FROM orders"), Mockito.mock(DataTransferProcessorDescriptor.class), 10));
-            Assertions.assertEquals("Data reading with AI is disabled for this connection", error.getMessage());
-            Mockito.verify(databaseContext, Mockito.never()).getExecutionContext();
-        }
+        DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(connection.getExtensionModel(
+            Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any()))
+            .thenAnswer(invocation -> JSONUtils.convertMapToObject(
+                Map.of("dataReadingAllowed", false), invocation.getArgument(1)));
+        DBSLogicalDataSource dataSource = Mockito.mock(DBSLogicalDataSource.class);
+        Mockito.when(dataSource.getDataSourceContainer()).thenReturn(connection);
+        AIDatabaseContext databaseContext = Mockito.mock(AIDatabaseContext.class);
+        Mockito.when(databaseContext.getDataSource()).thenReturn(dataSource);
+        AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
+        Mockito.when(context.getContext()).thenReturn(databaseContext);
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        DBException error = Assertions.assertThrows(DBException.class, () -> function.executeQueries(
+            context, Map.of("sql", "SELECT * FROM orders"), Mockito.mock(DataTransferProcessorDescriptor.class), 10));
+        Assertions.assertEquals("Data reading with AI is disabled for this connection", error.getMessage());
+        Mockito.verify(databaseContext, Mockito.never()).getExecutionContext();
     }
 
     @Test
