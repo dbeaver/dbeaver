@@ -64,6 +64,11 @@ public class FireBirdConstants  {
         "PROFILE_ANY_ATTACHMENT"
     };
 
+    /** Prefix of system objects and of the implicit domains Firebird creates for columns with a built-in type */
+    public static final String SYSTEM_OBJECT_PREFIX = "RDB$";
+
     public static final String CHARSET_OCTETS = "OCTETS";
     public static final String CHARSET_BINARY = "BINARY";
+
+    public static final int BLOB_SUB_TYPE_TEXT = 1;
 }
