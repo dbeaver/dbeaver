@@ -387,29 +387,25 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         return false;
     }
 
-    private void opened(@NotNull Attempt attempt, @NotNull WebSocket socket) {
-        boolean accepted;
+    private boolean acceptSocket(@NotNull Attempt attempt, @NotNull WebSocket socket) {
         synchronized (lock) {
-            accepted = current == attempt;
-            if (accepted) {
-                attempt.socket = socket;
-                monitor.opened();
-                pendingResume = attempt.resume;
-                String registration = attempt.resume == null ? helloMessage : DDRemoteDamProtocol.encodeReconnectRequest(attempt.resume);
-                attempt.outgoing.add(new Outgoing(registration, new CompletableFuture<>()));
-                attempt.readyDeadline.schedule(READY_TIMEOUT_MILLIS);
-                attempt.lastActivityNanos = System.nanoTime();
-                if (heartbeatTimeout.isPositive()) {
-                    attempt.idleCheck.schedule(Math.max(1, heartbeatTimeout.toMillis()));
-                }
-                wakeSender(attempt);
+            if (current != attempt) {
+                return false;
             }
+            attempt.socket = socket;
+            monitor.opened();
+            pendingResume = attempt.resume;
+            String registration = attempt.resume == null ? helloMessage : DDRemoteDamProtocol.encodeReconnectRequest(attempt.resume);
+            attempt.outgoing.add(new Outgoing(registration, new CompletableFuture<>()));
+            attempt.readyDeadline.schedule(READY_TIMEOUT_MILLIS);
+            attempt.lastActivityNanos = System.nanoTime();
+            if (heartbeatTimeout.isPositive()) {
+                attempt.idleCheck.schedule(Math.max(1, heartbeatTimeout.toMillis()));
+            }
+            wakeSender(attempt);
         }
-        if (!accepted) {
-            attempt.listener.dispose(socket);
-        } else {
-            attempt.connectDeadline.cancel();
-        }
+        attempt.connectDeadline.cancel();
+        return true;
     }
 
     private void wakeSender(@NotNull Attempt attempt) {
@@ -727,7 +723,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private void dispose(@NotNull Attempt attempt) {
         try {
             if (attempt.socket != null) {
-                attempt.listener.dispose(attempt.socket);
+                attempt.listener.abortSocket(attempt.socket);
             }
         } catch (RuntimeException e) {
             log.debug("Dam client message socket could not be aborted", e);
@@ -798,7 +794,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @Override
         public void onOpen(@NotNull WebSocket socket) {
             super.onOpen(socket);
-            opened(attempt, socket);
+            if (!acceptSocket(attempt, socket)) {
+                abortSocket(socket);
+            }
         }
 
         @Override
@@ -893,7 +891,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 NLS.bind(DDConnectionMessages.websocket_error, cause.getClass().getSimpleName()), cause);
         }
 
-        private void dispose(@NotNull WebSocket socket) {
+        private void abortSocket(@NotNull WebSocket socket) {
             try {
                 socket.abort();
             } finally {
