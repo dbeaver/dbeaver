@@ -218,8 +218,7 @@ public class ProgressPageControl extends ConComposite implements ISearchContextP
         infoGroup.setLayout(gl);
 
         customControlsComposite = new ConComposite(infoGroup, SWT.NONE);
-        // Both the toolbar and its container must shrink for SWT to calculate the wrapped height.
-        customControlsComposite.setLayoutData(GridDataFactory.fillDefaults().grab(true, false).create());
+        customControlsComposite.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_END));
         CSSUtils.markConnectionTypeColor(customControlsComposite);
         customControlsComposite.setBackgroundMode(SWT.INHERIT_FORCE);
 
@@ -300,10 +299,13 @@ public class ProgressPageControl extends ConComposite implements ISearchContextP
 
                 // Recreate custom controls
                 UIUtils.disposeChildControls(customControlsComposite);
+                customControlsComposite.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_END));
 
                 customToolbarManager.removeAll();
                 fillCustomActions(customToolbarManager);
                 if (!customToolbarManager.isEmpty()) {
+                    // Both the toolbar and its container must shrink for SWT to calculate the wrapped height.
+                    customControlsComposite.setLayoutData(GridDataFactory.fillDefaults().grab(true, false).create());
                     ToolBar toolbar = customToolbarManager.createControl(customControlsComposite);
                     CSSUtils.markConnectionTypeColor(toolbar);
                     toolbar.setFont(BaseThemeSettings.instance.baseFont);
