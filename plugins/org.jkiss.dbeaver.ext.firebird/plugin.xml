@@ -81,10 +81,65 @@
             <treeInjection path="generic/catalog/schema" after="function">
                 <folder type="org.jkiss.dbeaver.ext.firebird.model.FireBirdPackage" label="%tree.packages.node.name" icon="#folder" description="%tree.packages.node.tip" visibleIf="object.dataSource.supportsPackages()">
                     <items label="%tree.package.node.name" path="firebirdPackage" property="fireBirdPackages" icon="#package">
-                        <items label="%tree.package.routine.node.name" path="routine" property="routines" icon="#procedure" navigable="false">
+                        <items label="%tree.package.routine.node.name" path="routine" property="routines" icon="#procedure">
                             <icon if="object.function" icon="#function"/>
                         </items>
                     </items>
+                </folder>
+            </treeInjection>
+            <!-- Dependencies between objects from RDB$DEPENDENCIES, like the "Dependencies" folder of PostgreSQL -->
+            <treeInjection path="generic/catalog/schema/table">
+                <folder label="%tree.dependents.node.name" icon="#references" description="%tree.dependents.node.tip" virtual="true">
+                    <items label="%tree.dependent.node.name" path="dependent" property="dependents" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/view">
+                <folder label="%tree.dependencies.node.name" icon="#references" description="%tree.dependencies.node.tip" virtual="true">
+                    <items label="%tree.dependency.node.name" path="dependency" property="dependencies" icon="#reference" virtual="true"/>
+                </folder>
+                <folder label="%tree.dependents.node.name" icon="#references" description="%tree.dependents.node.tip" virtual="true">
+                    <items label="%tree.dependent.node.name" path="dependent" property="dependents" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/procedure">
+                <folder label="%tree.dependencies.node.name" icon="#references" description="%tree.dependencies.node.tip" virtual="true">
+                    <items label="%tree.dependency.node.name" path="dependency" property="dependencies" icon="#reference" virtual="true"/>
+                </folder>
+                <folder label="%tree.dependents.node.name" icon="#references" description="%tree.dependents.node.tip" virtual="true">
+                    <items label="%tree.dependent.node.name" path="dependent" property="dependents" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/function">
+                <folder label="%tree.dependencies.node.name" icon="#references" description="%tree.dependencies.node.tip" virtual="true">
+                    <items label="%tree.dependency.node.name" path="dependency" property="dependencies" icon="#reference" virtual="true"/>
+                </folder>
+                <folder label="%tree.dependents.node.name" icon="#references" description="%tree.dependents.node.tip" virtual="true">
+                    <items label="%tree.dependent.node.name" path="dependent" property="dependents" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/firebirdPackage/routine">
+                <folder label="%tree.dependencies.node.name" icon="#references" description="%tree.dependencies.node.tip" virtual="true">
+                    <items label="%tree.dependency.node.name" path="dependency" property="dependencies" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/table/trigger">
+                <folder label="%tree.dependencies.node.name" icon="#references" description="%tree.dependencies.node.tip" virtual="true">
+                    <items label="%tree.dependency.node.name" path="dependency" property="dependencies" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/tableTrigger">
+                <folder label="%tree.dependencies.node.name" icon="#references" description="%tree.dependencies.node.tip" virtual="true">
+                    <items label="%tree.dependency.node.name" path="dependency" property="dependencies" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/trigger">
+                <folder label="%tree.dependencies.node.name" icon="#references" description="%tree.dependencies.node.tip" virtual="true">
+                    <items label="%tree.dependency.node.name" path="dependency" property="dependencies" icon="#reference" virtual="true"/>
+                </folder>
+            </treeInjection>
+            <treeInjection path="generic/catalog/schema/sequence">
+                <folder label="%tree.dependents.node.name" icon="#references" description="%tree.dependents.node.tip" virtual="true">
+                    <items label="%tree.dependent.node.name" path="dependent" property="dependents" icon="#reference" virtual="true"/>
                 </folder>
             </treeInjection>
             <!-- Users of the security database (Firebird 3+) -->

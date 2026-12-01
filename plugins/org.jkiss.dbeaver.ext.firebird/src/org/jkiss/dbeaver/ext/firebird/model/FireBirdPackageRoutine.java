@@ -18,9 +18,13 @@ package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+
+import java.util.List;
 
 /**
  * Procedure or function of a Firebird package. Its source is part of the package source.
@@ -95,6 +99,12 @@ public class FireBirdPackageRoutine implements DBSObject {
     @Override
     public FireBirdDataSource getDataSource() {
         return firebirdPackage.getDataSource();
+    }
+
+    @NotNull
+    public List<FireBirdDependency> getDependencies(@NotNull DBRProgressMonitor monitor) throws DBException {
+        int objectType = function ? FireBirdDependency.TYPE_FUNCTION : FireBirdDependency.TYPE_PROCEDURE;
+        return FireBirdDependency.readDependencies(monitor, this, new int[] {objectType}, false);
     }
 
     @Override
