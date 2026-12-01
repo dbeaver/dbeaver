@@ -11,4 +11,6 @@ Bundle-ActivationPolicy: lazy
 Require-Bundle: junit-jupiter-api,
  org.jkiss.dbeaver.test.platform,
  org.jkiss.dbeaver.model,
- org.jkiss.dbeaver.model.rcp
+ org.jkiss.dbeaver.model.rcp,
+ org.jkiss.dbeaver.data.office,
+ org.jkiss.bundle.fastexcel

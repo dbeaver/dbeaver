@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2017 Andrew Khitrin (ahitrin@gmail.com)
+ * Copyright (C) 2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,43 +16,16 @@
  */
 package org.jkiss.dbeaver.data.office.export;
 
-import org.apache.poi.ss.usermodel.Sheet;
+import org.jkiss.code.NotNull;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
 
-public class Worksheet {
-	
-	private Sheet sh;
-	private Object columnVal;
-	private int currentRow;
-	
-	public Worksheet(Sheet sh, Object columnVal, int currentRow)
-	{
-		super();
-		this.sh = sh;
-		this.columnVal = columnVal;
-		this.currentRow = currentRow;
-	}
-	
-	public Sheet getSh()
-	{
-		return sh;
-	}
-	
-	public Object getColumnVal()
-	{
-		return columnVal;
-	}
-	
-	public int getCurrentRow()
-	{
-		return currentRow;
-	}
-	
-	public void incRow(){
-		currentRow++;
-	}
-	
-	public void dispose(){
-		sh = null;
-	}
+/**
+ * Optional reader supplied by Pro products. Community remains writer-only.
+ */
+public interface XlsxAppendService {
+    @NotNull
+    List<XlsxWorksheet> readWorkbook(@NotNull Path file) throws IOException;
 }
