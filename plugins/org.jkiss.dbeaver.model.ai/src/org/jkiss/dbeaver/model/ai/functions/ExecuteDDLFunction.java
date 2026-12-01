@@ -129,7 +129,7 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         }
         int type = 1;
         boolean materialized = false;
-        while (type < tokens.size() && Set.of("OR", "REPLACE", "GLOBAL", "LOCAL", "TEMP", "TEMPORARY", "UNLOGGED", "MATERIALIZED",
+        while (type < tokens.size() && Set.of("OR", "REPLACE", "ALTER", "GLOBAL", "LOCAL", "TEMP", "TEMPORARY", "UNLOGGED", "MATERIALIZED",
             "TRANSIENT", "DYNAMIC", "ICEBERG", "SNAPSHOT", "VOLATILE", "SET", "MULTISET")
             .contains(tokens.get(type).toUpperCase(Locale.ROOT))) {
             materialized |= tokens.get(type).equalsIgnoreCase("MATERIALIZED");

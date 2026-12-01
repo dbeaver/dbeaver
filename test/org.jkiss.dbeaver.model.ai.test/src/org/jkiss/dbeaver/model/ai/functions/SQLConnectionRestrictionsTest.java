@@ -239,6 +239,8 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied SHALLOW CLONE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied DEEP CLONE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied COPY orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(),
+                    "CREATE OR ALTER DYNAMIC TABLE copied TARGET_LAG = '1 minute' WAREHOUSE = wh AS SELECT * FROM orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE VOLATILE TABLE copied AS orders WITH DATA"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(),
                     "CREATE MULTISET VOLATILE TABLE copied AS orders WITH DATA ON COMMIT PRESERVE ROWS"),
