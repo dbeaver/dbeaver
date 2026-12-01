@@ -228,7 +228,8 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
     public String getObjectDefinitionText(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options)
             throws DBException {
         String quotedName = getFullyQualifiedName(DBPEvaluationContext.DDL);
-        final String usingPlugin = CommonUtils.isEmpty(plugin) ? "" : " USING PLUGIN " + plugin;
+        final String usingPlugin = CommonUtils.isEmpty(plugin) ? ""
+            : " USING PLUGIN " + DBUtils.getQuotedIdentifier(dataSource, plugin);
         StringBuilder ddl = new StringBuilder();
         ddl.append("-- The password can't be read from the database, replace ").append(PASSWORD_PLACEHOLDER)
             .append(" before running the script\n");

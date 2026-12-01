@@ -120,6 +120,19 @@ public class FireBirdUserTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void quotesCustomUserManagerPluginInBothStatements() throws Exception {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(new FireBirdSQLDialect());
+        FireBirdUser user = Mockito.spy(new FireBirdUser(
+            dataSource, "ALICE", null, null, null, true, false, "Acme-UM", "Custom manager"));
+        Mockito.doReturn(Map.of()).when(user).getTags(monitor);
+
+        String ddl = user.getObjectDefinitionText(monitor, DBPScriptObject.EMPTY_OPTIONS);
+
+        Assertions.assertTrue(ddl.contains("USING PLUGIN \"Acme-UM\";"), ddl);
+        Assertions.assertTrue(ddl.contains("COMMENT ON USER ALICE USING PLUGIN \"Acme-UM\" IS 'Custom manager';"), ddl);
+    }
+
+    @Test
     public void readsUserFromResultSet() throws Exception {
         JDBCResultSet resultSet = Mockito.mock(JDBCResultSet.class);
         Mockito.when(resultSet.getString("SEC$USER_NAME")).thenReturn("ALICE   ");
