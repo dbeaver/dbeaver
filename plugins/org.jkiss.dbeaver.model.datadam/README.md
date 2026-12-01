@@ -10,11 +10,14 @@ Imported project encryption keys are not prerequisites for the remote DAM sessio
 - Open the channel only while the existing authorization service reports `SIGNED_IN`, after login or session restoration.
   Initialization while signed out only registers observers; it does not open a socket or restore credentials.
 - Request the current access token before every socket attempt.
-- Send `hello` and wait for `ready` before accepting application messages or reporting a session.
-- Keep `clientDamId`, `appDeploymentId`, and `appInstanceId` across reconnects; use the new server-assigned `damSessionId` for each socket.
+- Send `hello` to start a new session. The server sends `ready` with a new `damSessionId` and an initial reconnect secret.
+- After a transport failure, open a new WebSocket and send `resume` with the existing `damSessionId`, the current secret,
+  and a new secret. Wait for `ready` with the same ID before accepting application messages or reporting the session as ready.
+- Keep both secrets in memory until `ready` confirms the change. If `ready` is lost, retry the same pair. If the server
+  rejects that retry, try the proposed secret as the current secret. If that attempt is rejected, stop rather than send `hello`.
 - Retry transport failures with bounded backoff. Pause when authorization is unavailable or the upgrade is rejected with HTTP 401/403.
 - Close cached RPC endpoints and pause the current channel before changing the Desktop identity or signing out.
-  Resume only if authorization remains available.
+  Pausing discards reconnect credentials. The next authorized start sends `hello` for a new session.
 - The access service schedules token expiry using the same 30-second safety margin as its status checks. Expiry
   invalidates cached RPC endpoints and pauses the channel without starting login or clearing saved tokens and keys.
   A new access operation replaces the scheduled task, and stale tasks cannot invalidate a newer session.
@@ -27,7 +30,7 @@ restores saved authorization and initializes project synchronization; the sessio
 Messages use the shared contracts from the `com.dbeaver.datadam.dam.remote.api` bundle. Topic subscriptions survive reconnects,
 but outgoing messages are rejected while disconnected rather than buffered for later delivery.
 Service consumers obtain the channel from `DBDamSessionService` and release their subscriptions when no longer needed.
-The shared WebSocket client's 90-second idle timeout detects missing server traffic; Remote DAM must send its
+The channel's 90-second idle timeout detects missing server traffic; Remote Dam must send its
 heartbeat more frequently than this timeout (the server default is 30 seconds). Desktop does not add another heartbeat protocol.
 
 ## Dam identity
@@ -42,8 +45,9 @@ interface name, without relying on the active route or the operating system's en
 
 Desktop reuses `clientDamId` across reconnects. Across restarts it stays the same as long as the workspace ID and MAC-derived
 value stay the same. If the new selector picks a different MAC after an upgrade, the server may register a new Dam.
-`appInstanceId` identifies the current Desktop process, and the server assigns a new `damSessionId` to each WebSocket connection.
-Neither replaces the Dam identity.
+`appInstanceId` identifies the current Desktop process. `damSessionId` identifies one authorized Dam session and stays
+the same when `resume` replaces its WebSocket. A new session after sign-out or a Desktop restart gets a new ID.
+Neither ID replaces `clientDamId`.
 
 ## Channel state
 
