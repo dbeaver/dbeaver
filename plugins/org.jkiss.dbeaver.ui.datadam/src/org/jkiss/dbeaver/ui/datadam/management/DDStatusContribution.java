@@ -24,6 +24,7 @@ import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.MenuDetectListener;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.menus.ExtensionContributionFactory;
@@ -76,7 +77,14 @@ public class DDStatusContribution extends ContributionItem {
         menu.setRemoveAllWhenShown(true);
         menu.addMenuListener(manager -> manager.add(new DDManagementMenu()));
         var contextMenu = menu.createContextMenu(parent);
-        parent.setMenu(contextMenu);
+        MenuDetectListener detectMenu = event -> {
+            if (parent.getItem(parent.toControl(event.x, event.y)) == item) {
+                event.doit = false;
+                contextMenu.setLocation(event.x, event.y);
+                contextMenu.setVisible(true);
+            }
+        };
+        parent.addMenuDetectListener(detectMenu);
         item.addListener(SWT.Selection, event -> {
             var bounds = item.getBounds();
             contextMenu.setLocation(parent.toDisplay(bounds.x, bounds.y + bounds.height));
@@ -94,6 +102,9 @@ public class DDStatusContribution extends ContributionItem {
         };
         item.addDisposeListener(event -> {
             display.timerExec(-1, refreshTask);
+            if (!parent.isDisposed()) {
+                parent.removeMenuDetectListener(detectMenu);
+            }
             menu.dispose();
         });
         refreshTask.run();
