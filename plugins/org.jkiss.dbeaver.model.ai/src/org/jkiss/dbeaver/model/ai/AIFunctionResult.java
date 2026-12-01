@@ -31,6 +31,8 @@ public class AIFunctionResult {
     private final Throwable exception;
     @Nullable
     private final transient DBRRunnableWithReturn<?> callback;
+    @Nullable
+    private final JsonObject data;
 
     public AIFunctionResult(
         @NotNull AIFunctionType type,
@@ -53,10 +55,21 @@ public class AIFunctionResult {
         @Nullable DBRRunnableWithReturn<?> callback,
         @Nullable Throwable exception
     ) {
+        this(type, value, callback, exception, null);
+    }
+
+    public AIFunctionResult(
+        @NotNull AIFunctionType type,
+        @NotNull Object value,
+        @Nullable DBRRunnableWithReturn<?> callback,
+        @Nullable Throwable exception,
+        @Nullable JsonObject data
+    ) {
         this.type = type;
         this.value = value;
         this.callback = callback;
         this.exception = exception;
+        this.data = data;
     }
 
     @NotNull
@@ -79,11 +92,8 @@ public class AIFunctionResult {
         return exception;
     }
 
-    public record Content(@NotNull JsonObject data, @NotNull String text) {
-        @NotNull
-        @Override
-        public String toString() {
-            return text;
-        }
+    @Nullable
+    public JsonObject getData() {
+        return data;
     }
 }
