@@ -191,8 +191,6 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
 
     @Test
     public void createTableWithAscii() throws DBException {
-        var basicSql = "CREATE TABLE CB_TEST_TYPES (ASCII_COLUMN VARCHAR(128) ASCII NOT NULL);\n";
-
         Map<SQLDialect, String> expectedSqlByDialect = new LinkedHashMap<>();
         expectedSqlByDialect.put(
             new MySQLDialect(),
@@ -200,6 +198,8 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
         );
         expectedSqlByDialect.put(new H2SQLDialect(), "CREATE TABLE CB_TEST_TYPES (ASCII_COLUMN VARCHAR (128) NOT NULL);\n");
         expectedSqlByDialect.put(new PostgreDialect(), "CREATE TABLE CB_TEST_TYPES (ASCII_COLUMN VARCHAR (128) NOT NULL);\n");
+
+        var basicSql = "CREATE TABLE CB_TEST_TYPES (ASCII_COLUMN VARCHAR(128) ASCII NOT NULL);\n";
         translateAndValidateQueries(basicSql, expectedSqlByDialect);
     }
 
@@ -225,7 +225,8 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
         }
     }
 
-    private static String normalizeScript(String script) {
+    @NotNull
+    private static String normalizeScript(@NotNull String script) {
         // Unify for tests
         return script.toLowerCase()
             .replaceAll("\\s", " ")
