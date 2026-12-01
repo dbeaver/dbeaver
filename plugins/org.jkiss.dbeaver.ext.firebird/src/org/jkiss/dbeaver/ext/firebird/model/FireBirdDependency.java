@@ -264,6 +264,16 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
             return null;
         }
         if (packageName != null) {
+            if (dataSource instanceof FireBirdDataSource firebirdDataSource) {
+                FireBirdPackage routinePackage = DBUtils.findObject(firebirdDataSource.getFireBirdPackages(monitor), packageName);
+                if (routinePackage == null) {
+                    return null;
+                }
+                return routinePackage.getRoutines(monitor).stream()
+                    .filter(routine -> routine.isFunction() == (kind == Kind.FUNCTION))
+                    .filter(routine -> name.equals(routine.getName()))
+                    .findFirst().orElse(null);
+            }
             GenericPackage routinePackage = DBUtils.findObject(dataSource.getPackages(monitor), packageName);
             if (routinePackage == null) {
                 return null;
@@ -321,7 +331,8 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
     ) throws SQLException {
         boolean supportsPackages = owner.getDataSource() instanceof GenericDataSource dataSource
             && dataSource.isServerVersionAtLeast(3, 0);
-        String ownerPackage = owner.getParentObject() instanceof DBSPackage routinePackage ? routinePackage.getName() : null;
+        DBSObject parent = owner.getParentObject();
+        String ownerPackage = parent instanceof DBSPackage || parent instanceof FireBirdPackage ? parent.getName() : null;
         try (JDBCPreparedStatement dbStat = session.prepareStatement(
             getDependenciesQuery(objectTypes, dependents, supportsPackages, ownerPackage))) {
             dbStat.setString(1, owner.getName());

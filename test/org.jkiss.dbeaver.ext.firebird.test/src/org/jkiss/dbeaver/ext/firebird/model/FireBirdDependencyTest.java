@@ -50,7 +50,8 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
     public void dependenciesQueryFiltersOnDependentSide() {
         String query = FireBirdDependency.getDependenciesQuery(new int[] {FireBirdDependency.TYPE_TRIGGER}, false);
 
-        Assertions.assertTrue(query.startsWith("SELECT D.RDB$DEPENDED_ON_NAME AS OBJECT_NAME,D.RDB$DEPENDED_ON_TYPE AS OBJECT_TYPE"), query);
+        Assertions.assertTrue(
+            query.startsWith("SELECT D.RDB$DEPENDED_ON_NAME AS OBJECT_NAME,D.RDB$DEPENDED_ON_TYPE AS OBJECT_TYPE"), query);
         Assertions.assertTrue(query.contains("WHERE D.RDB$DEPENDENT_NAME=? AND D.RDB$DEPENDENT_TYPE IN (2)"), query);
     }
 
@@ -172,6 +173,44 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
         FireBirdDependency dependency = new FireBirdDependency(dataSource, "F", FireBirdDependency.Kind.FUNCTION, null, "PKG1");
 
         Assertions.assertNull(dependency.getTargetObject(monitor));
+    }
+
+    @Test
+    public void resolvesFirebirdPackageRoutineByPackageAndKind() throws DBException {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        FireBirdPackage firstPackage = Mockito.spy(new FireBirdPackage(
+            dataSource, "PKG1", null, null, null, false, null, null, false));
+        FireBirdPackage secondPackage = Mockito.spy(new FireBirdPackage(
+            dataSource, "PKG2", null, null, null, false, null, null, false));
+        FireBirdPackageRoutine procedure = new FireBirdPackageRoutine(firstPackage, "F", false, false, null);
+        FireBirdPackageRoutine firstFunction = new FireBirdPackageRoutine(firstPackage, "F", true, false, null);
+        FireBirdPackageRoutine secondFunction = new FireBirdPackageRoutine(secondPackage, "F", true, false, null);
+        Mockito.doReturn(List.of(procedure, firstFunction)).when(firstPackage).getRoutines(monitor);
+        Mockito.doReturn(List.of(secondFunction)).when(secondPackage).getRoutines(monitor);
+        Mockito.doReturn(List.of(firstPackage, secondPackage)).when(dataSource).getFireBirdPackages(monitor);
+
+        Assertions.assertSame(procedure, new FireBirdDependency(
+            dataSource, "F", FireBirdDependency.Kind.PROCEDURE, null, "PKG1").getTargetObject(monitor));
+        Assertions.assertSame(firstFunction, new FireBirdDependency(
+            dataSource, "F", FireBirdDependency.Kind.FUNCTION, null, "PKG1").getTargetObject(monitor));
+        Assertions.assertSame(secondFunction, new FireBirdDependency(
+            dataSource, "F", FireBirdDependency.Kind.FUNCTION, null, "PKG2").getTargetObject(monitor));
+    }
+
+    @Test
+    public void firebirdPackageRoutineDependencyBindsItsPackage() throws Exception {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.isServerVersionAtLeast(3, 0)).thenReturn(true);
+        FireBirdPackage routinePackage = new FireBirdPackage(dataSource, "PKG1", null, null, null, false, null, null, false);
+        FireBirdPackageRoutine owner = new FireBirdPackageRoutine(routinePackage, "F", true, false, null);
+        JDBCPreparedStatement statement = Mockito.mock(JDBCPreparedStatement.class);
+
+        FireBirdDependency.readDependencies(mockSession(List.of(), statement), owner, new int[] {FireBirdDependency.TYPE_FUNCTION}, false);
+
+        Mockito.verify(statement).setString(1, "F");
+        Mockito.verify(statement).setString(2, "PKG1");
     }
 
     @Test
