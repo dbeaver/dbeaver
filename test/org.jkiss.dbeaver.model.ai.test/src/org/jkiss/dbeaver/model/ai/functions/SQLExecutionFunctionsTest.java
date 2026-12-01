@@ -550,6 +550,7 @@ class SQLExecutionFunctionsTest {
             Mockito.when(connection.hasModifyPermission(Mockito.any())).thenReturn(true);
             Mockito.when(dataSource.getContainer()).thenReturn(connection);
             Mockito.when(dataSource.getSQLDialect()).thenReturn(new BasicSQLDialect() {
+                @NotNull
                 @Override
                 public DBPIdentifierCase storesUnquotedCase() {
                     return DBPIdentifierCase.LOWER;
