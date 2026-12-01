@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.transport;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.transport.*;
 import org.eclipse.core.runtime.IStatus;
@@ -60,6 +61,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private static final long CONNECT_TIMEOUT_MILLIS = 30_000;
     private static final long READY_TIMEOUT_MILLIS = 10_000;
     private static final long SEND_TIMEOUT_MILLIS = 10_000;
+    private static final long CLOSE_TIMEOUT_MILLIS = 1_000;
     private static final Duration HEARTBEAT_TIMEOUT = Duration.ofSeconds(90);
     private static final long RETRY_MILLIS = 5_000;
 
@@ -81,6 +83,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private boolean deliveryScheduled;
     private boolean recovering;
 
+    @Nullable
+    private DDRemoteDamRegistrationRequest.Resume resume;
     private Attempt current;
 
     @FunctionalInterface
@@ -199,6 +203,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         synchronized (lock) {
             running = false;
             closed |= terminal;
+            resume = null;
             stopped = current;
             if (stopped != null) {
                 detach(stopped, false);
@@ -210,7 +215,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
         }
         if (stopped != null) {
-            cleanup(stopped);
+            cleanup(stopped, true);
         }
         notifyStateObservers();
     }
@@ -308,7 +313,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     private void scheduleAttempt(long delay) {
-        Attempt attempt = new Attempt();
+        Attempt attempt = new Attempt(resume);
         current = attempt;
         updateStatus(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.CONNECTING, null));
         attempt.connect.schedule(delay);
@@ -380,13 +385,18 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (accepted) {
                 attempt.socket = socket;
                 monitor.opened();
-                attempt.outgoing.add(new Outgoing(helloMessage, new CompletableFuture<>()));
+                String registration = attempt.resume == null ? helloMessage : DDRemoteDamProtocol.encodeReconnectRequest(attempt.resume);
+                attempt.outgoing.add(new Outgoing(registration, new CompletableFuture<>()));
                 attempt.readyDeadline.schedule(READY_TIMEOUT_MILLIS);
+                attempt.lastActivityNanos = System.nanoTime();
+                if (heartbeatTimeout.isPositive()) {
+                    attempt.idleCheck.schedule(Math.max(1, heartbeatTimeout.toMillis()));
+                }
                 wakeSender(attempt);
             }
         }
         if (!accepted) {
-            attempt.listener.dispose(socket, false);
+            attempt.listener.dispose(socket);
         } else {
             attempt.connectDeadline.cancel();
         }
@@ -500,12 +510,24 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
         if (session == null) {
             var response = DDRemoteDamProtocol.decodeHandshakeResponse(text);
+            DDRemoteDamRegistrationRequest.Resume credential = attempt.resume;
+            if (credential == null) {
+                if (response.reconnectSecret() == null) {
+                    finish(attempt, false, DDConnectionMessages.invalid_message);
+                    return;
+                }
+                credential = new DDRemoteDamRegistrationRequest.Resume(response.damSessionId(), response.reconnectSecret());
+            } else if (response.reconnectSecret() != null || !credential.damSessionId().equals(response.damSessionId())) {
+                finish(attempt, false, DDConnectionMessages.invalid_message);
+                return;
+            }
             var ready = new DDRemoteDamSessionInfo(
                 hello.appDeploymentId(), hello.appInstanceId(), response.damSessionId(), response.settings());
             synchronized (lock) {
                 if (current != attempt) {
                     return;
                 }
+                resume = credential;
                 attempt.session = ready;
                 attempt.authenticationRefresh = response.authenticationRefresh();
                 if (attempt.authenticationRequested && attempt.authenticationRefresh) {
@@ -558,7 +580,24 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             recordFailure(waitingForReady ? DDConnectionMessages.handshake_timeout : DDConnectionMessages.connect_timeout, null);
             detach(attempt, true);
         }
-        cleanup(attempt);
+        cleanup(attempt, false);
+        notifyStateObservers();
+    }
+
+    private void checkIdle(@NotNull Attempt attempt) {
+        synchronized (lock) {
+            if (current != attempt) {
+                return;
+            }
+            long remaining = heartbeatTimeout.toNanos() - (System.nanoTime() - attempt.lastActivityNanos);
+            if (remaining > 0) {
+                attempt.idleCheck.schedule(Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining)));
+                return;
+            }
+            recordFailure(DDConnectionMessages.interrupted, null);
+            detach(attempt, true);
+        }
+        cleanup(attempt, false);
         notifyStateObservers();
     }
 
@@ -584,6 +623,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (!retry) {
                 // Missing or rejected credentials end recovery and must remain visible to the user.
                 recovering = false;
+                resume = null;
             }
             if (registrationRejected) {
                 monitor.registrationRejected(failure);
@@ -593,7 +633,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             detach(attempt, retry);
         }
-        cleanup(attempt);
+        cleanup(attempt, false);
         notifyStateObservers();
     }
 
@@ -626,38 +666,56 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
     }
 
-    private void cleanup(@NotNull Attempt attempt) {
+    private void cleanup(@NotNull Attempt attempt, boolean graceful) {
         attempt.connect.cancel();
         attempt.connectDeadline.cancel();
         attempt.readyDeadline.cancel();
+        attempt.idleCheck.cancel();
         attempt.sender.cancel();
         attempt.authentication.cancel();
-        if (attempt.socket != null) {
-            try {
-                attempt.listener.dispose(attempt.socket, attempt.failed.isEmpty());
-            } catch (Throwable e) {
-                log.debug("Dam client message socket could not be aborted", e);
-            }
-        }
-        if (attempt.client != null) {
-            try {
-                attempt.client.close();
-            } catch (Throwable e) {
-                log.debug("Dam message client could not be closed", e);
-            }
-        }
         DBException failure = new DBException("Desktop Dam session closed");
         for (Outgoing outgoing : attempt.failed) {
             outgoing.result.completeExceptionally(failure);
         }
         attempt.failed.clear();
+        WebSocket socket = attempt.socket;
+        if (graceful && socket != null) {
+            try {
+                socket.sendClose(WebSocket.NORMAL_CLOSURE, "").orTimeout(CLOSE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+                    .whenComplete((ignored, error) -> dispose(attempt));
+                return;
+            } catch (RuntimeException e) {
+                log.debug("Desktop message socket could not close gracefully");
+            }
+        }
+        dispose(attempt);
+    }
+
+    private void dispose(@NotNull Attempt attempt) {
+        try {
+            if (attempt.socket != null) {
+                attempt.listener.dispose(attempt.socket);
+            }
+        } catch (RuntimeException e) {
+            log.debug("Dam client message socket could not be aborted", e);
+        }
+        if (attempt.client != null) {
+            try {
+                attempt.client.close();
+            } catch (RuntimeException e) {
+                log.debug("Dam message client could not be closed", e);
+            }
+        }
     }
 
     private final class Attempt {
+        @Nullable
+        private final DDRemoteDamRegistrationRequest.Resume resume;
         private final AttemptListener listener = new AttemptListener(this);
         private final ChannelJob connect = new ChannelJob("Connect client Dam message channel", () -> connect(this));
         private final ChannelJob connectDeadline = new ChannelJob("Client Dam session deadline", () -> deadline(this, false));
         private final ChannelJob readyDeadline = new ChannelJob("Client Dam ready deadline", () -> deadline(this, true));
+        private final ChannelJob idleCheck = new ChannelJob("Check client Dam heartbeat", () -> checkIdle(this));
         private final ChannelJob sender = new ChannelJob("Send Dam client messages", () -> sendPending(this));
         private final ChannelJob authentication = new ChannelJob("Renew client Dam authentication", () -> refreshAuthentication(this));
         private final ArrayDeque<String> incoming = new ArrayDeque<>();
@@ -676,6 +734,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         private boolean senderScheduled;
         private boolean authenticationRefresh;
         private boolean authenticationRequested;
+        private long lastActivityNanos;
+
+        private Attempt(@Nullable DDRemoteDamRegistrationRequest.Resume resume) {
+            this.resume = resume;
+        }
     }
 
     private final class AttemptListener extends BaseWebSocketClient.Listener {
@@ -686,8 +749,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         private AttemptListener(@NotNull Attempt attempt) {
             this.attempt = attempt;
-            // Ping/pong frames count as activity in the base listener: only a lost heartbeat expires the connection.
-            setIdleTimeout(heartbeatTimeout);
+        }
+
+        @Override
+        public void activity(@NotNull WebSocket socket) {
+            synchronized (lock) {
+                if (current == attempt) {
+                    attempt.lastActivityNanos = System.nanoTime();
+                }
+            }
         }
 
         @Override
@@ -764,10 +834,17 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @Override
         protected void closed(int statusCode, @NotNull String reason) {
             String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));
-            if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED) {
+            if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED || statusCode == DDRemoteDamProtocol.RESUME_REJECTED) {
                 String safeReason = reason.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").strip();
                 finish(attempt, false, safeReason.isBlank() ? failure : safeReason, null, true);
             } else {
+                if (statusCode == WebSocket.NORMAL_CLOSURE) {
+                    synchronized (lock) {
+                        if (current == attempt) {
+                            resume = null;
+                        }
+                    }
+                }
                 finish(attempt, true, failure);
             }
         }
@@ -778,19 +855,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 NLS.bind(DDConnectionMessages.websocket_error, cause.getClass().getSimpleName()), cause);
         }
 
-        private void dispose(@NotNull WebSocket socket, boolean graceful) {
+        private void dispose(@NotNull WebSocket socket) {
             try {
-                if (graceful) {
-                    socket.sendClose(WebSocket.NORMAL_CLOSURE, "");
-                }
-            } catch (RuntimeException e) {
-                log.debug("Desktop message socket could not close gracefully");
+                socket.abort();
             } finally {
-                try {
-                    socket.abort();
-                } finally {
-                    super.onClose(socket, WebSocket.NORMAL_CLOSURE, "");
-                }
+                super.onClose(socket, WebSocket.NORMAL_CLOSURE, "");
             }
         }
     }
