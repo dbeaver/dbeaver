@@ -79,7 +79,7 @@ public class DBeaverStackRenderer extends StackRenderer {
 
     private static final Log log = Log.getLog(DBeaverStackRenderer.class);
     private static final String DEBUG_VIEW_ICON_URI = RuntimeUtils.makePlatformResourceUrl(
-        IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.png");
+        IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.svg");
 
     private static final String ONBOARDING_CONTAINER = "EditorStack.OnboardingContainer"; //$NON-NLS-1$
     private static final String ONBOARDING_COMPOSITE = "EditorStack.OnboardingComposite"; //$NON-NLS-1$
