@@ -418,7 +418,7 @@ public class VersionDescriptorTest extends DBeaverUnitTest {
 
     @Test
     public void testInvalidPatchNumbersAreSkippedWithCriticalUpdates() throws IOException {
-        for (String number : List.of("", " ", "invalid", "0", "-1", "2147483648")) {
+        for (String number : List.of("", " ", "invalid", "0", "-1", "+1", "1.5", "2147483648", "99999999999999999999")) {
             VersionDescriptor descriptor = parse("""
                 <version><number>26.2.0</number>
                     <critical-update>
@@ -437,6 +437,17 @@ public class VersionDescriptorTest extends DBeaverUnitTest {
             assertEquals("26.2.0.2", descriptor.getUpdateVersion(), number);
             assertTrue(descriptor.hasCriticalUpdates(installed, 0), number);
         }
+    }
+
+    @Test
+    public void testMaximumPatchNumberIsAccepted() throws IOException {
+        VersionDescriptor descriptor = parse("""
+            <version><number>26.2.0</number>
+                <patches><patch><patch-version>%s</patch-version></patch></patches>
+            </version>
+            """.formatted(Integer.MAX_VALUE));
+        assertEquals(Integer.MAX_VALUE, descriptor.getPatchNumber());
+        assertEquals("26.2.0." + Integer.MAX_VALUE, descriptor.getUpdateVersion());
     }
 
     @NotNull

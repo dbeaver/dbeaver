@@ -379,7 +379,13 @@ public class VersionDescriptor {
             log.debug("Empty patch number");
             return null;
         }
-        int number = CommonUtils.toInt(value);
+        int number;
+        try {
+            number = Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            log.debug("Invalid patch number: " + value);
+            return null;
+        }
         if (number <= 0 || !value.matches("[0-9]+")) {
             log.debug("Invalid patch number: " + value);
             return null;
