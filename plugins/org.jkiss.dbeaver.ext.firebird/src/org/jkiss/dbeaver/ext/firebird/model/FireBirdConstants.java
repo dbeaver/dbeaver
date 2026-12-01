@@ -27,4 +27,6 @@ public class FireBirdConstants  {
 
     public static final String CHARSET_OCTETS = "OCTETS";
     public static final String CHARSET_BINARY = "BINARY";
+
+    public static final int BLOB_SUB_TYPE_TEXT = 1;
 }

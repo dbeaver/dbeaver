@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.firebird.edit;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdConstants;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataType;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdFieldType;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableColumn;
@@ -63,7 +64,20 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
         final FireBirdTableColumn fbColumn = (FireBirdTableColumn) column;
         final String domainName = fbColumn.getDomainName();
         if (domainName == null) {
-            DataTypeModifier.appendModifier(monitor, column, sql, command);
+            FireBirdDataType systemDomain = getSystemDomain(fbColumn);
+            boolean blob = systemDomain != null && FireBirdFieldType.BLOB.getName().equals(systemDomain.getFieldType());
+            if (blob) {
+                sql.append(' ').append(systemDomain.getFieldType()).append(" SUB_TYPE ").append(systemDomain.getSubType());
+            } else {
+                DataTypeModifier.appendModifier(monitor, column, sql, command);
+            }
+            // A flattened domain no longer supplies its character set or BLOB subtype to CREATE/ADD COLUMN.
+            if (systemDomain != null
+                && (isCharacterType(systemDomain.getFieldType())
+                    || (blob && systemDomain.getSubType() == FireBirdConstants.BLOB_SUB_TYPE_TEXT))
+                && CommonUtils.isNotEmpty(fbColumn.getCharset())) {
+                sql.append(" CHARACTER SET ").append(DBUtils.getQuotedIdentifier(column.getDataSource(), fbColumn.getCharset()));
+            }
         } else if (isDetachedFromDomain(fbColumn, command)) {
             sql.append(' ').append(getUnderlyingTypeClause(fbColumn, (DBECommandComposite<?, ?>) command, true));
         } else {
@@ -79,11 +93,13 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
     private final ColumnModifier<GenericTableColumn> domainCollateModifier = (monitor, column, sql, command) -> {
         final FireBirdTableColumn fbColumn = (FireBirdTableColumn) column;
         final String collation = fbColumn.getCollation();
-        if (fbColumn.getDomainName() == null || CommonUtils.isEmpty(collation)) {
+        if (CommonUtils.isEmpty(collation)) {
             return;
         }
         boolean detached = isDetachedFromDomain(fbColumn, command);
-        if ((detached && isCharacterType(fbColumn.getBaseTypeName())) || (!detached && fbColumn.hasCollationOverride())) {
+        if (getSystemDomain(fbColumn) != null
+            || (fbColumn.getDomainName() != null
+                && ((detached && isCharacterType(fbColumn.getBaseTypeName())) || (!detached && fbColumn.hasCollationOverride())))) {
             sql.append(" COLLATE ").append(DBUtils.getQuotedIdentifier(column.getDataSource(), collation));
         }
     };
@@ -299,6 +315,10 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
     private static String getAlterTypeClause(@NotNull FireBirdTableColumn column, @NotNull DBECommandComposite<?, ?> command) {
         String domainName = column.getDomainName();
         if (domainName == null) {
+            FireBirdDataType systemDomain = getSystemDomain(column);
+            if (systemDomain != null && FireBirdFieldType.BLOB.getName().equals(systemDomain.getFieldType())) {
+                return systemDomain.getFieldType() + " SUB_TYPE " + systemDomain.getSubType();
+            }
             return column.getFullTypeName();
         }
         if (!isDetachedFromDomain(column, command)) {
@@ -307,6 +327,12 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
         // No CHARACTER SET is appended on purpose: without it, ALTER COLUMN ... TYPE keeps the column's current
         // character set and collation (it does not fall back to the database default)
         return getUnderlyingTypeClause(column, command, false);
+    }
+
+    @Nullable
+    private static FireBirdDataType getSystemDomain(@NotNull FireBirdTableColumn column) {
+        FireBirdDataType dataType = column.getFireBirdDataType();
+        return dataType != null && dataType.isDomain() && dataType.isSystem() ? dataType : null;
     }
 
     /**

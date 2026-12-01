@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.firebird.edit;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdColumnDomain;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdConstants;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataType;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdFieldType;
@@ -123,7 +124,7 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
         FireBirdTableColumn column = loadColumn(domainName);
 
         Assertions.assertNull(column.getDomainName());
-        Assertions.assertEquals("TEST_NAME CHAR(16) NOT NULL", getDeclaration(column));
+        Assertions.assertEquals("TEST_NAME CHAR(16) CHARACTER SET OCTETS NOT NULL", getDeclaration(column));
     }
 
     @ParameterizedTest
@@ -135,7 +136,7 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
         column.setMaxLength(16);
 
         Assertions.assertNull(column.getDomainName());
-        Assertions.assertEquals("TEST_NAME CHAR(16)", getCreateDeclaration(column, Map.of()));
+        Assertions.assertEquals("TEST_NAME CHAR(16) CHARACTER SET OCTETS", getCreateDeclaration(column, Map.of()));
 
         column = loadColumn(DOMAIN_NAME);
         column.setTypeName(domainName);
@@ -150,6 +151,40 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
         registerDomain(domainType("DOM$USD"));
 
         Assertions.assertEquals("TEST_NAME DOM$USD NOT NULL", getDeclaration(loadColumn("DOM$USD")));
+    }
+
+    @Test
+    public void flattenedSystemDomainKeepsCharsetAndCollation() throws DBException {
+        FireBirdDataType domain = registerDomain(charDomain("MON$NAME", 16, "UTF8"));
+        domain.setSystemDomain(true);
+        domain.setCollationName("UNICODE_CI");
+
+        Assertions.assertEquals(
+            "TEST_NAME CHAR(16) CHARACTER SET UTF8 NOT NULL COLLATE UNICODE_CI", getDeclaration(loadColumn("MON$NAME")));
+
+        Mockito.when(table.getColumnDomain(Mockito.any(), Mockito.any()))
+            .thenReturn(new FireBirdColumnDomain("MON$NAME", "UNICODE_CI_AI"));
+        Assertions.assertEquals(
+            "TEST_NAME CHAR(16) CHARACTER SET UTF8 NOT NULL COLLATE UNICODE_CI_AI", getDeclaration(loadColumn("MON$NAME")));
+    }
+
+    @Test
+    public void flattenedSystemBlobDomainKeepsSubtypeCharsetAndCollation() throws DBException {
+        FireBirdDataType domain = new FireBirdDataType(
+            dataSource, FireBirdFieldType.BLOB, FireBirdConstants.BLOB_SUB_TYPE_TEXT, "SEC$MEMO", null, 0, 0);
+        domain.setSystemDomain(true);
+        domain.setCharsetName("UTF8");
+        domain.setCollationName("UNICODE_CI");
+        registerDomain(domain);
+
+        Assertions.assertEquals(
+            "TEST_NAME BLOB SUB_TYPE 1 CHARACTER SET UTF8 COLLATE UNICODE_CI", getCreateDeclaration(newColumn(domain), Map.of()));
+
+        FireBirdTableColumn column = loadColumn(DOMAIN_NAME);
+        column.setTypeName("SEC$MEMO");
+        Assertions.assertEquals(
+            List.of("ALTER TABLE TEST_TABLE ALTER COLUMN TEST_NAME TYPE BLOB SUB_TYPE 1"),
+            getModifyScripts(column, Map.of(DBConstants.PROP_ID_TYPE_NAME, "SEC$MEMO")));
     }
 
     @Test
