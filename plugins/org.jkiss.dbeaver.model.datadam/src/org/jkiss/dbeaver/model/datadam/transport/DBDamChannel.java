@@ -55,6 +55,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
     private static final Log log = Log.getLog(DBDamChannel.class);
 
+    // The limit applies to the complete UTF-8 WebSocket message, including RPC JSON and Base64 ciphertext.
     private static final int MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_PENDING_MESSAGES = 64;
     private static final long CONNECT_TIMEOUT_MILLIS = 30_000;

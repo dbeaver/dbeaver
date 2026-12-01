@@ -43,6 +43,8 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     private final SessionFactory sessions;
     private final URI storageUrl;
     private final Job tokenLoadRetry;
+    private final Job keyBundleLoadRetry;
+    private final long keyBundleLoadRetryDelay;
     @Nullable
     private DBDamSessionService session;
     @Nullable
@@ -56,11 +58,23 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         @NotNull SessionFactory sessions,
         @NotNull URI storageUrl
     ) {
+        this(tokens, keys, sessions, storageUrl, TOKEN_LOAD_RETRY_DELAY);
+    }
+
+    DBDamDesktopLifecycle(
+        @NotNull DBDamTokenManager tokens,
+        @NotNull DBDamKeyBundleService keys,
+        @NotNull SessionFactory sessions,
+        @NotNull URI storageUrl,
+        long keyBundleLoadRetryDelay
+    ) {
         this.tokens = tokens;
         this.keys = keys;
         this.sessions = sessions;
         this.storageUrl = storageUrl;
+        this.keyBundleLoadRetryDelay = keyBundleLoadRetryDelay;
         tokenLoadRetry = Job.createSystem("Retry DataDam desktop token loading", this::retryTokenLoad);
+        keyBundleLoadRetry = Job.createSystem("Retry DataDam local key loading", this::retryKeyBundleLoad);
     }
 
     private void retryTokenLoad(@NotNull IProgressMonitor monitor) {
@@ -79,6 +93,22 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         }
     }
 
+    private void retryKeyBundleLoad(@NotNull IProgressMonitor monitor) {
+        if (monitor.isCanceled() || closed || keys.getStatus() != DBDamKeyBundleService.Status.UNLOADED) {
+            return;
+        }
+        try {
+            keys.load();
+        } catch (DBException e) {
+            log.debug("DataDam local key loading will be retried", e);
+            synchronized (this) {
+                if (!closed && !monitor.isCanceled() && keys.getStatus() == DBDamKeyBundleService.Status.UNLOADED) {
+                    keyBundleLoadRetry.schedule(keyBundleLoadRetryDelay);
+                }
+            }
+        }
+    }
+
     public synchronized void start() throws DBException {
         if (started || closed) {
             return;
@@ -89,6 +119,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             keys.load();
         } catch (DBException e) {
             log.warn("Cannot load DataDam local keys", e);
+            keyBundleLoadRetry.schedule(keyBundleLoadRetryDelay);
         }
         try {
             tokens.load(storageUrl);
@@ -116,6 +147,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         }
         closed = true;
         tokenLoadRetry.cancel();
+        keyBundleLoadRetry.cancel();
         if (observation != null) {
             observation.close();
             observation = null;
