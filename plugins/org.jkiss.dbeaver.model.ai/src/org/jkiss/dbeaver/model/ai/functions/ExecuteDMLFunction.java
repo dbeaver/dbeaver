@@ -22,6 +22,7 @@ import net.sf.jsqlparser.statement.delete.Delete;
 import net.sf.jsqlparser.statement.execute.Execute;
 import net.sf.jsqlparser.statement.insert.Insert;
 import net.sf.jsqlparser.statement.merge.Merge;
+import net.sf.jsqlparser.statement.select.Select;
 import net.sf.jsqlparser.statement.update.Update;
 import net.sf.jsqlparser.statement.upsert.Upsert;
 import org.jkiss.code.NotNull;
@@ -72,8 +73,11 @@ public class ExecuteDMLFunction extends ExecuteSQLFunction {
             return true;
         }
         int start = tokens.get(1).equalsIgnoreCase("BINARY") ? 2 : 1;
-        return tokens.get(start).equals("(")
-            && containsKeyword(tokens.subList(start, direction), Set.of("INSERT", "UPDATE", "DELETE", "MERGE", "INTO"));
+        if (!tokens.get(start).equals("(")) {
+            return false;
+        }
+        SQLQuery source = new SQLQuery(executionContext.getDataSource(), String.join(" ", tokens.subList(start + 1, direction - 1)));
+        return !(source.getStatement() instanceof Select) || source.getParseError() != null || source.isModifying();
     }
 
     private int getCopyDirection(@NotNull List<String> tokens) {

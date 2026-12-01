@@ -42,7 +42,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -156,6 +155,8 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders EXCHANGE PARTITION p1 WITH TABLE source"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders SWITCH TO source"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders CLEAR COLUMN amount"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DISCARD TABLESPACE"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DISCARD PARTITION p1 TABLESPACE"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DROP SUBPARTITION p1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DELETE WHERE id = 1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders ON CLUSTER production DELETE WHERE id = 1"),
@@ -189,6 +190,7 @@ class SQLConnectionRestrictionsTest {
                     () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY public.orders (id, amount) TO STDOUT"),
                     () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY public.orders (update, amount) TO STDOUT"),
                     () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY (SELECT id FROM public.orders) TO STDOUT"),
+                    () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY (SELECT update FROM public.orders) TO STDOUT"),
                     () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders FROM STDIN"),
                     () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders (id, amount) FROM STDIN"),
                     () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders TO STDOUT; DELETE FROM orders"),
@@ -209,6 +211,8 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY orders FROM '/server/file.csv'"),
                 () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY orders (id, amount) FROM STDIN"),
                 () -> fixture.assertRestricted(new ExecuteDMLFunction(), "LOAD DATA INFILE '/server/file.csv' INTO TABLE orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders IMPORT TABLESPACE"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders IMPORT PARTITION p1 TABLESPACE"),
                 () -> fixture.assertAllowed(new ExecuteDMLFunction(), "UPDATE orders SET amount = 1"),
                 () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY orders TO STDOUT")
             );
@@ -227,13 +231,34 @@ class SQLConnectionRestrictionsTest {
             fixture.restrict(DBPDataSourcePermission.PERMISSION_EDIT_DATA, inherited);
             Assertions.assertAll(
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied AS SELECT * FROM orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied CLONE orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE SCHEMA copied CLONE source"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE DATABASE copied CLONE source"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE MATERIALIZED VIEW copied AS SELECT * FROM orders"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied AS SELECT * FROM orders WITH NO DATA"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(),
                     "CREATE MATERIALIZED VIEW copied AS SELECT * FROM orders WITH NO DATA"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE VIEW copied AS SELECT * FROM orders"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE MATERIALIZED VIEW copied BUILD DEFERRED AS SELECT * FROM orders"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied (clone integer)"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied (id integer)")
             );
+        }
+    }
+
+    @Test
+    void scriptValidationRejectsRestrictedStatementsBeforeCheckingTheirScope() {
+        Fixture fixture = new Fixture();
+        fixture.connection.setConnectionReadOnly(true);
+        List<ExecuteSQLFunction> functions = List.of(new ExecuteDMLFunction(), new ExecuteDDLFunction(), new ExecuteDCLFunction());
+        List<String> sql = List.of("DELETE FROM orders", "TRUNCATE TABLE orders", "GRANT SELECT ON orders TO reader");
+        for (int i = 0; i < functions.size(); i++) {
+            ExecuteSQLFunction function = functions.get(i);
+            SQLQuery query = new SQLQuery(null, sql.get(i));
+            DBException error = Assertions.assertThrows(DBException.class,
+                () -> function.verifyQueries(fixture.context, fixture.executionContext, List.of(query), null));
+            Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
         }
     }
 
@@ -302,11 +327,9 @@ class SQLConnectionRestrictionsTest {
         }
 
         private void verifyPermissions(@NotNull ExecuteSQLFunction function, @NotNull String... sql) throws DBException {
-            // Scope validation has separate coverage; isolate permission checks without querying database metadata.
-            ExecuteSQLFunction checked = Mockito.spy(function);
-            Mockito.doNothing().when(checked).verifyQuery(Mockito.same(context), Mockito.same(executionContext), Mockito.any());
-            List<SQLQuery> queries = Arrays.stream(sql).map(text -> new SQLQuery(null, text)).toList();
-            checked.verifyQueries(context, executionContext, queries, null);
+            for (String text : sql) {
+                function.verifyPermissions(executionContext, new SQLQuery(null, text));
+            }
         }
     }
 }
