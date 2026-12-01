@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.firebird.internal.FireBirdDependencyMessages;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericPackage;
+import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -37,6 +38,7 @@ import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSPackage;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
@@ -279,16 +281,16 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
                 return null;
             }
             return switch (kind) {
-                case PROCEDURE -> DBUtils.findObject(routinePackage.getProceduresOnly(monitor), name);
-                case FUNCTION -> DBUtils.findObject(routinePackage.getFunctionsOnly(monitor), name);
+                case PROCEDURE -> findRoutine(routinePackage.getProceduresOnly(monitor));
+                case FUNCTION -> findRoutine(routinePackage.getFunctionsOnly(monitor));
                 default -> null;
             };
         }
         GenericTableBase table = tableName == null ? null : dataSource.getTable(monitor, tableName);
         return switch (kind) {
             case TABLE, VIEW -> dataSource.getTable(monitor, name);
-            case PROCEDURE -> DBUtils.findObject(dataSource.getProceduresOnly(monitor), name);
-            case FUNCTION -> DBUtils.findObject(dataSource.getFunctionsOnly(monitor), name);
+            case PROCEDURE -> findRoutine(dataSource.getProceduresOnly(monitor));
+            case FUNCTION -> findRoutine(dataSource.getFunctionsOnly(monitor));
             case SEQUENCE -> DBUtils.findObject(dataSource.getSequences(monitor), name);
             case DOMAIN -> dataSource.getLocalDataType(name);
             case PACKAGE, PACKAGE_BODY -> dataSource instanceof FireBirdDataSource firebirdDataSource
@@ -301,6 +303,14 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
             case INDEX -> table == null ? null : DBUtils.findObject(table.getIndexes(monitor), name);
             default -> null;
         };
+    }
+
+    @Nullable
+    private GenericProcedure findRoutine(@Nullable Collection<? extends GenericProcedure> routines) {
+        DBSProcedureType type = kind == Kind.FUNCTION ? DBSProcedureType.FUNCTION : DBSProcedureType.PROCEDURE;
+        return CommonUtils.safeCollection(routines).stream()
+            .filter(routine -> routine.getProcedureType() == type && name.equals(routine.getName()))
+            .findFirst().orElse(null);
     }
 
     /**
@@ -389,8 +399,11 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
             ? " AND D.RDB$PACKAGE_NAME" + (ownerPackage == null ? " IS NULL" : "=?") : "";
         return "SELECT " + objName + " AS OBJECT_NAME," + objType + " AS OBJECT_TYPE,D.RDB$FIELD_NAME AS FIELD_NAME,\n" +
             "COALESCE(RF.RDB$RELATION_NAME,TR.RDB$RELATION_NAME,I.RDB$RELATION_NAME) AS TABLE_NAME,\n" +
+            "CASE WHEN R.RDB$VIEW_BLR IS NOT NULL THEN 1 ELSE 0 END AS IS_VIEW,\n" +
             "RF.RDB$FIELD_NAME AS COLUMN_NAME,RC.RDB$CONSTRAINT_NAME AS CONSTRAINT_NAME," + packageColumn + " AS PACKAGE_NAME\n" +
             "FROM RDB$DEPENDENCIES D\n" +
+            "LEFT JOIN RDB$RELATIONS R ON " + objType + " IN (" + TYPE_TABLE + "," + TYPE_VIEW +
+            ") AND R.RDB$RELATION_NAME=" + objName + "\n" +
             "LEFT JOIN RDB$RELATION_FIELDS RF ON " + objType + "=" + TYPE_COMPUTED_FIELD +
             " AND RF.RDB$FIELD_SOURCE=" + objName + "\n" +
             "LEFT JOIN RDB$TRIGGERS TR ON " + objType + "=" + TYPE_TRIGGER + " AND TR.RDB$TRIGGER_NAME=" + objName + "\n" +
@@ -415,8 +428,8 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
         String constraintName = JDBCUtils.safeGetStringTrimmed(dbResult, "CONSTRAINT_NAME");
         String packageName = JDBCUtils.safeGetStringTrimmed(dbResult, "PACKAGE_NAME");
         return switch (objectType) {
-            case TYPE_TABLE -> new FireBirdDependency(owner, objectName, Kind.TABLE, null);
-            case TYPE_VIEW -> new FireBirdDependency(owner, objectName, Kind.VIEW, null);
+            case TYPE_TABLE, TYPE_VIEW -> new FireBirdDependency(owner, objectName,
+                objectType == TYPE_VIEW || JDBCUtils.safeGetBoolean(dbResult, "IS_VIEW") ? Kind.VIEW : Kind.TABLE, null);
             case TYPE_TRIGGER -> {
                 if (constraintName != null) {
                     yield new FireBirdDependency(owner, constraintName, Kind.CHECK_CONSTRAINT, tableName);

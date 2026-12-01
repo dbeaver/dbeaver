@@ -153,7 +153,8 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
         DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
         GenericProcedure procedure = new GenericProcedure(dataSource, "SHARED", null, DBSProcedureType.PROCEDURE, null, true);
         GenericProcedure function = new GenericProcedure(dataSource, "SHARED", null, DBSProcedureType.FUNCTION, null, true);
-        Mockito.doReturn(List.of(procedure)).when(dataSource).getProceduresOnly(monitor);
+        // With navigator splitting disabled, the production getter returns the combined list, functions first.
+        Mockito.doReturn(List.of(function, procedure)).when(dataSource).getProceduresOnly(monitor);
         Mockito.doReturn(List.of(function)).when(dataSource).getFunctionsOnly(monitor);
         FireBirdDependency procedureLink = new FireBirdDependency(dataSource, "SHARED", FireBirdDependency.Kind.PROCEDURE, null);
         FireBirdDependency functionLink = new FireBirdDependency(dataSource, "SHARED", FireBirdDependency.Kind.FUNCTION, null);
@@ -173,6 +174,27 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
         FireBirdDependency dependency = new FireBirdDependency(dataSource, "F", FireBirdDependency.Kind.FUNCTION, null, "PKG1");
 
         Assertions.assertNull(dependency.getTargetObject(monitor));
+    }
+
+    @Test
+    public void relationRowsUseResolvedViewMetadataAndMergeBothRelationTypes() throws Exception {
+        Map<String, Object> viewAsTable = row("V1", FireBirdDependency.TYPE_TABLE, "A", null, null, null);
+        viewAsTable.put("IS_VIEW", true);
+        Map<String, Object> view = row("V1", FireBirdDependency.TYPE_VIEW, "B", null, null, null);
+        DBSObject owner = Mockito.mock(DBSObject.class);
+        Mockito.when(owner.getName()).thenReturn("TR1");
+
+        List<FireBirdDependency> dependencies = FireBirdDependency.readDependencies(
+            mockSession(List.of(viewAsTable, view, row("T1", FireBirdDependency.TYPE_TABLE, null, null, null, null))),
+            owner, new int[] {FireBirdDependency.TYPE_TRIGGER}, false);
+
+        Assertions.assertEquals(2, dependencies.size());
+        Assertions.assertEquals(FireBirdDependency.Kind.VIEW, dependencies.getFirst().getKind());
+        Assertions.assertEquals("A, B", dependencies.getFirst().getFieldNames());
+        Assertions.assertEquals(FireBirdDependency.Kind.TABLE, dependencies.getLast().getKind());
+        String query = FireBirdDependency.getDependenciesQuery(new int[] {FireBirdDependency.TYPE_TRIGGER}, false);
+        Assertions.assertTrue(query.contains("LEFT JOIN RDB$RELATIONS R"), query);
+        Assertions.assertTrue(query.contains("R.RDB$VIEW_BLR IS NOT NULL"), query);
     }
 
     @Test
@@ -276,6 +298,8 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
             .thenAnswer(invocation -> (String) rows.get(index[0]).get(invocation.<String>getArgument(0)));
         Mockito.when(resultSet.getInt(Mockito.anyString()))
             .thenAnswer(invocation -> (Integer) rows.get(index[0]).get(invocation.<String>getArgument(0)));
+        Mockito.when(resultSet.getBoolean(Mockito.anyString()))
+            .thenAnswer(invocation -> Boolean.TRUE.equals(rows.get(index[0]).get(invocation.<String>getArgument(0))));
         return session;
     }
 }
