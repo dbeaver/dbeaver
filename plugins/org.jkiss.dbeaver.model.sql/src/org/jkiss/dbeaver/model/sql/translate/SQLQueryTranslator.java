@@ -154,8 +154,10 @@ public class SQLQueryTranslator implements SQLTranslator {
 
             var columnDefinitions = createTable.getColumnDefinitions();
             for (ColumnDefinition cd : columnDefinitions) {
-                defChanged |= translateColumnDataType(cd, extendedDialect, targetDialect);
-                defChanged |= translateColumnSpecs(createTable.getTable(), cd, targetDialect, extendedDialect, extraQueries, postExtraQueries);
+                defChanged |= translateColumnDataType(cd, extendedDialect);
+                defChanged |= translateColumnSpecs(
+                    createTable.getTable(), cd, targetDialect, extendedDialect, extraQueries, postExtraQueries
+                );
             }
             if (extendedDialect != null &&
                 !extendedDialect.supportsNoActionIndex() &&
@@ -186,7 +188,7 @@ public class SQLQueryTranslator implements SQLTranslator {
                     }
 
                     for (ColumnDefinition columnDataType : columnDataTypeList) {
-                        defChanged |= translateColumnDataType(columnDataType, extendedDialect, targetDialect);
+                        defChanged |= translateColumnDataType(columnDataType, extendedDialect);
                     }
                 }
             }
@@ -209,8 +211,7 @@ public class SQLQueryTranslator implements SQLTranslator {
 
     private boolean translateColumnDataType(
         @NotNull ColumnDefinition cd,
-        @Nullable SQLDialectDDLExtension extendedDialect,
-        @NotNull SQLDialect targetDialect
+        @Nullable SQLDialectDDLExtension extendedDialect
     ) {
         String newDataType = null;
         var colDataType = cd.getColDataType() != null

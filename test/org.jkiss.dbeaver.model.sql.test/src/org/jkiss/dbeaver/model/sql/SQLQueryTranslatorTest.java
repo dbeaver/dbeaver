@@ -30,16 +30,18 @@ import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 
 public class SQLQueryTranslatorTest extends DBeaverUnitTest {
     @Test
-    public void createSimpleTable() throws DBException {
+    public void createSimpleTable() {
         var basicSql = "CREATE TABLE CB_AUTH_SUBJECT (SUBJECT_ID VARCHAR(128) NOT NULL," +
             " SUBJECT_TYPE VARCHAR(8) NOT NULL," +
             " IS_SECRET_STORAGE CHAR(1) DEFAULT 'Y' NOT NULL," +
@@ -62,11 +64,11 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
         expectedSqlByDialect.put(new OracleSQLDialect(), basicSql);
         expectedSqlByDialect.put(new SQLServerDialectMssql(), basicSql);
 
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
     }
 
     @Test
-    public void addColumn() throws DBException {
+    public void addColumn() {
         var basicSql = "ALTER TABLE CB_AUTH_ATTEMPT ADD ERROR_CODE VARCHAR(128) NULL;\n";
         //same for all dialects
         Map<SQLDialect, String> expectedSqlByDialect = new HashMap<>();
@@ -76,14 +78,14 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
         expectedSqlByDialect.put(new OracleSQLDialect(), basicSql);
         expectedSqlByDialect.put(new SQLServerDialectMssql(), basicSql);
 
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
     }
 
     @Test
-    public void alterColumn() throws DBException {
+    public void alterColumn() {
         var basicSql = "ALTER TABLE CB_TABLE ALTER COLUMN CB_COLUMN SET NULL;\n";
 
-        translateAndValidateQueries(basicSql, Map.of(new H2SQLDialect(), basicSql));
+        Assertions.assertAll(translationChecks(basicSql, Map.of(new H2SQLDialect(), basicSql)));
     }
 
     @ParameterizedTest
@@ -100,7 +102,7 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void createTableWithUuid() throws DBException {
+    public void createTableWithUuid() {
         var basicSql = "CREATE TABLE CB_TEST_TYPES (UUID_COLUMN UUID);\n";
 
         Map<SQLDialect, String> expectedSqlByDialect = new HashMap<>();
@@ -115,11 +117,11 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
             new SQLServerDialectMssql(),
             "CREATE TABLE CB_TEST_TYPES (UUID_COLUMN UNIQUEIDENTIFIER);\n"
         );
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
     }
 
     @Test
-    public void createTableWithBoolean() throws DBException {
+    public void createTableWithBoolean() {
         var basicSql = "CREATE TABLE CB_TEST_TYPES (BOOLEAN_COLUMN BOOLEAN);\n";
 
         Map<SQLDialect, String> expectedSqlByDialect = new HashMap<>();
@@ -135,11 +137,11 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
             new SQLServerDialectMssql(),
             "CREATE TABLE CB_TEST_TYPES (BOOLEAN_COLUMN BIT);\n"
         );
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
     }
 
     @Test
-    public void createTableWithBlob() throws DBException {
+    public void createTableWithBlob() {
         var basicSql = "CREATE TABLE CB_TEST_TYPES (BLOB_COLUMN BLOB);\n";
 
         Map<SQLDialect, String> expectedSqlByDialect = new HashMap<>();
@@ -149,11 +151,11 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
 
         expectedSqlByDialect.put(new OracleSQLDialect(), basicSql);
         expectedSqlByDialect.put(new SQLServerDialectMssql(), "CREATE TABLE CB_TEST_TYPES (BLOB_COLUMN IMAGE);\n");
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
     }
 
     @Test
-    public void createTableWithBigint() throws DBException {
+    public void createTableWithBigint() {
         var basicSql = "CREATE TABLE CB_TEST_TYPES (BIGINT_COLUMN BIGINT);\n";
 
         Map<SQLDialect, String> expectedSqlByDialect = new HashMap<>();
@@ -163,11 +165,11 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
 
         expectedSqlByDialect.put(new OracleSQLDialect(), "CREATE TABLE CB_TEST_TYPES (BIGINT_COLUMN NUMBER);\n");
         expectedSqlByDialect.put(new SQLServerDialectMssql(), basicSql);
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
     }
 
     @Test
-    public void createTableWithAutoincrement() throws DBException {
+    public void createTableWithAutoincrement() {
         var basicSql = "CREATE TABLE CB_TEST_TYPES (AUTOINC_COLUMN BIGINT AUTO_INCREMENT NOT NULL);\n";
 
         Map<SQLDialect, String> expectedSqlByDialect = new HashMap<>();
@@ -185,12 +187,12 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
         expectedSqlByDialect.put(
             new SQLServerDialectMssql(),
             "CREATE TABLE CB_TEST_TYPES (AUTOINC_COLUMN BIGINT IDENTITY NOT NULL);\n");
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
 
     }
 
     @Test
-    public void createTableWithAscii() throws DBException {
+    public void createTableWithAscii() {
         Map<SQLDialect, String> expectedSqlByDialect = new LinkedHashMap<>();
         expectedSqlByDialect.put(
             new MySQLDialect(),
@@ -200,17 +202,18 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
         expectedSqlByDialect.put(new PostgreDialect(), "CREATE TABLE CB_TEST_TYPES (ASCII_COLUMN VARCHAR (128) NOT NULL);\n");
 
         var basicSql = "CREATE TABLE CB_TEST_TYPES (ASCII_COLUMN VARCHAR(128) ASCII NOT NULL);\n";
-        translateAndValidateQueries(basicSql, expectedSqlByDialect);
+        Assertions.assertAll(translationChecks(basicSql, expectedSqlByDialect));
     }
 
-    private static void translateAndValidateQueries(
+    @NotNull
+    private static Stream<Executable> translationChecks(
         @NotNull String basicSql,
         @NotNull Map<SQLDialect, String> expectedSqlByDialect
-    ) throws DBException {
+    ) {
         var preferenceStore = DBWorkbench.getPlatform().getPreferenceStore();
         SQLDialect sourceDialect = new BasicSQLDialect() {
         };
-        for (Map.Entry<SQLDialect, String> entry : expectedSqlByDialect.entrySet()) {
+        return expectedSqlByDialect.entrySet().stream().map(entry -> () -> {
             String translated = SQLQueryTranslator.translateScript(
                 sourceDialect,
                 entry.getKey(),
@@ -222,7 +225,7 @@ public class SQLQueryTranslatorTest extends DBeaverUnitTest {
                 normalizeScript(translated),
                 entry.getKey().getDialectId() + " has invalid syntax " + translated
             );
-        }
+        });
     }
 
     @NotNull
