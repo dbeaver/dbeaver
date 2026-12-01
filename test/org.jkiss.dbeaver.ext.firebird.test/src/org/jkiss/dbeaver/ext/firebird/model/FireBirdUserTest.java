@@ -20,15 +20,18 @@ import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
+import org.jkiss.dbeaver.runtime.properties.ObjectPropertyDescriptor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -47,6 +50,23 @@ public class FireBirdUserTest extends DBeaverUnitTest {
         dataSource = Mockito.mock(FireBirdDataSource.class);
         Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
         monitor = Mockito.mock(DBRProgressMonitor.class);
+    }
+
+    @Test
+    public void commonPropertyLabelsUseSharedTranslations() throws Exception {
+        Method nameGetter = FireBirdUser.class.getMethod("getName");
+        Method descriptionGetter = FireBirdUser.class.getMethod("getDescription");
+        ObjectPropertyDescriptor name = new ObjectPropertyDescriptor(
+            null, null, nameGetter.getAnnotation(Property.class), nameGetter, "en", true);
+        ObjectPropertyDescriptor description = new ObjectPropertyDescriptor(
+            null, null, descriptionGetter.getAnnotation(Property.class), descriptionGetter, "en", true);
+        Assertions.assertEquals("Name", name.getDisplayName());
+        Assertions.assertEquals("Description", description.getDisplayName());
+        name = new ObjectPropertyDescriptor(null, null, nameGetter.getAnnotation(Property.class), nameGetter, "de", true);
+        description = new ObjectPropertyDescriptor(
+            null, null, descriptionGetter.getAnnotation(Property.class), descriptionGetter, "de", true);
+        Assertions.assertEquals("Name", name.getDisplayName());
+        Assertions.assertEquals("Beschreibung", description.getDisplayName());
     }
 
     @Test
