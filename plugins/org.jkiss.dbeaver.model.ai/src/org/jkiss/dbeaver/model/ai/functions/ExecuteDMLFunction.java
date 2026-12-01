@@ -26,6 +26,7 @@ import net.sf.jsqlparser.statement.update.Update;
 import net.sf.jsqlparser.statement.upsert.Upsert;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
@@ -38,6 +39,12 @@ import java.util.Map;
 import java.util.Set;
 
 public class ExecuteDMLFunction extends ExecuteSQLFunction {
+    @NotNull
+    @Override
+    protected DBPDataSourcePermission getRequiredPermission() {
+        return DBPDataSourcePermission.PERMISSION_EDIT_DATA;
+    }
+
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {

@@ -44,6 +44,8 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
@@ -110,6 +112,11 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         return AIFunctionType.INFORMATION;
     }
 
+    @NotNull
+    protected DBPDataSourcePermission getRequiredPermission() {
+        return DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS;
+    }
+
     /** A semantic rejection is final; text fallback is only for statements the parser cannot represent. */
     protected final void verifyQuery(
         @NotNull AIFunctionContext context,
@@ -147,6 +154,11 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         int maxRows
     ) throws DBException {
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
+        DBPDataSourceContainer container = databaseContext.getDataSource().getDataSourceContainer();
+        if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)
+            || !container.hasModifyPermission(getRequiredPermission())) {
+            throw new DBException("SQL execution is restricted by connection settings");
+        }
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
             throw new DBException("Parameter '" + SQL_PARAM + "' not specified");
