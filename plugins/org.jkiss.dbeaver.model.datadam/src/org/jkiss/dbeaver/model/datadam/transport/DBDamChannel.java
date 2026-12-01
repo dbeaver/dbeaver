@@ -47,7 +47,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -62,8 +61,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private static final long READY_TIMEOUT_MILLIS = 10_000;
     private static final long SEND_TIMEOUT_MILLIS = 10_000;
     private static final Duration HEARTBEAT_TIMEOUT = Duration.ofSeconds(90);
-    private static final long MIN_RETRY_MILLIS = 1_000;
-    private static final long MAX_RETRY_MILLIS = 60_000;
+    private static final long RETRY_MILLIS = 5_000;
 
     private final Object lock = new Object();
     private final DDConnectionMonitor monitor = new DDConnectionMonitor();
@@ -73,17 +71,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final TokenProvider tokens;
     private final Supplier<BaseWebSocketClient> clients;
     private final Duration heartbeatTimeout;
+    private final long retryDelayMillis;
     private final List<Registration<DDRemoteDamMessageListener>> messageListeners = new ArrayList<>();
-    private final List<Registration<DDRemoteDamSessionListener>> sessionListeners = new ArrayList<>();
     private final List<StateObservation> stateObservers = new ArrayList<>();
     private final ChannelJob delivery = new ChannelJob("Deliver Desktop messages", this::deliver);
-    @Nullable
-    private PendingDisconnect pendingDisconnect;
     private DDRemoteDamChannelStatus status = new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null);
     private boolean running;
     private boolean closed;
     private boolean deliveryScheduled;
-    private long retryMillis = MIN_RETRY_MILLIS;
+    private boolean recovering;
 
     private Attempt current;
 
@@ -93,8 +89,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         String getAccessToken(@NotNull URI resource) throws DBException;
     }
 
-    public DBDamChannel(@NotNull URI endpoint, @NotNull DDRemoteDamHandshakeRequest hello, @NotNull TokenProvider tokens)
-            throws DBException {
+    public DBDamChannel(
+        @NotNull URI endpoint,
+        @NotNull DDRemoteDamHandshakeRequest hello,
+        @NotNull TokenProvider tokens
+    ) throws DBException {
         this(endpoint, hello, tokens, BaseWebSocketClient::new);
     }
 
@@ -114,6 +113,17 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull Supplier<BaseWebSocketClient> clients,
         @NotNull Duration heartbeatTimeout
     ) throws DBException {
+        this(endpoint, hello, tokens, clients, heartbeatTimeout, Duration.ofMillis(RETRY_MILLIS));
+    }
+
+    DBDamChannel(
+        @NotNull URI endpoint,
+        @NotNull DDRemoteDamHandshakeRequest hello,
+        @NotNull TokenProvider tokens,
+        @NotNull Supplier<BaseWebSocketClient> clients,
+        @NotNull Duration heartbeatTimeout,
+        @NotNull Duration retryDelay
+    ) throws DBException {
         DDEndpoints.requireSecureWebSocketTransport(endpoint);
         this.endpoint = endpoint;
         this.hello = hello;
@@ -121,6 +131,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         this.tokens = tokens;
         this.clients = clients;
         this.heartbeatTimeout = heartbeatTimeout;
+        this.retryDelayMillis = retryDelay.toMillis();
         if (helloMessage.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
             throw new DBException("Desktop hello exceeds the message size limit");
         }
@@ -131,7 +142,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (closed || running) {
                 return;
             }
+            monitor.clearRegistrationRejection();
             running = true;
+            recovering = false;
             scheduleAttempt(0);
         }
         notifyStateObservers();
@@ -194,7 +207,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 closed ? DDRemoteDamChannelState.CLOSED : DDRemoteDamChannelState.DISCONNECTED, null));
             if (terminal) {
                 messageListeners.clear();
-                sessionListeners.clear();
             }
         }
         if (stopped != null) {
@@ -238,7 +250,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private void updateStatus(@NotNull DDRemoteDamChannelStatus next) {
         if (status.state() != DDRemoteDamChannelState.CLOSED && !status.equals(next)) {
             status = next;
-            monitor.stateChanged(next);
+            monitor.stateChanged(next, !recovering || next.isReady() || !running);
             for (StateObservation observation : stateObservers) {
                 observation.pending.add(next);
             }
@@ -295,18 +307,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
     }
 
-    @Override
-    @NotNull
-    public DDRemoteDamSubscription addSessionListener(@NotNull DDRemoteDamSessionListener listener) {
-        synchronized (lock) {
-            var registration = new Registration<>(null, listener, sessionListeners);
-            if (!closed) {
-                sessionListeners.add(registration);
-            }
-            return registration;
-        }
-    }
-
     private void scheduleAttempt(long delay) {
         Attempt attempt = new Attempt();
         current = attempt;
@@ -330,7 +330,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         try {
             String token = tokens.getAccessToken(endpoint);
             if (token == null || token.isBlank()) {
-                log.debug("DataDam desktop channel has no access token");
                 finish(attempt, false, DDConnectionMessages.token_unavailable);
                 return;
             }
@@ -355,14 +354,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 socket.abort();
             }
         } catch (DBException e) {
-            log.warn("Cannot obtain DataDam desktop channel access token", e);
-            finish(attempt, true, DDConnectionMessages.token_failed);
+            finish(attempt, true, DDConnectionMessages.token_failed, e);
         } catch (InterruptedException e) {
             finish(attempt, true);
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            log.warn("Cannot connect DataDam desktop channel", e);
-            finish(attempt, !isAuthorizationFailure(e), NLS.bind(DDConnectionMessages.connect_failed, e.getClass().getSimpleName()));
+            finish(attempt, !isAuthorizationFailure(e), NLS.bind(DDConnectionMessages.connect_failed, e.getClass().getSimpleName()), e);
         }
     }
 
@@ -475,20 +472,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         while (true) {
             Attempt attempt;
             String text;
-            PendingDisconnect disconnected;
             synchronized (lock) {
-                disconnected = pendingDisconnect;
-                pendingDisconnect = null;
                 attempt = current;
-                text = disconnected == null && attempt != null ? attempt.incoming.pollFirst() : null;
-                if (disconnected == null && text == null) {
+                text = attempt != null ? attempt.incoming.pollFirst() : null;
+                if (text == null) {
                     deliveryScheduled = false;
                     return;
                 }
             }
-            if (disconnected != null) {
-                notifyListeners(disconnected.listeners(), listener -> listener.onDisconnected(disconnected.session()));
-            } else if (attempt != null && text != null) {
+            if (attempt != null) {
                 try {
                     deliverText(attempt, text);
                 } catch (RuntimeException e) {
@@ -510,7 +502,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             var response = DDRemoteDamProtocol.decodeHandshakeResponse(text);
             var ready = new DDRemoteDamSessionInfo(
                 hello.appDeploymentId(), hello.appInstanceId(), response.damSessionId(), response.settings());
-            List<Registration<DDRemoteDamSessionListener>> listeners;
             synchronized (lock) {
                 if (current != attempt) {
                     return;
@@ -520,14 +511,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 if (attempt.authenticationRequested && attempt.authenticationRefresh) {
                     attempt.authentication.schedule();
                 }
+                recovering = false;
                 updateStatus(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.CONNECTED, ready));
-                retryMillis = MIN_RETRY_MILLIS;
-                listeners = List.copyOf(sessionListeners);
             }
             attempt.connectDeadline.cancel();
             attempt.readyDeadline.cancel();
             log.debug("DataDam desktop session established");
-            notifyListeners(listeners, listener -> listener.onConnected(ready));
             notifyStateObservers();
         } else {
             DDRemoteDamMessage message = DDRemoteDamProtocol.decode(text);
@@ -566,11 +555,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (current != attempt || attempt.session != null || !waitingForReady && attempt.socket != null) {
                 return;
             }
-            monitor.failed(waitingForReady ? DDConnectionMessages.handshake_timeout : DDConnectionMessages.connect_timeout);
+            recordFailure(waitingForReady ? DDConnectionMessages.handshake_timeout : DDConnectionMessages.connect_timeout, null);
             detach(attempt, true);
         }
-        log.warn("DataDam desktop channel timed out waiting for "
-            + (waitingForReady ? "session handshake" : "WebSocket connection"));
         cleanup(attempt);
         notifyStateObservers();
     }
@@ -580,15 +567,41 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     private void finish(@NotNull Attempt attempt, boolean retry, @NotNull String failure) {
+        finish(attempt, retry, failure, null);
+    }
+
+    private void finish(@NotNull Attempt attempt, boolean retry, @NotNull String failure, @Nullable Throwable cause) {
+        finish(attempt, retry, failure, cause, false);
+    }
+
+    private void finish(
+        @NotNull Attempt attempt, boolean retry, @NotNull String failure, @Nullable Throwable cause, boolean registrationRejected
+    ) {
         synchronized (lock) {
             if (current != attempt) {
                 return;
             }
-            monitor.failed(failure);
+            if (!retry) {
+                // Missing or rejected credentials end recovery and must remain visible to the user.
+                recovering = false;
+            }
+            if (registrationRejected) {
+                monitor.registrationRejected(failure);
+                log.warn("DataDam desktop channel registration rejected: " + failure);
+            } else {
+                recordFailure(failure, cause);
+            }
             detach(attempt, retry);
         }
         cleanup(attempt);
         notifyStateObservers();
+    }
+
+    private void recordFailure(@NotNull String failure, @Nullable Throwable cause) {
+        if (!recovering) {
+            monitor.failed(failure);
+            log.debug(new DBException("DataDam desktop channel failed: " + failure, cause));
+        }
     }
 
     private void detach(@NotNull Attempt attempt, boolean retry) {
@@ -604,14 +617,10 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             attempt.failed.add(attempt.sending);
             attempt.sending = null;
         }
-        if (attempt.session != null) {
-            pendingDisconnect = new PendingDisconnect(attempt.session, List.copyOf(sessionListeners));
-            wakeDelivery();
-        }
         if (retry && running && !closed) {
-            long delay = Math.min(MAX_RETRY_MILLIS, retryMillis + ThreadLocalRandom.current().nextLong(retryMillis / 4 + 1));
-            retryMillis = Math.min(MAX_RETRY_MILLIS, retryMillis * 2);
-            scheduleAttempt(delay);
+            // Keep the first failure visible, but do not add events or log entries for background retries.
+            recovering = true;
+            scheduleAttempt(retryDelayMillis);
         } else {
             running = false;
         }
@@ -626,15 +635,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         if (attempt.socket != null) {
             try {
                 attempt.listener.dispose(attempt.socket, attempt.failed.isEmpty());
-            } catch (RuntimeException e) {
-                log.debug("Desktop message socket could not be aborted");
+            } catch (Throwable e) {
+                log.debug("Dam client message socket could not be aborted", e);
             }
         }
         if (attempt.client != null) {
             try {
                 attempt.client.close();
-            } catch (RuntimeException e) {
-                log.debug("Desktop message client could not be closed");
+            } catch (Throwable e) {
+                log.debug("Dam message client could not be closed", e);
             }
         }
         DBException failure = new DBException("Desktop Dam session closed");
@@ -646,11 +655,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
     private final class Attempt {
         private final AttemptListener listener = new AttemptListener(this);
-        private final ChannelJob connect = new ChannelJob("Connect Desktop message channel", () -> connect(this));
-        private final ChannelJob connectDeadline = new ChannelJob("Desktop Dam session deadline", () -> deadline(this, false));
-        private final ChannelJob readyDeadline = new ChannelJob("Desktop ready deadline", () -> deadline(this, true));
-        private final ChannelJob sender = new ChannelJob("Send Desktop messages", () -> sendPending(this));
-        private final ChannelJob authentication = new ChannelJob("Renew Desktop authentication", () -> refreshAuthentication(this));
+        private final ChannelJob connect = new ChannelJob("Connect client Dam message channel", () -> connect(this));
+        private final ChannelJob connectDeadline = new ChannelJob("Client Dam session deadline", () -> deadline(this, false));
+        private final ChannelJob readyDeadline = new ChannelJob("Client Dam ready deadline", () -> deadline(this, true));
+        private final ChannelJob sender = new ChannelJob("Send Dam client messages", () -> sendPending(this));
+        private final ChannelJob authentication = new ChannelJob("Renew client Dam authentication", () -> refreshAuthentication(this));
         private final ArrayDeque<String> incoming = new ArrayDeque<>();
         private final ArrayDeque<Outgoing> outgoing = new ArrayDeque<>();
         private final List<Outgoing> failed = new ArrayList<>();
@@ -754,18 +763,19 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         @Override
         protected void closed(int statusCode, @NotNull String reason) {
-            if (isCurrent(attempt)) {
-                log.warn("DataDam desktop channel closed by remote server (code " + statusCode + ")");
+            String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));
+            if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED) {
+                String safeReason = reason.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").strip();
+                finish(attempt, false, safeReason.isBlank() ? failure : safeReason, null, true);
+            } else {
+                finish(attempt, true, failure);
             }
-            finish(attempt, true, NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode)));
         }
 
         @Override
         protected void error(@NotNull Throwable cause) {
-            if (isCurrent(attempt)) {
-                log.warn("DataDam desktop channel error", cause);
-            }
-            finish(attempt, !isAuthorizationFailure(cause), NLS.bind(DDConnectionMessages.websocket_error, cause.getClass().getSimpleName()));
+            finish(attempt, !isAuthorizationFailure(cause),
+                NLS.bind(DDConnectionMessages.websocket_error, cause.getClass().getSimpleName()), cause);
         }
 
         private void dispose(@NotNull WebSocket socket, boolean graceful) {
@@ -857,12 +867,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private record Outgoing(@NotNull String text, @NotNull CompletableFuture<Void> result) {
     }
 
-    private record PendingDisconnect(
-        @NotNull DDRemoteDamSessionInfo session,
-        @NotNull List<Registration<DDRemoteDamSessionListener>> listeners
-    ) {
-    }
-
     private static final class ChannelJob extends AbstractJob {
         private final Object runnerLock = new Object();
         private final Runnable action;
@@ -891,6 +895,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 synchronized (runnerLock) {
                     runner = null;
                     if (interrupted) {
+                        // Clear our cancellation interrupt before returning the worker to the job pool.
+                        //noinspection ResultOfMethodCallIgnored
                         Thread.interrupted();
                         interrupted = false;
                     }
