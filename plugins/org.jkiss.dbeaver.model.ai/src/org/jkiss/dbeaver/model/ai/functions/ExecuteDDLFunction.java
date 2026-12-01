@@ -97,7 +97,7 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
                 depth--;
             } else if (depth == 0 && (i == table.end() || tokens.get(i - 1).equals(","))
                 && (token.equalsIgnoreCase("UPDATE") || token.equalsIgnoreCase("DELETE")
-                    || token.equalsIgnoreCase("TRUNCATE")
+                    || (token.equalsIgnoreCase("TRUNCATE") || token.equalsIgnoreCase("DROP"))
                         && (tokens.get(i + 1).equalsIgnoreCase("PARTITION") || tokens.get(i + 1).equalsIgnoreCase("SUBPARTITION")))) {
                 return true;
             }

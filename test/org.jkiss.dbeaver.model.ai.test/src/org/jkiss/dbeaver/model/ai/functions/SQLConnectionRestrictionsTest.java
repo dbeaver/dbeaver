@@ -149,6 +149,8 @@ class SQLConnectionRestrictionsTest {
             Assertions.assertAll(
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "TRUNCATE TABLE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders TRUNCATE PARTITION p1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DROP PARTITION p1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DROP SUBPARTITION p1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DELETE WHERE id = 1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders UPDATE amount = 1 WHERE id = 1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "REFRESH MATERIALIZED VIEW report"),
