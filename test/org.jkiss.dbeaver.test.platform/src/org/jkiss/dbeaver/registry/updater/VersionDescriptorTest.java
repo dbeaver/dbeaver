@@ -372,8 +372,7 @@ public class VersionDescriptorTest extends DBeaverUnitTest {
     @Test
     public void testOptionalCriticalUpdatesDoNotRelaxPatchValidation() {
         for (String patches : List.of(
-            "<patch><patch-version>invalid</patch-version></patch>",
-            "<patch><patch-version>0</patch-version></patch>",
+            "<patch><patch-version>1</patch-version><patch-version>2</patch-version></patch>",
             "<patch><patch-version>1</patch-version></patch><patch><patch-version>1</patch-version></patch>"
         )) {
             assertThrows(IOException.class, () -> parse("""
@@ -392,6 +391,52 @@ public class VersionDescriptorTest extends DBeaverUnitTest {
                 <update update-date="03.11.2026" fixed-in="%s" severity="%s"><![CDATA[Description]]></update>
             </critical-update></version>
             """.formatted(fixedIn, severity));
+    }
+
+    @Test
+    public void testApplicablePatchesWithoutSeverity() throws IOException {
+        VersionDescriptor descriptor = parse("""
+            <version>
+                <number>26.2.0</number>
+                <patches>
+                    <patch><patch-version>1</patch-version></patch>
+                    <patch><patch-version>2</patch-version></patch>
+                </patches>
+            </version>
+            """);
+        Version installed = new Version("26.2.0");
+
+        assertEquals(VersionDescriptor.PatchSeverity.NONE, descriptor.getUpdateSeverity(installed, 0));
+        assertEquals(2, descriptor.getApplicablePatches(installed, 0).size());
+        assertEquals(2, descriptor.getApplicablePatches(installed, 1).getFirst().number());
+        assertTrue(descriptor.getApplicablePatches(installed, 2).isEmpty());
+        assertTrue(descriptor.getApplicablePatches(installed, 3).isEmpty());
+        assertEquals(2, descriptor.getApplicablePatches(new Version("26.1.0"), 4).size());
+        assertTrue(descriptor.getApplicablePatches(new Version("26.2.1"), 0).isEmpty());
+        assertTrue(parse("<version><number>26.2.1</number></version>").getApplicablePatches(installed, 0).isEmpty());
+    }
+
+    @Test
+    public void testInvalidPatchNumbersAreSkippedWithCriticalUpdates() throws IOException {
+        for (String number : List.of("", " ", "invalid", "0", "-1", "2147483648")) {
+            VersionDescriptor descriptor = parse("""
+                <version><number>26.2.0</number>
+                    <critical-update>
+                        <update update-date="03.11.2026" fixed-in="26.2.0.2" severity="critical">Fixed</update>
+                    </critical-update>
+                    <patches>
+                        <patch><patch-version>1</patch-version></patch>
+                        <patch><patch-version>%s</patch-version></patch>
+                        <patch><patch-version>2</patch-version></patch>
+                    </patches>
+                </version>
+                """.formatted(number));
+            Version installed = new Version("26.2.0");
+            assertEquals(List.of(1, 2), descriptor.getApplicablePatches(installed, 0).stream()
+                .map(VersionDescriptor.VersionPatch::number).toList(), number);
+            assertEquals("26.2.0.2", descriptor.getUpdateVersion(), number);
+            assertTrue(descriptor.hasCriticalUpdates(installed, 0), number);
+        }
     }
 
     @NotNull
