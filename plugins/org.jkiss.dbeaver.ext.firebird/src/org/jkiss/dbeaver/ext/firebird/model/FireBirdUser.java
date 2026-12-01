@@ -226,9 +226,9 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
     @NotNull
     @Override
     public String getObjectDefinitionText(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options)
-        throws DBException {
+            throws DBException {
         String quotedName = getFullyQualifiedName(DBPEvaluationContext.DDL);
-        String usingPlugin = CommonUtils.isEmpty(plugin) ? "" : " USING PLUGIN " + plugin;
+        final String usingPlugin = CommonUtils.isEmpty(plugin) ? "" : " USING PLUGIN " + plugin;
         StringBuilder ddl = new StringBuilder();
         ddl.append("-- The password can't be read from the database, replace ").append(PASSWORD_PLACEHOLDER)
             .append(" before running the script\n");
@@ -254,7 +254,7 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
             ddl.append("\n    GRANT ADMIN ROLE");
         }
         ddl.append(';');
-        if (!CommonUtils.isEmpty(description)) {
+        if (description != null) {
             ddl.append("\n\nCOMMENT ON USER ").append(quotedName).append(usingPlugin)
                 .append(" IS ").append(SQLUtils.quoteString(this, description)).append(';');
         }
@@ -262,11 +262,12 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
     }
 
     private void appendOption(@NotNull StringBuilder ddl, @NotNull String option, @Nullable String value) {
-        if (!CommonUtils.isEmpty(value)) {
+        if (value != null) {
             ddl.append("\n    ").append(option).append(' ').append(SQLUtils.quoteString(this, value));
         }
     }
 
+    @NotNull
     @Override
     public String toString() {
         return name;

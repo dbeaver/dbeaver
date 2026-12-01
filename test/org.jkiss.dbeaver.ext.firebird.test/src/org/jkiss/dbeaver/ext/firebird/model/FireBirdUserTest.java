@@ -105,6 +105,21 @@ public class FireBirdUserTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void preservesExplicitlyEmptyNamesAndDescription() throws Exception {
+        FireBirdUser user = Mockito.spy(new FireBirdUser(dataSource, "ALICE", "", "", "", true, false, null, ""));
+        Mockito.doReturn(Map.of()).when(user).getTags(monitor);
+
+        Assertions.assertEquals(
+            "-- The password can't be read from the database, replace <password> before running the script\n"
+                + "CREATE USER ALICE PASSWORD <password>\n"
+                + "    FIRSTNAME ''\n"
+                + "    MIDDLENAME ''\n"
+                + "    LASTNAME '';\n\n"
+                + "COMMENT ON USER ALICE IS '';",
+            user.getObjectDefinitionText(monitor, DBPScriptObject.EMPTY_OPTIONS));
+    }
+
+    @Test
     public void readsUserFromResultSet() throws Exception {
         JDBCResultSet resultSet = Mockito.mock(JDBCResultSet.class);
         Mockito.when(resultSet.getString("SEC$USER_NAME")).thenReturn("ALICE   ");
