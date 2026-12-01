@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.access;
 
+import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -98,7 +99,7 @@ public class DBAuthUtils {
         } catch (DBException e) {
             DBWorkbench.getPlatformUI().showError(
                 ModelMessages.dialog_user_password_change_label,
-                ModelMessages.dialog_user_password_change_error_message + userName, e);
+                NLS.bind(ModelMessages.dialog_user_password_change_error_message, userName), e);
             return false;
         }
 
