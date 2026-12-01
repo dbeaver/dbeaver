@@ -318,7 +318,7 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
         }
 
         static boolean isSystemDomainName(@NotNull String typeName) {
-            return typeName.startsWith("RDB$");
+            return typeName.startsWith(FireBirdConstants.SYSTEM_OBJECT_PREFIX);
         }
     }
 
