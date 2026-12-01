@@ -85,7 +85,8 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         int type = 1;
         boolean materialized = false;
         while (type < tokens.size() && Set.of("OR", "REPLACE", "GLOBAL", "LOCAL", "TEMP", "TEMPORARY", "UNLOGGED", "MATERIALIZED",
-            "TRANSIENT", "DYNAMIC", "ICEBERG", "SNAPSHOT").contains(tokens.get(type).toUpperCase(Locale.ROOT))) {
+            "TRANSIENT", "DYNAMIC", "ICEBERG", "SNAPSHOT", "VOLATILE", "SET", "MULTISET")
+            .contains(tokens.get(type).toUpperCase(Locale.ROOT))) {
             materialized |= tokens.get(type).equalsIgnoreCase("MATERIALIZED");
             type++;
         }
@@ -118,13 +119,25 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
                 }
             }
         }
-        int end = tokens.size();
-        if (end > 0 && tokens.get(end - 1).equals(SQLConstants.DEFAULT_STATEMENT_DELIMITER)) {
-            end--;
-        }
-        if (end >= 3 && tokens.get(end - 3).equalsIgnoreCase("WITH") && tokens.get(end - 2).equalsIgnoreCase("NO")
-            && tokens.get(end - 1).equalsIgnoreCase("DATA")) {
-            return false;
+        if (storage && target != null) {
+            // Check the final data clause first; a query CTE can also be named DATA.
+            int depth = 0;
+            for (int i = tokens.size() - 1; i >= target.end(); i--) {
+                String token = tokens.get(i);
+                if (token.equals(")")) {
+                    depth++;
+                } else if (token.equals("(")) {
+                    depth--;
+                } else if (depth == 0 && i + 1 < tokens.size() && token.equalsIgnoreCase("WITH")) {
+                    if (tokens.get(i + 1).equalsIgnoreCase("DATA")) {
+                        return true;
+                    }
+                    if (i + 2 < tokens.size() && tokens.get(i + 1).equalsIgnoreCase("NO")
+                        && tokens.get(i + 2).equalsIgnoreCase("DATA")) {
+                        return false;
+                    }
+                }
+            }
         }
         Statement statement = query.getStatement();
         if (statement instanceof CreateTable table) {

@@ -235,11 +235,16 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied AS SELECT * FROM orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied CLONE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied COPY orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE VOLATILE TABLE copied AS orders WITH DATA"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(),
+                    "CREATE MULTISET VOLATILE TABLE copied AS orders WITH DATA ON COMMIT PRESERVE ROWS"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE SNAPSHOT TABLE copied CLONE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE SCHEMA copied CLONE source"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE DATABASE copied CLONE source"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE MATERIALIZED VIEW copied AS SELECT * FROM orders"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied AS SELECT * FROM orders WITH NO DATA"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE TABLE copied AS WITH data AS (SELECT * FROM orders) SELECT * FROM data WITH NO DATA"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(),
                     "CREATE MATERIALIZED VIEW copied AS SELECT * FROM orders WITH NO DATA"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE VIEW copied AS SELECT * FROM orders"),
@@ -248,6 +253,10 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(),
                     "CREATE MATERIALIZED VIEW copied ON PREBUILT TABLE AS SELECT * FROM orders"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied (clone integer)"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE VOLATILE TABLE copied AS orders WITH NO DATA ON COMMIT PRESERVE ROWS"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE VOLATILE TABLE copied AS (SELECT * FROM orders) WITH NO DATA ON COMMIT PRESERVE ROWS"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied (id integer)")
             );
         }
