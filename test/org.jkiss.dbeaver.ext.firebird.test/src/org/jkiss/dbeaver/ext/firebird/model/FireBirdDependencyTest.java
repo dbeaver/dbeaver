@@ -18,10 +18,15 @@ package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.generic.model.GenericPackage;
+import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -71,15 +76,111 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
 
         Assertions.assertEquals(
             List.of(
-                "Check constraint T1.CK_A [A]",
-                "Computed column T1.B [A]",
-                "Index T1.IX_EXPR [A]",
-                "Table trigger T1.TR1 [A]",
-                "Database trigger TRDB []",
-                "View V1 [ID, A]",
-                "Function F1 []"),
-            dependencies.stream().map(dependency -> dependency + " [" + dependency.getFieldNames() + "]").toList());
+                "CHECK_CONSTRAINT T1.CK_A [A]",
+                "COMPUTED_COLUMN T1.B [A]",
+                "INDEX T1.IX_EXPR [A]",
+                "TABLE_TRIGGER T1.TR1 [A]",
+                "DATABASE_TRIGGER TRDB []",
+                "VIEW V1 [ID, A]",
+                "FUNCTION F1 []"),
+            dependencies.stream().map(dependency -> dependency.getKind().name() + " "
+                + (dependency.getTableName() == null ? "" : dependency.getTableName() + ".")
+                + dependency.getName() + " [" + dependency.getFieldNames() + "]").toList());
         Assertions.assertSame(owner, dependencies.getFirst().getParentObject());
+    }
+
+    @Test
+    public void packageQueriesRespectTheServerVersionAndOwner() {
+        int[] types = {FireBirdDependency.TYPE_FUNCTION};
+        Assertions.assertFalse(FireBirdDependency.getDependenciesQuery(types, true, false, null).contains("D.RDB$PACKAGE_NAME"));
+        Assertions.assertFalse(FireBirdDependency.getDependenciesQuery(types, false, false, null).contains("D.RDB$PACKAGE_NAME"));
+        Assertions.assertTrue(FireBirdDependency.getDependenciesQuery(types, true, true, null)
+            .contains("D.RDB$PACKAGE_NAME AS PACKAGE_NAME"));
+        Assertions.assertTrue(FireBirdDependency.getDependenciesQuery(types, false, true, null)
+            .contains("AND D.RDB$PACKAGE_NAME IS NULL"));
+        Assertions.assertTrue(FireBirdDependency.getDependenciesQuery(types, false, true, "PKG1")
+            .contains("AND D.RDB$PACKAGE_NAME=?"));
+        // The package column describes the dependent routine, so it must not be attached to the target.
+        Assertions.assertTrue(FireBirdDependency.getDependenciesQuery(types, false, true, "PKG1")
+            .contains("CAST(NULL AS VARCHAR(63)) AS PACKAGE_NAME"));
+    }
+
+    @Test
+    public void sameNamedRoutinesInDifferentPackagesRemainSeparate() throws Exception {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.isServerVersionAtLeast(3, 0)).thenReturn(true);
+        DBSObject owner = Mockito.mock(DBSObject.class);
+        Mockito.when(owner.getName()).thenReturn("T1");
+        Mockito.when(owner.getDataSource()).thenReturn(dataSource);
+        Map<String, Object> firstColumn = row("F", FireBirdDependency.TYPE_FUNCTION, "A", null, null, null);
+        firstColumn.put("PACKAGE_NAME", "PKG1   ");
+        Map<String, Object> secondColumn = row("F", FireBirdDependency.TYPE_FUNCTION, "B", null, null, null);
+        secondColumn.put("PACKAGE_NAME", "PKG1   ");
+        Map<String, Object> otherPackage = row("F", FireBirdDependency.TYPE_FUNCTION, "C", null, null, null);
+        otherPackage.put("PACKAGE_NAME", "PKG2   ");
+
+        List<FireBirdDependency> dependencies = FireBirdDependency.readDependencies(
+            mockSession(List.of(firstColumn, secondColumn, otherPackage,
+                row("F", FireBirdDependency.TYPE_FUNCTION, "D", null, null, null))),
+            owner, FireBirdDependency.RELATION_TYPES, true);
+
+        Assertions.assertEquals(List.of("PKG1.F", "PKG2.F", "F"), dependencies.stream().map(FireBirdDependency::getName).toList());
+        Assertions.assertEquals(List.of("A, B", "C", "D"), dependencies.stream().map(FireBirdDependency::getFieldNames).toList());
+        Assertions.assertEquals(3, dependencies.stream().map(FireBirdDependency::getUniqueName).distinct().count());
+    }
+
+    @Test
+    public void routineDependencyBindsItsPackage() throws Exception {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.isServerVersionAtLeast(3, 0)).thenReturn(true);
+        GenericPackage routinePackage = new GenericPackage(dataSource, "PKG1", false);
+        GenericProcedure owner = new GenericProcedure(routinePackage, "F", null, DBSProcedureType.FUNCTION, null, true);
+        JDBCPreparedStatement statement = Mockito.mock(JDBCPreparedStatement.class);
+        JDBCSession session = mockSession(List.of(), statement);
+
+        FireBirdDependency.readDependencies(session, owner, new int[] {FireBirdDependency.TYPE_FUNCTION}, false);
+
+        Mockito.verify(statement).setString(1, "F");
+        Mockito.verify(statement).setString(2, "PKG1");
+    }
+
+    @Test
+    public void resolvesSameNamedProcedureAndFunctionByKind() throws DBException {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        GenericProcedure procedure = new GenericProcedure(dataSource, "SHARED", null, DBSProcedureType.PROCEDURE, null, true);
+        GenericProcedure function = new GenericProcedure(dataSource, "SHARED", null, DBSProcedureType.FUNCTION, null, true);
+        Mockito.doReturn(List.of(procedure)).when(dataSource).getProceduresOnly(monitor);
+        Mockito.doReturn(List.of(function)).when(dataSource).getFunctionsOnly(monitor);
+        FireBirdDependency procedureLink = new FireBirdDependency(dataSource, "SHARED", FireBirdDependency.Kind.PROCEDURE, null);
+        FireBirdDependency functionLink = new FireBirdDependency(dataSource, "SHARED", FireBirdDependency.Kind.FUNCTION, null);
+
+        Assertions.assertSame(procedure, procedureLink.getTargetObject(monitor));
+        Assertions.assertSame(function, functionLink.getTargetObject(monitor));
+        Assertions.assertNotEquals(procedureLink.getUniqueName(), functionLink.getUniqueName());
+    }
+
+    @Test
+    public void packagedRoutineDoesNotLinkToStandaloneRoutine() throws DBException {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        GenericProcedure function = new GenericProcedure(dataSource, "F", null, DBSProcedureType.FUNCTION, null, true);
+        Mockito.doReturn(List.of(function)).when(dataSource).getFunctionsOnly(monitor);
+        FireBirdDependency dependency = new FireBirdDependency(dataSource, "F", FireBirdDependency.Kind.FUNCTION, null, "PKG1");
+
+        Assertions.assertNull(dependency.getTargetObject(monitor));
+    }
+
+    @Test
+    public void packageQualificationDoesNotCreateIdentityCollisions() {
+        DBSObject owner = Mockito.mock(DBSObject.class);
+        FireBirdDependency packaged = new FireBirdDependency(owner, "F", FireBirdDependency.Kind.FUNCTION, null, "PKG1");
+        FireBirdDependency standalone = new FireBirdDependency(owner, "PKG1.F", FireBirdDependency.Kind.FUNCTION, null);
+
+        Assertions.assertNotEquals(packaged.getUniqueName(), standalone.getUniqueName());
     }
 
     @NotNull
@@ -104,8 +205,15 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
 
     @NotNull
     private static JDBCSession mockSession(@NotNull List<Map<String, Object>> rows) throws Exception {
+        return mockSession(rows, Mockito.mock(JDBCPreparedStatement.class));
+    }
+
+    @NotNull
+    private static JDBCSession mockSession(
+        @NotNull List<Map<String, Object>> rows,
+        @NotNull JDBCPreparedStatement statement
+    ) throws Exception {
         JDBCSession session = Mockito.mock(JDBCSession.class);
-        JDBCPreparedStatement statement = Mockito.mock(JDBCPreparedStatement.class);
         JDBCResultSet resultSet = Mockito.mock(JDBCResultSet.class);
         Mockito.when(session.prepareStatement(Mockito.anyString())).thenReturn(statement);
         Mockito.when(statement.executeQuery()).thenReturn(resultSet);
