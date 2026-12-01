@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
+import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
@@ -78,7 +79,7 @@ public class FireBirdRole implements GenericScriptObject, DBPQualifiedObject, DB
 
     @NotNull
     @Override
-    @Property(viewable = true, order = 1)
+    @Property(viewable = true, order = 1, localizationOwner = DBSObject.class)
     public String getName() {
         return name;
     }
@@ -105,7 +106,7 @@ public class FireBirdRole implements GenericScriptObject, DBPQualifiedObject, DB
 
     @Nullable
     @Override
-    @Property(viewable = true, length = PropertyLength.MULTILINE, order = 10)
+    @Property(viewable = true, length = PropertyLength.MULTILINE, order = 10, localizationOwner = DBSObject.class)
     public String getDescription() {
         return description;
     }

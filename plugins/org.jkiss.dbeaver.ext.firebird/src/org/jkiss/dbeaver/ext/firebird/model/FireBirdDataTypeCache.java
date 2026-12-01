@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.firebird.model;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.firebird.internal.FireBirdMessages;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
@@ -55,7 +56,7 @@ public class FireBirdDataTypeCache extends JDBCBasicDataTypeCache<GenericStructC
         List<FireBirdDataType> tmpObjectList = new ArrayList<>();
 
         try {
-            try (JDBCSession session = DBUtils.openMetaSession(monitor, dataSource, "Load Firebird domain types")) {
+            try (JDBCSession session = DBUtils.openMetaSession(monitor, dataSource, FireBirdMessages.task_load_domain_types)) {
                 // Use CAST to improve performance, binaries are too slow
                 try (JDBCPreparedStatement dbStat = session.prepareStatement(
                     "SELECT RDB$FIELD_NAME,RDB$FIELD_LENGTH,RDB$FIELD_SCALE,RDB$FIELD_PRECISION,RDB$FIELD_TYPE,RDB$FIELD_SUB_TYPE,\n" +
@@ -68,7 +69,7 @@ public class FireBirdDataTypeCache extends JDBCBasicDataTypeCache<GenericStructC
                         " WHERE CO.RDB$CHARACTER_SET_ID = F.RDB$CHARACTER_SET_ID AND CO.RDB$COLLATION_ID = F.RDB$COLLATION_ID) COLLATION_NAME\n" +
                         "FROM RDB$FIELDS F ORDER BY RDB$FIELD_NAME"))
                 {
-                    monitor.subTask("Load Firebird domain types");
+                    monitor.subTask(FireBirdMessages.task_load_domain_types);
                     try (JDBCResultSet dbResult = dbStat.executeQuery()) {
                         while (dbResult.next()) {
                             if (monitor.isCanceled()) {
