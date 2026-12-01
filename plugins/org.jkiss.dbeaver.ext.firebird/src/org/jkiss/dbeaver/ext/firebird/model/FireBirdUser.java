@@ -151,7 +151,7 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
     @Property(order = 8)
     public String getTagsText(@NotNull DBRProgressMonitor monitor) throws DBException {
         return getTags(monitor).entrySet().stream()
-            .map(tag -> tag.getKey() + "=" + tag.getValue())
+            .map(tag -> tag.getKey() + (tag.getValue() == null ? "" : "=" + tag.getValue()))
             .collect(Collectors.joining(", "));
     }
 
@@ -164,32 +164,40 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
 
     /**
      * Custom attributes of the user (TAGS clause), read from SEC$USER_ATTRIBUTES.
+     * A null value represents a valueless tag and differs from an empty string.
      */
     @NotNull
     public Map<String, String> getTags(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (tags == null) {
-            Map<String, String> result = new LinkedHashMap<>();
+            Map<String, String> result;
             try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load Firebird user attributes")) {
-                try (JDBCPreparedStatement dbStat = session.prepareStatement(
-                    "SELECT SEC$KEY,SEC$VALUE FROM SEC$USER_ATTRIBUTES\n" +
-                        "WHERE SEC$USER_NAME=? AND SEC$PLUGIN IS NOT DISTINCT FROM ? ORDER BY SEC$KEY")) {
-                    dbStat.setString(1, name);
-                    dbStat.setString(2, plugin);
-                    try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                        while (dbResult.next()) {
-                            String key = JDBCUtils.safeGetStringTrimmed(dbResult, "SEC$KEY");
-                            if (key != null) {
-                                result.put(key, CommonUtils.notEmpty(JDBCUtils.safeGetString(dbResult, "SEC$VALUE")));
-                            }
-                        }
-                    }
-                }
+                result = readTags(session);
             } catch (SQLException e) {
                 throw new DBDatabaseException(e, dataSource);
             }
             tags = result;
         }
         return tags;
+    }
+
+    @NotNull
+    Map<String, String> readTags(@NotNull JDBCSession session) throws SQLException {
+        Map<String, String> result = new LinkedHashMap<>();
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT SEC$KEY,SEC$VALUE FROM SEC$USER_ATTRIBUTES\n" +
+                "WHERE SEC$USER_NAME=? AND SEC$PLUGIN IS NOT DISTINCT FROM ? ORDER BY SEC$KEY")) {
+            dbStat.setString(1, name);
+            dbStat.setString(2, plugin);
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    String key = JDBCUtils.safeGetStringTrimmed(dbResult, "SEC$KEY");
+                    if (key != null) {
+                        result.put(key, JDBCUtils.safeGetString(dbResult, "SEC$VALUE"));
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     @Override
@@ -238,8 +246,8 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
         Map<String, String> userTags = getTags(monitor);
         if (!userTags.isEmpty()) {
             ddl.append("\n    TAGS (").append(userTags.entrySet().stream()
-                .map(tag -> DBUtils.getQuotedIdentifier(dataSource, tag.getKey()) + " = "
-                    + SQLUtils.quoteString(this, tag.getValue()))
+                .map(tag -> DBUtils.getQuotedIdentifier(dataSource, tag.getKey())
+                    + (tag.getValue() == null ? "" : " = " + SQLUtils.quoteString(this, tag.getValue())))
                 .collect(Collectors.joining(", "))).append(')');
         }
         if (admin) {

@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.dbeaver.model.DBPScriptObject;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -79,6 +80,28 @@ public class FireBirdUserTest extends DBeaverUnitTest {
             "-- The password can't be read from the database, replace <password> before running the script\n"
                 + "CREATE USER BOB PASSWORD <password>;",
             user.getObjectDefinitionText(monitor, DBPScriptObject.EMPTY_OPTIONS));
+    }
+
+    @Test
+    public void preservesValuelessTagsSeparatelyFromEmptyValues() throws Exception {
+        FireBirdUser user = Mockito.spy(new FireBirdUser(dataSource, "ALICE", null, null, null, true, false, "Srp", null));
+        JDBCSession session = Mockito.mock(JDBCSession.class);
+        JDBCPreparedStatement statement = Mockito.mock(JDBCPreparedStatement.class);
+        JDBCResultSet resultSet = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(session.prepareStatement(Mockito.anyString())).thenReturn(statement);
+        Mockito.when(statement.executeQuery()).thenReturn(resultSet);
+        Mockito.when(resultSet.next()).thenReturn(true, true, true, false);
+        Mockito.when(resultSet.getString("SEC$KEY")).thenReturn("FLAG", "EMPTY", "QUOTED");
+        Mockito.when(resultSet.getString("SEC$VALUE")).thenReturn(null, "", "O'Neil");
+        Map<String, String> tags = user.readTags(session);
+        Assertions.assertTrue(tags.containsKey("FLAG"));
+        Assertions.assertNull(tags.get("FLAG"));
+        Assertions.assertEquals("", tags.get("EMPTY"));
+        Mockito.doReturn(tags).when(user).getTags(monitor);
+
+        Assertions.assertEquals("FLAG, EMPTY=, QUOTED=O'Neil", user.getTagsText(monitor));
+        Assertions.assertTrue(user.getObjectDefinitionText(monitor, DBPScriptObject.EMPTY_OPTIONS)
+            .contains("TAGS (FLAG, EMPTY = '', QUOTED = 'O''Neil')"));
     }
 
     @Test
