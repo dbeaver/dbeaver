@@ -76,6 +76,7 @@ public class FireBirdDataSource extends GenericDataSource
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
     private final FireBirdUserCache userCache = new FireBirdUserCache();
     private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
+    private final FireBirdExceptionCache exceptionCache = new FireBirdExceptionCache();
     private final FireBirdCharacterSetCache characterSetCache = new FireBirdCharacterSetCache();
     private final FireBirdCollationCache collationCache = new FireBirdCollationCache();
 
@@ -155,6 +156,7 @@ public class FireBirdDataSource extends GenericDataSource
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
         userCache.clearCache();
         packageCache.clearCache();
+        exceptionCache.clearCache();
         // Domains live in the data type cache, which the generic refresh keeps. Clear it so that
         // initialize() reloads RDB$FIELDS and created or dropped domains become visible.
         getDataTypeCache().clearCache();
@@ -235,6 +237,16 @@ public class FireBirdDataSource extends GenericDataSource
     @Override
     public List<FireBirdProcedure> getProcedures(@NotNull DBRProgressMonitor monitor) throws DBException {
         return (List<FireBirdProcedure>) super.getProcedures(monitor);
+    }
+
+    @NotNull
+    public Collection<FireBirdException> getExceptions(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return exceptionCache.getAllObjects(monitor, this);
+    }
+
+    @Nullable
+    public FireBirdException getException(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return exceptionCache.getObject(monitor, this, name);
     }
 
     @NotNull
