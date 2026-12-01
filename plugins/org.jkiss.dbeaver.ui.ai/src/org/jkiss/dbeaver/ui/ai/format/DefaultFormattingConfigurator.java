@@ -276,6 +276,9 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
     public void resetSettings(@NotNull AISettings aiSettings) {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
         // Defaults are staged in the controls until Apply/OK, just like other edits.
+        languageText.setText(CommonUtils.notEmpty(store.getDefaultString(AIConstants.AI_RESPONSE_LANGUAGE)));
+        sendTypeInfoCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_SEND_TYPE_INFO));
+        sendDescriptionCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_SEND_DESCRIPTION));
         allowDataReadingCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_ALLOW_DATA_READING));
         confirmSQLCombo.select(CommonUtils.valueOf(
             AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_SQL), AIQueryConfirmationRule.EXECUTE
