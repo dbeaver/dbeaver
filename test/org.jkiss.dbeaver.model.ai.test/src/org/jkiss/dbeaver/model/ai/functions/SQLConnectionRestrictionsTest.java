@@ -131,10 +131,33 @@ class SQLConnectionRestrictionsTest {
                     () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER SESSION SET CURRENT_SCHEMA = public"),
                     () -> fixture.assertRestricted(new ExecuteDDLFunction(),
                         "ALTER SESSION SET CURRENT_SCHEMA = public", "DROP TABLE orders"),
-                    () -> fixture.assertRestricted(new ExecuteDCLFunction(), "SET ROLE reader", "GRANT SELECT ON orders TO reader")
+                    () -> fixture.assertRestricted(new ExecuteDCLFunction(), "SET ROLE reader", "GRANT SELECT ON orders TO reader"),
+                    () -> fixture.assertRestricted(new ExecuteDCLFunction(), "SET ROLE reader; GRANT SELECT ON orders TO reader"),
+                    () -> fixture.assertRestricted(new ExecuteDDLFunction(),
+                        "ALTER SESSION SET CURRENT_SCHEMA = public; DROP TABLE orders")
                 );
             }
         }
+    }
+
+    @Test
+    void dataEditRestrictionsStopDataChangingDdl() {
+        for (boolean inherited : new boolean[] {false, true}) {
+            Fixture fixture = new Fixture();
+            fixture.restrict(DBPDataSourcePermission.PERMISSION_EDIT_DATA, inherited);
+            Assertions.assertAll(
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "TRUNCATE TABLE orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders TRUNCATE PARTITION p1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "REFRESH MATERIALIZED VIEW report"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE other(id integer)", "TRUNCATE TABLE orders"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE other(id integer)")
+            );
+        }
+        Fixture fixture = new Fixture();
+        Assertions.assertAll(
+            () -> fixture.assertAllowed(new ExecuteDDLFunction(), "TRUNCATE TABLE orders"),
+            () -> fixture.assertAllowed(new ExecuteDDLFunction(), "REFRESH MATERIALIZED VIEW report")
+        );
     }
 
     private static class Fixture {

@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.utils.CommonUtils;
@@ -46,7 +47,8 @@ public class ExecuteDCLFunction extends ExecuteSQLFunction {
         @NotNull SQLQuery query
     ) throws DBException {
         List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-        return tokens.size() > 1 && tokens.get(0).equalsIgnoreCase("SET") && (tokens.get(1).equalsIgnoreCase("ROLE")
+        return tokens.size() > 1 && !tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER)
+            && tokens.get(0).equalsIgnoreCase("SET") && (tokens.get(1).equalsIgnoreCase("ROLE")
             || tokens.size() > 2 && tokens.get(1).equalsIgnoreCase("SESSION") && tokens.get(2).equalsIgnoreCase("AUTHORIZATION"));
     }
 

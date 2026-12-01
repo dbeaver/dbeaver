@@ -103,6 +103,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     private static final Log log = Log.getLog(ExecuteSQLFunction.class);
 
     public static final String SQL_PARAM = "sqlQuery";
+    protected static final String CONNECTION_RESTRICTED_ERROR = "SQL execution is restricted by connection settings";
 
     protected record ExecutionResult(@NotNull String output, @NotNull DBCStatistics statistics) {
     }
@@ -163,7 +164,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
         DBPDataSourceContainer container = databaseContext.getDataSource().getDataSourceContainer();
         if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)) {
-            throw new DBException("SQL execution is restricted by connection settings");
+            throw new DBException(CONNECTION_RESTRICTED_ERROR);
         }
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
@@ -196,14 +197,18 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         if (processor != null && queries.size() > 1 && !processor.isAppendable()) {
             throw new DBException("Format '" + processor.getAIFormatId() + "' supports only one statement per call");
         }
-        DBPDataSourcePermission permission = getRequiredPermission();
         for (SQLQuery query : queries) {
-            if (permission != DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS
-                && !executionContext.getDataSource().getContainer().hasModifyPermission(permission)
-                && !isSessionStatement(executionContext, query)) {
-                throw new DBException("SQL execution is restricted by connection settings");
-            }
+            verifyPermissions(executionContext, query);
             verifyQuery(context, executionContext, query);
+        }
+    }
+
+    protected void verifyPermissions(@NotNull DBCExecutionContext executionContext, @NotNull SQLQuery query) throws DBException {
+        DBPDataSourcePermission permission = getRequiredPermission();
+        if (permission != DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS
+            && !executionContext.getDataSource().getContainer().hasModifyPermission(permission)
+            && !isSessionStatement(executionContext, query)) {
+            throw new DBException(CONNECTION_RESTRICTED_ERROR);
         }
     }
 
