@@ -175,6 +175,25 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void resolvesExceptionDependencyTarget() throws Exception {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        FireBirdException exception = new FireBirdException(dataSource, "CUSTOM_EXCEPTION", 1, "Message", null, null, false);
+        Mockito.when(dataSource.getException(monitor, "CUSTOM_EXCEPTION")).thenReturn(exception);
+        DBSObject owner = Mockito.mock(DBSObject.class);
+        Mockito.when(owner.getName()).thenReturn("P1");
+        Mockito.when(owner.getDataSource()).thenReturn(dataSource);
+
+        List<FireBirdDependency> dependencies = FireBirdDependency.readDependencies(
+            mockSession(List.of(row("CUSTOM_EXCEPTION", FireBirdDependency.TYPE_EXCEPTION, null, null, null, null))),
+            owner, new int[] {FireBirdDependency.TYPE_PROCEDURE}, false);
+
+        Assertions.assertEquals(FireBirdDependency.Kind.EXCEPTION, dependencies.getFirst().getKind());
+        Assertions.assertSame(exception, dependencies.getFirst().getTargetObject(monitor));
+    }
+
+    @Test
     public void resolvesCollationDependencyTarget() throws Exception {
         FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
         Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);

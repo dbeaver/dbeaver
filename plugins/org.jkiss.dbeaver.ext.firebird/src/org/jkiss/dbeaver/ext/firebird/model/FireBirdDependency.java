@@ -310,6 +310,8 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
             case DOMAIN -> dataSource.getLocalDataType(name);
             case COLLATION -> dataSource instanceof FireBirdDataSource firebirdDataSource
                 ? DBUtils.findObject(firebirdDataSource.getCollations(monitor), name) : null;
+            case EXCEPTION -> dataSource instanceof FireBirdDataSource firebirdDataSource
+                ? firebirdDataSource.getException(monitor, name) : null;
             case PACKAGE, PACKAGE_BODY -> dataSource instanceof FireBirdDataSource firebirdDataSource
                 ? DBUtils.findObject(firebirdDataSource.getFireBirdPackages(monitor), name)
                 : DBUtils.findObject(dataSource.getPackages(monitor), name);
