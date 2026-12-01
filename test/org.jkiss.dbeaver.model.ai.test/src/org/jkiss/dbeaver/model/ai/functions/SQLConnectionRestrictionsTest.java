@@ -150,6 +150,12 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "TRUNCATE TABLE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders TRUNCATE PARTITION p1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DROP PARTITION p1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders REPLACE PARTITION p1 FROM source"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders ATTACH PARTITION p1 FROM source"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DETACH PARTITION p1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders EXCHANGE PARTITION p1 WITH TABLE source"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders SWITCH TO source"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders CLEAR COLUMN amount"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DROP SUBPARTITION p1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DELETE WHERE id = 1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders ON CLUSTER production DELETE WHERE id = 1"),
@@ -212,6 +218,23 @@ class SQLConnectionRestrictionsTest {
             () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY orders FROM STDIN"),
             () -> fixture.assertAllowed(new ExecuteDMLFunction(), "LOAD DATA INFILE '/server/file.csv' INTO TABLE orders")
         );
+    }
+
+    @Test
+    void dataEditRestrictionsStopPopulatingCreateButAllowEmptyStructures() {
+        for (boolean inherited : new boolean[] {false, true}) {
+            Fixture fixture = new Fixture();
+            fixture.restrict(DBPDataSourcePermission.PERMISSION_EDIT_DATA, inherited);
+            Assertions.assertAll(
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE copied AS SELECT * FROM orders"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE MATERIALIZED VIEW copied AS SELECT * FROM orders"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied AS SELECT * FROM orders WITH NO DATA"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE MATERIALIZED VIEW copied AS SELECT * FROM orders WITH NO DATA"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE VIEW copied AS SELECT * FROM orders"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied (id integer)")
+            );
+        }
     }
 
     private static class Fixture {

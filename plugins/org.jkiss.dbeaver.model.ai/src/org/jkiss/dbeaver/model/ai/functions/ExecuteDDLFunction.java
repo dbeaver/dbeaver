@@ -64,12 +64,43 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         if (!executionContext.getDataSource().getContainer().hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)) {
             List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
             String command = firstKeyword(tokens);
-            if (command.equals("TRUNCATE") || command.equals("REFRESH")
+            if (command.equals("TRUNCATE") || command.equals("REFRESH") || createsData(query, tokens)
                 || command.equals("ALTER") && tokens.size() > 1 && tokens.get(1).equalsIgnoreCase("TABLE")
                     && modifiesTableData(tokens)) {
                 throw new DBException(CONNECTION_RESTRICTED_ERROR);
             }
         }
+    }
+
+    private boolean createsData(@NotNull SQLQuery query, @NotNull List<String> tokens) {
+        if (!firstKeyword(tokens).equals("CREATE")) {
+            return false;
+        }
+        int end = tokens.size();
+        if (end > 0 && tokens.get(end - 1).equals(SQLConstants.DEFAULT_STATEMENT_DELIMITER)) {
+            end--;
+        }
+        if (end >= 3 && tokens.get(end - 3).equalsIgnoreCase("WITH") && tokens.get(end - 2).equalsIgnoreCase("NO")
+            && tokens.get(end - 1).equalsIgnoreCase("DATA")) {
+            return false;
+        }
+        Statement statement = query.getStatement();
+        if (statement instanceof CreateTable table) {
+            return table.getSelect() != null;
+        }
+        if (statement instanceof CreateView view) {
+            return view.isMaterialized();
+        }
+        int type = 1;
+        boolean materialized = false;
+        while (type < tokens.size() && Set.of("OR", "REPLACE", "GLOBAL", "LOCAL", "TEMP", "TEMPORARY", "UNLOGGED", "MATERIALIZED")
+            .contains(tokens.get(type).toUpperCase(Locale.ROOT))) {
+            materialized |= tokens.get(type).equalsIgnoreCase("MATERIALIZED");
+            type++;
+        }
+        return type < tokens.size() && (tokens.get(type).equalsIgnoreCase("TABLE")
+            || materialized && tokens.get(type).equalsIgnoreCase("VIEW"))
+            && containsKeyword(tokens.subList(type + 1, tokens.size()), Set.of("SELECT", "VALUES"));
     }
 
     private boolean modifiesTableData(@NotNull List<String> tokens) {
@@ -101,9 +132,12 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
             } else if (token.equals(")")) {
                 depth--;
             } else if (depth == 0 && (i == operationStart || tokens.get(i - 1).equals(","))
-                && (token.equalsIgnoreCase("UPDATE") || token.equalsIgnoreCase("DELETE")
-                    || (token.equalsIgnoreCase("TRUNCATE") || token.equalsIgnoreCase("DROP"))
-                        && (tokens.get(i + 1).equalsIgnoreCase("PARTITION") || tokens.get(i + 1).equalsIgnoreCase("SUBPARTITION")))) {
+                && (Set.of("UPDATE", "DELETE", "SWITCH").contains(token.toUpperCase(Locale.ROOT))
+                    || Set.of("TRUNCATE", "DROP", "REPLACE", "ATTACH", "DETACH", "EXCHANGE", "MOVE")
+                        .contains(token.toUpperCase(Locale.ROOT))
+                        && Set.of("PARTITION", "SUBPARTITION", "PART").contains(tokens.get(i + 1).toUpperCase(Locale.ROOT))
+                    || Set.of("CLEAR", "MATERIALIZE").contains(token.toUpperCase(Locale.ROOT))
+                        && Set.of("COLUMN", "TTL").contains(tokens.get(i + 1).toUpperCase(Locale.ROOT)))) {
                 return true;
             }
         }
