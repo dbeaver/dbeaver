@@ -147,6 +147,25 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void resolvesCollationDependencyTarget() throws Exception {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        FireBirdCollation collation = new FireBirdCollation(dataSource, "CUSTOM_COLLATION", 1, 4, null, null, null, false);
+        Mockito.when(dataSource.getCollations(monitor)).thenReturn(List.of(collation));
+        DBSObject owner = Mockito.mock(DBSObject.class);
+        Mockito.when(owner.getName()).thenReturn("V1");
+        Mockito.when(owner.getDataSource()).thenReturn(dataSource);
+
+        List<FireBirdDependency> dependencies = FireBirdDependency.readDependencies(
+            mockSession(List.of(row("CUSTOM_COLLATION", FireBirdDependency.TYPE_COLLATION, null, null, null, null))),
+            owner, FireBirdDependency.RELATION_TYPES, false);
+
+        Assertions.assertEquals(FireBirdDependency.Kind.COLLATION, dependencies.getFirst().getKind());
+        Assertions.assertSame(collation, dependencies.getFirst().getTargetObject(monitor));
+    }
+
+    @Test
     public void resolvesSameNamedProcedureAndFunctionByKind() throws DBException {
         FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
         Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);

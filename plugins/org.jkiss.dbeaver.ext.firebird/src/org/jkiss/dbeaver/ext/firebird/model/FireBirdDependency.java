@@ -68,6 +68,7 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
     public static final int TYPE_ROLE = 13;
     public static final int TYPE_GENERATOR = 14;
     /** UDFs and PSQL functions (Firebird 3+) */
+    // RDB$DEPENDENCIES uses 15 for both legacy UDFs and stored functions.
     public static final int TYPE_FUNCTION = 15;
     public static final int TYPE_BLOB_FILTER = 16;
     public static final int TYPE_COLLATION = 17;
@@ -293,6 +294,8 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
             case FUNCTION -> findRoutine(dataSource.getFunctionsOnly(monitor));
             case SEQUENCE -> DBUtils.findObject(dataSource.getSequences(monitor), name);
             case DOMAIN -> dataSource.getLocalDataType(name);
+            case COLLATION -> dataSource instanceof FireBirdDataSource firebirdDataSource
+                ? DBUtils.findObject(firebirdDataSource.getCollations(monitor), name) : null;
             case PACKAGE, PACKAGE_BODY -> dataSource instanceof FireBirdDataSource firebirdDataSource
                 ? DBUtils.findObject(firebirdDataSource.getFireBirdPackages(monitor), name)
                 : DBUtils.findObject(dataSource.getPackages(monitor), name);
