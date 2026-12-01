@@ -17,11 +17,12 @@
 package org.jkiss.dbeaver.model.datadam;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
+import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DDDesktopAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,8 +56,8 @@ class DDAccountClientTest {
     private final AtomicInteger requests = new AtomicInteger();
     private HttpServer server;
     private URI account;
-    private MockedStatic<DDDesktopAccessService> session;
-    private DDDesktopAccessService manager;
+    private MockedStatic<DBDamAccessService> session;
+    private DBDamAccessService manager;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -76,9 +77,9 @@ class DDAccountClientTest {
             }
         });
         server.start();
-        manager = Mockito.mock(DDDesktopAccessService.class);
-        session = Mockito.mockStatic(DDDesktopAccessService.class);
-        session.when(DDDesktopAccessService::getInstance).thenReturn(manager);
+        manager = Mockito.mock(DBDamAccessService.class);
+        session = Mockito.mockStatic(DBDamAccessService.class);
+        session.when(DBDamAccessService::getInstance).thenReturn(manager);
         Mockito.when(manager.getAccessTokenForResource(account.resolve("/graphql"))).thenReturn("test-access-token");
     }
 
@@ -146,6 +147,28 @@ class DDAccountClientTest {
 
         response.set("{\"data\":{\"myPermissions\":null}}");
         Assertions.assertThrows(DBException.class, client::canRenameDam);
+    }
+
+    @Test
+    void checksAnyPermissionAgainstTheCurrentAccountResponse() throws Exception {
+        var client = client();
+        response.set("{\"data\":{\"myPermissions\":[\"ACCOUNT_READ\",\"STORAGE_KEY_MANAGE\"]}}");
+        Assertions.assertTrue(client.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE));
+        Assertions.assertFalse(client.hasPermission(DDPermissionIds.REMOTE_DAM_MANAGE));
+        Assertions.assertEquals("Bearer test-access-token", authorization.get());
+        Assertions.assertTrue(JsonParser.parseString(posted.get()).getAsJsonObject().get("query").getAsString()
+            .contains("myPermissions"));
+
+        response.set("{\"data\":{\"myPermissions\":[\"REMOTE_DAM_MANAGE\"]}}");
+        Assertions.assertFalse(client.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE));
+        Assertions.assertTrue(client.hasPermission(DDPermissionIds.REMOTE_DAM_MANAGE));
+    }
+
+    @Test
+    void doesNotTreatMissingPermissionDataAsDenial() {
+        var client = client();
+        response.set("{\"data\":{\"myPermissions\":null}}");
+        Assertions.assertThrows(DBException.class, () -> client.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE));
     }
 
     @Test
