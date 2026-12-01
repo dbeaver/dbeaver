@@ -300,7 +300,7 @@ public class AttributePart extends NodePart {
 
     @Override
     public String toString() {
-        return ERDUIMessages.column_.trim() + " " + getAttribute().getLabelText();
+        return NLS.bind(ERDUIMessages.column_, getAttribute().getLabelText());
     }
 
     @Override
