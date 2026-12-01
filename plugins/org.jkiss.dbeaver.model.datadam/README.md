@@ -53,13 +53,11 @@ for application messages. Session metadata exposes `appDeploymentId()`, `appInst
 Readiness is a local observation, so every send must still handle failure.
 
 `channel.observeState(observer)` delivers the current state and then subsequent changes in order, without a
-check-then-subscribe gap. Its returned `DDRemoteDamSubscription` unregisters only that observer. Existing
-`addSessionListener` callbacks remain transition-only and do not replay an earlier session.
+check-then-subscribe gap. Its returned `DDRemoteDamSubscription` unregisters only that observer.
 State observers may run on the subscribing or state-changing thread; keep them short and dispatch UI work to the UI thread.
-Session-listener callbacks and incoming messages share one channel-wide delivery job, outside the channel lock and
-WebSocket I/O callbacks. An old session's disconnect callbacks finish before a replacement session is announced,
-including across pause/resume. Keep listeners short: a blocked listener delays subsequent delivery rather than allowing
-callbacks from a replacement session to overtake it. Incoming queues remain bounded during that delay.
+Incoming messages use one channel-wide delivery job, outside the channel lock and WebSocket I/O callbacks.
+A blocked message listener delays subsequent message delivery, including replacement-session messages.
+Incoming queues remain bounded during that delay; queued frames from a disconnected session are discarded.
 
 ## RPC services
 
