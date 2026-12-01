@@ -35,6 +35,8 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.sql.Types;
@@ -111,6 +113,43 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
         String declaration = getDeclaration(column);
         Assertions.assertTrue(declaration.startsWith("TEST_NAME CHAR"), declaration);
         Assertions.assertFalse(declaration.contains(IMPLICIT_DOMAIN_NAME), declaration);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MON$NAME", "SEC$NAME"})
+    public void columnDeclarationUsesUnderlyingTypeForFlaggedSystemDomain(@NotNull String domainName) throws DBException {
+        FireBirdDataType domain = registerDomain(domainType(domainName));
+        domain.setSystemDomain(true);
+        FireBirdTableColumn column = loadColumn(domainName);
+
+        Assertions.assertNull(column.getDomainName());
+        Assertions.assertEquals("TEST_NAME CHAR(16) NOT NULL", getDeclaration(column));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MON$NAME", "SEC$NAME"})
+    public void selectingFlaggedSystemDomainUsesUnderlyingType(@NotNull String domainName) throws DBException {
+        FireBirdDataType domain = registerDomain(domainType(domainName));
+        domain.setSystemDomain(true);
+        FireBirdTableColumn column = newColumn(domain);
+        column.setMaxLength(16);
+
+        Assertions.assertNull(column.getDomainName());
+        Assertions.assertEquals("TEST_NAME CHAR(16)", getCreateDeclaration(column, Map.of()));
+
+        column = loadColumn(DOMAIN_NAME);
+        column.setTypeName(domainName);
+        Assertions.assertNull(column.getDomainName());
+        Assertions.assertEquals(
+            List.of("ALTER TABLE TEST_TABLE ALTER COLUMN TEST_NAME TYPE CHAR(16)"),
+            getModifyScripts(column, Map.of(DBConstants.PROP_ID_TYPE_NAME, domainName)));
+    }
+
+    @Test
+    public void columnDeclarationKeepsUserDomainContainingDollarSign() throws DBException {
+        registerDomain(domainType("DOM$USD"));
+
+        Assertions.assertEquals("TEST_NAME DOM$USD NOT NULL", getDeclaration(loadColumn("DOM$USD")));
     }
 
     @Test
