@@ -16,6 +16,10 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.preference;
 
+import com.dbeaver.datadam.dam.remote.api.model.DDAccountInfo;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDGatewayKeyService;
+import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.window.Window;
@@ -36,7 +40,6 @@ import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRRunnable;
 import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.datadam.DBDamService;
 import org.jkiss.dbeaver.ui.datadam.DDImportKeyDialog;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
@@ -44,7 +47,6 @@ import org.jkiss.dbeaver.ui.datadam.project.keys.DDGeneratedEncryptionKeyDialog;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 
 import java.lang.reflect.InvocationTargetException;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -54,7 +56,6 @@ final class DDEncryptionKeysSection {
     private static final Log log = Log.getLog(DDEncryptionKeysSection.class);
 
     private final DBDamKeyBundleService keyBundles = DBDamKeyBundleService.getInstance();
-    private final DBDamEncryptionKeyService keyService = DBDamEncryptionKeyService.getInstance();
     private final DDProjectKeyUIManager keyManager = DDProjectKeyUIManager.getInstance();
     private final Runnable onKeysChanged;
     private final BiConsumer<String, Throwable> onError;
@@ -65,6 +66,9 @@ final class DDEncryptionKeysSection {
     private final Button forgetKeysButton;
     private final Button lostKeysButton;
     private final Control projectsHelp;
+    private final Control accountLoading;
+    private final Control accountUnavailable;
+    private final Button accountRetryButton;
     private final Control statusLoading;
     private final Control statusUnavailable;
     private final Control noManagePermission;
@@ -74,12 +78,20 @@ final class DDEncryptionKeysSection {
     @Nullable
     private AbstractJob statusJob;
     @Nullable
-    private KeyStatus keyStatus;
+    private AbstractJob permissionsJob;
+    @Nullable
+    private Boolean serverKeysPresent;
+    @Nullable
+    private KeyPermissions keyPermissions;
     private boolean statusUnavailableFlag;
     @Nullable
     private AbstractJob accountViewJob;
+    @Nullable
+    private DDAccountInfo accountInfo;
+    private boolean accountLoadingFlag;
+    private boolean accountUnavailableFlag;
 
-    private record KeyStatus(boolean serverKeysPresent, boolean canManageKeys, boolean canResetKeys) {
+    private record KeyPermissions(boolean canManage, boolean canReset) {
     }
 
     DDEncryptionKeysSection(
@@ -110,6 +122,16 @@ final class DDEncryptionKeysSection {
         accountTextData.widthHint = UIUtils.getFontHeight(accountRow.getDisplay().getSystemFont()) * 22;
         accountText = UIUtils.createLabelText(
             accountRow, DDTrackingUIMessages.sync_preference_page_account_label, "", SWT.READ_ONLY, accountTextData);
+        accountLoading = UIUtils.createInfoLabel(keysGroup,
+            DDTrackingUIMessages.sync_preference_page_account_loading, GridData.HORIZONTAL_ALIGN_BEGINNING, 2);
+        accountUnavailable = UIUtils.createWarningLabel(keysGroup,
+            DDTrackingUIMessages.sync_preference_page_account_unavailable, GridData.HORIZONTAL_ALIGN_BEGINNING, 2);
+        accountRetryButton = UIUtils.createPushButton(
+            keysGroup, DDTrackingUIMessages.sync_preference_page_key_status_retry, null,
+            SelectionListener.widgetSelectedAdapter(e -> loadAccountInfo()));
+        GridData accountRetryLayout = new GridData(SWT.BEGINNING, SWT.CENTER, false, false);
+        accountRetryLayout.horizontalSpan = 2;
+        accountRetryButton.setLayoutData(accountRetryLayout);
         Composite keyButtons = UIUtils.createComposite(keysGroup, 3);
         GridData keyButtonsData = new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING);
         keyButtonsData.horizontalSpan = 2;
@@ -157,22 +179,16 @@ final class DDEncryptionKeysSection {
     }
 
     void refresh() {
-        UUID accountId = keyBundles.getBundle().sessionAccountId();
-        boolean present = accountId != null;
-        accountRow.setVisible(present);
-        ((GridData) accountRow.getLayoutData()).exclude = !present;
-        projectsHelp.setVisible(!present);
-        ((GridData) projectsHelp.getLayoutData()).exclude = present;
-
         cancelJobs();
-        accountText.setText(present ? accountId.toString() : DDTrackingUIMessages.sync_preference_page_unknown);
-        if (accountId != null) {
-            loadAccountName(accountId);
-        }
-        keyStatus = null;
-        statusUnavailableFlag = present && !DDProductConfig.isIntegrationEnabled();
-        updateControls(present);
-        if (present && !statusUnavailableFlag) {
+        accountInfo = null;
+        accountLoadingFlag = false;
+        accountUnavailableFlag = false;
+        serverKeysPresent = null;
+        keyPermissions = null;
+        statusUnavailableFlag = false;
+        updateControls();
+        if (DDProductConfig.isIntegrationEnabled()) {
+            loadAccountInfo();
             loadKeyStatus();
         }
     }
@@ -185,6 +201,9 @@ final class DDEncryptionKeysSection {
     private void cancelJobs() {
         if (statusJob != null) {
             statusJob.cancel();
+        }
+        if (permissionsJob != null) {
+            permissionsJob.cancel();
         }
         if (accountViewJob != null) {
             accountViewJob.cancel();
@@ -201,51 +220,84 @@ final class DDEncryptionKeysSection {
                 }
             }).schedule();
         } else {
-            refresh();
+            if (statusJob != null) {
+                statusJob.cancel();
+            }
+            if (permissionsJob != null) {
+                permissionsJob.cancel();
+            }
+            serverKeysPresent = null;
+            keyPermissions = null;
+            statusUnavailableFlag = false;
+            updateControls();
+            loadKeyStatus();
         }
     }
 
     private void loadKeyStatus() {
-        statusJob = DBDamService.getInstance().createJob(
+        statusJob = DDUIUtils.createRpcJob(
             "Check DataDam encryption key status",
-            ignored -> {
-                boolean serverKeysPresent = keyService.isKeysPresent();
-                boolean canManageKeys = keyService.canManageKeys();
-                boolean canResetKeys = canManageKeys && keyService.canResetKeys();
-                return new KeyStatus(serverKeysPresent, canManageKeys, canResetKeys);
-            },
-            status -> {
+            DDGatewayKeyService.SERVICE_ID, DDGatewayKeyService.class,
+            DDGatewayKeyService::isKeysPresent,
+            present -> {
                 if (!accountRow.isDisposed()) {
-                    keyStatus = status;
-                    updateControls(keyBundles.getBundle().sessionAccountId() != null);
+                    serverKeysPresent = present;
+                    updateControls();
                 }
             },
-            error -> {
+            this::statusFailed);
+        statusJob.setSystem(true);
+        statusJob.schedule();
+        permissionsJob = DDUIUtils.createRpcJob(
+            "Check DataDam encryption key permissions",
+            DDAccountService.SERVICE_ID, DDAccountService.class,
+            DDAccountService::getPermissions,
+            permissions -> {
                 if (!accountRow.isDisposed()) {
-                    log.debug("Could not check DataDam encryption key status", error);
-                    statusUnavailableFlag = true;
-                    updateControls(keyBundles.getBundle().sessionAccountId() != null);
+                    boolean canManage = permissions.contains(DDPermissionIds.STORAGE_KEY_MANAGE);
+                    keyPermissions = new KeyPermissions(canManage,
+                        canManage && permissions.contains(DDPermissionIds.PROJECT_MANAGE));
+                    updateControls();
                 }
-            });
+            },
+            this::statusFailed);
+        permissionsJob.setSystem(true);
+        permissionsJob.schedule();
     }
 
-    private void updateControls(boolean sessionAvailable) {
+    private void statusFailed(@NotNull DBException error) {
+        if (!accountRow.isDisposed()) {
+            log.debug("Could not check DataDam encryption key status", error);
+            statusUnavailableFlag = true;
+            updateControls();
+        }
+    }
+
+    private void updateControls() {
         DBDamKeyBundleService.Status bundleStatus = keyBundles.getStatus();
         boolean localKeysLoaded = bundleStatus != DBDamKeyBundleService.Status.UNLOADED;
         boolean localKeysPresent = localKeysLoaded && bundleStatus != DBDamKeyBundleService.Status.NO_BUNDLE;
-        KeyStatus status = keyStatus;
-        boolean loaded = sessionAvailable && status != null && !statusUnavailableFlag && localKeysLoaded;
-        boolean serverKeysPresent = loaded && status.serverKeysPresent();
-        boolean canManageKeys = loaded && status.canManageKeys();
-        boolean canResetKeys = loaded && status.canResetKeys();
-        setVisible(importKeysButton, serverKeysPresent && !localKeysPresent);
-        setVisible(generateKeysButton, loaded && !serverKeysPresent && canManageKeys);
-        setVisible(forgetKeysButton, localKeysPresent);
-        setVisible(lostKeysButton, serverKeysPresent && canResetKeys);
-        setVisible(noManagePermission, loaded && !serverKeysPresent && !canManageKeys);
-        setVisible(statusLoading, sessionAvailable && !loaded && !statusUnavailableFlag && localKeysLoaded);
-        setVisible(statusUnavailable, sessionAvailable && (statusUnavailableFlag || !localKeysLoaded));
-        setVisible(statusRetryButton, sessionAvailable && (statusUnavailableFlag || !localKeysLoaded));
+        KeyPermissions permissions = keyPermissions;
+        boolean remoteLoaded = serverKeysPresent != null && permissions != null && !statusUnavailableFlag;
+        boolean loaded = accountInfo != null && remoteLoaded && localKeysLoaded;
+        setVisible(accountRow, accountInfo != null);
+        setVisible(accountLoading, accountLoadingFlag);
+        setVisible(accountUnavailable, accountUnavailableFlag);
+        setVisible(accountRetryButton, accountUnavailableFlag);
+        setVisible(projectsHelp, !DDProductConfig.isIntegrationEnabled()
+            || accountInfo == null && bundleStatus == DBDamKeyBundleService.Status.SESSION_UNAVAILABLE);
+        boolean hasServerKeys = loaded && serverKeysPresent;
+        boolean canManageKeys = loaded && permissions.canManage();
+        boolean canResetKeys = loaded && permissions.canReset();
+        setVisible(importKeysButton, hasServerKeys && !localKeysPresent);
+        setVisible(generateKeysButton, loaded && !hasServerKeys && canManageKeys);
+        setVisible(forgetKeysButton, accountInfo != null && localKeysPresent);
+        setVisible(lostKeysButton, hasServerKeys && canResetKeys);
+        setVisible(noManagePermission, loaded && !hasServerKeys && !canManageKeys);
+        setVisible(statusLoading, DDProductConfig.isIntegrationEnabled() && !remoteLoaded
+            && !statusUnavailableFlag && localKeysLoaded);
+        setVisible(statusUnavailable, DDProductConfig.isIntegrationEnabled() && (statusUnavailableFlag || !localKeysLoaded));
+        setVisible(statusRetryButton, DDProductConfig.isIntegrationEnabled() && (statusUnavailableFlag || !localKeysLoaded));
         content.layout(true, true);
     }
 
@@ -297,16 +349,39 @@ final class DDEncryptionKeysSection {
         }
     }
 
-    private void loadAccountName(@NotNull UUID accountId) {
-        accountViewJob = DBDamService.getInstance().createJob(
+    private void loadAccountInfo() {
+        if (accountViewJob != null) {
+            accountViewJob.cancel();
+        }
+        accountInfo = null;
+        accountLoadingFlag = true;
+        accountUnavailableFlag = false;
+        updateControls();
+        accountViewJob = DDUIUtils.createRpcJob(
             "Read DataDam account information",
-            account -> account.getAccountName(),
-            name -> {
-                if (!accountText.isDisposed() && accountId.equals(keyBundles.getBundle().sessionAccountId())) {
-                    accountText.setText(name == null ? accountId.toString() : name);
+            DDAccountService.SERVICE_ID, DDAccountService.class,
+            DDAccountService::getAccountInfo,
+            info -> {
+                if (!accountText.isDisposed()) {
+                    accountInfo = info;
+                    accountLoadingFlag = false;
+                    accountUnavailableFlag = info == null;
+                    if (info != null) {
+                        accountText.setText(info.accountName());
+                    }
+                    updateControls();
                 }
             },
-            error -> log.debug("Could not read DataDam account name", error));
+            error -> {
+                if (!accountText.isDisposed()) {
+                    log.debug("Could not read DataDam account information", error);
+                    accountLoadingFlag = false;
+                    accountUnavailableFlag = true;
+                    updateControls();
+                }
+            });
+        accountViewJob.setSystem(true);
+        accountViewJob.schedule();
     }
 
     private void importKeys() {

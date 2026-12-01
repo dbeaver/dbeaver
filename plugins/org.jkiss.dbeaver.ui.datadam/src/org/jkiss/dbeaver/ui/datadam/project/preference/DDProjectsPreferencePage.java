@@ -18,7 +18,10 @@ package org.jkiss.dbeaver.ui.datadam.project.preference;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDDamService;
 import com.dbeaver.datadam.share.api.model.DDSharedProject;
+import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.MultiStatus;
@@ -62,7 +65,6 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.datadam.DBDamService;
 import org.jkiss.dbeaver.ui.datadam.DDUIConstants;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIIcons;
@@ -78,8 +80,10 @@ import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -110,7 +114,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private boolean streamSyncEnabled;
     private Label projectsDescription;
     @Nullable
-    private UUID displayedAccountId;
+    private DBDamKeyBundleService.BundleState displayedKeys;
     private TableViewer viewer;
     private Button showRemote;
     private Button refreshButton;
@@ -385,9 +389,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void updateStreamSyncStatus() {
-        UUID accountId = getSessionAccountId();
+        var keys = keyBundles.getBundle();
         DDRemoteDamSettings settings = settingsStore.getSettings();
-        if (accountId == null || settings == null || !canManageStreamSync) {
+        if (keys.status() != DBDamKeyBundleService.Status.MATCHES_SESSION || settings == null || !canManageStreamSync) {
             showStreamSyncStatus(settings);
             return;
         }
@@ -397,25 +401,28 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean enabled = streamSyncCheck.getSelection();
         streamSyncUpdating = true;
         streamSyncCheck.setEnabled(false);
-        streamSyncJob = DBDamService.getInstance().createJob(
+        streamSyncJob = DDUIUtils.createRpcJob(
             "Update DataDam project stream sync setting",
-            account -> account.setDamSetting(
+            DDDamService.SERVICE_ID, DDDamService.class,
+            dam -> dam.setDamSetting(
                 DBDamSessionService.getInstance().getClientDamId(), DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC,
-                Boolean.toString(enabled), accountId),
+                Boolean.toString(enabled)),
             ignored -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, getSessionAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     streamSyncUpdating = false;
                     showStreamSyncStatus(settingsStore.getSettings());
                 }
             },
             error -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, getSessionAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     streamSyncUpdating = false;
                     showStreamSyncStatus(settingsStore.getSettings());
                     DDUIUtils.showError(DDTrackingUIMessages.project_sync_title,
                         DDTrackingUIMessages.projects_stream_sync_update_failed, error);
                 }
             });
+        streamSyncJob.setSystem(true);
+        streamSyncJob.schedule();
     }
 
     private void showStreamSyncStatus(@Nullable DDRemoteDamSettings settings) {
@@ -438,8 +445,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void refreshKeys() {
-        UUID accountId = getSessionAccountId();
-        boolean present = accountId != null;
+        var keys = keyBundles.getBundle();
+        boolean present = keys.status() == DBDamKeyBundleService.Status.MATCHES_SESSION;
         keysSection.refresh();
         boolean ready = uiManager.isProjectSyncReady();
         projectsDescription.setText(ready
@@ -448,9 +455,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         viewer.getTable().setEnabled(present);
         content.layout(true, true);
 
-        if (!Objects.equals(displayedAccountId, accountId)) {
+        if (!Objects.equals(displayedKeys, keys)) {
             projectRefreshVersion++;
-            displayedAccountId = accountId;
+            displayedKeys = keys;
             if (streamSyncJob != null) {
                 streamSyncJob.cancel();
             }
@@ -476,32 +483,35 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             canManageStreamSync = false;
             streamSyncUpdating = false;
         } else {
-            loadStreamSyncPermission(accountId);
+            loadStreamSyncPermission(keys);
         }
         showStreamSyncStatus(settingsStore.getSettings());
         updateSelectionActions();
     }
 
-    private void loadStreamSyncPermission(@NotNull UUID accountId) {
+    private void loadStreamSyncPermission(@NotNull DBDamKeyBundleService.BundleState keys) {
         if (streamSyncPermissionJob != null) {
             streamSyncPermissionJob.cancel();
         }
         canManageStreamSync = false;
-        streamSyncPermissionJob = DBDamService.getInstance().createJob(
+        streamSyncPermissionJob = DDUIUtils.createRpcJob(
             "Check DataDam project sync setting permission",
-            account -> account.canManageDamSettings(),
+            DDAccountService.SERVICE_ID, DDAccountService.class,
+            account -> account.getPermissions().contains(DDPermissionIds.SETTINGS_MANAGE),
             allowed -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, getSessionAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     canManageStreamSync = allowed;
                     showStreamSyncStatus(settingsStore.getSettings());
                 }
             },
             error -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, getSessionAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     log.debug("Cannot check DataDam project sync setting permission", error);
                     showStreamSyncStatus(settingsStore.getSettings());
                 }
             });
+        streamSyncPermissionJob.setSystem(true);
+        streamSyncPermissionJob.schedule();
     }
 
     private void loadProjects() {
@@ -586,11 +596,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         };
         projectRefreshJob.setSystem(true);
         projectRefreshJob.schedule();
-    }
-
-    @Nullable
-    private UUID getSessionAccountId() {
-        return keyBundles.getBundle().sessionAccountId();
     }
 
     private void updateTableHeight() {

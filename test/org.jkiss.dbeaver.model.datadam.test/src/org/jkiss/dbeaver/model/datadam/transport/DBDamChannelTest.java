@@ -788,19 +788,20 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             channel.subscribe("topic", (info, message) -> received.add(message));
             channel.start();
             Peer peer = ready(clients, events, "bounded");
+            int limit = 4 * 1024 * 1024;
             String empty = DDRemoteDamProtocol.encode(message("topic", ""));
-            int remaining = 65_536 - empty.getBytes(StandardCharsets.UTF_8).length;
+            int remaining = limit - empty.getBytes(StandardCharsets.UTF_8).length;
             DDRemoteDamMessage maximum = message("topic", "é".repeat(remaining / 2) + "x".repeat(remaining % 2));
             String encoded = DDRemoteDamProtocol.encode(maximum);
-            Assertions.assertEquals(65_536, encoded.getBytes(StandardCharsets.UTF_8).length);
+            Assertions.assertEquals(limit, encoded.getBytes(StandardCharsets.UTF_8).length);
             int middle = encoded.length() / 2;
             peer.listener.onText(peer.socket, encoded.substring(0, middle), false);
             peer.listener.onText(peer.socket, encoded.substring(middle), true);
             Assertions.assertEquals(maximum, take(received));
             channel.send(maximum).toCompletableFuture().get(3, TimeUnit.SECONDS);
-            fails(channel.send(message("topic", "x".repeat(65_536))));
-            peer.listener.onText(peer.socket, "é".repeat(20_000), false);
-            peer.listener.onText(peer.socket, "é".repeat(20_000), false);
+            fails(channel.send(message("topic", "x".repeat(limit))));
+            peer.listener.onText(peer.socket, "é".repeat(limit / 4 + 1), false);
+            peer.listener.onText(peer.socket, "é".repeat(limit / 4 + 1), false);
             Assertions.assertEquals("bounded", take(events.disconnected).damSessionId());
         }
     }

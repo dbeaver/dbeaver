@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
-import com.dbeaver.datadam.dam.remote.api.model.DDConnectedRemoteDam;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
@@ -41,7 +40,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.net.URI;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -76,54 +74,6 @@ class DBDamSessionServiceTest {
     @AfterEach
     void close() {
         service.close();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"first", "second"})
-    void reusesDamInformationOnlyForTheCurrentConnectedSession(@NotNull String recoveredSessionId) {
-        ready("first");
-        var first = status.get().session();
-        var dam = namedDam("Desktop");
-        service.cacheDam(first, dam);
-        Assertions.assertSame(dam, service.getCachedDam());
-        Assertions.assertTrue(channel.getMonitor().getEvents().isEmpty());
-
-        status.set(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));
-        Assertions.assertNull(service.getCachedDam());
-
-        ready(recoveredSessionId);
-        Assertions.assertNull(service.getCachedDam());
-        var renamed = namedDam("Renamed desktop");
-        service.cacheDam(status.get().session(), renamed);
-        service.cacheDam(first, dam);
-        Assertions.assertSame(renamed, service.getCachedDam(), "A late response must not overwrite the current session");
-        service.cacheRenamedDam(first, dam);
-        Assertions.assertTrue(channel.getMonitor().getEvents().isEmpty());
-    }
-
-    @Test
-    void cachesRenamedDamAndIgnoresUnavailableResults() {
-        ready("session");
-        var session = status.get().session();
-        service.cacheDam(session, namedDam("Desktop"));
-        var renamed = namedDam("Renamed desktop");
-        service.cacheRenamedDam(session, renamed);
-        service.cacheRenamedDam(session, renamed);
-        service.cacheDam(session, null);
-        Assertions.assertSame(renamed, service.getCachedDam());
-        Assertions.assertEquals(List.of("Renamed desktop"),
-            channel.getMonitor().getEvents().stream()
-                .filter(event -> event.type() == DDConnectionMonitor.EventType.NAME_CHANGED)
-                .map(DDConnectionMonitor.Event::details).toList());
-        service.close();
-        Assertions.assertNull(service.getCachedDam());
-    }
-
-    @NotNull
-    private static DDConnectedRemoteDam namedDam(@NotNull String name) {
-        var now = OffsetDateTime.now();
-        return new DDConnectedRemoteDam("dam", "deployment", "instance", "workspace", null, true, 1,
-            List.of(new DDConnectedRemoteDam.Application("DBeaver Test", "1.0")), now, now, null, "client", List.of(), name);
     }
 
     @Test
@@ -249,11 +199,9 @@ class DBDamSessionServiceTest {
         String clientDamId = DBDamSessionService.formatClientDamId("workspace", "HOST123");
         Mockito.when(channel.getClientDamId()).thenReturn(clientDamId);
 
-        Assertions.assertNull(service.getCachedDam());
         Assertions.assertEquals(clientDamId, service.getClientDamId());
 
         ready("session");
-        Assertions.assertNull(service.getCachedDam());
         Assertions.assertEquals(clientDamId, service.getClientDamId());
 
         status.set(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));

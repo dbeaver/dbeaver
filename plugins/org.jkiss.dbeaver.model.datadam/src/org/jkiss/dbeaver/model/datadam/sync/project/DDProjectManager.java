@@ -25,10 +25,8 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.sync.core.DDShareClient;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProject;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncBindingStore;
@@ -77,7 +75,7 @@ public class DDProjectManager {
     public static synchronized DDProjectManager getInstance() {
         if (instance == null) {
             DBPWorkspace workspace = DBWorkbench.getPlatform().getWorkspace();
-            DDShareClient client = new DDShareClient(DDEndpoints.getStorageBaseUrl(), DBDamTokenManager.getInstance());
+            DDShareClient client = new DDShareClient();
             DDProjectSyncService syncService = new DDProjectSyncService(client);
             instance = new DDProjectManager(workspace, client, syncService);
             instance.loadProjects();

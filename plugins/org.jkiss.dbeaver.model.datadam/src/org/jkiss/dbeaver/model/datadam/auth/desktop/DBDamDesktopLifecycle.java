@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.model.datadam.auth.desktop;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.jobs.Job;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -29,6 +31,7 @@ import java.net.URI;
 
 public final class DBDamDesktopLifecycle implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamDesktopLifecycle.class);
+    private static final long TOKEN_LOAD_RETRY_DELAY = 30_000;
     @FunctionalInterface
     public interface SessionFactory {
         @NotNull
@@ -39,12 +42,13 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     private final DBDamKeyBundleService keys;
     private final SessionFactory sessions;
     private final URI storageUrl;
+    private final Job tokenLoadRetry;
     @Nullable
     private DBDamSessionService session;
     @Nullable
     private DDRemoteDamSubscription observation;
     private boolean started;
-    private boolean closed;
+    private volatile boolean closed;
 
     public DBDamDesktopLifecycle(
         @NotNull DBDamTokenManager tokens,
@@ -56,6 +60,23 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         this.keys = keys;
         this.sessions = sessions;
         this.storageUrl = storageUrl;
+        tokenLoadRetry = Job.createSystem("Retry DataDam desktop token loading", this::retryTokenLoad);
+    }
+
+    private void retryTokenLoad(@NotNull IProgressMonitor monitor) {
+        if (monitor.isCanceled() || closed) {
+            return;
+        }
+        try {
+            tokens.load(storageUrl);
+        } catch (DBException e) {
+            log.debug("DataDam desktop token loading will be retried", e);
+            synchronized (this) {
+                if (!closed && !monitor.isCanceled()) {
+                    tokenLoadRetry.schedule(TOKEN_LOAD_RETRY_DELAY);
+                }
+            }
+        }
     }
 
     public synchronized void start() throws DBException {
@@ -69,7 +90,12 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         } catch (DBException e) {
             log.warn("Cannot load DataDam local keys", e);
         }
-        tokens.load(storageUrl);
+        try {
+            tokens.load(storageUrl);
+        } catch (DBException e) {
+            log.warn("Cannot load DataDam desktop token", e);
+            tokenLoadRetry.schedule(TOKEN_LOAD_RETRY_DELAY);
+        }
         started = true;
         session.start();
     }
@@ -89,6 +115,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         closed = true;
+        tokenLoadRetry.cancel();
         if (observation != null) {
             observation.close();
             observation = null;

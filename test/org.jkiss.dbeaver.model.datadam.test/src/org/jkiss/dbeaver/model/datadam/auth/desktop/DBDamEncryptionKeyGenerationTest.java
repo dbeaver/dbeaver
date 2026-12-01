@@ -16,14 +16,14 @@
  */
 package org.jkiss.dbeaver.model.datadam.auth.desktop;
 
+import com.dbeaver.datadam.dam.remote.api.model.DDAccountInfo;
 import com.dbeaver.datadam.dam.remote.api.model.DDGatewayKeyMaterial;
 import com.dbeaver.datadam.dam.remote.api.model.DDGatewayKeyRegistrationStatus;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDGatewayKeyService;
-import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import com.dbeaver.messaging.rpc.MessagingRpcException;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.datadam.DDAccountClient;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.keys.DDEncryptionKeyGenerator;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.keys.DDGatewayKeyMaterialGenerator;
@@ -41,21 +41,6 @@ class DBDamEncryptionKeyGenerationTest {
         "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     private static final DDGatewayKeyMaterial MATERIAL = new DDGatewayKeyMaterial(
         "public-key", "encrypted-bundle", "salt", 600_000, "PBKDF2-HMAC-SHA256");
-
-    @Test
-    void resettingServerKeysRequiresBothPermissions() throws Exception {
-        try (Fixture fixture = new Fixture()) {
-            Mockito.when(fixture.account.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE))
-                .thenReturn(false, true, true);
-            Mockito.when(fixture.account.hasPermission(DDPermissionIds.PROJECT_MANAGE))
-                .thenReturn(false, true);
-
-            Assertions.assertFalse(fixture.service.canResetKeys());
-            Assertions.assertFalse(fixture.service.canResetKeys());
-            Assertions.assertTrue(fixture.service.canResetKeys());
-            Mockito.verify(fixture.account, Mockito.times(2)).hasPermission(DDPermissionIds.PROJECT_MANAGE);
-        }
-    }
 
     @Test
     void returnsThePhraseAfterConfirmedRegistrationWithoutDownloadingTheBundle() throws Exception {
@@ -183,7 +168,7 @@ class DBDamEncryptionKeyGenerationTest {
 
     private static final class Fixture implements AutoCloseable {
         private final UUID accountId = UUID.randomUUID();
-        private final DDAccountClient account = Mockito.mock(DDAccountClient.class);
+        private final DDAccountService account = Mockito.mock(DDAccountService.class);
         private final DBDamKeyBundleService keys = Mockito.mock(DBDamKeyBundleService.class);
         private final DDEncryptionKeyGenerator phrases = Mockito.mock(DDEncryptionKeyGenerator.class);
         private final DDGatewayKeyMaterialGenerator materials = Mockito.mock(DDGatewayKeyMaterialGenerator.class);
@@ -194,16 +179,16 @@ class DBDamEncryptionKeyGenerationTest {
         private final DDKeyBundle verified = new DDKeyBundle(accountId, "signing", "data", 1, UUID.randomUUID());
         private final MockedStatic<DBDamSessionService> sessions = Mockito.mockStatic(DBDamSessionService.class);
         private final DBDamEncryptionKeyService service = new DBDamEncryptionKeyService(
-            account, keys, phrases, materials);
+            keys, phrases, materials);
 
         private Fixture() throws Exception {
             sessions.when(DBDamSessionService::getInstance).thenReturn(session);
             Mockito.when(session.getRpc()).thenReturn(rpc);
             Mockito.when(rpc.proxy(DDGatewayKeyService.SERVICE_ID, DDGatewayKeyService.class)).thenReturn(remote);
+            Mockito.when(rpc.proxy(DDAccountService.SERVICE_ID, DDAccountService.class)).thenReturn(account);
             Mockito.when(keys.getBundle()).thenReturn(new DBDamKeyBundleService.BundleState(
-                DBDamKeyBundleService.Status.NO_BUNDLE, null, accountId));
-            Mockito.when(account.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE)).thenReturn(true);
-            Mockito.when(remote.isKeysPresent()).thenReturn(false);
+                DBDamKeyBundleService.Status.NO_BUNDLE, null));
+            Mockito.when(account.getAccountInfo()).thenReturn(new DDAccountInfo(accountId, "Test account"));
             Mockito.when(phrases.generate()).thenReturn(PHRASE);
             Mockito.when(materials.generate(PHRASE)).thenReturn(MATERIAL);
         }

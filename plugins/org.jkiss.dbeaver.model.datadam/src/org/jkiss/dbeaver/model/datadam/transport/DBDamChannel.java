@@ -55,7 +55,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
     private static final Log log = Log.getLog(DBDamChannel.class);
 
-    private static final int MAX_MESSAGE_BYTES = 65_536;
+    private static final int MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_PENDING_MESSAGES = 64;
     private static final long CONNECT_TIMEOUT_MILLIS = 30_000;
     private static final long READY_TIMEOUT_MILLIS = 10_000;

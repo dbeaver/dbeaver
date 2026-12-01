@@ -123,6 +123,11 @@ public class DBDamTokenManager {
             token = saved;
             log.debug("Loaded DataDam desktop token");
             refreshIfExpired();
+        } catch (DBException e) {
+            if (token == null) {
+                status = Status.UNLOADED;
+            }
+            throw e;
         } finally {
             notifyListeners(DBDamAccessListener::accessChanged);
         }
