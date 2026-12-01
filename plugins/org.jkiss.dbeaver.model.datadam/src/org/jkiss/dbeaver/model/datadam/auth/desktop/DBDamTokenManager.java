@@ -104,6 +104,7 @@ public class DBDamTokenManager {
             return;
         }
         notifyListeners(DBDamAccessListener::accessChanging);
+        boolean savedTokenLoaded = false;
         try {
             // The token is shared by workspaces; checking its key does not decrypt its value.
             status = store.hasSavedToken() ? Status.INVALID_TOKEN : Status.SIGNED_OUT;
@@ -121,10 +122,11 @@ public class DBDamTokenManager {
                 return;
             }
             token = saved;
+            savedTokenLoaded = true;
             log.debug("Loaded DataDam desktop token");
             refreshIfExpired();
         } catch (DBException e) {
-            if (token == null) {
+            if (token == null && !savedTokenLoaded) {
                 status = Status.UNLOADED;
             }
             throw e;

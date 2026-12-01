@@ -107,7 +107,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
 
     @Test
     void malformedAndOversizedTextReportsAnInvalidMessage() throws Exception {
-        for (String text : List.of("\uD800x", "\uDC00", "\uD800", "x".repeat(65_537))) {
+        for (String text : List.of("\uD800x", "\uDC00", "\uD800", "x".repeat(4 * 1024 * 1024 + 1))) {
             try (var fixture = new Fixture()) {
                 var peer = fixture.ready("session");
                 peer.listener.onText(peer.socket, text, true);

@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.datadam.rpc;
 
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamDesktopLifecycle;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -25,115 +26,104 @@ class DBDamSessionPluginServiceTest {
     @Test
     void activatesAndClosesTheRetainedServiceOnlyOnce() throws Exception {
         var lifecycle = new DBDamSessionPluginService();
-        var session = Mockito.mock(DBDamSessionService.class);
-        try (var services = Mockito.mockStatic(DBDamSessionService.class)) {
-            services.when(DBDamSessionService::getInstance).thenReturn(session);
-
+        try (var constructed = Mockito.mockConstruction(DBDamDesktopLifecycle.class)) {
             lifecycle.activateService();
             lifecycle.activateService();
+            DBDamDesktopLifecycle opened = constructed.constructed().getFirst();
+            Mockito.verify(opened, Mockito.timeout(3000)).start();
             lifecycle.deactivateService();
             lifecycle.deactivateService();
             lifecycle.activateService();
 
-            var order = Mockito.inOrder(session);
-            order.verify(session).start();
-            order.verify(session).close();
-            Mockito.verifyNoMoreInteractions(session);
-            services.verify(DBDamSessionService::getInstance);
-            services.verifyNoMoreInteractions();
+            Mockito.verify(opened).close();
+            Mockito.verifyNoMoreInteractions(opened);
+            Assertions.assertEquals(1, constructed.constructed().size());
         }
     }
 
     @Test
-    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
     void shutdownWithoutActivationNeverCreatesASessionService() {
         var lifecycle = new DBDamSessionPluginService();
-        try (var services = Mockito.mockStatic(DBDamSessionService.class)) {
+        try (var constructed = Mockito.mockConstruction(DBDamDesktopLifecycle.class)) {
             lifecycle.deactivateService();
             lifecycle.deactivateService();
             lifecycle.activateService();
 
-            services.verifyNoInteractions();
+            Assertions.assertTrue(constructed.constructed().isEmpty());
         }
     }
 
     @Test
-    void initializationFailureDoesNotCreateAServiceDuringShutdown() throws Exception {
+    void initializationFailureClosesTheLifecycleAndPreventsRestart() throws Exception {
         var lifecycle = new DBDamSessionPluginService();
-        try (var services = Mockito.mockStatic(DBDamSessionService.class)) {
-            services.when(DBDamSessionService::getInstance).thenThrow(new DBException("Initialization failed"));
-
-            Assertions.assertDoesNotThrow(lifecycle::activateService);
+        try (var constructed = Mockito.mockConstruction(DBDamDesktopLifecycle.class, (opened, context) ->
+            Mockito.doThrow(new DBException("Initialization failed")).when(opened).start())) {
+            lifecycle.activateService();
+            DBDamDesktopLifecycle opened = constructed.constructed().getFirst();
+            Mockito.verify(opened, Mockito.timeout(3000)).close();
             lifecycle.deactivateService();
             lifecycle.activateService();
 
-            services.verify(DBDamSessionService::getInstance);
-            services.verifyNoMoreInteractions();
+            Mockito.verify(opened).start();
+            Mockito.verifyNoMoreInteractions(opened);
+            Assertions.assertEquals(1, constructed.constructed().size());
         }
     }
 
     @Test
     void rollsBackPartialActivationWithoutLeavingAServiceForShutdown() throws Exception {
         var lifecycle = new DBDamSessionPluginService();
-        var session = Mockito.mock(DBDamSessionService.class);
         var failure = new IllegalStateException("Activation failed");
-        Mockito.doThrow(failure).when(session).start();
-        try (var services = Mockito.mockStatic(DBDamSessionService.class)) {
-            services.when(DBDamSessionService::getInstance).thenReturn(session);
-
-            Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, lifecycle::activateService));
+        try (var constructed = Mockito.mockConstruction(DBDamDesktopLifecycle.class, (opened, context) ->
+            Mockito.doThrow(failure).when(opened).start())) {
+            lifecycle.activateService();
+            DBDamDesktopLifecycle opened = constructed.constructed().getFirst();
+            Mockito.verify(opened, Mockito.timeout(3000)).close();
             lifecycle.deactivateService();
             lifecycle.activateService();
 
-            Mockito.verify(session).start();
-            Mockito.verify(session).close();
-            Mockito.verifyNoMoreInteractions(session);
-            services.verify(DBDamSessionService::getInstance);
-            services.verifyNoMoreInteractions();
+            Mockito.verify(opened).start();
+            Mockito.verifyNoMoreInteractions(opened);
+            Assertions.assertEquals(1, constructed.constructed().size());
         }
     }
 
     @Test
     void preservesActivationFailureWhenRollbackAlsoFails() throws Exception {
         var lifecycle = new DBDamSessionPluginService();
-        var session = Mockito.mock(DBDamSessionService.class);
         var failure = new IllegalStateException("Activation failed");
         var cleanupFailure = new IllegalStateException("Cleanup failed");
-        Mockito.doThrow(failure).when(session).start();
-        Mockito.doThrow(cleanupFailure).when(session).close();
-        try (var services = Mockito.mockStatic(DBDamSessionService.class)) {
-            services.when(DBDamSessionService::getInstance).thenReturn(session);
-
-            Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, lifecycle::activateService));
+        try (var constructed = Mockito.mockConstruction(DBDamDesktopLifecycle.class, (opened, context) -> {
+            Mockito.doThrow(failure).when(opened).start();
+            Mockito.doThrow(cleanupFailure).when(opened).close();
+        })) {
+            lifecycle.activateService();
+            DBDamDesktopLifecycle opened = constructed.constructed().getFirst();
+            Mockito.verify(opened, Mockito.timeout(3000)).close();
             Assertions.assertArrayEquals(new Throwable[] {cleanupFailure}, failure.getSuppressed());
             Assertions.assertDoesNotThrow(lifecycle::deactivateService);
-
-            Mockito.verify(session).close();
-            services.verify(DBDamSessionService::getInstance);
-            services.verifyNoMoreInteractions();
+            Mockito.verify(opened).start();
+            Mockito.verifyNoMoreInteractions(opened);
         }
     }
 
     @Test
     void shutdownDuringActivationCannotPublishOrRestartAStoppedService() throws Exception {
         var lifecycle = new DBDamSessionPluginService();
-        var session = Mockito.mock(DBDamSessionService.class);
-        Mockito.doAnswer(invocation -> {
-            lifecycle.deactivateService();
-            return null;
-        }).when(session).start();
-        try (var services = Mockito.mockStatic(DBDamSessionService.class)) {
-            services.when(DBDamSessionService::getInstance).thenReturn(session);
-
+        try (var constructed = Mockito.mockConstruction(DBDamDesktopLifecycle.class, (opened, context) ->
+            Mockito.doAnswer(invocation -> {
+                lifecycle.deactivateService();
+                return null;
+            }).when(opened).start())) {
             lifecycle.activateService();
+            DBDamDesktopLifecycle opened = constructed.constructed().getFirst();
+            Mockito.verify(opened, Mockito.timeout(3000)).close();
             lifecycle.activateService();
             lifecycle.deactivateService();
 
-            Mockito.verify(session).start();
-            Mockito.verify(session).close();
-            Mockito.verifyNoMoreInteractions(session);
-            services.verify(DBDamSessionService::getInstance);
-            services.verifyNoMoreInteractions();
+            Mockito.verify(opened).start();
+            Mockito.verifyNoMoreInteractions(opened);
+            Assertions.assertEquals(1, constructed.constructed().size());
         }
     }
 }

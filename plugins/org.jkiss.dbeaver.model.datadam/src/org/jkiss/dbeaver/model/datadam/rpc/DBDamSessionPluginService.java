@@ -51,6 +51,18 @@ public final class DBDamSessionPluginService implements IPluginService {
             try {
                 opened.start();
             } catch (DBException | RuntimeException e) {
+                synchronized (this) {
+                    if (lifecycle == opened) {
+                        stopped = true;
+                        lifecycle = null;
+                        startupJob = null;
+                    }
+                }
+                try {
+                    opened.close();
+                } catch (RuntimeException closeFailure) {
+                    e.addSuppressed(closeFailure);
+                }
                 log.warn("DataDam desktop lifecycle could not be started", e);
             }
         });
