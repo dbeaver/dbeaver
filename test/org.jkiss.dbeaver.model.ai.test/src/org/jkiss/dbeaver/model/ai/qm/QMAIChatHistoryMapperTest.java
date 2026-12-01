@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.ai.AIAssistant;
 import org.jkiss.dbeaver.model.ai.AIChatMessage;
 import org.jkiss.dbeaver.model.ai.AIFunctionCall;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
+import org.jkiss.dbeaver.model.ai.AIFunctionResultContent;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.AIMessage;
 import org.jkiss.dbeaver.model.ai.AIMessageMeta;
@@ -155,6 +156,55 @@ public class QMAIChatHistoryMapperTest {
 
         Assertions.assertNotNull(result.getException());
         Assertions.assertEquals("Database error", result.getException().getMessage());
+    }
+
+    @Test
+    public void preservesStructuredFunctionResultAndErrorAcrossHistoryRoundTrip() {
+        AIFunctionResultContent content = JSONUtils.GSON.fromJson("""
+            {"content":[{"type":"text","text":"Query failed","annotations":{"audience":["user"]}}],
+             "structuredContent":{"code":42,"retry":false,"id":9007199254740993,"details":[null,{"line":3}]},
+             "isError":true}
+            """, AIFunctionResultContent.class);
+        AIMessage original = new AIMessage(
+            new AIFunctionCall("tool", Map.of()),
+            new AIFunctionResult(AIFunctionType.INFORMATION, content, null, new DBException("Query failed")),
+            LocalDateTime.now(), null);
+
+        String json = QMAIChatHistoryMapper.toQMAIChatMessages(List.of(new AIChatMessage(1, original)))
+            .getFirst().functionResult();
+        AIFunctionResult restored = QMAIChatHistoryMapper.fromFunctionResultJson(json);
+
+        Assertions.assertEquals(content, restored.getValue());
+        Assertions.assertNotNull(restored.getException());
+        Assertions.assertEquals("Query failed", restored.getException().getMessage());
+        Assertions.assertEquals(original.getDisplayMessage(), new AIMessage(
+            original.getFunctionCall(), restored, original.getTime(), null).getDisplayMessage());
+        // Older versions still receive the readable string in the existing value field.
+        Assertions.assertEquals(content.toString(), JSONUtils.GSON.fromJson(json, LegacyFunctionResult.class).value());
+    }
+
+    @Test
+    public void preservesStructuredSuccessWithoutInventingError() {
+        AIFunctionResultContent content = JSONUtils.GSON.fromJson(
+            "{\"content\":[],\"structuredContent\":{\"rows\":[1,2]},\"isError\":false}",
+            AIFunctionResultContent.class);
+        AIMessage message = new AIMessage(new AIFunctionCall("tool", Map.of()),
+            new AIFunctionResult(AIFunctionType.INFORMATION, content), LocalDateTime.now(), null);
+        AIFunctionResult restored = QMAIChatHistoryMapper.fromFunctionResultJson(
+            QMAIChatHistoryMapper.toQMAIChatMessages(List.of(new AIChatMessage(1, message))).getFirst().functionResult());
+
+        Assertions.assertEquals(content, restored.getValue());
+        Assertions.assertNull(restored.getException());
+    }
+
+    @Test
+    public void readsLegacyActionAndObjectResults() {
+        AIFunctionResult action = QMAIChatHistoryMapper.fromFunctionResultJson(
+            "{\"type\":\"ACTION\",\"value\":\"select 1\"}");
+        Assertions.assertEquals(AIFunctionType.ACTION, action.getType());
+        Assertions.assertEquals("select 1", action.getValue());
+        Assertions.assertEquals("{\"rows\":[1]}", QMAIChatHistoryMapper.fromFunctionResultJson(
+            "{\"type\":\"INFORMATION\",\"value\":{\"rows\":[1]}}").getValue());
     }
 
     private static class CyclicValue {

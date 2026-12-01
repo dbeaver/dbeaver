@@ -179,10 +179,10 @@ public class QMAIChatHistoryMapper {
             JSONUtils.GSON.fromJson(json, PersistedFunctionResult.class),
             "Function result is null"
         );
-        String value = toString(result.value());
+        Object value = result.resultContent() == null ? toString(result.value()) : result.resultContent();
         Throwable exception = result.exception() == null || result.exception().isJsonNull()
             ? null
-            : new DBException(toExceptionMessage(result.exception(), value));
+            : new DBException(toExceptionMessage(result.exception(), value.toString()));
         return new AIFunctionResult(result.type(), value, null, exception);
     }
 
@@ -267,13 +267,16 @@ public class QMAIChatHistoryMapper {
     private record PersistedFunctionResult(
         @NotNull AIFunctionType type,
         @NotNull JsonElement value,
-        @Nullable JsonElement exception
+        @Nullable JsonElement exception,
+        @Nullable AIFunctionResultContent resultContent
     ) {
         private PersistedFunctionResult(@NotNull AIFunctionResult result) {
+            // Preserve JSON output explicitly; arbitrary function values can contain cycles.
             this(
                 result.getType(),
                 new JsonPrimitive(CommonUtils.toString(result.getValue())),
-                toJsonElement(result.getException())
+                toJsonElement(result.getException()),
+                result.getValue() instanceof AIFunctionResultContent content ? content : null
             );
         }
 
