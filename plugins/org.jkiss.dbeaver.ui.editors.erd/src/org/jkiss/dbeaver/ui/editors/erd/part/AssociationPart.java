@@ -53,7 +53,6 @@ import org.jkiss.dbeaver.ui.editors.erd.policy.AssociationEditPolicy;
 import org.jkiss.dbeaver.ui.editors.erd.router.ERDConnectionRouter;
 import org.jkiss.dbeaver.ui.editors.erd.router.ERDConnectionRouterDescriptor;
 import org.jkiss.dbeaver.ui.editors.erd.router.shortpath.ShortPathRouting;
-import org.jkiss.dbeaver.utils.ListNode;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -355,15 +354,15 @@ public class AssociationPart extends PropertyAwareConnectionPart {
     private void applySelectionHighlight() {
         if (getSource() != null && getTarget() != null
             && getViewer() instanceof ERDGraphicalViewer erdViewer && associatedAttributesHighlighing == null) {
-            Color color = getDeleteRuleColor(true);
-            if (color == null) {
-                color = ERDThemeSettings.instance.fkHighlightColor;
-            }
             ERDHighlightingManager highlightingManager = erdViewer.getEditor().getHighlightingManager();
-            ListNode<ERDHighlightingHandle> nodes = highlightingManager.highlightRelatedAttributes(this, color);
-            nodes = highlightingManager.highlightAssociation(nodes, this, color);
-            associatedAttributesHighlighing = highlightingManager.makeHighlightingGroupHandle(nodes);
+            associatedAttributesHighlighing = highlightingManager.highlightSelectedAssociation(this, this::getSelectionHighlightColor);
         }
+    }
+
+    @NotNull
+    private Color getSelectionHighlightColor() {
+        Color color = getSource() == null || getTarget() == null ? null : getDeleteRuleColor(true);
+        return color == null ? ERDThemeSettings.instance.fkHighlightColor : color;
     }
 
     private void releaseSelectionHighlight() {
