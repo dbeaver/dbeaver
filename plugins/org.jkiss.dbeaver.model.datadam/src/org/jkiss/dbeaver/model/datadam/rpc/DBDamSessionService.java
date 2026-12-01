@@ -193,6 +193,7 @@ public final class DBDamSessionService implements AutoCloseable {
         updateAccess(true);
         if (!closed.get()) {
             DDRemoteDamSubscription observation = channel.observeState(status -> {
+                log.debug("DataDam RPC channel state: " + status.state());
                 if (status.isReady() && !closed.get()) {
                     DBDamSettingsStore.getInstance().updateSettings(status.session().settings());
                     scheduleExpiry();

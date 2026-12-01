@@ -273,6 +273,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     public CompletionStage<Void> send(@NotNull DDRemoteDamMessage message) {
         String encoded = DDRemoteDamProtocol.encode(message);
         if (encoded.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
+            traceRpc("send rejected (size limit)", message);
             return failed("Desktop message exceeds the message size limit");
         }
         Outgoing outgoing = new Outgoing(encoded, new CompletableFuture<>());
@@ -287,6 +288,14 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 attempt.outgoing.add(outgoing);
                 wakeSender(attempt);
             }
+        }
+        traceRpc(rejection == null ? "send queued" : "send rejected", message);
+        if (rejection == null && log.isDebugEnabled() && "datadam.requestreply.v1".equals(message.type())) {
+            outgoing.result.whenComplete((ignored, failure) -> {
+                if (failure != null) {
+                    traceRpc("send failed", message);
+                }
+            });
         }
         return rejection == null ? outgoing.result : failed(rejection);
     }
@@ -521,6 +530,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             notifyStateObservers();
         } else {
             DDRemoteDamMessage message = DDRemoteDamProtocol.decode(text);
+            traceRpc("received", message);
             List<Registration<DDRemoteDamMessageListener>> listeners;
             synchronized (lock) {
                 if (current != attempt) {
@@ -534,6 +544,34 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 }
             });
         }
+    }
+
+    private static void traceRpc(@NotNull String action, @NotNull DDRemoteDamMessage message) {
+        if (!log.isDebugEnabled() || !"datadam.requestreply.v1".equals(message.type())) {
+            return;
+        }
+        Object data = message.payload().get("data");
+        Object operation = data instanceof Map<?, ?> rpc ? rpc.get("operation") : null;
+        Object error = data instanceof Map<?, ?> rpc ? rpc.get("error") : message.payload().get("error");
+        log.debug("DataDam RPC " + action + " service=" + safeRpcLabel(message.topic())
+            + " requestId=" + safeRpcLabel(message.payload().get("requestId"))
+            + " type=" + safeRpcLabel(message.payload().get("type"))
+            + (operation == null ? "" : " operation=" + safeRpcLabel(operation))
+            + (error == null ? "" : " error=" + safeRpcLabel(error)));
+    }
+
+    @NotNull
+    private static String safeRpcLabel(@Nullable Object value) {
+        if (!(value instanceof String text) || text.isEmpty() || text.length() > 256) {
+            return "<invalid>";
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char character = text.charAt(i);
+            if (!Character.isLetterOrDigit(character) && "._$(),[]-".indexOf(character) < 0) {
+                return "<invalid>";
+            }
+        }
+        return text;
     }
 
     private static <T> void notifyListeners(
