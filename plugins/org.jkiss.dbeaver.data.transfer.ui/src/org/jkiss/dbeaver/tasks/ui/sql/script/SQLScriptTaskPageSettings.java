@@ -74,6 +74,7 @@ import java.util.List;
 class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurationWizard> {
 
     private static final Log log = Log.getLog(SQLScriptTaskPageSettings.class);
+    private static final int DEFAULT_TABLES_WIDTH_IN_CHARS = 80;
 
     private final SQLScriptTaskConfigurationWizard sqlWizard;
     private Button ignoreErrorsCheck;
@@ -103,7 +104,9 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
 
         SashForm mainGroup = new SashForm(composite, SWT.NONE);
         mainGroup.setSashWidth(5);
-        mainGroup.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
+        GridData mainGroupData = new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1);
+        mainGroupData.widthHint = convertWidthInCharsToPixels(DEFAULT_TABLES_WIDTH_IN_CHARS);
+        mainGroup.setLayoutData(mainGroupData);
 
         DBPProject project = sqlWizard.getProject();
         DBNProject projectNode = project.getNavigatorModel().getRoot().getProjectNode(project);
