@@ -16,115 +16,16 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
-import com.dbeaver.datadam.dam.remote.api.model.DDConnectedRemoteDam;
-import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Status;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.DDAccountClient;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
-import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
-import org.jkiss.dbeaver.model.runtime.AbstractJob;
-import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.runtime.IPluginService;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
 import java.net.InetAddress;
-import java.net.URI;
 import java.net.UnknownHostException;
-import java.util.function.Supplier;
 
-/** Persists the initial desktop name after the server registers the Dam. */
-public class DBDamNameService implements IPluginService {
-    private static final Log log = Log.getLog(DBDamNameService.class);
-
-    @Nullable
-    private DDRemoteDamSubscription subscription;
-    @Nullable
-    private AbstractJob job;
-    private boolean stopped;
-
-    @Override
-    public synchronized void activateService() {
-        if (stopped || subscription != null) {
-            return;
-        }
-        try {
-            var session = DBDamSessionService.getInstance();
-            var account = new DDAccountClient(URI.create(DDEndpoints.getAccountBaseUrl()), DBDamAccessService.getInstance());
-            subscription = session.getChannel().observeState(status -> updateName(session, account, status.isReady()));
-        } catch (DBException e) {
-            log.debug("Cannot initialize DataDam desktop naming", e);
-        }
-    }
-
-    private synchronized void updateName(
-        @NotNull DBDamSessionService session, @NotNull DDAccountClient account, boolean ready
-    ) {
-        if (stopped) {
-            return;
-        }
-        if (job != null) {
-            job.cancel();
-        }
-        if (!ready) {
-            return;
-        }
-        job = new AbstractJob("Initialize DataDam desktop name") {
-            @NotNull
-            @Override
-            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-                if (monitor.isCanceled() || !DDProductConfig.isIntegrationEnabled()
-                    || !session.getChannel().getStatus().isReady()) {
-                    return Status.CANCEL_STATUS;
-                }
-                try {
-                    var connectedSession = session.getChannel().getStatus().session();
-                    var dam = getOrInitializeName(account, session.getClientDamId());
-                    if (dam != null) {
-                        session.cacheDam(connectedSession, dam);
-                    }
-                } catch (DBException e) {
-                    log.debug("Cannot save initial DataDam desktop name", e);
-                }
-                return Status.OK_STATUS;
-            }
-        };
-        job.setSystem(true);
-        job.schedule();
-    }
-
-    @Override
-    public synchronized void deactivateService() {
-        stopped = true;
-        if (job != null) {
-            job.cancel();
-        }
-        if (subscription != null) {
-            subscription.close();
-            subscription = null;
-        }
-    }
-
-    @Nullable
-    public static DDConnectedRemoteDam getOrInitializeName(@NotNull DDAccountClient account, @NotNull String clientDamId)
-        throws DBException {
-        return getOrInitializeName(account, clientDamId, DBDamNameService::suggestDamName);
-    }
-
-    @Nullable
-    static synchronized DDConnectedRemoteDam getOrInitializeName(
-        @NotNull DDAccountClient account, @NotNull String clientDamId, @NotNull Supplier<String> suggestedName
-    ) throws DBException {
-        DDConnectedRemoteDam dam = account.getDam(clientDamId);
-        if (dam != null && dam.damName() == null && account.canRenameDam()) {
-            return account.renameDam(clientDamId, suggestedName.get());
-        }
-        return dam;
+/** Supplies the desktop name sent with the initial Dam registration. */
+public final class DBDamNameService {
+    private DBDamNameService() {
     }
 
     @NotNull
@@ -140,7 +41,11 @@ public class DBDamNameService implements IPluginService {
                 // The product name is still a usable suggestion without a computer name.
             }
         }
-        String product = GeneralUtils.getProductName();
+        return formatName(GeneralUtils.getProductName(), computer);
+    }
+
+    @NotNull
+    static String formatName(@NotNull String product, @Nullable String computer) {
         return computer == null || computer.isBlank() ? product : product + ": " + computer;
     }
 }

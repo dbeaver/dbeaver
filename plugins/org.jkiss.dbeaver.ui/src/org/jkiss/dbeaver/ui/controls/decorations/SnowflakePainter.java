@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,27 +18,19 @@ package org.jkiss.dbeaver.ui.controls.decorations;
 
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.RGB;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Display;
 import org.jkiss.code.NotNull;
 
-import java.awt.geom.Point2D;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
 final class SnowflakePainter implements Painter {
-    private static final double DENSITY = 0.0001;
-    private static final Point2D.Double SWING = new Point2D.Double(0.1, 1.0);
-    private static final Point2D.Double SPEED = new Point2D.Double(40.0, 100.0);
-    private static final Point2D.Double AMPLITUDE = new Point2D.Double(25.0, 50.0);
-
-    private final List<Particle> particles;
-    private final Random random;
+    private final SnowflakeSimulation simulation;
     private final SnowflakeAtlas atlas;
+    private final Rectangle[][] clips;
 
     public SnowflakePainter(@NotNull Display display) {
-        this.particles = new ArrayList<>();
-        this.random = new Random();
         this.atlas = SnowflakeAtlas.generate(
             display,
             List.of(
@@ -60,25 +52,45 @@ final class SnowflakePainter implements Painter {
             8,
             4
         );
+        this.clips = new Rectangle[atlas.count()][atlas.mips()];
+        for (int type = 0; type < atlas.count(); type++) {
+            for (int mip = 0; mip < atlas.mips(); mip++) {
+                clips[type][mip] = atlas.getClip(type, mip);
+            }
+        }
+        int[] sizes = new int[atlas.mips()];
+        for (int mip = 0; mip < sizes.length; mip++) {
+            sizes[mip] = atlas.getSize(mip);
+        }
+        this.simulation = new SnowflakeSimulation(new Random(), atlas.count(), sizes);
     }
 
     @Override
     public void paint(@NotNull GC gc) {
-        for (Particle particle : particles) {
-            paint(gc, particle);
+        Rectangle clipping = gc.getClipping();
+        if (clipping.isEmpty()) {
+            return;
+        }
+        for (SnowflakeSimulation.Particle particle : simulation.particles()) {
+            paint(gc, clipping, particle);
         }
     }
 
-    private void paint(@NotNull GC gc, @NotNull Particle particle) {
-        var clip = atlas.getClip(particle.type, particle.mip);
+    private void paint(@NotNull GC gc, @NotNull Rectangle clipping, @NotNull SnowflakeSimulation.Particle particle) {
+        Rectangle clip = clips[particle.type][particle.mip];
+        int x = (int) particle.x();
+        int y = (int) particle.y();
+        if (!clipping.intersects(x, y, clip.width, clip.height)) {
+            return;
+        }
         gc.drawImage(
             atlas.image(),
             clip.x,
             clip.y,
             clip.width,
             clip.height,
-            (int) particle.position.x,
-            (int) particle.position.y,
+            x,
+            y,
             clip.width,
             clip.height
         );
@@ -86,73 +98,18 @@ final class SnowflakePainter implements Painter {
 
     @Override
     public void update(int width, int height, double dt) {
-        int limit = computeMaxSnowflakes(width, height);
-        for (var it = particles.iterator(); it.hasNext(); ) {
-            Particle particle = it.next();
-            particle.update(dt);
-
-            int size = atlas.getSize(particle.mip);
-            if (particle.position.y - size > height) {
-                if (particles.size() <= limit) {
-                    var origin = random.nextDouble(width);
-                    particle.origin.setLocation(origin, particle.origin.y);
-                    particle.position.setLocation(origin, -size);
-                    particle.swing = random.nextDouble(100);
-                } else {
-                    // Sorry little fella, you have to die
-                    it.remove();
-                }
-            }
-        }
+        simulation.resize(width, height);
+        simulation.update(dt);
     }
 
     @Override
     public void reset(int width, int height) {
-        int limit = computeMaxSnowflakes(width, height);
-        for (int i = particles.size(); i < limit; i++) {
-            particles.add(new Particle(
-                new Point2D.Double(random.nextDouble(width), -random.nextDouble(height)),
-                new Point2D.Double(random.nextDouble(SWING.x, SWING.y), random.nextDouble(SPEED.x, SPEED.y)),
-                random.nextInt(0, atlas.count()),
-                random.nextInt(0, atlas.mips()),
-                random.nextDouble(AMPLITUDE.x, AMPLITUDE.y),
-                random.nextDouble(100)
-            ));
-        }
+        simulation.resize(width, height);
     }
 
     @Override
     public void dispose() {
-        particles.clear();
+        simulation.resize(0, 0);
         atlas.dispose();
-    }
-
-    private static int computeMaxSnowflakes(int width, int height) {
-        return (int) Math.max(1, width * height * DENSITY);
-    }
-
-    private static class Particle {
-        private final Point2D.Double origin;
-        private final Point2D.Double position;
-        private final Point2D.Double velocity;
-        private final int type;
-        private final int mip;
-        private final double amplitude;
-        private double swing;
-
-        Particle(@NotNull Point2D.Double origin, @NotNull Point2D.Double velocity, int type, int mip, double amplitude, double swing) {
-            this.origin = origin;
-            this.position = (Point2D.Double) origin.clone();
-            this.velocity = velocity;
-            this.type = type;
-            this.mip = mip;
-            this.amplitude = amplitude;
-            this.swing = swing;
-        }
-
-        void update(double deltaTime) {
-            swing += velocity.x * deltaTime;
-            position.setLocation(origin.x + amplitude * Math.sin(swing), position.y + velocity.y * deltaTime);
-        }
     }
 }
