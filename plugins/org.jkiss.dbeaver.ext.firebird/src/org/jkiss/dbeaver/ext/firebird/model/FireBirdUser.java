@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.firebird.internal.FireBirdMessages;
 import org.jkiss.dbeaver.ext.generic.model.GenericScriptObject;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPOverloadedObject;
@@ -178,7 +179,7 @@ public class FireBirdUser implements GenericScriptObject, DBPOverloadedObject, D
     public Map<String, String> getTags(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (tags == null) {
             Map<String, String> result;
-            try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load Firebird user attributes")) {
+            try (JDBCSession session = DBUtils.openMetaSession(monitor, this, FireBirdMessages.task_load_user_attributes)) {
                 result = readTags(session);
             } catch (SQLException e) {
                 throw new DBDatabaseException(e, dataSource);

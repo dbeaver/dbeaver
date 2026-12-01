@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.firebird.internal.FireBirdDependencyMessages;
+import org.jkiss.dbeaver.ext.firebird.internal.FireBirdMessages;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericPackage;
 import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
@@ -349,7 +350,7 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
         @NotNull int[] objectTypes,
         boolean dependents
     ) throws DBException {
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, owner, "Load object dependencies")) {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, owner, FireBirdMessages.task_load_object_dependencies)) {
             return readDependencies(session, owner, objectTypes, dependents);
         } catch (SQLException e) {
             throw new DBException("Error reading dependencies of " + owner.getName(), e);

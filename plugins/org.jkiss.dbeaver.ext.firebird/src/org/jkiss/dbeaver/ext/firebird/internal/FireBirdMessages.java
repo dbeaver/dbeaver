@@ -22,6 +22,9 @@ public class FireBirdMessages extends NLS {
     private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.firebird.internal.FireBirdMessages";
 
     public static String action_set_column_domain;
+    public static String task_load_domain_types;
+    public static String task_load_object_dependencies;
+    public static String task_load_user_attributes;
 
     static {
         NLS.initializeMessages(BUNDLE_NAME, FireBirdMessages.class);
