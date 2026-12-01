@@ -72,6 +72,7 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
+    private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
     private final FireBirdCharacterSetCache characterSetCache = new FireBirdCharacterSetCache();
     private final FireBirdCollationCache collationCache = new FireBirdCollationCache();
 
@@ -149,6 +150,7 @@ public class FireBirdDataSource extends GenericDataSource
     @Nullable
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        packageCache.clearCache();
         characterSetCache.clearCache();
         collationCache.clearCache();
         return super.refreshObject(monitor);
@@ -230,6 +232,18 @@ public class FireBirdDataSource extends GenericDataSource
     @NotNull
     public Collection<FireBirdCollation> getCollations(@NotNull DBRProgressMonitor monitor) throws DBException {
         return collationCache.getAllObjects(monitor, this);
+    }
+
+    /**
+     * Packages exist since Firebird 3.
+     */
+    public boolean supportsPackages() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
+    @NotNull
+    public Collection<FireBirdPackage> getFireBirdPackages(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return packageCache.getAllObjects(monitor, this);
     }
 
     @NotNull
