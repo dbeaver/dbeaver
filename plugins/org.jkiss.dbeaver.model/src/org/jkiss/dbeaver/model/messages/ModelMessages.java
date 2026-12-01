@@ -81,6 +81,8 @@ public class ModelMessages extends NLS {
     public static String model_jdbc_unsupported_value_type_;
 
     public static String model_navigator_load_;
+    public static String model_navigator_load_property;
+    public static String model_navigator_load_node;
     public static String model_navigator_Model_root;
     public static String model_navigator_Name;
     public static String model_navigator_Project;
