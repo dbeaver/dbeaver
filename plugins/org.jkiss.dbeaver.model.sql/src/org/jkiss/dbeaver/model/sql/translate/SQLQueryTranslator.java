@@ -207,7 +207,11 @@ public class SQLQueryTranslator implements SQLTranslator {
         return extraQueries;
     }
 
-    private boolean translateColumnDataType(ColumnDefinition cd, SQLDialectDDLExtension extendedDialect, SQLDialect targetDialect) {
+    private boolean translateColumnDataType(
+        @NotNull ColumnDefinition cd,
+        @Nullable SQLDialectDDLExtension extendedDialect,
+        @NotNull SQLDialect targetDialect
+    ) {
         String newDataType = null;
         var colDataType = cd.getColDataType() != null
             ? cd.getColDataType().getDataType().toUpperCase(Locale.ENGLISH)
@@ -242,7 +246,9 @@ public class SQLQueryTranslator implements SQLTranslator {
             }
             case "SET" -> {
                 if (extendedDialect != null && !extendedDialect.supportsAlterColumnSet()) {
-                    newDataType = "";
+                    // JSqlParser represents SET in ALTER COLUMN SET NULL as a data type.
+                    cd.setColDataType(null);
+                    return true;
                 }
             }
             case "NVARCHAR" -> {
