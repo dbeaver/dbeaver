@@ -31,24 +31,20 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.data.JDBCCollection;
 import org.jkiss.dbeaver.model.impl.jdbc.data.handlers.JDBCArrayValueHandler;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
-import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.List;
 
 /**
- * Value handler for Oracle VECTOR columns (Oracle Database 23ai and newer).
- * <p>
- * Reading relies on the {@code oracle.jdbc.vectorDefaultGetObjectType=double[]} driver
- * property: {@link java.sql.ResultSet#getObject(int)} then returns a primitive array
- * which {@link JDBCArrayValueHandler} wraps into a {@link JDBCCollection} that is rendered
- * and explorable in the results grid and value panel.
- * <p>
- * Writing converts the elements back into a primitive array and passes it together with
- * the vector type code (see {@link OracleConstants#DATA_TYPE_VECTOR} and friends, matching
- * {@code oracle.jdbc.OracleTypes.VECTOR*}) through
- * {@link java.sql.PreparedStatement#setObject(int, Object, int)}.
+ * Value handler for Oracle VECTOR columns (23ai and newer).
+ * Reads rely on the oracle.jdbc.vectorDefaultGetObjectType=double[] driver property, so
+ * ResultSet.getObject returns a primitive array which gets wrapped in a JDBCCollection.
+ * VECTOR_BINARY is read as text instead (the driver can't convert it) and VECTOR_FLOAT32
+ * as float[]. Otherwise, 0.1 would show up as 0.10000000149011612.
+ * Writes convert the elements back to a primitive array and bind it with the vector type
+ * code (OracleConstants.DATA_TYPE_VECTOR*, matching oracle.jdbc.OracleTypes.VECTOR*) via
+ * PreparedStatement.setObject(int, Object, int).
  */
 public class OracleVectorValueHandler extends JDBCArrayValueHandler {
 
@@ -58,6 +54,9 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
         DBCLogicalOperator.IS_NULL,
         DBCLogicalOperator.IS_NOT_NULL
     };
+
+    // same 2000-char limit as OracleCLOBValueHandler
+    private static final int MAX_LITERAL_PART_SIZE = 2000;
 
     @Override
     protected void bindParameter(
@@ -98,11 +97,24 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
         @NotNull DBSTypedObject type,
         int index
     ) throws DBCException, SQLException {
+        // The driver cannot convert VECTOR_BINARY to double[], so we want to read it as text instead as a happy medium.
+        if (type.getTypeID() == OracleConstants.DATA_TYPE_VECTOR_BINARY) {
+            return JDBCCollection.makeCollectionFromString((JDBCSession) session, resultSet.getString(index));
+        }
+        // Read FLOAT32 vectors as float[] so that displaying them does not show up with any unnecessary double pollution.
+        if (type.getTypeID() == OracleConstants.DATA_TYPE_VECTOR_FLOAT32) {
+            try {
+                return JDBCCollection.makeCollectionFromJavaArray((JDBCSession) session, resultSet.getObject(index, float[].class));
+            } catch (SQLException e) {
+                // Fall back to the default conversion below if anything does not match here
+            }
+        }
+
         try {
             return super.fetchColumnValue(session, resultSet, type, index);
         } catch (SQLException e) {
             if (e.getErrorCode() == 17004) {
-                // VECTOR_BINARY cannot be converted to double[] by the driver (ORA-17004); read it as text
+                // driver refuses the conversion (binary reported as plain VECTOR), read as text
                 return JDBCCollection.makeCollectionFromString((JDBCSession) session, resultSet.getString(index));
             }
             throw e;
@@ -171,9 +183,13 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
             }
             case String string -> {
                 try {
-                    return Double.parseDouble(string.trim());
+                    final double value = Double.parseDouble(string.trim());
+                    if (!Double.isFinite(value)) {
+                        throw new DBCException("Invalid VECTOR element '" + string + "'");
+                    }
+                    return value;
                 } catch (NumberFormatException e) {
-                    throw new DBCException("Invalid VECTOR element '" + string + "'");
+                    throw new DBCException("Invalid VECTOR element '" + string + "'", e);
                 }
             }
             default -> {
@@ -194,12 +210,38 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
     @Override
     public String getValueDisplayString(DBSTypedObject column, Object value, DBDDisplayFormat format) {
         if (value instanceof JDBCCollection collection) {
+            if (collection.isNull()) {
+                return super.getValueDisplayString(column, value, format);
+            }
             String vectorText = collection.makeArrayString('[', ']');
-            return format == DBDDisplayFormat.NATIVE
-                    ? "TO_VECTOR('" + vectorText + "')"
-                    : vectorText;
+            if (format != DBDDisplayFormat.NATIVE) {
+                return vectorText;
+            }
+            String vectorFormat = column.getTypeID() == OracleConstants.DATA_TYPE_VECTOR_BINARY ? "BINARY" : "FLOAT64";
+            return "TO_VECTOR(" + toVectorLiteral(vectorText) + ", *, " + vectorFormat + ")";
         }
         return super.getValueDisplayString(column, value, format);
+    }
+
+    /**
+     * Wraps the vector text as a SQL string literal. When it comes to long text, it is split into TO_CLOB parts to stay
+     * under the 4000-character literal limit (ORA-01704), like OracleCLOBValueHandler does.
+     */
+    @NotNull
+    private static String toVectorLiteral(@NotNull String vectorText) {
+        StringBuilder literal = new StringBuilder(vectorText.length() + 16);
+        for (int offset = 0; offset < vectorText.length(); offset += MAX_LITERAL_PART_SIZE) {
+            String part = vectorText.substring(offset, Math.min(vectorText.length(), offset + MAX_LITERAL_PART_SIZE));
+            if (offset > 0) {
+                literal.append("||");
+            }
+            if (vectorText.length() <= MAX_LITERAL_PART_SIZE) {
+                literal.append('\'').append(part.replace("'", "''")).append('\'');
+            } else {
+                literal.append("TO_CLOB('").append(part.replace("'", "''")).append("')");
+            }
+        }
+        return literal.toString();
     }
 
     @Override
@@ -217,10 +259,18 @@ public class OracleVectorValueHandler extends JDBCArrayValueHandler {
     @NotNull
     private double[] parseVectorString(@NotNull String value) throws DBCException {
         List<String> items = DBUtils.convertArrayStringToList(value.trim());
-        try {
-            return items.stream().mapToDouble(CommonUtils::toDouble).toArray();
-        } catch (NumberFormatException e) {
-            throw new DBCException("Invalid VECTOR literal: " + value);
+        double[] vector = new double[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            String item = items.get(i);
+            try {
+                vector[i] = Double.parseDouble(item.trim());
+            } catch (NumberFormatException e) {
+                throw new DBCException("Invalid VECTOR literal: " + value, e);
+            }
+            if (!Double.isFinite(vector[i])) {
+                throw new DBCException("Invalid VECTOR literal: " + value);
+            }
         }
+        return vector;
     }
 }
