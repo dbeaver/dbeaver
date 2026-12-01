@@ -181,7 +181,7 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
 
     @NotNull
     @Override
-    @Property(viewable = true, order = 1)
+    @Property(viewable = true, order = 1, localizationOwner = DBSObject.class)
     public String getName() {
         return packageName == null ? name : packageName + "." + name;
     }
