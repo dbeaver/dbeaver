@@ -275,11 +275,20 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
     @Override
     public void resetSettings(@NotNull AISettings aiSettings) {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        store.setToDefault(AIConstants.AI_ALLOW_DATA_READING);
-        store.setToDefault(AIConstants.AI_CONFIRM_SQL);
-        store.setToDefault(AIConstants.AI_CONFIRM_DML);
-        store.setToDefault(AIConstants.AI_CONFIRM_DDL);
-        store.setToDefault(AIConstants.AI_CONFIRM_OTHER);
+        // Defaults are staged in the controls until Apply/OK, just like other edits.
+        allowDataReadingCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_ALLOW_DATA_READING));
+        confirmSQLCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_SQL), AIQueryConfirmationRule.EXECUTE
+        ).ordinal());
+        confirmDMLCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_DML), AIQueryConfirmationRule.CONFIRM
+        ).ordinal());
+        confirmDDLCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_DDL), AIQueryConfirmationRule.CONFIRM
+        ).ordinal());
+        confirmOtherCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_OTHER), AIQueryConfirmationRule.CONFIRM
+        ).ordinal());
     }
 
     @Override

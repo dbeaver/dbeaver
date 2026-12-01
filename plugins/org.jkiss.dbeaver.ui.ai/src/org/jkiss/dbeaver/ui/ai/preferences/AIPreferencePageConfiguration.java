@@ -84,7 +84,6 @@ public class AIPreferencePageConfiguration extends AbstractPrefPage implements I
             return;
         }
         formatterConfigurator.resetSettings(this.settings);
-        formatterConfigurator.loadSettings(this.settings);
     }
 
     @Override
