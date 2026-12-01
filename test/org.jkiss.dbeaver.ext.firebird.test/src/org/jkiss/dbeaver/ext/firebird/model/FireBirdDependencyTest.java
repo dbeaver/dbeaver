@@ -200,6 +200,20 @@ public class FireBirdDependencyTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void resolvesPackageAndPackageBodyToTheKnownPackage() throws DBException {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        FireBirdPackage routinePackage = new FireBirdPackage(dataSource, "PKG1", null, null, null, false, null, null, false);
+        Mockito.doReturn(List.of(routinePackage)).when(dataSource).getFireBirdPackages(monitor);
+
+        Assertions.assertSame(routinePackage, new FireBirdDependency(
+            dataSource, "PKG1", FireBirdDependency.Kind.PACKAGE, null).getTargetObject(monitor));
+        Assertions.assertSame(routinePackage, new FireBirdDependency(
+            dataSource, "PKG1", FireBirdDependency.Kind.PACKAGE_BODY, null).getTargetObject(monitor));
+    }
+
+    @Test
     public void firebirdPackageRoutineDependencyBindsItsPackage() throws Exception {
         FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
         Mockito.when(dataSource.isServerVersionAtLeast(3, 0)).thenReturn(true);

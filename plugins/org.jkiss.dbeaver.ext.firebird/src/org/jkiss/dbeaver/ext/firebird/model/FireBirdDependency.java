@@ -291,6 +291,9 @@ public class FireBirdDependency implements DBSObject, DBPImageProvider, DBPUniqu
             case FUNCTION -> DBUtils.findObject(dataSource.getFunctionsOnly(monitor), name);
             case SEQUENCE -> DBUtils.findObject(dataSource.getSequences(monitor), name);
             case DOMAIN -> dataSource.getLocalDataType(name);
+            case PACKAGE, PACKAGE_BODY -> dataSource instanceof FireBirdDataSource firebirdDataSource
+                ? DBUtils.findObject(firebirdDataSource.getFireBirdPackages(monitor), name)
+                : DBUtils.findObject(dataSource.getPackages(monitor), name);
             case DATABASE_TRIGGER -> DBUtils.findObject(dataSource.getTriggers(monitor), name);
             case TABLE_TRIGGER -> table == null ? null : DBUtils.findObject(table.getTriggers(monitor), name);
             case CHECK_CONSTRAINT -> table == null ? null : DBUtils.findObject(table.getConstraints(monitor), name);
