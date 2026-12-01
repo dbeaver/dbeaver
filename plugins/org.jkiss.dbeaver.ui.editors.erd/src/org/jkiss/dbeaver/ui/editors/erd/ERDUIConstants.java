@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -84,7 +84,6 @@ public class ERDUIConstants {
     public static final String COLOR_ERD_ARROW_COLOR_SET_NULL = "org.jkiss.dbeaver.ui.presentation.erd.arrow.color.set-null"; //$NON-NLS-1$
     public static final String COLOR_ERD_ARROW_COLOR_SET_DEFAULT = "org.jkiss.dbeaver.ui.presentation.erd.arrow.color.set-default"; //$NON-NLS-1$
     public static final String COLOR_ERD_ARROW_COLOR_RESTRICT = "org.jkiss.dbeaver.ui.presentation.erd.arrow.color.restrict"; //$NON-NLS-1$
-    public static final String COLOR_ERD_ARROW_COLOR_UNKNOWN = "org.jkiss.dbeaver.ui.presentation.erd.arrow.color.unknown"; //$NON-NLS-1$
 
     public static final String CMD_SAVE_AS = "org.jkiss.dbeaver.erd.diagram.saveAs";
     public static final String CONFIRM_OPEN_EXPORTED_FILE = "erd_open_exported_file";

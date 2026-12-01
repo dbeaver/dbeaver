@@ -153,7 +153,7 @@ public class InformixMetaModel extends GenericMetaModel
 
     @Override
     public String generateOnDeleteFK(@NotNull DBSForeignKeyModifyRule deleteRule) {
-        if (deleteRule == DBSForeignKeyModifyRule.CASCADE) {
+        if (deleteRule != null && deleteRule.getId().equals("CASCADE")) {
             return "ON DELETE CASCADE";
         }
         return null;

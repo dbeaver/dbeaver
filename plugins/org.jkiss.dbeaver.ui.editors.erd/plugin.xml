@@ -408,12 +408,6 @@
                 id="org.jkiss.dbeaver.ui.presentation.erd.arrow.color.restrict"
                 value="239,108,0">
         </colorDefinition>
-        <colorDefinition
-                label="%colorDefinition.org.jkiss.dbeaver.erd.diagram.arrow.color.unknown.label"
-                categoryId="org.jkiss.dbeaver.ui.presentation.erd.arrow"
-                id="org.jkiss.dbeaver.ui.presentation.erd.arrow.color.unknown"
-                value="120,120,120">
-        </colorDefinition>
 
     </extension>
 

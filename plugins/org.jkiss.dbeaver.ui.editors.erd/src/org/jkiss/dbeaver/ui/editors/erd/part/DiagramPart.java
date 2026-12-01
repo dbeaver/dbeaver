@@ -171,13 +171,11 @@ public class DiagramPart extends PropertyAwarePart {
     }
 
     private void forEachAssociation(@NotNull Consumer<AssociationPart> action) {
-        for (Object child : getChildren()) {
-            if (child instanceof NodePart nodePart) {
-                for (Object connection : nodePart.getSourceConnections()) {
-                    if (connection instanceof AssociationPart associationPart) {
-                        action.accept(associationPart);
-                    }
-                }
+        for (EditPart part : new ArrayList<>(getViewer().getEditPartRegistry().values())) {
+            if (part instanceof AssociationPart association
+                && association.getSource() != null
+                && association.getTarget() != null) {
+                action.accept(association);
             }
         }
     }

@@ -239,13 +239,27 @@ public class AssociationPart extends PropertyAwareConnectionPart {
 
     @Nullable
     private Color getDeleteRuleLineColor() {
+        if (supportsDeleteRuleColors()
+            && getAssociation().getObject() instanceof DBSTableForeignKey) {
+            Color lineColor = getDeleteRuleColor(false);
+            return lineColor == null ? ERDThemeSettings.instance.linesForeground : lineColor;
+        }
+        return null;
+    }
+
+    private boolean supportsDeleteRuleColors() {
         ERDNotationDescriptor descriptor = getDiagramPart().getEditor().getDiagramNotation();
         ERDNotation notation = descriptor == null ? null : descriptor.getNotation();
-        if (notation != null && notation.supportsDeleteRuleColors()
-            && getAssociation().getObject() instanceof DBSTableForeignKey foreignKey) {
-            return ERDColors.isForeignKeyModifyRuleColorEnabled()
-                ? ERDColors.getForeignKeyModifyRuleColor(foreignKey.getDeleteRule())
-                : ERDThemeSettings.instance.linesForeground;
+        return notation != null && notation.supportsDeleteRuleColors();
+    }
+
+    @Nullable
+    private Color getDeleteRuleColor(boolean mixWithBackground) {
+        if (ERDColors.isForeignKeyModifyRuleColorEnabled()
+            && getAssociation().getObject() instanceof DBSTableForeignKey foreignKey
+            && !foreignKey.getConstraintType().isLogical()
+            && supportsDeleteRuleColors()) {
+            return ERDColors.getForeignKeyModifyRuleColor(foreignKey.getDeleteRule(), mixWithBackground);
         }
         return null;
     }
@@ -341,10 +355,10 @@ public class AssociationPart extends PropertyAwareConnectionPart {
     private void applySelectionHighlight() {
         if (getSource() != null && getTarget() != null
             && getViewer() instanceof ERDGraphicalViewer erdViewer && associatedAttributesHighlighing == null) {
-            Color color = ERDColors.isForeignKeyModifyRuleColorEnabled()
-                && getAssociation().getObject() instanceof DBSTableForeignKey foreignKey
-                ? ERDColors.getForeignKeyModifyRuleColor(foreignKey.getDeleteRule(), true)
-                : ERDThemeSettings.instance.fkHighlightColor;
+            Color color = getDeleteRuleColor(true);
+            if (color == null) {
+                color = ERDThemeSettings.instance.fkHighlightColor;
+            }
             ERDHighlightingManager highlightingManager = erdViewer.getEditor().getHighlightingManager();
             ListNode<ERDHighlightingHandle> nodes = highlightingManager.highlightRelatedAttributes(this, color);
             nodes = highlightingManager.highlightAssociation(nodes, this, color);
