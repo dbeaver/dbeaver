@@ -32,7 +32,6 @@ public class AIUIMessages extends NLS {
     public static String ai_mcp_connections_scope;
     public static String ai_mcp_connections_add;
     public static String ai_mcp_connections_remove;
-    public static String ai_mcp_connections_count;
     public static String ai_data_reading_group;
     public static String ai_data_reading_label;
     public static String ai_data_reading_tip;
