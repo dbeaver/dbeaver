@@ -144,6 +144,25 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         }
         Identifier target = readIdentifier(tokens, start);
         if (storage && target != null) {
+            if (tokens.get(type).equalsIgnoreCase("DATABASE")) {
+                for (int i = target.end(); i < tokens.size(); i++) {
+                    String option = tokens.get(i);
+                    if (option.equalsIgnoreCase("WITH")) {
+                        continue;
+                    }
+                    if (option.equalsIgnoreCase("TEMPLATE")) {
+                        return true;
+                    }
+                    if (option.equalsIgnoreCase("CONNECTION") && i + 1 < tokens.size()
+                        && tokens.get(i + 1).equalsIgnoreCase("LIMIT")) {
+                        i++;
+                    }
+                    if (i + 1 < tokens.size() && tokens.get(i + 1).equals("=")) {
+                        i++;
+                    }
+                    i++;
+                }
+            }
             int option = target.end();
             if (option < tokens.size() && tokens.get(option).equals("(")) {
                 option = skipParentheses(tokens, option);
