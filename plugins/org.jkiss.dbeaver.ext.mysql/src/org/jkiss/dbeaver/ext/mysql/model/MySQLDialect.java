@@ -129,7 +129,9 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         "REPAIR",
         "ENGINE",
         "MANUAL",
-        "STRAIGHT_JOIN"
+        "STRAIGHT_JOIN",
+        // Reserved since MySQL 8.0 / MariaDB 10.3
+        "OFFSET"
     };
 
     public static final String[][] MYSQL_QUOTE_STRINGS = {
