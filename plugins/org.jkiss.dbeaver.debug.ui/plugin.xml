@@ -8,7 +8,7 @@
         <launchConfigurationTypeImage
                 id="org.jkiss.dbeaver.debug.launchConfigurationTypeImage"
                 configTypeID="org.jkiss.dbeaver.debug.launchConfiguration"
-                icon="icons/database_debug.png">
+                icon="icons/database_debug.svg">
         </launchConfigurationTypeImage>
     </extension>
 
@@ -24,9 +24,9 @@
 
     <extension point="org.eclipse.debug.ui.launchGroups">
         <launchGroup
-                bannerImage="icons/database_debug.png"
+                bannerImage="icons/database_debug.svg"
                 id="org.jkiss.dbeaver.debug.launchGroup"
-                image="icons/database_debug.png"
+                image="icons/database_debug.svg"
                 label="%launchGroups.launchGroup.label"
                 mode="debug"
                 title="%launchGroups.launchGroup.title">
@@ -39,7 +39,7 @@
                 label="%launchShortcuts.shortcut.label"
                 description="%launchShortcuts.shortcut.description"
                 class="org.jkiss.dbeaver.debug.ui.internal.DatabaseDebugLaunchShortcut"
-                icon="icons/database_debug.png"
+                icon="icons/database_debug.svg"
                 modes="debug">
             <configurationType id="org.jkiss.dbeaver.debug.ui.configuration"/>
             <contextualLaunch>
@@ -96,7 +96,7 @@
     </extension>
 
     <extension point="org.eclipse.ui.commandImages">
-        <image commandId="org.jkiss.dbeaver.debug.ui.command.debugConfigurationMenu" icon="icons/debug_config.png"/>
+        <image commandId="org.jkiss.dbeaver.debug.ui.command.debugConfigurationMenu" icon="icons/debug_config.svg"/>
     </extension>
 
 
