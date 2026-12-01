@@ -384,7 +384,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                 GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING,
                 1
             );
-            settingsGroup.setLayout(new RowLayout(SWT.VERTICAL));
+            settingsGroup.setLayout(new RowLayout(SWT.HORIZONTAL));
 
             ignoreErrorsCheck = UIUtils.createCheckbox(
                 settingsGroup,
