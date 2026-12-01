@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericScriptObject;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
+import org.jkiss.dbeaver.model.DBPOverloadedObject;
 import org.jkiss.dbeaver.model.DBPQualifiedObject;
 import org.jkiss.dbeaver.model.DBPUniqueObject;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -44,7 +45,7 @@ import java.util.stream.Collectors;
  * Firebird user from the security database (SEC$USERS, Firebird 3+).
  * A user is identified by its name together with the user manager plugin.
  */
-public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DBPUniqueObject {
+public class FireBirdUser implements GenericScriptObject, DBPOverloadedObject, DBPQualifiedObject, DBPUniqueObject {
 
     /**
      * Placeholder for the password in generated DDL: passwords are stored as hashes and can't be read.
@@ -108,6 +109,12 @@ public class FireBirdUser implements GenericScriptObject, DBPQualifiedObject, DB
     @Override
     public String getUniqueName() {
         return CommonUtils.isEmpty(plugin) ? name : name + " (" + plugin + ")";
+    }
+
+    @NotNull
+    @Override
+    public String getOverloadedName() {
+        return getUniqueName();
     }
 
     @Nullable

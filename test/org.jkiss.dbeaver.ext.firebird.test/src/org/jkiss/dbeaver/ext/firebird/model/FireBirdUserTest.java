@@ -20,6 +20,7 @@ import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -154,6 +155,20 @@ public class FireBirdUserTest extends DBeaverUnitTest {
         Assertions.assertFalse(user.isAdmin());
         Assertions.assertEquals("Srp", user.getPlugin());
         Assertions.assertEquals("Sales lead", user.getDescription());
+    }
+
+    @Test
+    public void navigatorDisplaysPluginWhileSimpleNameStaysUnqualified() {
+        FireBirdUser user = new FireBirdUser(dataSource, "ALICE", null, null, null, true, false, "Srp", null);
+        DBNDatabaseNode node = Mockito.mock(DBNDatabaseNode.class, Mockito.CALLS_REAL_METHODS);
+        Mockito.when(node.getObject()).thenReturn(user);
+
+        Assertions.assertEquals("ALICE (Srp)", node.getNodeDisplayName());
+        Assertions.assertEquals("ALICE", node.getPlainNodeName(true, true));
+
+        FireBirdUser otherPlugin = new FireBirdUser(dataSource, "ALICE", null, null, null, true, false, "Legacy_UserManager", null);
+        Mockito.when(node.getObject()).thenReturn(otherPlugin);
+        Assertions.assertEquals("ALICE (Legacy_UserManager)", node.getNodeDisplayName());
     }
 
     @Test
