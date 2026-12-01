@@ -816,7 +816,7 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
                 containerMapping,
                 containerMapping.getChangedPropertiesMap(),
                 settings);
-            executeDDLWithScript(session, actions, "Can't create or update target table:");
+            executeDDLWithScript(session, actions, DTMessages.database_transfer_target_table_error_title);
             return actions.length > 0;
         }
     }
