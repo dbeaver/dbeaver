@@ -47,7 +47,9 @@ import org.jkiss.utils.CommonUtils;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * DB2 SQL dialect
@@ -60,10 +62,6 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
     private static final Log log = Log.getLog(DB2SQLDialect.class);
 
     public static final String[] EXEC_KEYWORDS = new String[]{"CALL"};
-
-    private static final SQLDialectFeatures.GlobalVariableInfo[] GLOBAL_VARIABLES = {
-        new SQLDialectFeatures.GlobalVariableInfo("CLIENT_IPADDR", DB2Messages.global_variable_client_ipaddr_description, DBPDataKind.STRING)
-    };
 
     private static final boolean LOAD_ROUTINES_FROM_SYSCAT = false;
     private static final String[][] BEGIN_END_BLOCK = new String[][]{
@@ -200,7 +198,82 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
 
     private static class DialectFeatures extends SQLDialectFeatures {
 
+        private static final ValuePrecision TIMESTAMP_PRECISION = new ValuePrecision(0, 12, true);
+
+        private static final List<GlobalVariableInfo> KNOWN_VALUES = List.of(
+            register("CURRENT CLIENT_ACCTNG", DB2Messages.global_variable_current_client_acctng_description, DBPDataKind.STRING),
+            register("CLIENT ACCTNG", DB2Messages.global_variable_current_client_acctng_description, DBPDataKind.STRING),
+            register("CURRENT CLIENT_APPLNAME", DB2Messages.global_variable_current_client_applname_description, DBPDataKind.STRING),
+            register("CLIENT APPLNAME", DB2Messages.global_variable_current_client_applname_description, DBPDataKind.STRING),
+            register("CURRENT CLIENT_USERID", DB2Messages.global_variable_current_client_userid_description, DBPDataKind.STRING),
+            register("CLIENT USERID", DB2Messages.global_variable_current_client_userid_description, DBPDataKind.STRING),
+            register("CURRENT CLIENT_WRKSTNNAME", DB2Messages.global_variable_current_client_wrkstnname_description, DBPDataKind.STRING),
+            register("CLIENT WRKSTNNAME", DB2Messages.global_variable_current_client_wrkstnname_description, DBPDataKind.STRING),
+            register("CURRENT DATE", DB2Messages.global_variable_current_date_description, DBPDataKind.DATETIME),
+            register("CURRENT DBPARTITIONNUM", DB2Messages.global_variable_current_dbpartitionnum_description, DBPDataKind.NUMERIC),
+            register("CURRENT DECFLOAT ROUNDING MODE", DB2Messages.global_variable_current_decfloat_rounding_mode_description,
+                DBPDataKind.STRING),
+            register("CURRENT DEFAULT TRANSFORM GROUP", DB2Messages.global_variable_current_default_transform_group_description,
+                DBPDataKind.STRING),
+            register("CURRENT DEGREE", DB2Messages.global_variable_current_degree_description, DBPDataKind.STRING),
+            register("CURRENT EXPLAIN MODE", DB2Messages.global_variable_current_explain_mode_description, DBPDataKind.STRING),
+            register("CURRENT EXPLAIN SNAPSHOT", DB2Messages.global_variable_current_explain_snapshot_description, DBPDataKind.STRING),
+            register("CURRENT FEDERATED ASYNCHRONY", DB2Messages.global_variable_current_federated_asynchrony_description,
+                DBPDataKind.NUMERIC),
+            register("CURRENT FUNCTION PATH", DB2Messages.global_variable_current_path_description, DBPDataKind.STRING),
+            register("CURRENT IMPLICIT XMLPARSE OPTION", DB2Messages.global_variable_current_implicit_xmlparse_option_description,
+                DBPDataKind.STRING),
+            register("CURRENT ISOLATION", DB2Messages.global_variable_current_isolation_description, DBPDataKind.STRING),
+            register("CURRENT LOCALE LC_MESSAGES", DB2Messages.global_variable_current_locale_lc_messages_description, DBPDataKind.STRING),
+            register("CURRENT LOCALE LC_TIME", DB2Messages.global_variable_current_locale_lc_time_description, DBPDataKind.STRING),
+            register("CURRENT LOCK TIMEOUT", DB2Messages.global_variable_current_lock_timeout_description, DBPDataKind.NUMERIC),
+            register("CURRENT MAINTAINED TABLE TYPES FOR OPTIMIZATION", DB2Messages.global_variable_current_maintained_table_types_description,
+                DBPDataKind.STRING),
+            register("CURRENT MDC ROLLOUT MODE", DB2Messages.global_variable_current_mdc_rollout_mode_description, DBPDataKind.STRING),
+            register("CURRENT MEMBER", DB2Messages.global_variable_current_member_description, DBPDataKind.NUMERIC),
+            register("CURRENT OPTIMIZATION PROFILE", DB2Messages.global_variable_current_optimization_profile_description, DBPDataKind.STRING),
+            register("CURRENT PACKAGE PATH", DB2Messages.global_variable_current_package_path_description, DBPDataKind.STRING),
+            register("CURRENT PATH", DB2Messages.global_variable_current_path_description, DBPDataKind.STRING),
+            register("CURRENT QUERY OPTIMIZATION", DB2Messages.global_variable_current_query_optimization_description, DBPDataKind.NUMERIC),
+            register("CURRENT REFRESH AGE", DB2Messages.global_variable_current_refresh_age_description, DBPDataKind.NUMERIC),
+            register("CURRENT SCHEMA", DB2Messages.global_variable_current_schema_description, DBPDataKind.STRING),
+            register("CURRENT SERVER", DB2Messages.global_variable_current_server_description, DBPDataKind.STRING),
+            register("CURRENT SQL_CCFLAGS", DB2Messages.global_variable_current_sql_ccflags_description, DBPDataKind.STRING),
+            register("CURRENT TEMPORAL BUSINESS_TIME", DB2Messages.global_variable_current_temporal_business_time_description,
+                DBPDataKind.DATETIME),
+            register("CURRENT TEMPORAL SYSTEM_TIME", DB2Messages.global_variable_current_temporal_system_time_description, DBPDataKind.DATETIME),
+            register("CURRENT TIME", DB2Messages.global_variable_current_time_description, DBPDataKind.DATETIME),
+            timestamp("CURRENT TIMESTAMP"),
+            register("CURRENT TIMEZONE", DB2Messages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
+            register("CURRENT USER", DB2Messages.global_variable_current_user_description, DBPDataKind.STRING)
+        );
+
+        private static final GlobalVariableInfo[] GLOBAL_VARIABLES = Stream.concat(Stream.of(
+            register("CLIENT_IPADDR", DB2Messages.global_variable_client_ipaddr_description, DBPDataKind.STRING),
+            register("CURRENT_DATE", DB2Messages.global_variable_current_date_description, DBPDataKind.DATETIME),
+            register("CURRENT_PATH", DB2Messages.global_variable_current_path_description, DBPDataKind.STRING),
+            register("CURRENT_SCHEMA", DB2Messages.global_variable_current_schema_description, DBPDataKind.STRING),
+            register("CURRENT_SERVER", DB2Messages.global_variable_current_server_description, DBPDataKind.STRING),
+            register("CURRENT_TIME", DB2Messages.global_variable_current_time_description, DBPDataKind.DATETIME),
+            timestamp("CURRENT_TIMESTAMP"),
+            register("CURRENT_TIMEZONE", DB2Messages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
+            register("CURRENT_USER", DB2Messages.global_variable_current_user_description, DBPDataKind.STRING),
+            timestamp("LOCALTIMESTAMP"),
+            register("SYSDATE", DB2Messages.global_variable_sysdate_description, DBPDataKind.DATETIME)
+        ), KNOWN_VALUES.stream()).toArray(GlobalVariableInfo[]::new);
+
         static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @NotNull
+        private static GlobalVariableInfo register(@NotNull String name, @NotNull String description, @NotNull DBPDataKind kind) {
+            return new GlobalVariableInfo(name, description, kind);
+        }
+
+        @NotNull
+        private static GlobalVariableInfo timestamp(@NotNull String name) {
+            return new GlobalVariableInfo(
+                name, DB2Messages.global_variable_current_timestamp_description, DBPDataKind.DATETIME, TIMESTAMP_PRECISION);
+        }
 
         @NotNull
         @Override

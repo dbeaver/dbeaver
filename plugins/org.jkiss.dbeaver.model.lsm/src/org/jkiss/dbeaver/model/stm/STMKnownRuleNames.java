@@ -235,6 +235,7 @@ public class STMKnownRuleNames {
 
     public static final String valueExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpression];
     public static final String valueExpressionAtom = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionAtom];
+    public static final String dialectKnownValue = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dialectKnownValue];
 
     public static final String valueExpressionPrimarySignedBased = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionPrimarySignedBased];
     public static final String valueExpressionPrimaryBased = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionPrimaryBased];
