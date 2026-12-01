@@ -80,7 +80,7 @@ public final class WorkbenchPatcher {
     private static final String DASHBOARD_VIEW_ID = "org.jkiss.dbeaver.ui.dashboardView";
     private static final String ERROR_LOG_ICON_URI = DBIcon.SMALL_ERROR.getLocation();
     private static final String DEBUG_VIEW_ICON_URI = RuntimeUtils.makePlatformResourceUrl(
-        IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.png");
+        IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.svg");
     private static final String SOFTWARE_UPDATE_ICON_URI = UIIcon.SOFTWARE_UPDATE.getLocation();
     private static final String SOFTWARE_INSTALL_ICON_URI = UIIcon.SOFTWARE_INSTALL.getLocation();
 
