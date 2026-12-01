@@ -19,9 +19,13 @@ package org.jkiss.dbeaver.data.office.export;
 import org.dhatim.fastexcel.Workbook;
 import org.dhatim.fastexcel.Worksheet;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPNamedObject;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDValueHandler;
+import org.jkiss.dbeaver.model.exec.DBCResultSet;
+import org.jkiss.dbeaver.model.exec.DBCSession;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.tools.transfer.stream.IStreamDataExporterSite;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -142,6 +146,27 @@ class XlsxWorksheetTest {
     }
 
     @Test
+    void bindsQueryDescriptionsBeforeWritingHeaders() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        DBCSession session = Mockito.mock(DBCSession.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(session.getProgressMonitor()).thenReturn(new VoidProgressMonitor());
+        DBCResultSet resultSet = Mockito.mock(DBCResultSet.class);
+        Mockito.when(resultSet.getSession()).thenReturn(session);
+        DataExporterXLSX exporter = exporter(output, Map.of("header", "both"), session);
+        try {
+            exporter.exportRow(session, resultSet, new Object[] {1, 2, true});
+            exporter.exportRow(session, resultSet, new Object[] {3, 4, false});
+        } finally {
+            exporter.dispose();
+        }
+        // Resolving query descriptions requires inspecting the result set's source statement.
+        Mockito.verify(resultSet).getSourceStatement();
+        String xml = entries(output.toByteArray()).get("xl/worksheets/sheet1.xml");
+        Assertions.assertTrue(xml.contains(">Column1</t>"));
+        Assertions.assertEquals(3, xml.split("<row ", -1).length - 1);
+    }
+
+    @Test
     void splitsByRowsAndExportsEmptyResults() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         DataExporterXLSX exporter = exporter(output, Map.of("splitByRowCount", 3));
@@ -167,6 +192,13 @@ class XlsxWorksheetTest {
     @NotNull
     private DataExporterXLSX exporter(@NotNull ByteArrayOutputStream output, @NotNull Map<String, Object> properties)
         throws Exception {
+        return exporter(output, properties, null);
+    }
+
+    @NotNull
+    private DataExporterXLSX exporter(
+        @NotNull ByteArrayOutputStream output, @NotNull Map<String, Object> properties, @Nullable DBCSession session
+    ) throws Exception {
         IStreamDataExporterSite site = Mockito.mock(IStreamDataExporterSite.class);
         Mockito.when(site.getProperties()).thenReturn(properties);
         Mockito.when(site.getOutputStream()).thenReturn(output);
@@ -183,7 +215,7 @@ class XlsxWorksheetTest {
         Mockito.when(site.getAttributes()).thenReturn(columns);
         DataExporterXLSX exporter = new DataExporterXLSX();
         exporter.init(site);
-        exporter.exportHeader(null);
+        exporter.exportHeader(session);
         return exporter;
     }
 

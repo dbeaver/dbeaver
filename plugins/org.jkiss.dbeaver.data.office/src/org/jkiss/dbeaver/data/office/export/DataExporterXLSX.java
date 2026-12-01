@@ -222,6 +222,11 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
     @Override
     public void exportRow(@Nullable DBCSession session, @Nullable DBCResultSet resultSet, @NotNull Object[] row)
         throws DBException, IOException {
+        if (rowCount == 0 && hasDescription() && resultSet != null) {
+            // Query sources may need the statement's parsed SQL to resolve column descriptions.
+            DBSEntity entity = DBUtils.getAdapter(DBSEntity.class, getSite().getSource());
+            DBExecUtils.bindAttributes(resultSet.getSession(), entity, resultSet, columns, null);
+        }
         Object key = splitByCol > 0 && splitByCol < columns.length ? row[splitByCol] : "";
         XlsxWorksheet sheet = worksheets.get(key);
         if (sheet == null || sheet.getCurrentRow() >= splitByRowCount) {
