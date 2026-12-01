@@ -66,20 +66,53 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
             String command = firstKeyword(tokens);
             if (command.equals("TRUNCATE") || command.equals("REFRESH")
                 || command.equals("ALTER") && tokens.size() > 1 && tokens.get(1).equalsIgnoreCase("TABLE")
-                    && containsKeyword(tokens, Set.of("TRUNCATE"))) {
+                    && modifiesTableData(tokens)) {
                 throw new DBException(CONNECTION_RESTRICTED_ERROR);
             }
         }
     }
 
+    private boolean modifiesTableData(@NotNull List<String> tokens) {
+        int start = 2;
+        while (start < tokens.size()) {
+            if (tokens.get(start).equalsIgnoreCase("ONLY")) {
+                start++;
+            } else if (start + 1 < tokens.size() && tokens.get(start).equalsIgnoreCase("IF")
+                && tokens.get(start + 1).equalsIgnoreCase("EXISTS")) {
+                start += 2;
+            } else {
+                break;
+            }
+        }
+        Identifier table = readIdentifier(tokens, start);
+        if (table == null) {
+            return false;
+        }
+        int depth = 0;
+        for (int i = table.end(); i + 1 < tokens.size(); i++) {
+            String token = tokens.get(i);
+            if (token.equals("(")) {
+                depth++;
+            } else if (token.equals(")")) {
+                depth--;
+            } else if (depth == 0 && (i == table.end() || tokens.get(i - 1).equals(","))
+                && (token.equalsIgnoreCase("UPDATE") || token.equalsIgnoreCase("DELETE")
+                    || token.equalsIgnoreCase("TRUNCATE")
+                        && (tokens.get(i + 1).equalsIgnoreCase("PARTITION") || tokens.get(i + 1).equalsIgnoreCase("SUBPARTITION")))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
-    protected boolean isSessionStatement(
+    protected boolean requiresModificationPermission(
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
         List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-        return tokens.size() > 1 && tokens.get(0).equalsIgnoreCase("ALTER") && tokens.get(1).equalsIgnoreCase("SESSION")
-            && !tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER);
+        return !(tokens.size() > 1 && tokens.get(0).equalsIgnoreCase("ALTER") && tokens.get(1).equalsIgnoreCase("SESSION")
+            && !tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER));
     }
 
     @NotNull

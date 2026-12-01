@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCStatistics;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 
@@ -43,6 +44,34 @@ public class ExecuteDMLFunction extends ExecuteSQLFunction {
     @Override
     protected DBPDataSourcePermission getRequiredPermission() {
         return DBPDataSourcePermission.PERMISSION_EDIT_DATA;
+    }
+
+    @Override
+    protected boolean requiresModificationPermission(
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull SQLQuery query
+    ) throws DBException {
+        List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
+        if (tokens.size() < 2 || !tokens.get(0).equalsIgnoreCase("COPY")
+            || containsKeyword(tokens, Set.of("INSERT", "UPDATE", "DELETE", "MERGE", "INTO"))
+            || tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER)) {
+            return true;
+        }
+        int start = tokens.get(1).equalsIgnoreCase("BINARY") ? 2 : 1;
+        int direction;
+        if (start < tokens.size() && tokens.get(start).equals("(")) {
+            direction = skipParentheses(tokens, start);
+        } else {
+            Identifier table = readIdentifier(tokens, start);
+            if (table == null) {
+                return true;
+            }
+            direction = table.end();
+            if (direction < tokens.size() && tokens.get(direction).equals("(")) {
+                direction = skipParentheses(tokens, direction);
+            }
+        }
+        return direction >= tokens.size() || !tokens.get(direction).equalsIgnoreCase("TO");
     }
 
     @NotNull

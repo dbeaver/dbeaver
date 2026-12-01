@@ -118,11 +118,11 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         return DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS;
     }
 
-    protected boolean isSessionStatement(
+    protected boolean requiresModificationPermission(
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
-        return false;
+        return true;
     }
 
     /** A semantic rejection is final; text fallback is only for statements the parser cannot represent. */
@@ -207,7 +207,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         DBPDataSourcePermission permission = getRequiredPermission();
         if (permission != DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS
             && !executionContext.getDataSource().getContainer().hasModifyPermission(permission)
-            && !isSessionStatement(executionContext, query)) {
+            && requiresModificationPermission(executionContext, query)) {
             throw new DBException(CONNECTION_RESTRICTED_ERROR);
         }
     }

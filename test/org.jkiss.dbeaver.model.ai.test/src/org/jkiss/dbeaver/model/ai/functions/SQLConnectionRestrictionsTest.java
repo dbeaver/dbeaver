@@ -149,9 +149,14 @@ class SQLConnectionRestrictionsTest {
             Assertions.assertAll(
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "TRUNCATE TABLE orders"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders TRUNCATE PARTITION p1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders DELETE WHERE id = 1"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders UPDATE amount = 1 WHERE id = 1"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "REFRESH MATERIALIZED VIEW report"),
                 () -> fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE other(id integer)", "TRUNCATE TABLE orders"),
-                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE other(id integer)")
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE other(id integer)"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER TABLE orders ADD truncate integer"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER TABLE orders ADD update integer"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER TABLE orders ADD other integer, TRUNCATE PARTITION p1")
             );
         }
         Fixture fixture = new Fixture();
@@ -159,6 +164,28 @@ class SQLConnectionRestrictionsTest {
             () -> fixture.assertAllowed(new ExecuteDDLFunction(), "TRUNCATE TABLE orders"),
             () -> fixture.assertAllowed(new ExecuteDDLFunction(), "REFRESH MATERIALIZED VIEW report")
         );
+    }
+
+    @Test
+    void dataEditRestrictionsAllowCopyToButRejectCopyFrom() {
+        for (boolean inherited : new boolean[] {false, true}) {
+            Fixture fixture = new Fixture();
+            fixture.restrict(DBPDataSourcePermission.PERMISSION_EDIT_DATA, inherited);
+            for (boolean readOnly : new boolean[] {false, true}) {
+                fixture.connection.setConnectionReadOnly(readOnly);
+                Assertions.assertAll(
+                    () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY public.orders TO STDOUT"),
+                    () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY public.orders (id, amount) TO STDOUT"),
+                    () -> fixture.assertAllowed(new ExecuteDMLFunction(), "COPY (SELECT id FROM public.orders) TO STDOUT"),
+                    () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders FROM STDIN"),
+                    () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders (id, amount) FROM STDIN"),
+                    () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY public.orders TO STDOUT; DELETE FROM orders"),
+                    () -> fixture.assertRestricted(new ExecuteDMLFunction(), "COPY (DELETE FROM orders RETURNING *) TO STDOUT"),
+                    () -> fixture.assertRestricted(new ExecuteDMLFunction(),
+                        "COPY (WITH deleted AS (DELETE FROM orders RETURNING *) SELECT * FROM deleted) TO STDOUT")
+                );
+            }
+        }
     }
 
     private static class Fixture {
