@@ -39,8 +39,8 @@ import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
+import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.utils.CommonUtils;
@@ -63,7 +63,10 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         super.verifyPermissions(executionContext, query);
         if (!executionContext.getDataSource().getContainer().hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)) {
             List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-            if (containsKeyword(tokens, Set.of("TRUNCATE")) || firstKeyword(tokens).equals("REFRESH")) {
+            String command = firstKeyword(tokens);
+            if (command.equals("TRUNCATE") || command.equals("REFRESH")
+                || command.equals("ALTER") && tokens.size() > 1 && tokens.get(1).equalsIgnoreCase("TABLE")
+                    && containsKeyword(tokens, Set.of("TRUNCATE"))) {
                 throw new DBException(CONNECTION_RESTRICTED_ERROR);
             }
         }

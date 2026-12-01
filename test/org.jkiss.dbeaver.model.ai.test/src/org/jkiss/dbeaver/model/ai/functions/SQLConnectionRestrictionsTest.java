@@ -129,6 +129,7 @@ class SQLConnectionRestrictionsTest {
                     () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET ROLE reader"),
                     () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET SESSION AUTHORIZATION reader"),
                     () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER SESSION SET CURRENT_SCHEMA = public"),
+                    () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER SESSION SET CURRENT_SCHEMA = truncate"),
                     () -> fixture.assertRestricted(new ExecuteDDLFunction(),
                         "ALTER SESSION SET CURRENT_SCHEMA = public", "DROP TABLE orders"),
                     () -> fixture.assertRestricted(new ExecuteDCLFunction(), "SET ROLE reader", "GRANT SELECT ON orders TO reader"),
