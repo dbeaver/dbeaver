@@ -112,6 +112,10 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
                 if (tokens.get(i).equalsIgnoreCase("BUILD") && tokens.get(i + 1).equalsIgnoreCase("DEFERRED")) {
                     return false;
                 }
+                if (i + 2 < tokens.size() && tokens.get(i).equalsIgnoreCase("ON")
+                    && tokens.get(i + 1).equalsIgnoreCase("PREBUILT") && tokens.get(i + 2).equalsIgnoreCase("TABLE")) {
+                    return false;
+                }
             }
         }
         int end = tokens.size();

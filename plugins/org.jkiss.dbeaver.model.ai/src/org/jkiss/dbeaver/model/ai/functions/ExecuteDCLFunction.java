@@ -49,6 +49,8 @@ public class ExecuteDCLFunction extends ExecuteSQLFunction {
         List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
         return !(tokens.size() > 1 && !tokens.subList(0, tokens.size() - 1).contains(SQLConstants.DEFAULT_STATEMENT_DELIMITER)
             && tokens.get(0).equalsIgnoreCase("SET") && (tokens.get(1).equalsIgnoreCase("ROLE")
+            || tokens.size() > 2 && Set.of("SESSION", "LOCAL").contains(tokens.get(1).toUpperCase(Locale.ROOT))
+                && tokens.get(2).equalsIgnoreCase("ROLE")
             || tokens.size() > 2 && tokens.get(1).equalsIgnoreCase("SESSION") && tokens.get(2).equalsIgnoreCase("AUTHORIZATION")));
     }
 

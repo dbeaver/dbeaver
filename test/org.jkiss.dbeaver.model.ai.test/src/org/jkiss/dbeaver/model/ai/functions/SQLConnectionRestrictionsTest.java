@@ -126,6 +126,8 @@ class SQLConnectionRestrictionsTest {
                 fixture.connection.setConnectionReadOnly(readOnly);
                 Assertions.assertAll(
                     () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET ROLE reader"),
+                    () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET SESSION ROLE reader"),
+                    () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET LOCAL ROLE reader"),
                     () -> fixture.assertAllowed(new ExecuteDCLFunction(), "SET SESSION AUTHORIZATION reader"),
                     () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER SESSION SET CURRENT_SCHEMA = public"),
                     () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER SESSION SET CURRENT_SCHEMA = truncate"),
@@ -241,6 +243,8 @@ class SQLConnectionRestrictionsTest {
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE VIEW copied AS SELECT * FROM orders"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(),
                     "CREATE MATERIALIZED VIEW copied BUILD DEFERRED AS SELECT * FROM orders"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE MATERIALIZED VIEW copied ON PREBUILT TABLE AS SELECT * FROM orders"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied (clone integer)"),
                 () -> fixture.assertAllowed(new ExecuteDDLFunction(), "CREATE TABLE copied (id integer)")
             );
