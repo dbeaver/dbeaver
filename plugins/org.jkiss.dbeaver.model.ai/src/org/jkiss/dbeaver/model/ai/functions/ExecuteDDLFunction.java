@@ -71,11 +71,56 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
         String command = firstKeyword(tokens);
         boolean alteringTable = command.equals("ALTER") && tokens.size() > 1 && tokens.get(1).equalsIgnoreCase("TABLE");
-        if (!dataAllowed && (command.equals("TRUNCATE") || command.equals("REFRESH") || createsData(query, tokens)
+        if (copiesSubscriptionData(tokens)
+            || !dataAllowed && (command.equals("TRUNCATE") || command.equals("REFRESH") || createsData(query, tokens)
                 || alteringTable && modifiesTableData(tokens, false))
             || !importAllowed && alteringTable && modifiesTableData(tokens, true)) {
             throw new DBException(CONNECTION_RESTRICTED_ERROR);
         }
+    }
+
+    private boolean copiesSubscriptionData(@NotNull List<String> tokens) {
+        if (tokens.size() < 4 || !tokens.get(1).equalsIgnoreCase("SUBSCRIPTION")) {
+            return false;
+        }
+        String command = firstKeyword(tokens);
+        if (command.equals("CREATE")) {
+            return !hasDisabledOption(tokens, "connect") && !hasDisabledOption(tokens, "enabled");
+        }
+        Identifier subscription = readIdentifier(tokens, 2);
+        if (!command.equals("ALTER") || subscription == null || subscription.end() >= tokens.size()) {
+            return false;
+        }
+        int action = subscription.end();
+        if (tokens.get(action).equalsIgnoreCase("ENABLE")) {
+            return true;
+        }
+        if (action + 1 < tokens.size() && tokens.get(action + 1).equalsIgnoreCase("PUBLICATION")) {
+            if (tokens.get(action).equalsIgnoreCase("REFRESH")) {
+                return !hasDisabledOption(tokens, "copy_data");
+            }
+            if (Set.of("SET", "ADD", "DROP").contains(tokens.get(action).toUpperCase(Locale.ROOT))) {
+                return !hasDisabledOption(tokens, "refresh") && !hasDisabledOption(tokens, "copy_data");
+            }
+        }
+        return false;
+    }
+
+    private boolean hasDisabledOption(@NotNull List<String> tokens, @NotNull String name) {
+        boolean disabled = false;
+        for (int i = 0; i + 2 < tokens.size(); i++) {
+            if ((tokens.get(i).equalsIgnoreCase(name) || tokens.get(i).equalsIgnoreCase('"' + name + '"'))
+                && tokens.get(i + 1).equals("=")) {
+                String value = tokens.get(i + 2);
+                if (value.length() >= 2 && (value.startsWith("'") && value.endsWith("'")
+                    || value.charAt(0) == '"' && value.charAt(value.length() - 1) == '"')) {
+                    value = value.substring(1, value.length() - 1);
+                }
+                disabled = Set.of("FALSE", "OFF", "NO", "0", "F", "FA", "FAL", "FALS", "N", "OF")
+                    .contains(value.toUpperCase(Locale.ROOT));
+            }
+        }
+        return disabled;
     }
 
     private boolean createsData(@NotNull SQLQuery query, @NotNull List<String> tokens) {

@@ -283,6 +283,35 @@ class SQLConnectionRestrictionsTest {
         }
     }
 
+    @Test
+    void subscriptionCopiesRequireDataAndImportPermissions() {
+        for (DBPDataSourcePermission permission : List.of(
+            DBPDataSourcePermission.PERMISSION_EDIT_DATA, DBPDataSourcePermission.PERMISSION_IMPORT_DATA)) {
+            Fixture fixture = new Fixture();
+            fixture.restrict(permission, false);
+            Assertions.assertAll(
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER SUBSCRIPTION sub REFRESH PUBLICATION"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(),
+                    "ALTER SUBSCRIPTION sub REFRESH PUBLICATION WITH (copy_data = true)"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER SUBSCRIPTION sub SET PUBLICATION pub"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(), "ALTER SUBSCRIPTION sub ENABLE"),
+                () -> fixture.assertRestricted(new ExecuteDDLFunction(),
+                    "CREATE SUBSCRIPTION sub CONNECTION 'host=example.invalid' PUBLICATION pub"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "ALTER SUBSCRIPTION sub REFRESH PUBLICATION WITH (copy_data = false)"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "ALTER SUBSCRIPTION sub REFRESH PUBLICATION WITH (copy_data = 'off')"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "ALTER SUBSCRIPTION sub SET PUBLICATION pub WITH (refresh = false)"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(), "ALTER SUBSCRIPTION sub DISABLE"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE SUBSCRIPTION sub CONNECTION 'host=example.invalid' PUBLICATION pub WITH (connect = false)"),
+                () -> fixture.assertAllowed(new ExecuteDDLFunction(),
+                    "CREATE SUBSCRIPTION sub CONNECTION 'host=example.invalid' PUBLICATION pub WITH (enabled = false)")
+            );
+        }
+    }
+
     private static class Fixture {
         private final DBPConnectionType type = new DBPConnectionType(DBPConnectionType.DEV);
         private final DataSourceDescriptor connection;
