@@ -101,8 +101,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
 
             first.listener.onClose(first.socket, 1008, "expired");
             Assertions.assertNotNull(channel.getMonitor().snapshot().error());
-            String resumeFrame = DDRemoteDamProtocol.encodeReconnectRequest(new DDRemoteDamRegistrationRequest.Resume("first", Fixture.SECRET));
-            fixture.ready("first", resumeFrame);
+            String resumeFrame = fixture.resumed("first");
             var afterReconnect = channel.getMonitor().snapshot();
             Assertions.assertNull(afterReconnect.error());
             first.listener.onText(first.socket, encoded, true);
@@ -137,8 +136,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
             Assertions.assertThrows(ExecutionException.class, () -> sending.toCompletableFuture().get(1, TimeUnit.SECONDS));
             Assertions.assertEquals(sentBefore, channel.getMonitor().snapshot().bytesSent());
             Assertions.assertNotNull(channel.getMonitor().snapshot().error());
-            fixture.ready("session", DDRemoteDamProtocol.encodeReconnectRequest(
-                new DDRemoteDamRegistrationRequest.Resume("session", Fixture.SECRET)));
+            fixture.resumed("session");
             channel.pause();
             Assertions.assertNull(channel.getMonitor().snapshot().error());
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getMonitor().snapshot().state());
@@ -218,12 +216,15 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
         }
 
         @NotNull
-        private Peer ready(@NotNull String id, @NotNull String resumeFrame) throws InterruptedException {
+        private String resumed(@NotNull String id) throws InterruptedException {
             var peer = take(peers);
-            Assertions.assertEquals(resumeFrame, take(peer.sent));
+            String frame = take(peer.sent);
+            var resume = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Resume.class,
+                DDRemoteDamProtocol.decodeRegistrationRequest(frame));
+            Assertions.assertEquals(id, resume.damSessionId());
             sendReady(peer, id, true);
             Assertions.assertEquals(id, take(connected));
-            return peer;
+            return frame;
         }
 
         @NotNull

@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.transport;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamReconnectSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.transport.*;
@@ -41,6 +42,7 @@ import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -55,6 +57,7 @@ import java.util.function.Supplier;
 public final class DBDamChannel implements DDRemoteDamChannel {
 
     private static final Log log = Log.getLog(DBDamChannel.class);
+    private static final SecureRandom RECONNECT_RANDOM = new SecureRandom();
 
     private static final int MAX_MESSAGE_BYTES = 65_536;
     private static final int MAX_PENDING_MESSAGES = 64;
@@ -84,7 +87,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private boolean recovering;
 
     @Nullable
-    private DDRemoteDamRegistrationRequest.Resume resume;
+    private ReconnectCredential reconnect;
+    @Nullable
+    private DDRemoteDamRegistrationRequest.Resume pendingResume;
     private Attempt current;
 
     @FunctionalInterface
@@ -203,7 +208,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         synchronized (lock) {
             running = false;
             closed |= terminal;
-            resume = null;
+            clearReconnect();
             stopped = current;
             if (stopped != null) {
                 detach(stopped, false);
@@ -313,7 +318,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     private void scheduleAttempt(long delay) {
-        Attempt attempt = new Attempt(resume);
+        var rotation = pendingResume;
+        if (rotation == null && reconnect != null) {
+            rotation = reconnect.newResume();
+        }
+        Attempt attempt = new Attempt(rotation, pendingResume != null);
         current = attempt;
         updateStatus(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.CONNECTING, null));
         attempt.connect.schedule(delay);
@@ -385,6 +394,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (accepted) {
                 attempt.socket = socket;
                 monitor.opened();
+                pendingResume = attempt.resume;
                 String registration = attempt.resume == null ? helloMessage : DDRemoteDamProtocol.encodeReconnectRequest(attempt.resume);
                 attempt.outgoing.add(new Outgoing(registration, new CompletableFuture<>()));
                 attempt.readyDeadline.schedule(READY_TIMEOUT_MILLIS);
@@ -510,16 +520,19 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
         if (session == null) {
             var response = DDRemoteDamProtocol.decodeHandshakeResponse(text);
-            DDRemoteDamRegistrationRequest.Resume credential = attempt.resume;
-            if (credential == null) {
+            DDRemoteDamReconnectSecret secret;
+            if (attempt.resume == null) {
                 if (response.reconnectSecret() == null) {
                     finish(attempt, false, DDConnectionMessages.invalid_message);
                     return;
                 }
-                credential = new DDRemoteDamRegistrationRequest.Resume(response.damSessionId(), response.reconnectSecret());
-            } else if (response.reconnectSecret() != null || !credential.damSessionId().equals(response.damSessionId())) {
-                finish(attempt, false, DDConnectionMessages.invalid_message);
-                return;
+                secret = response.reconnectSecret();
+            } else {
+                if (response.reconnectSecret() != null || !attempt.resume.damSessionId().equals(response.damSessionId())) {
+                    finish(attempt, false, DDConnectionMessages.invalid_message);
+                    return;
+                }
+                secret = attempt.resume.nextReconnectSecret();
             }
             var ready = new DDRemoteDamSessionInfo(
                 hello.appDeploymentId(), hello.appInstanceId(), response.damSessionId(), response.settings());
@@ -527,7 +540,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 if (current != attempt) {
                     return;
                 }
-                resume = credential;
+                reconnect = new ReconnectCredential(response.damSessionId(), secret);
+                pendingResume = null;
                 attempt.session = ready;
                 attempt.authenticationRefresh = response.authenticationRefresh();
                 if (attempt.authenticationRequested && attempt.authenticationRefresh) {
@@ -623,7 +637,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (!retry) {
                 // Missing or rejected credentials end recovery and must remain visible to the user.
                 recovering = false;
-                resume = null;
+                clearReconnect();
             }
             if (registrationRejected) {
                 monitor.registrationRejected(failure);
@@ -635,6 +649,25 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
         cleanup(attempt, false);
         notifyStateObservers();
+    }
+
+    private boolean retryWithNextSecret(@NotNull Attempt attempt) {
+        synchronized (lock) {
+            if (current != attempt || !attempt.previousResumeUnconfirmed || attempt.resume == null || attempt.session != null) {
+                return false;
+            }
+            reconnect = new ReconnectCredential(attempt.resume.damSessionId(), attempt.resume.nextReconnectSecret());
+            pendingResume = null;
+            detach(attempt, true);
+        }
+        cleanup(attempt, false);
+        notifyStateObservers();
+        return true;
+    }
+
+    private void clearReconnect() {
+        reconnect = null;
+        pendingResume = null;
     }
 
     private void recordFailure(@NotNull String failure, @Nullable Throwable cause) {
@@ -711,6 +744,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final class Attempt {
         @Nullable
         private final DDRemoteDamRegistrationRequest.Resume resume;
+        private final boolean previousResumeUnconfirmed;
         private final AttemptListener listener = new AttemptListener(this);
         private final ChannelJob connect = new ChannelJob("Connect client Dam message channel", () -> connect(this));
         private final ChannelJob connectDeadline = new ChannelJob("Client Dam session deadline", () -> deadline(this, false));
@@ -736,8 +770,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         private boolean authenticationRequested;
         private long lastActivityNanos;
 
-        private Attempt(@Nullable DDRemoteDamRegistrationRequest.Resume resume) {
+        private Attempt(@Nullable DDRemoteDamRegistrationRequest.Resume resume, boolean previousResumeUnconfirmed) {
             this.resume = resume;
+            this.previousResumeUnconfirmed = previousResumeUnconfirmed;
         }
     }
 
@@ -833,6 +868,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         @Override
         protected void closed(int statusCode, @NotNull String reason) {
+            if (statusCode == DDRemoteDamProtocol.RESUME_REJECTED && retryWithNextSecret(attempt)) {
+                return;
+            }
             String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));
             if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED || statusCode == DDRemoteDamProtocol.RESUME_REJECTED) {
                 String safeReason = reason.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").strip();
@@ -841,7 +879,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 if (statusCode == WebSocket.NORMAL_CLOSURE) {
                     synchronized (lock) {
                         if (current == attempt) {
-                            resume = null;
+                            clearReconnect();
                         }
                     }
                 }
@@ -934,6 +972,19 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     private record Outgoing(@NotNull String text, @NotNull CompletableFuture<Void> result) {
+    }
+
+    private record ReconnectCredential(@NotNull String damSessionId, @NotNull DDRemoteDamReconnectSecret secret) {
+        @NotNull
+        private DDRemoteDamRegistrationRequest.Resume newResume() {
+            byte[] bytes = new byte[DDRemoteDamReconnectSecret.BYTE_LENGTH];
+            DDRemoteDamReconnectSecret next;
+            do {
+                RECONNECT_RANDOM.nextBytes(bytes);
+                next = DDRemoteDamReconnectSecret.fromBytes(bytes);
+            } while (secret.equals(next));
+            return new DDRemoteDamRegistrationRequest.Resume(damSessionId, secret, next);
+        }
     }
 
     private static final class ChannelJob extends AbstractJob {
