@@ -28,6 +28,8 @@
                 label="Firebird"
                 icon="icons/firebird_icon.png"
                 dialect="firebird">
+            <!-- Firebird has database triggers (ON CONNECT, ON TRANSACTION, DDL) next to the table triggers -->
+            <treeInjection path="generic/catalog/schema/trigger" changeFolderType="org.jkiss.dbeaver.ext.generic.model.GenericContainerTrigger" changeFolderLabel="%tree.databaseTriggers.node.name"/>
             <!-- System tables are listed in "System Info" instead of "Tables" -->
             <treeInjection path="generic/catalog/schema/table" changeProperty="userTables"/>
             <!-- Read-only system information, like the "System Info" folder of PostgreSQL. Added after all other folders. -->
