@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.ai;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.engine.openai.AIAccountAuthenticator;
+import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIConstants;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIProperties;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineRegistry;
@@ -123,6 +124,26 @@ class AIUserProfileCredentialsTest {
         profile.resolveSecrets();
         profile.resolveSecrets();
 
+        Mockito.verifyNoInteractions(controller);
+    }
+
+    @Test
+    void retriesSharedSecretsWhenStorageBecomesAvailable() throws Exception {
+        AIConfigurationProfile profile = loadSettings().getConfiguration("openai");
+        profile.setGlobal(true);
+        controllers.when(DBSSecretController::getGlobalSecretControllerOrNull).thenReturn(null);
+
+        profile.resolveSecrets();
+        Assertions.assertNull(((OpenAIProperties) profile.getConfiguration()).getToken());
+        Mockito.verifyNoInteractions(controller);
+
+        secrets.put(OpenAIConstants.GPT_API_TOKEN + "_openai", "stored-token");
+        controllers.when(DBSSecretController::getGlobalSecretControllerOrNull).thenReturn(controller);
+        profile.resolveSecrets();
+
+        Assertions.assertEquals("stored-token", ((OpenAIProperties) profile.getConfiguration()).getToken());
+        Mockito.clearInvocations(controller);
+        profile.resolveSecrets();
         Mockito.verifyNoInteractions(controller);
     }
 

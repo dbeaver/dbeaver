@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.secret.DBSSecretController;
 
 /**
  * AI engine settings profile
@@ -166,12 +167,14 @@ public class AIConfigurationProfile {
         }
         if (AIUserProfileCredentials.isUserProfile(this)) {
             AIUserProfileCredentials.load(this);
+            secretsResolved = true;
         } else {
+            boolean secretControllerAvailable = DBSSecretController.getGlobalSecretControllerOrNull() != null;
             getConfiguration().resolveSecrets(this);
+            // Missing optional secrets can be cached only after secure storage was available.
+            // Otherwise, retry when the session secret controller is initialized.
+            secretsResolved = secretControllerAvailable;
         }
-        // Missing optional secrets must also be resolved only once per loaded configuration.
-        // In Team Edition, each lookup is a server request repeated by AI enablement checks.
-        secretsResolved = true;
     }
 
     @Override
