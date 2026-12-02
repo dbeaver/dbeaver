@@ -47,6 +47,8 @@
                     id="dremio_cloud"
                     dataSourceType="dremio_cloud"
                     label="Dremio Cloud"
+                    icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/dremio_icon.png"
+                    iconBig="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/dremio_icon_big.png"
                     class="org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver"
                     sampleURL="jdbc:arrow-flight-sql://{host}:{port}/[?catalog={database}]"
                     defaultPort="443"
