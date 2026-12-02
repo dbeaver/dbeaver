@@ -124,6 +124,7 @@ public class QMAIChatHistoryMapperTest {
 
         Assertions.assertEquals("INFORMATION", object.get("type").getAsString());
         Assertions.assertEquals("Function result", object.get("value").getAsString());
+        Assertions.assertFalse(object.has("data"));
         Assertions.assertEquals(
             "Database error",
             object.getAsJsonObject("exception").get("detailMessage").getAsString()
@@ -155,6 +156,58 @@ public class QMAIChatHistoryMapperTest {
 
         Assertions.assertNotNull(result.getException());
         Assertions.assertEquals("Database error", result.getException().getMessage());
+    }
+
+    @Test
+    public void preservesStructuredFunctionResultAndErrorAcrossHistoryRoundTrip() {
+        JsonObject data = JsonParser.parseString("""
+            {"content":[{"type":"text","text":"Query failed","annotations":{"audience":["user"]}}],
+             "structuredContent":{"code":42,"retry":false,"id":9007199254740993,"details":[null,{"line":3}]},
+             "isError":true}
+            """).getAsJsonObject();
+        AIMessage original = new AIMessage(
+            new AIFunctionCall("tool", Map.of()),
+            new AIFunctionResult(AIFunctionType.INFORMATION, "Query failed", null, new DBException("Query failed"), data),
+            LocalDateTime.now(), null);
+
+        String json = QMAIChatHistoryMapper.toQMAIChatMessages(List.of(new AIChatMessage(1, original)))
+            .getFirst().functionResult();
+        AIFunctionResult restored = QMAIChatHistoryMapper.fromFunctionResultJson(json);
+
+        Assertions.assertEquals(data, restored.getData());
+        Assertions.assertNotNull(restored.getException());
+        Assertions.assertEquals("Query failed", restored.getException().getMessage());
+        Assertions.assertEquals(original.getDisplayMessage(), new AIMessage(
+            original.getFunctionCall(), restored, original.getTime(), null).getDisplayMessage());
+        // Older versions still receive the readable string in the existing value field.
+        Assertions.assertEquals("Query failed", JSONUtils.GSON.fromJson(json, LegacyFunctionResult.class).value());
+        Assertions.assertEquals("Query failed", restored.getValue());
+    }
+
+    @Test
+    public void preservesStructuredSuccessWithoutInventingError() {
+        JsonObject data = JsonParser.parseString(
+            "{\"content\":[],\"structuredContent\":{\"rows\":[1,2]},\"isError\":false}").getAsJsonObject();
+        AIMessage message = new AIMessage(new AIFunctionCall("tool", Map.of()),
+            new AIFunctionResult(AIFunctionType.INFORMATION, "Rows: 1, 2", null, null, data), LocalDateTime.now(), null);
+        AIFunctionResult restored = QMAIChatHistoryMapper.fromFunctionResultJson(
+            QMAIChatHistoryMapper.toQMAIChatMessages(List.of(new AIChatMessage(1, message))).getFirst().functionResult());
+
+        Assertions.assertEquals(data, restored.getData());
+        Assertions.assertEquals("Rows: 1, 2", restored.getValue());
+        Assertions.assertNull(restored.getException());
+    }
+
+    @Test
+    public void readsLegacyActionAndObjectResults() {
+        AIFunctionResult action = QMAIChatHistoryMapper.fromFunctionResultJson(
+            "{\"type\":\"ACTION\",\"value\":\"select 1\"}");
+        Assertions.assertEquals(AIFunctionType.ACTION, action.getType());
+        Assertions.assertEquals("select 1", action.getValue());
+        Assertions.assertNull(action.getData());
+        Assertions.assertNull(new AIFunctionResult(AIFunctionType.ACTION, "select 1").getData());
+        Assertions.assertEquals("{\"rows\":[1]}", QMAIChatHistoryMapper.fromFunctionResultJson(
+            "{\"type\":\"INFORMATION\",\"value\":{\"rows\":[1]}}").getValue());
     }
 
     private static class CyclicValue {
