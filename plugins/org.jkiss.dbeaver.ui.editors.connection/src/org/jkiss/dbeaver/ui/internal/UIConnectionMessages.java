@@ -349,13 +349,10 @@ public class UIConnectionMessages extends NLS {
     public static String pref_page_network_profiles_project_error;
 
     public static String pref_page_network_profiles_tool_create_title;
-    public static String pref_page_network_profiles_tool_create_text;
     public static String pref_page_network_profiles_tool_create_dialog_profile_name;
     public static String pref_page_network_profiles_tool_create_dialog_error_title;
     public static String pref_page_network_profiles_tool_create_dialog_error_info;
     public static String pref_page_network_profiles_tool_create_dialog_error_global_info;
-    public static String pref_page_network_profiles_tool_delete_text;
-    public static String pref_page_network_profiles_tool_copy_text;
     public static String pref_page_network_profiles_tool_delete_dialog_error_title;
     public static String pref_page_network_profiles_tool_delete_dialog_error_info;
     public static String pref_page_network_profiles_tool_delete_dialog_error_message;

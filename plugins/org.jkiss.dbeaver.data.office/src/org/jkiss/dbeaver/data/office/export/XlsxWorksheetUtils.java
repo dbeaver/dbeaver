@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,20 +16,20 @@
  */
 package org.jkiss.dbeaver.data.office.export;
 
-import org.apache.poi.ss.usermodel.Workbook;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 
+import java.util.Collection;
 import java.util.Set;
 
 /**
  * Xlsx sheet name validator.
  * Follow the rules https://support.microsoft.com/en-us/office/rename-a-worksheet-3f1f7148-ee83-404d-8ef0-9ff99fbad1f9
  */
-public class WorksheetUtils {
+public class XlsxWorksheetUtils {
 
-    private static final Log log = Log.getLog(WorksheetUtils.class);
+    private static final Log log = Log.getLog(XlsxWorksheetUtils.class);
 
     public static final String DEFAULT_SHEET_NAME = "CustomQuery";
 
@@ -37,11 +37,11 @@ public class WorksheetUtils {
     private static final int MAX_NAME_LENGTH = 31;
     private static final int MAX_NAME_GENERATION_ATTEMPTS = 1000;
 
-    private WorksheetUtils() {
+    private XlsxWorksheetUtils() {
     }
 
     @NotNull
-    public static String makeUniqueSheetName(@NotNull Workbook workbook, @Nullable String sheetName) {
+    public static String makeUniqueSheetName(@NotNull Collection<String> sheetNames, @Nullable String sheetName) {
         String name = toValidExcelSheetName(sheetName);
         for (int i = 0; i < MAX_NAME_GENERATION_ATTEMPTS; i++) {
             String result;
@@ -51,7 +51,7 @@ public class WorksheetUtils {
                 String suffix = String.valueOf(i);
                 result = name.substring(0, Math.min(name.length(), MAX_NAME_LENGTH - suffix.length())) + suffix;
             }
-            if (workbook.getSheet(result) == null) {
+            if (sheetNames.stream().noneMatch(result::equalsIgnoreCase)) {
                 return result;
             }
         }
