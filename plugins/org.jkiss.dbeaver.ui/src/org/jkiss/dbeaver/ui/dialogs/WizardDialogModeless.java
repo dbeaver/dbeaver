@@ -17,10 +17,12 @@
 package org.jkiss.dbeaver.ui.dialogs;
 
 import org.eclipse.jface.preference.PreferenceManager;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.activities.WorkbenchActivityHelper;
+import org.eclipse.ui.internal.WorkbenchMessages;
 import org.eclipse.ui.internal.dialogs.PreferenceNodeFilter;
 import org.eclipse.ui.internal.dialogs.WorkbenchPreferenceDialog;
 import org.jkiss.code.NotNull;
@@ -30,6 +32,10 @@ import org.jkiss.dbeaver.DBException;
 /** Opens the workbench preferences in a modeless dialog with the requested page selected. */
 public class WizardDialogModeless extends WorkbenchPreferenceDialog {
     private static WizardDialogModeless openDialog;
+    @Nullable
+    private PreferenceNodeFilter pageFilter;
+    @Nullable
+    private String unfilteredTitle;
 
     public WizardDialogModeless(@Nullable Shell parentShell, @Nullable String pageId) throws DBException {
         super(parentShell, getWorkbenchPreferenceManager(pageId));
@@ -59,12 +65,7 @@ public class WizardDialogModeless extends WorkbenchPreferenceDialog {
             dialog.open();
         } else {
             // Preference links may have restricted the shared dialog to a subset of pages.
-            // showOnly requires non-null page IDs; remove only page restrictions, keeping capability and search filters.
-            for (var filter : dialog.getTreeViewer().getFilters()) {
-                if (filter instanceof PreferenceNodeFilter) {
-                    dialog.getTreeViewer().removeFilter(filter);
-                }
-            }
+            dialog.showOnly(null);
             if (pageId != null) {
                 if (dialog.findNodeMatching(pageId) == null) {
                     throw new DBException("Preference page not found: " + pageId);
@@ -72,6 +73,26 @@ public class WizardDialogModeless extends WorkbenchPreferenceDialog {
                 dialog.setCurrentPageId(pageId);
             }
             dialog.getShell().forceActive();
+        }
+    }
+
+    @Override
+    public void showOnly(@Nullable String[] filteredIds) {
+        // The superclass cannot clear restrictions, and its filtered-tree bookkeeping is private.
+        // Own both the restriction and its title so repeated preference links cannot leave stale state.
+        if (pageFilter != null) {
+            getTreeViewer().removeFilter(pageFilter);
+            pageFilter = null;
+        }
+        if (unfilteredTitle != null) {
+            getShell().setText(unfilteredTitle);
+            unfilteredTitle = null;
+        }
+        if (filteredIds != null && filteredTree != null) {
+            unfilteredTitle = getShell().getText();
+            pageFilter = new PreferenceNodeFilter(filteredIds);
+            getTreeViewer().addFilter(pageFilter);
+            getShell().setText(NLS.bind(WorkbenchMessages.FilteredTree_FilteredDialogTitle, unfilteredTitle));
         }
     }
 
