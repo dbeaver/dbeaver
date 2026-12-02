@@ -51,8 +51,9 @@
                         description="%driver.motherduck.description"
                         supportedConfigurationTypes="MANUAL,URL"
                         categories="sql,analytic">
-                    <file type="jar" path="maven:/org.duckdb:duckdb_jdbc:windows_arm64:RELEASE" os="win32" arch="aarch64" bundle="!drivers.duckdb"/>
-                    <file type="jar" path="maven:/org.duckdb:duckdb_jdbc:RELEASE" os="win32" arch="aarch64" exclude="true" bundle="!drivers.duckdb"/>
+                    <!-- MotherDuck does not support DuckDB 2.x yet. -->
+                    <file type="jar" path="maven:/org.duckdb:duckdb_jdbc:windows_arm64:1.5.6.0" os="win32" arch="aarch64" bundle="!drivers.duckdb"/>
+                    <file type="jar" path="maven:/org.duckdb:duckdb_jdbc:1.5.6.0" os="win32" arch="aarch64" exclude="true" bundle="!drivers.duckdb"/>
                     <file type="license" path="https://raw.githubusercontent.com/duckdb/duckdb/master/LICENSE" bundle="!drivers.duckdb"/>
                     <file type="jar" path="drivers/duckdb" bundle="drivers.duckdb"/>
                     <property name="@dbeaver-default-resultset.maxrows.sql" value="true"/>
