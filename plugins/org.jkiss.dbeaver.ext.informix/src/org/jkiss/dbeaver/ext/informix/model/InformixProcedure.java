@@ -36,6 +36,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
+import java.util.Locale;
 
 public class InformixProcedure extends GenericProcedure {
 
@@ -79,12 +80,11 @@ public class InformixProcedure extends GenericProcedure {
                 getCatalog() == null ? null : getCatalog().getName(),
                 getSchema() == null ? null : JDBCUtils.escapeWildCards(session, getSchema().getName()),
                 JDBCUtils.escapeWildCards(session, getName()),
-                getDataSource().getAllObjectsPattern()))
-            {
+                getDataSource().getAllObjectsPattern())) {
                 while (dbResult.next()) {
                     String remarks = JDBCUtils.safeGetString(dbResult, JDBCConstants.REMARKS);
                     String rowSignature = extractSignature(remarks);
-                    if (rowSignature == null || !rowSignature.equals(expectedSignature)) {
+                    if (!expectedSignature.equals(rowSignature)) {
                         continue;
                     }
                     String columnName = JDBCUtils.safeGetString(dbResult, JDBCConstants.COLUMN_NAME);
@@ -133,23 +133,26 @@ public class InformixProcedure extends GenericProcedure {
     }
 
     @NotNull
-    private static String normalizeSignature(@Nullable String paramTypes) {
-        if (paramTypes == null) {
-            return "";
-        }
-        return paramTypes.replaceAll("\\s+", "").toLowerCase();
+    private static String normalizeSignature(@NotNull String paramTypes) {
+        return paramTypes.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
     @Nullable
-    private static String extractSignature(@Nullable String remarks) {
+    static String extractSignature(@Nullable String remarks) {
         if (remarks == null) {
             return null;
         }
-        int open = remarks.lastIndexOf('(');
         int close = remarks.lastIndexOf(')');
-        if (open < 0 || close < 0 || close <= open) {
-            return null;
+        // Match the routine's closing parenthesis, skipping nested type modifiers such as DECIMAL(10,2).
+        int depth = 1;
+        for (int i = close - 1; i >= 0; i--) {
+            char ch = remarks.charAt(i);
+            if (ch == ')') {
+                depth++;
+            } else if (ch == '(' && --depth == 0) {
+                return normalizeSignature(remarks.substring(i + 1, close));
+            }
         }
-        return normalizeSignature(remarks.substring(open + 1, close));
+        return null;
     }
 }

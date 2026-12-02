@@ -21,6 +21,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
+import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
+import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTrigger;
 import org.jkiss.dbeaver.ext.informix.model.InformixProcedure;
@@ -40,11 +42,29 @@ public class InformixUtils {
 
     static final Log log = Log.getLog(InformixUtils.class);
 
-    public static List<String> getSource(DBRProgressMonitor monitor,
-                                          String sqlStatement, String dbObjectName,
-                                          GenericDataSource datasource) throws DBException {
+    @NotNull
+    public static List<String> getSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String sqlStatement,
+        @NotNull String dbObjectName,
+        @NotNull GenericDataSource datasource
+    ) throws DBException {
+        return getSource(monitor, sqlStatement, dbObjectName, datasource, new Object[0]);
+    }
+
+    @NotNull
+    private static List<String> getSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String sqlStatement,
+        @NotNull String dbObjectName,
+        @NotNull GenericDataSource datasource,
+        @NotNull Object... parameters
+    ) throws DBException {
         try (JDBCSession session = DBUtils.openMetaSession(monitor, datasource, "Load source code")) {
             try (JDBCPreparedStatement dbStat = session.prepareStatement(sqlStatement)) {
+                for (int i = 0; i < parameters.length; i++) {
+                    dbStat.setObject(i + 1, parameters[i]);
+                }
                 List<String> result = new ArrayList<>();
                 try (JDBCResultSet dbResult = dbStat.executeQuery()) {
                     boolean firstPart = true;
@@ -76,15 +96,24 @@ public class InformixUtils {
     }
 
     @NotNull
-    public static String getProcedureSource(@NotNull DBRProgressMonitor monitor, @NotNull InformixProcedure procedure) throws DBException {
-        // Filter by procid so overloaded procedures don't share source.
-        String sqlProcedure = String.format("select b.data "
-            + "from sysprocbody b "
-            + "where datakey='T' and b.procid = %d "
-            + "order by b.seqno", procedure.getProcid());
-        return listToString(
-            getSource(monitor, sqlProcedure, procedure.getName(),
-                procedure.getDataSource()), null);
+    public static String getProcedureSource(@NotNull DBRProgressMonitor monitor, @NotNull GenericProcedure procedure) throws DBException {
+        String sql = "SELECT b.data FROM sysprocbody b ";
+        Object[] parameters;
+        if (procedure instanceof InformixProcedure overload) {
+            sql += "WHERE b.datakey = 'T' AND b.procid = ?";
+            parameters = new Object[] {overload.getProcid()};
+        } else {
+            sql += "JOIN sysprocedures p ON p.procid = b.procid WHERE b.datakey = 'T' AND p.procname = ?";
+            GenericSchema schema = procedure.getSchema();
+            if (schema != null && !DBUtils.isVirtualObject(schema)) {
+                sql += " AND p.owner = ?";
+                parameters = new Object[] {procedure.getName(), schema.getName()};
+            } else {
+                parameters = new Object[] {procedure.getName()};
+            }
+        }
+        return listToString(getSource(monitor, sql + " ORDER BY b.procid, b.seqno", procedure.getName(),
+            procedure.getDataSource(), parameters), null);
     }
 
     public static String getViewSource(DBRProgressMonitor monitor,

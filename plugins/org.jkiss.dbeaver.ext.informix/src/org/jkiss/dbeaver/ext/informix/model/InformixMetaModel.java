@@ -64,7 +64,7 @@ public class InformixMetaModel extends GenericMetaModel
     @Override
     @NotNull
     public String getProcedureDDL(@NotNull DBRProgressMonitor monitor, @NotNull GenericProcedure sourceObject) throws DBException {
-        return InformixUtils.getProcedureSource(monitor, (InformixProcedure) sourceObject);
+        return InformixUtils.getProcedureSource(monitor, sourceObject);
     }
     
     @Override
@@ -207,8 +207,7 @@ public class InformixMetaModel extends GenericMetaModel
                 List<InformixProcedureMeta> metas = overloads.get(procName);
                 if (CommonUtils.isEmpty(metas)) {
                     // Not found in sysprocedures - fall back to a single node without procid.
-                    container.addProcedure(new InformixProcedure(
-                        container, -1, procName, procName, "", null, entry.getValue(), null));
+                    container.addProcedure(createProcedureImpl(container, procName, procName, null, entry.getValue(), null));
                     continue;
                 }
                 for (InformixProcedureMeta meta : metas) {
