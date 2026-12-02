@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.ext.generic.model.GenericFunctionResultType;
 import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
 import org.jkiss.dbeaver.ext.generic.model.GenericProcedureParameter;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
+import org.jkiss.dbeaver.model.DBPOverloadedObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -38,7 +39,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.Locale;
 
-public class InformixProcedure extends GenericProcedure {
+public class InformixProcedure extends GenericProcedure implements DBPOverloadedObject {
 
     private final int procid;
     private final String paramTypes;
@@ -60,6 +61,12 @@ public class InformixProcedure extends GenericProcedure {
 
     public int getProcid() {
         return procid;
+    }
+
+    @NotNull
+    @Override
+    public String getOverloadedName() {
+        return getUniqueName();
     }
 
     @NotNull

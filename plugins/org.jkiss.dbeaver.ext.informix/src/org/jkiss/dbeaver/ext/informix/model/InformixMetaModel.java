@@ -198,23 +198,24 @@ public class InformixMetaModel extends GenericMetaModel
         String schemaName = container.getSchema() == null || DBUtils.isVirtualObject(container.getSchema())
             ? null : container.getSchema().getName();
         try (JDBCSession session = DBUtils.openMetaSession(monitor, container, "Load Informix procedures")) {
-            Map<String, DBSProcedureType> routineNames = readRoutineNames(monitor, session, container, schemaName);
+            Map<String, RoutineMetadata> routines = readRoutines(monitor, session, container, schemaName);
             Map<String, List<InformixProcedureMeta>> overloads = readProcedureOverloads(session, container.getCatalog(), schemaName);
-            for (Map.Entry<String, DBSProcedureType> entry : routineNames.entrySet()) {
+            for (Map.Entry<String, RoutineMetadata> entry : routines.entrySet()) {
                 if (monitor.isCanceled()) {
                     break;
                 }
                 String procName = entry.getKey();
+                RoutineMetadata routine = entry.getValue();
                 List<InformixProcedureMeta> metas = overloads.get(procName);
                 if (CommonUtils.isEmpty(metas)) {
                     // Not found in sysprocedures - fall back to a single node without procid.
-                    container.addProcedure(createProcedureImpl(container, procName, procName, null, entry.getValue(), null));
+                    container.addProcedure(createProcedureImpl(container, procName, procName, routine.remarks(), routine.type(), null));
                     continue;
                 }
                 for (InformixProcedureMeta meta : metas) {
                     String specificName = procName + "(" + meta.paramTypes() + ")";
                     container.addProcedure(new InformixProcedure(
-                        container, meta.procid(), procName, specificName, meta.paramTypes(), null, meta.procedureType(), null));
+                        container, meta.procid(), procName, specificName, meta.paramTypes(), routine.remarks(), meta.procedureType(), null));
                 }
             }
         } catch (SQLException e) {
@@ -225,13 +226,13 @@ public class InformixMetaModel extends GenericMetaModel
     // Reads the user-visible routine names (and their type) via JDBC metadata. This honors
     // the driver's filtering, so system built-ins do not leak into the navigator.
     @NotNull
-    private Map<String, DBSProcedureType> readRoutineNames(
+    private Map<String, RoutineMetadata> readRoutines(
         @NotNull DBRProgressMonitor monitor,
         @NotNull JDBCSession session,
         @NotNull GenericObjectContainer container,
         @Nullable String schemaName
     ) throws SQLException {
-        Map<String, DBSProcedureType> result = new LinkedHashMap<>();
+        Map<String, RoutineMetadata> result = new LinkedHashMap<>();
         String catalog = container.getCatalog() == null ? null : container.getCatalog().getName();
         String schemaPattern = schemaName == null ? null : JDBCUtils.escapeWildCards(session, schemaName);
         String pattern = container.getDataSource().getAllObjectsPattern();
@@ -243,7 +244,8 @@ public class InformixMetaModel extends GenericMetaModel
                     }
                     String name = JDBCUtils.safeGetString(dbResult, JDBCConstants.FUNCTION_NAME);
                     if (!CommonUtils.isEmpty(name)) {
-                        result.putIfAbsent(name.trim(), DBSProcedureType.FUNCTION);
+                        String remarks = JDBCUtils.safeGetString(dbResult, JDBCConstants.REMARKS);
+                        result.putIfAbsent(name.trim(), new RoutineMetadata(DBSProcedureType.FUNCTION, remarks));
                     }
                 }
             } catch (Throwable e) {
@@ -265,7 +267,8 @@ public class InformixMetaModel extends GenericMetaModel
                             case DatabaseMetaData.procedureNoResult, DatabaseMetaData.procedureResultUnknown -> DBSProcedureType.PROCEDURE;
                             default -> DBSProcedureType.UNKNOWN;
                         };
-                        result.putIfAbsent(name.trim(), type);
+                        String remarks = JDBCUtils.safeGetString(dbResult, JDBCConstants.REMARKS);
+                        result.putIfAbsent(name.trim(), new RoutineMetadata(type, remarks));
                     }
                 }
             }
@@ -316,6 +319,9 @@ public class InformixMetaModel extends GenericMetaModel
             }
         }
         return overloads;
+    }
+
+    private record RoutineMetadata(@NotNull DBSProcedureType type, @Nullable String remarks) {
     }
 
     private record InformixProcedureMeta(int procid, @NotNull String paramTypes, @NotNull DBSProcedureType procedureType) {
