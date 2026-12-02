@@ -160,18 +160,18 @@ public abstract class PrefPageNetworkProfiles extends AbstractPrefPage {
         gd.minimumWidth = 150;
         profilesTable.setLayoutData(gd);
         profilesTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                saveHandlerSettings();
-                TableItem[] selection = profilesTable.getSelection();
-                if (ArrayUtils.isEmpty(selection)) {
-                    selectedProfile = null;
-                } else {
-                    selectedProfile = (DBWNetworkProfile) selection[0].getData();
-                }
-                if (selectedProfile != null) {
-                    updateSelectedProfile(selectedProfile);
-                }
-                updateControlsState();
-            }));
+            saveHandlerSettings();
+            TableItem[] selection = profilesTable.getSelection();
+            if (ArrayUtils.isEmpty(selection)) {
+                selectedProfile = null;
+            } else {
+                selectedProfile = (DBWNetworkProfile) selection[0].getData();
+            }
+            if (selectedProfile != null) {
+                updateSelectedProfile(selectedProfile);
+            }
+            updateControlsState();
+        }));
     }
 
     private void createProfilesToolBar(@NotNull Composite profilesGroup) {
