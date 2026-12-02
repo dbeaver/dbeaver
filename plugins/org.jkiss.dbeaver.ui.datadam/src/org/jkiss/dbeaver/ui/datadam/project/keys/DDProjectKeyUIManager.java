@@ -30,8 +30,9 @@ import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamEncryptionKeyService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -53,6 +54,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class DDProjectKeyUIManager {
     private static final Log log = Log.getLog(DDProjectKeyUIManager.class);
     private static final DDProjectKeyUIManager INSTANCE = new DDProjectKeyUIManager();
+    private final DBDamKeyBundleService keyBundles = DBDamKeyBundleService.getInstance();
     private final AtomicBoolean cleanupInProgress = new AtomicBoolean();
     private final AtomicBoolean activeProjectCheckRunning = new AtomicBoolean();
     // Acquired only by worker operations; UI callbacks must never wait for this lock.
@@ -71,7 +73,7 @@ public final class DDProjectKeyUIManager {
     }
 
     public void scheduleActiveProjectCheck() {
-        if (cleanupInProgress.get() || DBDamAccessService.getInstance().getStatus() == DBDamAccessService.Status.UNLOADED
+        if (cleanupInProgress.get() || keyBundles.getStatus() == DBDamKeyBundleService.Status.UNLOADED
             || !activeProjectCheckRunning.compareAndSet(false, true)) {
             return;
         }
@@ -100,8 +102,7 @@ public final class DDProjectKeyUIManager {
 
     /** Invoked after the user confirms local project deletion. */
     public void forgetKeys() throws DBException {
-        var access = DBDamAccessService.getInstance();
-        changeAccessAndRemoveProjects(access.getKeyBundle(), access::forgetKeys);
+        changeAccessAndRemoveProjects(getStoredBundle(), keyBundles::forget);
     }
 
     @NotNull
@@ -114,13 +115,12 @@ public final class DDProjectKeyUIManager {
         if (monitor.isCanceled()) {
             throw new InterruptedException("DataDam encryption key import was canceled");
         }
-        var access = DBDamAccessService.getInstance();
-        DDKeyBundle previous = access.getKeyBundle();
+        DDKeyBundle previous = getStoredBundle();
         if (previous == null) {
-            access.importKeys(phrase);
+            keyBundles.importKeys(phrase);
             return;
         }
-        DDKeyBundle replacement = access.prepareKeyImport(phrase);
+        DDKeyBundle replacement = keyBundles.prepareKeyImport(phrase);
         if (!previous.accountId().equals(replacement.accountId())) {
             throw new DBException("DataDam account changed during encryption key import");
         }
@@ -129,7 +129,7 @@ public final class DDProjectKeyUIManager {
             if (monitor.isCanceled()) {
                 throw new InterruptedException("DataDam encryption key import was canceled");
             }
-            access.importKeys(phrase);
+            keyBundles.importKeys(phrase);
             return;
         }
 
@@ -147,17 +147,20 @@ public final class DDProjectKeyUIManager {
         if (!Boolean.TRUE.equals(confirmed) || monitor.isCanceled()) {
             throw new InterruptedException("DataDam encryption key import was canceled");
         }
-        replaceKeysAndRemoveProjects(access, previous, replacement);
+        replaceKeysAndRemoveProjects(previous, replacement);
     }
 
     /** Invoked after the user confirms sign-out and project deletion. */
     public void signOut() throws DBException {
-        signOut(DBDamAccessService.getInstance().getKeyBundle());
+        signOut(getStoredBundle());
     }
 
     /** Uses the bundle captured when the user was warned about local project deletion. */
     public void signOut(@Nullable DDKeyBundle keys) throws DBException {
-        changeAccessAndRemoveProjects(keys, DBDamAccessService.getInstance()::signOut);
+        changeAccessAndRemoveProjects(keys, () -> {
+            DBDamTokenManager.getInstance().signOut();
+            keyBundles.forget();
+        });
     }
 
     private void changeAccessAndRemoveProjects(@Nullable DDKeyBundle keys, @NotNull AccessOperation operation) throws DBException {
@@ -194,18 +197,18 @@ public final class DDProjectKeyUIManager {
     }
 
     public synchronized boolean ensureKeysReady(@NotNull DBRProgressMonitor monitor) throws DBException {
-        var access = DBDamAccessService.getInstance();
         if (!DBDamTokenUIManager.getInstance().ensureTokenReady(monitor)) {
             return false;
         }
-        var bundle = access.getKeyBundle();
-        if (bundle == null || monitor.isCanceled()) {
+        var snapshot = keyBundles.getBundle();
+        DDKeyBundle bundle = snapshot.bundle();
+        if (snapshot.status() != DBDamKeyBundleService.Status.MATCHES_SESSION || bundle == null || monitor.isCanceled()) {
             return false;
         }
-        if (access.validateProjectKeys()) {
+        if (keyBundles.validateProjectKeysMatchesServer()) {
             return !monitor.isCanceled();
         }
-        if (!bundle.equals(access.getKeyBundle()) || monitor.isCanceled()) {
+        if (!snapshot.equals(keyBundles.getBundle()) || monitor.isCanceled()) {
             return false;
         }
         Recovery recovery = UIUtils.syncExec(new RunnableWithResult<>() {
@@ -228,23 +231,32 @@ public final class DDProjectKeyUIManager {
                 return null;
             }
         });
-        if (recovery == null || monitor.isCanceled() || !bundle.equals(access.getKeyBundle())) {
+        if (recovery == null || monitor.isCanceled() || !snapshot.equals(keyBundles.getBundle())) {
             return false;
         }
-        DDKeyBundle replacement = recovery.phrase() == null ? null : access.prepareKeyImport(recovery.phrase());
+        DDKeyBundle replacement = recovery.phrase() == null ? null : keyBundles.prepareKeyImport(recovery.phrase());
         if (replacement != null && !bundle.accountId().equals(replacement.accountId())) {
             throw new DBException("DataDam account changed during recovery");
         }
-        if (monitor.isCanceled() || !bundle.equals(access.getKeyBundle())) {
+        if (monitor.isCanceled() || !snapshot.equals(keyBundles.getBundle())) {
             return false;
         }
-        replaceKeysAndRemoveProjects(access, bundle, replacement);
+        replaceKeysAndRemoveProjects(bundle, replacement);
         // Callers may already hold project objects that were removed during recovery.
         return false;
     }
 
+    @Nullable
+    private DDKeyBundle getStoredBundle() throws DBException {
+        var snapshot = keyBundles.getBundle();
+        if (snapshot.status() == DBDamKeyBundleService.Status.UNLOADED) {
+            throw new DBException("DataDam local keys have not been loaded");
+        }
+        return snapshot.bundle();
+    }
+
     private void replaceKeysAndRemoveProjects(
-        @NotNull DBDamAccessService access, @NotNull DDKeyBundle previous, @Nullable DDKeyBundle replacement
+        @NotNull DDKeyBundle previous, @Nullable DDKeyBundle replacement
     ) throws DBException {
         if (!cleanupInProgress.compareAndSet(false, true)) {
             throw new DBException("DataDam project cleanup is already in progress");
@@ -252,9 +264,9 @@ public final class DDProjectKeyUIManager {
         projectOperationLock.lock();
         try {
             DDProjectManager manager = DDProjectManager.getInstance();
-            // Activate the replacement before acquiring the access lock: this step needs the UI thread.
+            // Activate the replacement before acquiring the bundle lock: this step needs the UI thread.
             prepareProjectDeletion(manager, previous.accountId());
-            access.recoverProjectKeys(previous, replacement, () -> manager.deleteAccountProjects(previous.accountId()));
+            keyBundles.recoverProjectKeys(previous, replacement, () -> manager.deleteAccountProjects(previous.accountId()));
         } finally {
             projectOperationLock.unlock();
             finishProjectCleanup();

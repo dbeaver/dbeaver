@@ -22,7 +22,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.model.impl.GlobalPropertyTester;
@@ -61,7 +61,7 @@ public final class DDManagementActions {
                     DBDamSessionService.getInstance();
                     boolean active = DDProductConfig.isIntegrationEnabled();
                     if (active) {
-                        DBDamAccessService.getInstance().load();
+                        DBDamTokenManager.getInstance().load();
                     }
                     return Status.OK_STATUS;
                 } catch (DBException e) {
@@ -75,7 +75,7 @@ public final class DDManagementActions {
     }
 
     public static void toggleLogin() {
-        boolean signedIn = DBDamAccessService.getInstance().getStatus() == DBDamAccessService.Status.SIGNED_IN;
+        boolean signedIn = DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN;
         if (signedIn && !UIUtils.confirmAction(
             UIUtils.getActiveWorkbenchShell(), DDTrackingUIMessages.sync_preference_page_logout_confirm_title,
             DDTrackingUIMessages.sync_preference_page_project_deletion_confirm_message
@@ -105,8 +105,7 @@ public final class DDManagementActions {
                     return;
                 }
                 try {
-                    var access = DBDamAccessService.getInstance();
-                    access.signIn(monitor);
+                    DBDamTokenManager.getInstance().signIn(monitor);
                 } catch (DBException e) {
                     throw new InvocationTargetException(e);
                 }
