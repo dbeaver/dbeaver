@@ -36,6 +36,8 @@ public abstract class AbstractPopupPanel extends BaseDialog {
 
     private boolean modeless;
     private boolean closeOnOutsideClickInstalled;
+    @Nullable
+    private Shell focusTrackedShell;
     private static boolean popupOpen;
 
     public static boolean isPopupOpen() {
@@ -122,10 +124,18 @@ public abstract class AbstractPopupPanel extends BaseDialog {
      * soon as the pointer moves over the parent window, which would close the popup
      * before the user could reach it.
      */
-    protected void closeOnFocusLost(Control ... controls) {
-        if (modeless && !closeOnOutsideClickInstalled) {
+    protected void closeOnFocusLost() {
+        if (!closeOnOutsideClickInstalled) {
             closeOnOutsideClickInstalled = installCloseOnOutsideClick();
         }
+    }
+
+    /**
+     * @deprecated Use {@link #closeOnFocusLost()}; individual controls no longer need to be registered.
+     */
+    @Deprecated
+    protected void closeOnFocusLost(@NotNull Control ... controls) {
+        closeOnFocusLost();
     }
 
     /**
@@ -134,6 +144,10 @@ public abstract class AbstractPopupPanel extends BaseDialog {
      * @param shell the shell to monitor
      */
     protected void closeOnFocusLost(@NotNull Shell shell) {
+        if (focusTrackedShell == shell) {
+            return;
+        }
+        focusTrackedShell = shell;
         shell.addShellListener(ShellListener.shellDeactivatedAdapter(e -> UIUtils.asyncExec(this::handleFocusLost)));
     }
 
@@ -171,7 +185,7 @@ public abstract class AbstractPopupPanel extends BaseDialog {
                     return;
                 }
             }
-            UIUtils.asyncExec(this::closeIfOpen);
+            UIUtils.asyncExec(() -> closeIfOpen(shell));
         };
         // Menu bars and menu items do not report mouse events as controls, so close the popup
         // as soon as a menu that does not belong to it is shown.
@@ -184,7 +198,7 @@ public abstract class AbstractPopupPanel extends BaseDialog {
             if (menuShell == null || isPopupShell(shell, menuShell) || isBlockingDialog(menuShell)) {
                 return;
             }
-            UIUtils.asyncExec(this::closeIfOpen);
+            UIUtils.asyncExec(() -> closeIfOpen(shell));
         };
         display.addFilter(SWT.MouseDown, mouseFilter);
         display.addFilter(SWT.Show, menuFilter);
@@ -197,9 +211,8 @@ public abstract class AbstractPopupPanel extends BaseDialog {
         return true;
     }
 
-    private void closeIfOpen() {
-        Shell shell = getShell();
-        if (shell != null && !shell.isDisposed()) {
+    private void closeIfOpen(@NotNull Shell shell) {
+        if (modeless && shell == getShell() && !shell.isDisposed() && !UIUtils.isShellBlocked(shell)) {
             cancelPressed();
         }
     }
@@ -250,17 +263,27 @@ public abstract class AbstractPopupPanel extends BaseDialog {
     }
 
     private void handleFocusLost() {
+        // The popup can be locked after the listener is installed (e.g. Cloud Explorer).
+        if (!modeless) {
+            return;
+        }
         Shell shell = getShell();
         if (shell != null && !shell.isDisposed()) {
+            // A dialog may be parented to the workbench rather than to this popup.
+            if (UIUtils.isShellBlocked(shell)) {
+                return;
+            }
             Control focusControl = shell.getDisplay().getFocusControl();
+            if (focusControl == null) {
+                focusControl = shell.getDisplay().getActiveShell();
+            }
             if (focusControl != null && !UIUtils.isParent(shell, focusControl)) {
-                if (isBlockingDialog(focusControl.getShell())) {
+                Shell focusShell = focusControl.getShell();
+                if (isBlockingDialog(focusShell) || focusShell.getData() instanceof Dialog) {
                     return;
                 }
                 cancelPressed();
             }
-        } else {
-            cancelPressed();
         }
     }
 

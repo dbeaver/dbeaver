@@ -18,273 +18,105 @@ package org.jkiss.dbeaver.model.datadam.sync.core;
 
 import com.dbeaver.datadam.share.api.exception.DDShareException;
 import com.dbeaver.datadam.share.api.model.*;
-import com.dbeaver.datadam.share.api.service.DDSharedProjectService;
-import com.dbeaver.rest.client.AbstractRestClient;
-import com.dbeaver.rest.client.MediaType;
-import com.google.gson.*;
+import com.dbeaver.datadam.share.api.service.web.DDSharedProjectService;
+import com.dbeaver.messaging.rpc.MessagingRpcException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
+import org.jkiss.dbeaver.model.datadam.auth.DDBundleCredentials;
 import org.jkiss.dbeaver.model.datadam.auth.DDCrypto;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DDDesktopAccessService;
-import org.jkiss.utils.CommonUtils;
-import org.jkiss.utils.GsonUtils;
-import org.jkiss.utils.HttpConstants;
+import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.utils.Pair;
 
-import java.io.IOException;
-import java.lang.reflect.Type;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.*;
 import javax.crypto.SecretKey;
 
-public class DDShareClient extends AbstractRestClient implements DDSharedProjectService {
+/** Encrypts and decrypts shared-project files around the remote project service. */
+public class DDShareClient {
+    private final DBDamKeyBundleService keys;
 
-    private static final Log log = Log.getLog(DDShareClient.class);
-    private static final int TIMEOUT_MS = 30000;
-    private static final String GRAPHQL_ENDPOINT = "/graphql";
-    private static final String FIELD_NAME = "name";
-    private static final String FIELD_DESCRIPTION = "description";
-
-    static final String PROJECT_FIELDS = """
-        id: projectId
-        name
-        description
-        projectOwner: ownerAccountId
-        createTime
-        updateTime""";
-
-    private final DDSyncCredentials credentials;
-    private final DDDesktopAccessService accessService = DDDesktopAccessService.getInstance();
-    private SecretKey dataKey;
-
-    public DDShareClient(@NotNull String url, @NotNull DDSyncCredentials credentials) {
-        super(url, DEFAULT_CONNECT_TIMEOUT, TIMEOUT_MS, List.of(), HttpClient.Redirect.NEVER);
-        this.credentials = credentials;
-        this.gson = GsonUtils.gsonBuilder()
-            .registerTypeAdapter(LocalDateTime.class, new LocalDateTimeIsoAdapter())
-            .create();
+    public DDShareClient() {
+        this(DBDamKeyBundleService.getInstance());
     }
 
-    /**
-     * The server's DateTime scalar is an OffsetDateTime (UTC); DDSharedProject/DDSharedProjectRevision
-     * carry it as a zone-less LocalDateTime, so it round-trips through the UTC offset.
-     */
-    private static final class LocalDateTimeIsoAdapter
-        implements JsonSerializer<LocalDateTime>, JsonDeserializer<LocalDateTime> {
-
-        @NotNull
-        @Override
-        public LocalDateTime deserialize(
-            @NotNull JsonElement json, @NotNull Type typeOfT, @NotNull JsonDeserializationContext context
-        ) throws JsonParseException {
-            return OffsetDateTime.parse(json.getAsString()).toLocalDateTime();
-        }
-
-        @NotNull
-        @Override
-        public JsonElement serialize(
-            @NotNull LocalDateTime src, @NotNull Type typeOfSrc, @NotNull JsonSerializationContext context
-        ) {
-            return new JsonPrimitive(src.atOffset(ZoneOffset.UTC).toString());
-        }
+    DDShareClient(@NotNull DBDamKeyBundleService keys) {
+        this.keys = keys;
     }
 
     @NotNull
-    @Override
     public List<DDSharedProject> listProjects() throws DDShareException {
         try {
-            JsonObject data = call("""
-                query {
-                    projects {
-                %s
-                    }
-                }""".formatted(PROJECT_FIELDS.indent(8)), Map.of());
-            return List.of(gson.fromJson(data.get("projects"), DDSharedProject[].class));
-        } catch (DBException e) {
+            return remote().listProjects();
+        } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to list projects", e);
         }
     }
 
     @NotNull
-    @Override
     public DDSharedProject createProject(
         @NotNull UUID projectId, @NotNull String name, @Nullable String description
     ) throws DDShareException {
         try {
-            Map<String, Object> variables = new HashMap<>();
-            variables.put("projectId", projectId.toString());
-            variables.put(FIELD_NAME, name);
-            variables.put(FIELD_DESCRIPTION, description);
-            JsonObject data = call("""
-                mutation($projectId: ID!, $name: String!, $description: String) {
-                    createProject(projectId: $projectId, name: $name, description: $description) {
-                %s
-                    }
-                }""".formatted(PROJECT_FIELDS.indent(8)), variables);
-            return gson.fromJson(data.get("createProject"), DDSharedProject.class);
-        } catch (DBException e) {
+            return remote().createProject(Objects.requireNonNull(requireCredentialBundle().apiKeyId()), projectId, name,
+                description);
+        } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to create project", e);
         }
     }
 
     @NotNull
-    @Override
     public DDSharedProject updateProject(
         @NotNull UUID projectId, @NotNull String name, @Nullable String description
     ) throws DDShareException {
         try {
-            Map<String, Object> variables = new HashMap<>();
-            variables.put("projectId", projectId.toString());
-            variables.put(FIELD_NAME, name);
-            variables.put(FIELD_DESCRIPTION, description);
-            JsonObject data = call("""
-                mutation($projectId: ID!, $name: String!, $description: String) {
-                    updateProject(projectId: $projectId, name: $name, description: $description) {
-                %s
-                    }
-                }""".formatted(PROJECT_FIELDS.indent(8)), variables);
-            JsonElement result = data.get("updateProject");
-            if (result == null || result.isJsonNull()) {
-                throw new DDShareException("Project not found: " + projectId);
-            }
-            return gson.fromJson(result, DDSharedProject.class);
-        } catch (DBException e) {
+            return remote().updateProject(projectId, name, description);
+        } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to update project", e);
         }
     }
 
-    @Override
-    public boolean deleteProject(@NotNull UUID projectId) throws DDShareException {
-        try {
-            JsonObject data = call("""
-                mutation($projectId: ID!) {
-                    deleteProject(projectId: $projectId)
-                }""", Map.of("projectId", projectId.toString()));
-            return data.get("deleteProject") instanceof JsonPrimitive p && p.getAsBoolean();
-        } catch (DBException e) {
-            throw new DDShareException("Failed to delete project", e);
-        }
-    }
-
     @NotNull
-    @Override
     public DDSharedProjectRevision getCurrentProjectRevision(@NotNull UUID projectId) throws DDShareException {
         try {
-            JsonObject data = call(
-                """
-                    query($projectId: ID!) {
-                        projectCurrentRevision(projectId: $projectId) {
-                            id: revisionId
-                            userId
-                            updateTime
-                            configurationFingerprint
-                        }
-                    }""", Map.of("projectId", projectId.toString())
-            );
-            JsonElement result = data.get("projectCurrentRevision");
-            if (result == null || result.isJsonNull()) {
-                throw new DDShareException("Project not found or has no current revision: " + projectId);
-            }
-            return gson.fromJson(result, DDSharedProjectRevision.class);
-        } catch (DBException e) {
+            return remote().getCurrentProjectRevision(projectId);
+        } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to get current project revision", e);
         }
     }
 
     @NotNull
-    @Override
-    public DDSharedProjectPullResponse pullProjectConfiguration(@NotNull UUID projectId) throws DDShareException {
+    public List<DDSharedProjectRevision> getProjectRevisions(
+        @NotNull UUID projectId, @Nullable LocalDateTime startTime, @Nullable LocalDateTime endTime
+    ) throws DDShareException {
         try {
-            JsonObject data = call("""
-                query($projectId: ID!) {
-                    projectPullConfiguration(projectId: $projectId) {
-                        files {
-                            fileName
-                            encryptedContents
-                            fingerprint
-                        }
-                        currentRevision {
-                            id: revisionId
-                            userId
-                            updateTime
-                            configurationFingerprint
-                        }
-                    }
-                }""", Map.of("projectId", projectId.toString()));
-            JsonElement result = data.get("projectPullConfiguration");
-            if (result == null || result.isJsonNull()) {
-                throw new DDShareException("Project not found or has no current revision: " + projectId);
-            }
-            return gson.fromJson(result, DDSharedProjectPullResponse.class);
-        } catch (DBException e) {
-            throw new DDShareException("Failed to pull project configuration", e);
+            return remote().getProjectRevisions(projectId, startTime, endTime);
+        } catch (DBException | MessagingRpcException e) {
+            throw new DDShareException("Failed to get project revisions", e);
         }
     }
 
-    /**
-     * Pulls a consistent project revision and decrypts its files.
-     */
     @NotNull
     public DDSharedProjectPullResult pullFiles(@NotNull UUID projectId) throws DDShareException {
         try {
-            DDSharedProjectPullResponse response = pullProjectConfiguration(projectId);
+            DDSharedProjectPullResponse response = remote().pullProjectConfiguration(projectId);
             Map<String, byte[]> files = new LinkedHashMap<>();
-            for (DDSharedProjectFile file : response.files()) {
-                files.put(file.fileName(), decryptBytes(projectId.toString(), file.fileName(), file.encryptedContents()));
+            if (!response.files().isEmpty()) {
+                SecretKey key = getDataKey();
+                for (DDSharedProjectFile file : response.files()) {
+                    files.put(file.fileName(), DDCrypto.decrypt(key, decodeBase64(file.encryptedContents()),
+                        aad(projectId.toString(), file.fileName())));
+                }
             }
             return new DDSharedProjectPullResult(files, response.currentRevision());
-        } catch (DBException e) {
+        } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to pull project files", e);
         }
     }
 
-    @NotNull
-    @Override
-    public DDSharedProjectRevision pushProjectConfiguration(
-        @NotNull UUID projectId,
-        @NotNull DDSharedProjectConfiguration projectContent,
-        @NotNull String lastKnownConfigurationFingerprint
-    ) throws DDShareException {
-        try {
-            JsonObject data = call("""
-                mutation($projectId: ID!, $projectContent: ProjectConfigurationInput!, $lastKnownConfigurationFingerprint: String!) {
-                    pushProjectConfiguration(
-                        projectId: $projectId
-                        projectContent: $projectContent
-                        lastKnownConfigurationFingerprint: $lastKnownConfigurationFingerprint
-                    ) {
-                        id: revisionId
-                        userId
-                        updateTime
-                        configurationFingerprint
-                    }
-                }""",
-                Map.of(
-                    "projectId", projectId.toString(),
-                    "projectContent", projectContent,
-                    "lastKnownConfigurationFingerprint", lastKnownConfigurationFingerprint));
-            JsonElement result = data.get("pushProjectConfiguration");
-            if (result == null || result.isJsonNull()) {
-                throw new DDShareException("Project not found or configuration fingerprint is stale: " + projectId);
-            }
-            return gson.fromJson(result, DDSharedProjectRevision.class);
-        } catch (DBException e) {
-            throw new DDShareException("Failed to push project configuration", e);
-        }
-    }
-
-    /**
-     * Convenience wrapper over pushProjectConfiguration that encrypts prepared project files.
-     */
     @NotNull
     public DDSharedProjectRevision pushFiles(
         @NotNull UUID projectId,
@@ -292,56 +124,54 @@ public class DDShareClient extends AbstractRestClient implements DDSharedProject
         @NotNull String lastKnownConfigurationFingerprint
     ) throws DDShareException {
         try {
+            DDKeyBundle bundle = requireCredentialBundle();
             List<DDSharedProjectFile> projectFiles = new ArrayList<>();
-            for (Map.Entry<String, Pair<String, byte[]>> file : preparedFiles.files().entrySet()) {
-                Pair<String, byte[]> preparedFile = file.getValue();
-                projectFiles.add(new DDSharedProjectFile(
-                    file.getKey(),
-                    encryptBytes(projectId.toString(), file.getKey(), preparedFile.getSecond()),
-                    preparedFile.getFirst()));
+            if (!preparedFiles.files().isEmpty()) {
+                SecretKey key = new DDBundleCredentials(bundle).getDataKey();
+                for (Map.Entry<String, Pair<String, byte[]>> file : preparedFiles.files().entrySet()) {
+                    Pair<String, byte[]> preparedFile = file.getValue();
+                    projectFiles.add(new DDSharedProjectFile(file.getKey(),
+                        Base64.getEncoder().encodeToString(DDCrypto.encrypt(key, preparedFile.getSecond(),
+                            aad(projectId.toString(), file.getKey()))), preparedFile.getFirst()));
+                }
             }
-            return pushProjectConfiguration(
-                projectId,
+            return remote().pushProjectConfiguration(Objects.requireNonNull(bundle.apiKeyId()), projectId,
                 new DDSharedProjectConfiguration(preparedFiles.configurationFingerprint(), projectFiles),
                 lastKnownConfigurationFingerprint);
-        } catch (DBException e) {
+        } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to encrypt project files", e);
         }
     }
 
     @NotNull
-    @Override
-    public List<DDSharedProjectRevision> getProjectRevisions(
-        @NotNull UUID projectId, @Nullable LocalDateTime startTime, @Nullable LocalDateTime endTime
-    ) throws DDShareException {
-        try {
-            Map<String, Object> variables = new HashMap<>();
-            variables.put("projectId", projectId.toString());
-            variables.put("startTime", startTime);
-            variables.put("endTime", endTime);
-            JsonObject data = call("""
-                query($projectId: ID!, $startTime: DateTime, $endTime: DateTime) {
-                    projectRevisions(projectId: $projectId, startTime: $startTime, endTime: $endTime) {
-                        id: revisionId
-                        userId
-                        updateTime
-                        configurationFingerprint
-                    }
-                }""", variables);
-            return List.of(gson.fromJson(data.get("projectRevisions"), DDSharedProjectRevision[].class));
-        } catch (DBException e) {
-            throw new DDShareException("Failed to get project revisions", e);
+    static byte[] aad(@NotNull String projectId, @NotNull String field) {
+        return (projectId + '\u0000' + field).getBytes(StandardCharsets.UTF_8);
+    }
+
+    @NotNull
+    private DDSharedProjectService remote() throws DBException {
+        return DBDamSessionService.getInstance().getRpc()
+            .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectService.class);
+    }
+
+    @NotNull
+    private DDKeyBundle requireCredentialBundle() throws DBException {
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
+        if (bundle == null || bundle.apiKeyId() == null) {
+            throw new DBException("Import the current DataDam encryption key before sharing projects");
         }
+        return bundle;
     }
 
     @NotNull
-    private String encryptBytes(@NotNull String projectId, @NotNull String field, @NotNull byte[] data) throws DBException {
-        return Base64.getEncoder().encodeToString(DDCrypto.encrypt(getDataKey(), data, aad(projectId, field)));
-    }
-
-    @NotNull
-    private byte[] decryptBytes(@NotNull String projectId, @NotNull String field, @NotNull String ciphertext) throws DBException {
-        return DDCrypto.decrypt(getDataKey(), decodeBase64(ciphertext), aad(projectId, field));
+    private SecretKey getDataKey() throws DBException {
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
+        if (bundle == null) {
+            throw new DBException("Import the encryption key for the current DataDam account before transferring files");
+        }
+        return new DDBundleCredentials(bundle).getDataKey();
     }
 
     @NotNull
@@ -352,89 +182,4 @@ public class DDShareClient extends AbstractRestClient implements DDSharedProject
             throw new DBException("Invalid ciphertext encoding", e);
         }
     }
-
-    /**
-     * Binds projectId + field/file name to the ciphertext via AES-GCM AAD, so a valid ciphertext
-     * can't be relabeled as belonging to another project or field.
-     */
-    @NotNull
-    public static byte[] aad(@NotNull String projectId, @NotNull String field) {
-        return (projectId + '\u0000' + field).getBytes(StandardCharsets.UTF_8);
-    }
-
-    @NotNull
-    private SecretKey getDataKey() throws DBException {
-        if (dataKey == null) {
-            dataKey = credentials.getDataKey();
-        }
-        return dataKey;
-    }
-
-    @NotNull
-    private JsonObject call(@NotNull String query, @NotNull Map<String, Object> variables) throws DBException {
-        byte[] body = gson.toJson(Map.of("query", query, "variables", variables)).getBytes(StandardCharsets.UTF_8);
-        JsonObject response = execute(request(body), JsonObject.class);
-
-        if (response.get("errors") instanceof JsonArray errors && !errors.isEmpty()) {
-            throw mapGraphQlError(errors);
-        }
-        return response.getAsJsonObject("data");
-    }
-
-    @NotNull
-    private DBException mapGraphQlError(@NotNull JsonArray errors) {
-        if (!(errors.get(0) instanceof JsonObject first)) {
-            return new DBException("GraphQL request failed");
-        }
-        String message = first.get("message") instanceof JsonPrimitive m ? m.getAsString() : "GraphQL request failed";
-        if ("INTERNAL_ERROR".equals(extractClassification(first))) {
-            return new DDTransportException(message);
-        }
-        return new DBException(message);
-    }
-
-    @Nullable
-    private static String extractClassification(@NotNull JsonObject error) {
-        if (!(error.get("extensions") instanceof JsonObject extensions)) {
-            return null;
-        }
-        return extensions.get("classification") instanceof JsonPrimitive c ? c.getAsString() : null;
-    }
-
-    @NotNull
-    private HttpRequest.Builder request(@NotNull byte[] body) throws DBException {
-        URI uri = buildUri(CommonUtils.removeLeadingSlash(GRAPHQL_ENDPOINT), Map.of());
-        DDEndpoints.requireSecureTransport(uri);
-        String authorization = accessService.getAccessTokenForResource(uri);
-        return HttpRequest.newBuilder(uri)
-            .header(HttpConstants.HEADER_CONTENT_TYPE, MediaType.JSON.toString())
-            .header(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + authorization)
-            .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-    }
-
-    @NotNull
-    @Override
-    protected DBException mapErrorResponse(int code, @NotNull String message, @NotNull URI uri) {
-        if (code >= 500) {
-            return new DDTransportException(message);
-        }
-        return super.mapErrorResponse(code, message, uri);
-    }
-
-    @Override
-    protected void handleRequestException(@NotNull String message, @NotNull Throwable e) throws DBException {
-        if (e instanceof DBException exception) {
-            throw exception;
-        }
-        if (e instanceof IOException) {
-            throw new DDTransportException(message, e);
-        }
-        super.handleRequestException(message, e);
-    }
-
-    @Override
-    protected void logDebug(@NotNull String message) {
-        log.debug(message);
-    }
-
 }

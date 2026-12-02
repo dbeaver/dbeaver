@@ -87,8 +87,8 @@ public abstract class PrefPageNetworkProfiles extends AbstractPrefPage {
     private Table profilesTable;
     private CTabFolder handlersFolder;
 
-    private Button deleteProfileItem;
-    private Button copyProfileItem;
+    private ToolItem deleteProfileItem;
+    private ToolItem copyProfileItem;
 
     private final List<NetworkHandlerDescriptor> allHandlers = new ArrayList<>();
     private DBWNetworkProfile selectedProfile;
@@ -160,52 +160,49 @@ public abstract class PrefPageNetworkProfiles extends AbstractPrefPage {
         gd.minimumWidth = 150;
         profilesTable.setLayoutData(gd);
         profilesTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                saveHandlerSettings();
-                TableItem[] selection = profilesTable.getSelection();
-                if (ArrayUtils.isEmpty(selection)) {
-                    selectedProfile = null;
-                } else {
-                    selectedProfile = (DBWNetworkProfile) selection[0].getData();
-                }
-                if (selectedProfile != null) {
-                    updateSelectedProfile(selectedProfile);
-                }
-                updateControlsState();
-            }));
+            saveHandlerSettings();
+            TableItem[] selection = profilesTable.getSelection();
+            if (ArrayUtils.isEmpty(selection)) {
+                selectedProfile = null;
+            } else {
+                selectedProfile = (DBWNetworkProfile) selection[0].getData();
+            }
+            if (selectedProfile != null) {
+                updateSelectedProfile(selectedProfile);
+            }
+            updateControlsState();
+        }));
     }
 
-    private void createProfilesToolBar(Composite profilesGroup) {
-        Composite toolbar = UIUtils.createComposite(profilesGroup, 3);
+    private void createProfilesToolBar(@NotNull Composite profilesGroup) {
+        ToolBar toolbar = new ToolBar(profilesGroup, SWT.FLAT | SWT.HORIZONTAL);
 
-        UIUtils.createPushButton(
+        UIUtils.createToolItem(
             toolbar,
             UIConnectionMessages.pref_page_network_profiles_tool_create_title,
-            UIConnectionMessages.pref_page_network_profiles_tool_create_text,
             UIIcon.ROW_ADD,
             SelectionListener.widgetSelectedAdapter(e -> createAndShowProfile(null))
         );
 
-        deleteProfileItem = UIUtils.createPushButton(
+        deleteProfileItem = UIUtils.createToolItem(
             toolbar,
             WorkbenchMessages.Workbench_delete,
-            UIConnectionMessages.pref_page_network_profiles_tool_delete_text,
             UIIcon.ROW_DELETE,
             SelectionListener.widgetSelectedAdapter(e -> {
-                    if (deleteProfile(selectedProfile)) {
-                        final int index = profilesTable.getSelectionIndex();
-                        profilesTable.remove(index);
-                        profilesTable.select(CommonUtils.clamp(index, 0, profilesTable.getItemCount() - 1));
-                        profilesTable.notifyListeners(SWT.Selection, new Event());
+                if (deleteProfile(selectedProfile)) {
+                    final int index = profilesTable.getSelectionIndex();
+                    profilesTable.remove(index);
+                    profilesTable.select(CommonUtils.clamp(index, 0, profilesTable.getItemCount() - 1));
+                    profilesTable.notifyListeners(SWT.Selection, new Event());
 
-                        updateControlsState();
-                    }
-                })
+                    updateControlsState();
+                }
+            })
         );
 
-        copyProfileItem = UIUtils.createPushButton(
+        copyProfileItem = UIUtils.createToolItem(
             toolbar,
             WorkbenchMessages.Workbench_copy,
-            UIConnectionMessages.pref_page_network_profiles_tool_copy_text,
             UIIcon.ROW_COPY,
             SelectionListener.widgetSelectedAdapter(e -> createAndShowProfile(selectedProfile)));
     }
@@ -404,7 +401,7 @@ public abstract class PrefPageNetworkProfiles extends AbstractPrefPage {
             try {
                 secretController = getSecretController();
             } catch (DBException e) {
-                DBWorkbench.getPlatformUI().showError("No secret controller", null, e);
+                DBWorkbench.getPlatformUI().showError(UIConnectionMessages.pref_page_network_profiles_no_secret_controller, null, e);
                 return;
             }
 
