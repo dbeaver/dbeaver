@@ -256,7 +256,7 @@ public class ContentValueManager extends BaseValueManager {
 
     public static boolean loadFromFile(@NotNull IValueController controller) {
         if (!(controller.getValue() instanceof DBDContent value)) {
-            log.error(ResultSetMessages.model_jdbc_bad_content_value_ + controller.getValue());
+            log.error(NLS.bind(ResultSetMessages.model_jdbc_bad_content_value_, controller.getValue()));
             return false;
         }
 
@@ -293,7 +293,7 @@ public class ContentValueManager extends BaseValueManager {
     public static void saveToFile(@NotNull IValueController controller)
     {
         if (!(controller.getValue() instanceof DBDContent value)) {
-            log.error(ResultSetMessages.model_jdbc_bad_content_value_ + controller.getValue());
+            log.error(NLS.bind(ResultSetMessages.model_jdbc_bad_content_value_, controller.getValue()));
             return;
         }
 

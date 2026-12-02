@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
+import com.dbeaver.datadam.dam.remote.api.model.DDConnectedRemoteDam;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
@@ -36,6 +37,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -69,6 +72,75 @@ class DBDamSessionServiceTest {
     @AfterEach
     void close() {
         service.close();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"first", "second"})
+    void reusesDamInformationOnlyForTheCurrentConnectedSession(@NotNull String recoveredSessionId) {
+        ready("first");
+        var first = status.get().session();
+        var dam = namedDam("Desktop");
+        service.cacheDam(first, dam);
+        Assertions.assertSame(dam, service.getCachedDam());
+        Assertions.assertTrue(channel.getMonitor().getEvents().isEmpty());
+
+        status.set(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));
+        Assertions.assertNull(service.getCachedDam());
+
+        ready(recoveredSessionId);
+        Assertions.assertNull(service.getCachedDam());
+        var renamed = namedDam("Renamed desktop");
+        service.cacheDam(status.get().session(), renamed);
+        service.cacheDam(first, dam);
+        Assertions.assertSame(renamed, service.getCachedDam(), "A late response must not overwrite the current session");
+        service.cacheRenamedDam(first, dam);
+        Assertions.assertTrue(channel.getMonitor().getEvents().isEmpty());
+    }
+
+    @Test
+    void cachesRenamedDamAndIgnoresUnavailableResults() {
+        ready("session");
+        var session = status.get().session();
+        service.cacheDam(session, namedDam("Desktop"));
+        var renamed = namedDam("Renamed desktop");
+        service.cacheRenamedDam(session, renamed);
+        service.cacheRenamedDam(session, renamed);
+        service.cacheDam(session, null);
+        Assertions.assertSame(renamed, service.getCachedDam());
+        Assertions.assertEquals(List.of("Renamed desktop"),
+            channel.getMonitor().getEvents().stream()
+                .filter(event -> event.type() == DDConnectionMonitor.EventType.NAME_CHANGED)
+                .map(DDConnectionMonitor.Event::details).toList());
+        service.close();
+        Assertions.assertNull(service.getCachedDam());
+    }
+
+    @NotNull
+    private static DDConnectedRemoteDam namedDam(@NotNull String name) {
+        var now = OffsetDateTime.now();
+        return new DDConnectedRemoteDam("dam", "deployment", "instance", "workspace", null, true, 1,
+            List.of(new DDConnectedRemoteDam.Application("DBeaver Test", "1.0")), now, now, null, "client", List.of(), name);
+    }
+
+    @Test
+    void initialSignedOutStateIsSilentButSigningOutAfterLoginIsRecorded() {
+        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.UNLOADED);
+        service.start();
+        var listener = listener();
+        listener.accessChanging();
+        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_OUT);
+        listener.accessChanged();
+        listener.accessChanged();
+        Assertions.assertTrue(channel.getMonitor().getEvents().isEmpty());
+
+        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
+        listener.accessChanged();
+        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_OUT);
+        listener.accessChanged();
+        listener.accessChanged();
+        Assertions.assertEquals(
+            List.of(DDConnectionMonitor.EventType.SIGNED_IN, DDConnectionMonitor.EventType.SIGNED_OUT),
+            channel.getMonitor().getEvents().stream().map(DDConnectionMonitor.Event::type).toList());
     }
 
     @Test
@@ -167,12 +239,15 @@ class DBDamSessionServiceTest {
             observer.set(invocation.getArgument(0));
             return (DDRemoteDamSubscription) () -> {};
         });
-        Mockito.doThrow(new DBException("Registration failed")).doNothing()
+        Mockito.doThrow(new DBException("Registration failed")).doThrow(new DBException("Still unavailable")).doNothing()
             .when(registrations).registerEndpoint(Mockito.any(), Mockito.any());
         service.start();
 
         observer.get().accept(status.get());
         Assertions.assertNotNull(channel.getMonitor().snapshot().error());
+        observer.get().accept(status.get());
+        Assertions.assertEquals(1, channel.getMonitor().getEvents().stream()
+            .filter(event -> event.type() == DDConnectionMonitor.EventType.ERROR).count());
         observer.get().accept(status.get());
         Assertions.assertNull(channel.getMonitor().snapshot().error());
         Assertions.assertTrue(channel.getMonitor().getEvents().stream()
@@ -232,6 +307,22 @@ class DBDamSessionServiceTest {
             var error = Assertions.assertThrows(ExecutionException.class, () -> opening.get(3, TimeUnit.SECONDS));
             Assertions.assertInstanceOf(DBException.class, error.getCause());
         }
+    }
+
+    @Test
+    void clientDamIdentityIsAvailableWithoutServerMetadata() {
+        String clientDamId = DBDamSessionService.formatClientDamId("workspace", "HOST123");
+        Mockito.when(channel.getClientDamId()).thenReturn(clientDamId);
+
+        Assertions.assertNull(service.getCachedDam());
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
+
+        ready("session");
+        Assertions.assertNull(service.getCachedDam());
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
+
+        status.set(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
     }
 
     @Test
@@ -306,6 +397,9 @@ class DBDamSessionServiceTest {
         listener.accessChanged();
 
         Mockito.verify(channel, Mockito.times(2)).start();
+        Assertions.assertEquals(
+            List.of(DDConnectionMonitor.EventType.SIGNED_OUT, DDConnectionMonitor.EventType.SIGNED_IN),
+            channel.getMonitor().getEvents().stream().map(DDConnectionMonitor.Event::type).toList());
     }
 
     @Test

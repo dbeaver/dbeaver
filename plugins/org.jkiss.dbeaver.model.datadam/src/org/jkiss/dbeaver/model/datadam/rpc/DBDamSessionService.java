@@ -16,11 +16,12 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
+import com.dbeaver.datadam.dam.remote.api.model.DDConnectedRemoteDam;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
-import org.eclipse.core.runtime.jobs.Job;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -34,6 +35,7 @@ import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceListener;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.model.runtime.SystemJob;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
@@ -72,14 +74,21 @@ public final class DBDamSessionService implements AutoCloseable {
         }
     };
     private final AtomicReference<DDRemoteDamSubscription> readyObservation = new AtomicReference<>();
-    private final Job rpcInitializationRetry = Job.createSystem("Retry DataDam RPC initialization", monitor -> {
+    private final AtomicReference<CachedDam> cachedDam = new AtomicReference<>();
+    private final SystemJob rpcInitializationRetry = new SystemJob("Retry DataDam RPC initialization", monitor -> {
         initializeRpc();
     });
 
     private final DBDamAccessListener accessListener = new DBDamAccessListener() {
 
         @Override
+        public void accessTokenRefreshed() {
+            channel.refreshAuthentication();
+        }
+
+        @Override
         public void accessChanging() {
+            accessStatus = access.getStatus();
             rpc.suspend(false);
             rpcInitializationRetry.cancel();
             channel.pause();
@@ -90,12 +99,17 @@ public final class DBDamSessionService implements AutoCloseable {
             var next = access.getStatus();
             String identity = next == DBDamAccessService.Status.SIGNED_IN ? getUserIdentity() : "";
             if (accessStatus != next || !accessIdentity.equals(identity)) {
+                var previous = accessStatus;
                 accessStatus = next;
                 accessIdentity = identity;
                 DDConnectionMonitor monitor = channel.getMonitor();
+                if (next != DBDamAccessService.Status.SIGNED_IN) {
+                    monitor.damNameLoaded(null);
+                }
                 var type = switch (next) {
                     case SIGNED_IN -> DDConnectionMonitor.EventType.SIGNED_IN;
-                    case SIGNED_OUT -> DDConnectionMonitor.EventType.SIGNED_OUT;
+                    case SIGNED_OUT -> previous == DBDamAccessService.Status.UNLOADED
+                        ? null : DDConnectionMonitor.EventType.SIGNED_OUT;
                     case INVALID_TOKEN -> DDConnectionMonitor.EventType.INVALID_TOKEN;
                     case UNLOADED -> null;
                 };
@@ -130,7 +144,7 @@ public final class DBDamSessionService implements AutoCloseable {
             DDRemoteDamHandshakeRequest hello = new DDRemoteDamHandshakeRequest(
                 DBWorkbench.getPlatform().getDeploymentId(), APP_INSTANCE_ID,
                 workspaceId, clientDamId,
-                GeneralUtils.getProductName(), GeneralUtils.getProductVersion().toString());
+                GeneralUtils.getProductName(), GeneralUtils.getProductVersion().toString(), DBDamNameService.suggestDamName());
             DBDamChannel channel = new DBDamChannel(
                 URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello,
                 resource -> access.getStatus() == DBDamAccessService.Status.SIGNED_IN
@@ -177,6 +191,7 @@ public final class DBDamSessionService implements AutoCloseable {
                     DBDamSettingsStore.getInstance().updateSettings(status.session().settings());
                     initializeRpc();
                 } else {
+                    cachedDam.set(null);
                     DBDamSettingsStore.getInstance().updateSettings(null);
                     rpcInitializationRetry.cancel();
                 }
@@ -199,8 +214,10 @@ public final class DBDamSessionService implements AutoCloseable {
             rpc.getRpc();
             channel.getMonitor().clearError(RPC_INITIALIZATION_ERROR);
         } catch (DBException e) {
-            log.warn("Cannot open desktop DataDam RPC endpoint", e);
-            channel.getMonitor().failed(RPC_INITIALIZATION_ERROR);
+            if (!RPC_INITIALIZATION_ERROR.equals(channel.getMonitor().snapshot().error())) {
+                log.warn("Cannot open desktop DataDam RPC endpoint", e);
+                channel.getMonitor().failed(RPC_INITIALIZATION_ERROR);
+            }
             if (!closed.get() && channel.getStatus().isReady() && access.getStatus() == DBDamAccessService.Status.SIGNED_IN) {
                 rpcInitializationRetry.schedule(RPC_RETRY_DELAY);
             }
@@ -210,6 +227,40 @@ public final class DBDamSessionService implements AutoCloseable {
     @NotNull
     public String getClientDamId() {
         return channel.getClientDamId();
+    }
+
+    @Nullable
+    public DDConnectedRemoteDam getCachedDam() {
+        var status = channel.getStatus();
+        var cached = cachedDam.get();
+        return !closed.get() && status.isReady() && cached != null && cached.session() == status.session()
+            ? cached.dam() : null;
+    }
+
+    /** Associates Account data with the session that requested it, so a reconnect cannot reuse stale data. */
+    public synchronized void cacheDam(@Nullable DDRemoteDamSessionInfo session, @Nullable DDConnectedRemoteDam dam) {
+        cacheDam(session, dam, false);
+    }
+
+    public synchronized void cacheRenamedDam(@Nullable DDRemoteDamSessionInfo session, @Nullable DDConnectedRemoteDam dam) {
+        cacheDam(session, dam, true);
+    }
+
+    private void cacheDam(@Nullable DDRemoteDamSessionInfo session, @Nullable DDConnectedRemoteDam dam, boolean renamed) {
+        if (session != null && dam != null) {
+            var status = channel.getStatus();
+            if (!closed.get() && status.isReady() && session == status.session()) {
+                cachedDam.set(new CachedDam(session, dam));
+                if (renamed) {
+                    channel.getMonitor().damNameChanged(dam.damName());
+                } else {
+                    channel.getMonitor().damNameLoaded(dam.damName());
+                }
+            }
+        }
+    }
+
+    private record CachedDam(@NotNull DDRemoteDamSessionInfo session, @NotNull DDConnectedRemoteDam dam) {
     }
 
     @NotNull
