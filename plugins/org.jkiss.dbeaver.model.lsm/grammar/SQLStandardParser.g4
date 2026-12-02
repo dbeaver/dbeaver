@@ -836,7 +836,7 @@ dialectKnownValue locals[
 } : {dialectKnownValueAhead()}? { $value = match.value(); } dialectKnownValueName[match.endTokenIndex()] dialectKnownValuePrecision?;
 
 dialectKnownValueName[int endTokenIndex]: (
-        {_input.index() < $endTokenIndex}? ~(LeftParen|RightParen|Comma|Semicolon|Period)
+        {_input.index() < $endTokenIndex}? (Identifier|nonReserved|FUNCTION|OPTION|TABLE|WITH)
     )+ {_input.index() == $endTokenIndex}?;
 
 // Keep unsupported suffixes and malformed arguments in the special-value node for semantic diagnostics.

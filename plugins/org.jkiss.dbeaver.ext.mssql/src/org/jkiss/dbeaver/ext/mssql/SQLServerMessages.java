@@ -45,6 +45,9 @@ public class SQLServerMessages extends NLS {
     public static String index_type_XML;
     public static String index_type_Spatial;
 
+    public static String global_variable_current_user_description;
+    public static String global_variable_system_user_description;
+
     static {
         // initialize resource bundle
         NLS.initializeMessages(BUNDLE_NAME, SQLServerMessages.class);

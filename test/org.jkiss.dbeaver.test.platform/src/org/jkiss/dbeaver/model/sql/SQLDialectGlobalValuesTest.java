@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-class SQLDialectGlobalValuesTest extends DBeaverUnitTest {
+public class SQLDialectGlobalValuesTest extends DBeaverUnitTest {
     @Test
     void recognizesDb2ForIBMIGlobalValues() throws DBException {
         assertGlobalValues("db2_i", """
@@ -117,7 +117,7 @@ class SQLDialectGlobalValuesTest extends DBeaverUnitTest {
 
     @Test
     void describesAllCatalogedValues() throws DBException {
-        for (String dialectId : new String[] { "db2_luw", "db2_i", "db2_zos", "derby" }) {
+        for (String dialectId : new String[] { "db2_luw", "db2_i", "db2_zos", "derby", "sqlserver" }) {
             SQLDialectFeatures.GlobalVariableInfo[] globals = createDialect(dialectId).getDialectFeatures().getGlobalVariables();
             Assertions.assertTrue(globals.length > 0, dialectId);
             for (SQLDialectFeatures.GlobalVariableInfo global : globals) {
