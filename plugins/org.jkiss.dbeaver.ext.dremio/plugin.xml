@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.2"?>
+
+<plugin>
+
+    <extension point="org.jkiss.dbeaver.dataSourceProvider">
+        <dataSourceType
+            id="dremio_cloud"
+            label="Dremio Cloud"
+            description="Dremio Cloud lakehouse platform"
+            dataSourceInformation="Cloud lakehouse platform for unified SQL analytics"
+            icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/dremio_icon.png"
+            iconBig="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/dremio_icon_big.png"/>
+
+        <datasource
+            class="org.jkiss.dbeaver.ext.dremio.DremioDataSourceProvider"
+            description="Dremio Cloud Arrow Flight SQL connector"
+            id="dremio_cloud"
+            dataSourceType="dremio_cloud"
+            parent="generic"
+            label="Dremio Cloud"
+            icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/dremio_icon.png"
+            dialect="dremio">
+
+            <treeInjection path="generic/catalog" replaceChildren="true">
+                <items label="#schema" path="schema" property="schemaList" icon="#database" optional="true">
+                    <items label="%tree.folder.node.name" optional="true" path="folder" property="subFolders" icon="#folder_schema" recursive=".."/>
+                    <folder type="org.jkiss.dbeaver.ext.generic.model.GenericTable" label="%tree.tables.node.name" labelTerm="table" icon="#folder_table" description="%tree.tables.node.tip" visibleIf="object.directSchema">
+                        <items label="%tree.table.node.name" path="table" property="physicalTables" icon="#table">
+                            <folder type="org.jkiss.dbeaver.ext.generic.model.GenericTableColumn" label="%tree.columns.node.name" icon="#columns" description="%tree.columns.node.tip">
+                                <items label="%tree.column.node.name" path="attribute" property="attributes" icon="#column"/>
+                            </folder>
+                        </items>
+                    </folder>
+                    <folder type="org.jkiss.dbeaver.ext.generic.model.GenericView" label="%tree.views.node.name" icon="#folder_view" description="%tree.views.node.tip" visibleIf="object.directSchema &amp;&amp; object.dataSource.metaModel.supportsViews(object.dataSource)">
+                        <items label="%tree.view.node.name" path="view" property="views" icon="#view">
+                            <folder type="org.jkiss.dbeaver.ext.generic.model.GenericTableColumn" label="%tree.columns.node.name" icon="#columns" description="%tree.columns.node.tip">
+                                <items label="%tree.column.node.name" path="attribute" property="attributes" icon="#column"/>
+                            </folder>
+                        </items>
+                    </folder>
+                </items>
+            </treeInjection>
+
+            <drivers managable="true">
+                <driver
+                    id="dremio_cloud"
+                    dataSourceType="dremio_cloud"
+                    label="Dremio Cloud"
+                    class="org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver"
+                    sampleURL="jdbc:arrow-flight-sql://{host}:{port}/[?catalog={database}]"
+                    defaultPort="443"
+                    description="%driver.dremio_cloud.description"
+                    supportedConfigurationTypes="MANUAL,URL"
+                    webURL="https://docs.dremio.com/dremio-cloud/explore-analyze/client-apps/dbeaver/"
+                    allowsEmptyPassword="true"
+                    categories="analytic,cloud,sql">
+                    <file type="jar" path="maven:/org.apache.arrow:flight-sql-jdbc-driver:19.0.0"/>
+                    <file type="license" path="licenses/external/asl-2.0.txt"/>
+                    <parameter name="meta-model" value="dremio"/>
+                    <parameter name="omit-catalog" value="true"/>
+                    <parameter name="supports-indexes" value="false"/>
+                    <parameter name="supports-references" value="false"/>
+                    <parameter name="supports-table-constraints" value="false"/>
+                    <parameter name="supports-views" value="true"/>
+                    <property name="useEncryption" value="true"/>
+                    <property name="disableCertificateVerification" value="false"/>
+                </driver>
+            </drivers>
+        </datasource>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.generic.meta">
+        <meta id="dremio"
+              class="org.jkiss.dbeaver.ext.dremio.model.DremioMetaModel"
+              dialect="dremio"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.sqlDialect">
+        <dialect id="dremio"
+                 parent="generic"
+                 class="org.jkiss.dbeaver.ext.dremio.model.DremioSQLDialect"
+                 label="Dremio"
+                 description="Dremio SQL dialect"
+                 icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/dremio_icon.png"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.dataSourceAuth">
+        <authModel
+            id="dremio_cloud_token"
+            label="%auth.dremio.token.label"
+            description="%auth.dremio.token.description"
+            class="org.jkiss.dbeaver.ext.dremio.auth.DremioAuthModelToken"
+            default="true">
+            <datasource id="dremio_cloud" driver="dremio_cloud"/>
+        </authModel>
+    </extension>
+
+</plugin>
