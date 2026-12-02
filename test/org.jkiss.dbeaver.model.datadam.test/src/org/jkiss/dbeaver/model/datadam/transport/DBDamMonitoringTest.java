@@ -43,14 +43,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
+import java.util.UUID;
+import java.util.concurrent.*;
 
 @Timeout(5)
 public class DBDamMonitoringTest extends DBeaverUnitTest {
+    private static final UUID ACCOUNT_ID = UUID.fromString("961f685b-84a7-488e-b649-25604ab160c0");
     private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
         "deployment", "instance", "workspace", "client", "DBeaver", "1.0.0");
     private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
@@ -113,7 +111,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
 
     @Test
     void malformedAndOversizedTextReportsAnInvalidMessage() throws Exception {
-        for (String text : List.of("\uD800x", "\uDC00", "\uD800", "x".repeat(65_537))) {
+        for (String text : List.of("\uD800x", "\uDC00", "\uD800", "x".repeat(4 * 1024 * 1024 + 1))) {
             try (var fixture = new Fixture()) {
                 var peer = fixture.ready("session");
                 peer.listener.onText(peer.socket, text, true);
@@ -220,6 +218,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
             var resume = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Resume.class,
                 DDRemoteDamProtocol.decodeRegistrationRequest(frame));
             Assertions.assertEquals(id, resume.damSessionId());
+            Assertions.assertEquals(DAM_SECRET, resume.damSecret());
             sendReady(peer, id);
             Assertions.assertEquals(id, take(connected));
             return frame;
@@ -235,7 +234,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
 
         private static void sendReady(@NotNull Peer peer, @NotNull String id) {
             peer.listener.onText(peer.socket, DDRemoteDamProtocol.encodeHandshakeResponse(
-                new DDRemoteDamHandshakeResponse(id, DDRemoteDamSettings.EMPTY, false)), true);
+                new DDRemoteDamHandshakeResponse(id, DDRemoteDamSettings.EMPTY, false, ACCOUNT_ID)), true);
         }
 
         @Override

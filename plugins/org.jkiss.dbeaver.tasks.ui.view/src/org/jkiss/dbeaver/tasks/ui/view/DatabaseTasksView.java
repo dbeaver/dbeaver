@@ -230,9 +230,10 @@ public class DatabaseTasksView extends ViewPart implements DBTTaskListener {
         taskRunViewer.addDoubleClickListener(event -> new ViewRunLogAction().run());
     }
 
+    @NotNull
     public static String getStatus(@NotNull DBTTaskRun taskRun) {
         if (!taskRun.isFinished()) {
-            return "In progress";
+            return TaskUIViewMessages.db_tasks_view_cell_text_in_progress;
         }
 
         String resultMessage = getBriefStatus(taskRun);
@@ -243,7 +244,11 @@ public class DatabaseTasksView extends ViewPart implements DBTTaskListener {
             : resultMessage;
     }
 
+    @NotNull
     public static String getBriefStatus(@NotNull DBTTaskRun run) {
+        if (!run.isFinished()) {
+            return TaskUIViewMessages.db_tasks_view_cell_text_in_progress;
+        }
         return run.isRunSuccess()
             ? TaskUIViewMessages.db_tasks_view_cell_text_success
             : CommonUtils.notEmpty(run.getErrorMessage());

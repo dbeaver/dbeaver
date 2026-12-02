@@ -53,10 +53,7 @@ import java.net.http.WebSocketHandshakeException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,6 +63,7 @@ import java.util.function.Supplier;
 
 @Timeout(20)
 public class DBDamChannelTest extends DBeaverUnitTest {
+    private static final UUID ACCOUNT_ID = UUID.fromString("961f685b-84a7-488e-b649-25604ab160c0");
     private static final URI ENDPOINT = URI.create("wss://external.example/ws");
     private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
         "deployment", "app-instance", "workspace", "d29ya3NwYWNlOjAwMDEyMzQ1NjdhYg", "DBeaver",
@@ -185,6 +183,51 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Assertions.assertTrue(events.disconnected.isEmpty());
             Mockito.verify(peer.socket, Mockito.never()).sendClose(ArgumentMatchers.anyInt(), ArgumentMatchers.anyString());
             clients.expectNoAttempt();
+        }
+    }
+
+    @Test
+    void credentialRotationDoesNotForceReconnectWithoutAuthenticationRefresh() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        AtomicReference<String> token = new AtomicReference<>("initial-token");
+        try (var channel = channel(clients, resource -> token.get())) {
+            channel.observeState(events);
+            channel.start();
+            Peer peer = clients.next();
+            peer.open();
+            expectHello(peer.nextSent());
+            peer.text(DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse(
+                "session", DDRemoteDamSettings.EMPTY, false, ACCOUNT_ID)));
+            DDRemoteDamSessionInfo session = take(events.connected);
+
+            token.set("renewed-token");
+            channel.refreshAuthentication();
+
+            Assertions.assertSame(session, channel.getStatus().session());
+            Assertions.assertTrue(peer.sent.isEmpty());
+            Assertions.assertTrue(events.disconnected.isEmpty());
+            Mockito.verify(peer.socket, Mockito.never()).sendClose(ArgumentMatchers.anyInt(), ArgumentMatchers.anyString());
+            Mockito.verify(peer.socket, Mockito.never()).abort();
+        }
+    }
+
+    @Test
+    void readyExposesAuthenticatedAccountId() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        UUID accountId = UUID.randomUUID();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.start();
+            Peer peer = clients.next();
+            peer.open();
+            peer.nextSent();
+            peer.text(DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse(
+                "desktop-session", DDRemoteDamSettings.EMPTY, true, accountId)));
+
+            Assertions.assertEquals(accountId, take(events.connected).accountId());
+            Assertions.assertEquals(accountId, channel.getStatus().session().accountId());
         }
     }
 
@@ -483,7 +526,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Assertions.assertTrue(events.connected.isEmpty());
             fails(channel.send(MESSAGE));
             peer.ready("first");
-            Assertions.assertEquals(new DDRemoteDamSessionInfo("deployment", "app-instance", "first"), take(events.connected));
+            Assertions.assertEquals(new DDRemoteDamSessionInfo(
+                "deployment", "app-instance", "first", DDRemoteDamSettings.EMPTY, ACCOUNT_ID), take(events.connected));
             Assertions.assertTrue(channel.getMonitor().getEvents().stream()
                 .noneMatch(event -> event.type() == DDConnectionMonitor.EventType.NAME_CHANGED));
             channel.send(MESSAGE).toCompletableFuture().get(3, TimeUnit.SECONDS);
@@ -928,19 +972,20 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             channel.subscribe("topic", (info, message) -> received.add(message));
             channel.start();
             Peer peer = ready(clients, events, "bounded");
+            int limit = 4 * 1024 * 1024;
             String empty = DDRemoteDamProtocol.encode(message("topic", ""));
-            int remaining = 65_536 - empty.getBytes(StandardCharsets.UTF_8).length;
+            int remaining = limit - empty.getBytes(StandardCharsets.UTF_8).length;
             DDRemoteDamMessage maximum = message("topic", "é".repeat(remaining / 2) + "x".repeat(remaining % 2));
             String encoded = DDRemoteDamProtocol.encode(maximum);
-            Assertions.assertEquals(65_536, encoded.getBytes(StandardCharsets.UTF_8).length);
+            Assertions.assertEquals(limit, encoded.getBytes(StandardCharsets.UTF_8).length);
             int middle = encoded.length() / 2;
             peer.listener.onText(peer.socket, encoded.substring(0, middle), false);
             peer.listener.onText(peer.socket, encoded.substring(middle), true);
             Assertions.assertEquals(maximum, take(received));
             channel.send(maximum).toCompletableFuture().get(3, TimeUnit.SECONDS);
-            fails(channel.send(message("topic", "x".repeat(65_536))));
-            peer.listener.onText(peer.socket, "é".repeat(20_000), false);
-            peer.listener.onText(peer.socket, "é".repeat(20_000), false);
+            fails(channel.send(message("topic", "x".repeat(limit))));
+            peer.listener.onText(peer.socket, "é".repeat(limit / 4 + 1), false);
+            peer.listener.onText(peer.socket, "é".repeat(limit / 4 + 1), false);
             Assertions.assertEquals("bounded", take(events.disconnected).damSessionId());
         }
     }
@@ -1384,7 +1429,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
         private void ready(@NotNull String damSessionId) {
             text(DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse(
-                damSessionId, DDRemoteDamSettings.EMPTY, true)));
+                damSessionId, DDRemoteDamSettings.EMPTY, true, ACCOUNT_ID)));
         }
 
         private void text(@NotNull String text) {

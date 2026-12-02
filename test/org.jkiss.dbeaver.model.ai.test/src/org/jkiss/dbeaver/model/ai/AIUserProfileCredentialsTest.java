@@ -17,11 +17,14 @@
 package org.jkiss.dbeaver.model.ai;
 
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.engine.openai.AIAccountAuthenticator;
+import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIConstants;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIProperties;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.model.secret.DBSSecretObject;
@@ -62,6 +65,7 @@ class AIUserProfileCredentialsTest {
 
         controllers = Mockito.mockStatic(DBSSecretController.class, Mockito.withSettings().mockMaker("mock-maker-inline"));
         controllers.when(DBSSecretController::getGlobalSecretController).thenReturn(controller);
+        controllers.when(DBSSecretController::getGlobalSecretControllerOrNull).thenReturn(controller);
         Mockito.when(controller.getPrivateSecretValue(ArgumentMatchers.anyString()))
             .thenAnswer(invocation -> secrets.get(invocation.<String>getArgument(0)));
         Mockito.doAnswer(invocation -> {
@@ -106,6 +110,144 @@ class AIUserProfileCredentialsTest {
         OpenAIProperties properties = (OpenAIProperties) profile.getConfiguration();
         Assertions.assertEquals("user-token", properties.getToken());
         Assertions.assertEquals("gpt-4", properties.getModel());
+    }
+
+    @Test
+    void missingSharedSecretsAreResolvedOnce() throws Exception {
+        AIConfigurationProfile profile = loadSettings().getConfiguration("openai");
+        profile.setGlobal(true);
+
+        profile.resolveSecrets();
+        Mockito.verify(controller, Mockito.atLeastOnce()).getPrivateSecretValue(ArgumentMatchers.anyString());
+        Mockito.clearInvocations(controller);
+
+        profile.resolveSecrets();
+        profile.resolveSecrets();
+
+        Mockito.verifyNoInteractions(controller);
+    }
+
+    @Test
+    void retriesSharedSecretsWhenStorageBecomesAvailable() throws Exception {
+        AIConfigurationProfile profile = loadSettings().getConfiguration("openai");
+        profile.setGlobal(true);
+        controllers.when(DBSSecretController::getGlobalSecretControllerOrNull).thenReturn(null);
+
+        profile.resolveSecrets();
+        Assertions.assertNull(((OpenAIProperties) profile.getConfiguration()).getToken());
+        Mockito.verifyNoInteractions(controller);
+
+        secrets.put(OpenAIConstants.GPT_API_TOKEN + "_openai", "stored-token");
+        controllers.when(DBSSecretController::getGlobalSecretControllerOrNull).thenReturn(controller);
+        profile.resolveSecrets();
+
+        Assertions.assertEquals("stored-token", ((OpenAIProperties) profile.getConfiguration()).getToken());
+        Mockito.clearInvocations(controller);
+        profile.resolveSecrets();
+        Mockito.verifyNoInteractions(controller);
+    }
+
+    @Test
+    void validatesOnlyTheSelectedChatProfile() throws Exception {
+        AISettings settings = loadSettings();
+        AIConfigurationProfile selectedProfile = loadSettings().getConfiguration("openai");
+        selectedProfile.setProfileId("chat");
+        secrets.put("ai.profile.chat.token", "chat-token");
+        AISettingsManager manager = Mockito.mock(AISettingsManager.class);
+        Mockito.when(manager.getSettings()).thenReturn(settings);
+
+        try (MockedStatic<AISettingsManager> managers = Mockito.mockStatic(
+            AISettingsManager.class, Mockito.withSettings().mockMaker("mock-maker-inline"))) {
+            managers.when(AISettingsManager::getInstance).thenReturn(manager);
+
+            Assertions.assertTrue(AIUtils.hasValidConfiguration(selectedProfile));
+
+            Mockito.verifyNoInteractions(manager);
+            Mockito.verify(controller, Mockito.never()).getPrivateSecretValue(
+                ArgumentMatchers.startsWith("ai.profile.openai."));
+        }
+    }
+
+    @Test
+    void defaultValidationDoesNotResolveOtherProfiles() throws Exception {
+        AISettings settings = AISettingsManager.READ_PROPS_GSON.fromJson("""
+            {"defaultConfiguration":"openai","configurations":{
+              "openai":{"name":"Default","engine":"openai","configuration":{"global":false}},
+              "other":{"name":"Other","engine":"openai","configuration":{"global":false}}
+            }}
+            """, AISettings.class);
+        settings.finishSettingsLoading();
+        secrets.put("ai.profile.openai.token", "default-token");
+        AISettingsManager manager = Mockito.mock(AISettingsManager.class);
+        Mockito.when(manager.getSettings()).thenReturn(settings);
+
+        try (MockedStatic<AISettingsManager> managers = Mockito.mockStatic(
+            AISettingsManager.class, Mockito.withSettings().mockMaker("mock-maker-inline"))) {
+            managers.when(AISettingsManager::getInstance).thenReturn(manager);
+
+            Assertions.assertTrue(AIUtils.hasValidConfiguration());
+
+            Mockito.verify(controller, Mockito.never()).getPrivateSecretValue(
+                ArgumentMatchers.startsWith("ai.profile.other."));
+            Assertions.assertNull(((OpenAIProperties) settings.getConfiguration("other").getConfiguration()).getToken());
+        }
+    }
+
+    @Test
+    void failedSecretResolutionCanBeRetried() throws Exception {
+        AIConfigurationProfile profile = loadSettings().getConfiguration("openai");
+        AIEngineProperties properties = Mockito.mock(AIEngineProperties.class);
+        Mockito.when(properties.isGlobal()).thenReturn(true);
+        profile.setConfiguration(properties);
+        Mockito.doThrow(new DBException("Secret storage unavailable")).doNothing().when(properties).resolveSecrets(profile);
+
+        Assertions.assertThrows(DBException.class, profile::resolveSecrets);
+        profile.resolveSecrets();
+        profile.resolveSecrets();
+
+        Mockito.verify(properties, Mockito.times(2)).resolveSecrets(profile);
+    }
+
+    @Test
+    void replacingConfigurationResolvesSecretsAgain() throws Exception {
+        AIConfigurationProfile profile = loadSettings().getConfiguration("openai");
+        secrets.put("ai.profile.openai.token", "first-token");
+        profile.resolveSecrets();
+
+        OpenAIProperties replacement = new OpenAIProperties();
+        replacement.setGlobal(false);
+        profile.setConfiguration(replacement);
+        secrets.put("ai.profile.openai.token", "replacement-token");
+        profile.resolveSecrets();
+
+        Assertions.assertEquals("replacement-token", replacement.getToken());
+    }
+
+    @Test
+    void switchingToPersonalProfileResolvesUserCredentials() throws Exception {
+        AIConfigurationProfile profile = loadSettings().getConfiguration("openai");
+        profile.setGlobal(true);
+        profile.resolveSecrets();
+        secrets.put("ai.profile.openai.token", "personal-token");
+
+        profile.setGlobal(false);
+        profile.resolveSecrets();
+
+        Assertions.assertEquals("personal-token", ((OpenAIProperties) profile.getConfiguration()).getToken());
+    }
+
+    @Test
+    void reloadedSettingsResolveSecretsAgain() throws Exception {
+        secrets.put("ai.profile.openai.token", "first-token");
+        AIConfigurationProfile profile = loadSettings().getConfiguration("openai");
+        profile.resolveSecrets();
+        secrets.put("ai.profile.openai.token", "updated-token");
+
+        AIConfigurationProfile reloadedProfile = loadSettings().getConfiguration("openai");
+        reloadedProfile.resolveSecrets();
+
+        Assertions.assertEquals("first-token", ((OpenAIProperties) profile.getConfiguration()).getToken());
+        Assertions.assertEquals("updated-token", ((OpenAIProperties) reloadedProfile.getConfiguration()).getToken());
     }
 
     @Test

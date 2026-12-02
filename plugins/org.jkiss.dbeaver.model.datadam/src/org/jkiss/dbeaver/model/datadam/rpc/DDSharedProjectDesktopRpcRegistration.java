@@ -25,12 +25,12 @@ import com.dbeaver.messaging.rpc.MessagingRpcException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 
 public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistration {
     private static final Log log = Log.getLog(DDSharedProjectDesktopRpcRegistration.class);
     private final DDSharedProjectEventsServiceDesktop service = DDSharedProjectEventsServiceDesktop.getInstance();
-    private final DBDamAccessService access = DBDamAccessService.getInstance();
+    private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @Nullable
     private MessagingRpcEndpoint registeredEndpoint;
     @Nullable
@@ -38,7 +38,7 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
     private boolean streamSyncEnabled;
 
     public DDSharedProjectDesktopRpcRegistration() {
-        access.addKeyBundleListener(this::keyBundleChanged);
+        keys.addListener(ignored -> keyBundleChanged());
     }
 
     private void keyBundleChanged() {
@@ -70,7 +70,11 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
 
     private synchronized void updateRegistration() {
         MessagingRpcEndpoint endpoint = registeredEndpoint;
-        if (endpoint == null || endpoint.isClosed() || !streamSyncEnabled || !access.hasKeyBundle()) {
+        if (endpoint == null || endpoint.isClosed() || !streamSyncEnabled) {
+            unregister();
+            return;
+        }
+        if (keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_SESSION) {
             unregister();
         } else if (subscription == null) {
             subscription = endpoint.register(DDSharedProjectEventsService.SERVICE_ID, DDSharedProjectEventsService.class, service);

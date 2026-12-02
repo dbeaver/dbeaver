@@ -139,6 +139,10 @@ public class ModelMessages extends NLS {
     public static String dbp_permission_import_data_description;
 
     public static String task_rows_fetched_message_part;
+    public static String task_execution_failed;
+    public static String task_execution_canceled;
+    public static String task_execution_canceled_by_user;
+    public static String task_execution_canceled_by_timeout;
     public static String task_rows_modified_message_part;
     public static String task_statements_executed_message_part;
     public static String controls_querylog_connected_to;
