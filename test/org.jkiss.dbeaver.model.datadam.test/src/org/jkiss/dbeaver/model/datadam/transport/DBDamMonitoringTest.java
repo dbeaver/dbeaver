@@ -20,7 +20,6 @@ import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeResponse;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
-import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamReconnectSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
@@ -162,9 +161,6 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
     }
 
     private static class Fixture implements AutoCloseable {
-        private static final DDRemoteDamReconnectSecret SECRET =
-            DDRemoteDamReconnectSecret.fromBytes(new byte[DDRemoteDamReconnectSecret.BYTE_LENGTH]);
-
         private final BlockingQueue<Peer> peers = new LinkedBlockingQueue<>();
         private final BlockingQueue<DDRemoteDamMessage> received = new LinkedBlockingQueue<>();
         private final BlockingQueue<String> connected = new LinkedBlockingQueue<>();
@@ -224,7 +220,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
             var resume = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Resume.class,
                 DDRemoteDamProtocol.decodeRegistrationRequest(frame));
             Assertions.assertEquals(id, resume.damSessionId());
-            sendReady(peer, id, true);
+            sendReady(peer, id);
             Assertions.assertEquals(id, take(connected));
             return frame;
         }
@@ -233,13 +229,13 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
         private Peer handshake(@NotNull String id) throws InterruptedException {
             var peer = take(peers);
             Assertions.assertEquals(DDRemoteDamProtocol.encodeHandshakeRequest(HELLO, DAM_SECRET), take(peer.sent));
-            sendReady(peer, id, false);
+            sendReady(peer, id);
             return peer;
         }
 
-        private static void sendReady(@NotNull Peer peer, @NotNull String id, boolean resumed) {
+        private static void sendReady(@NotNull Peer peer, @NotNull String id) {
             peer.listener.onText(peer.socket, DDRemoteDamProtocol.encodeHandshakeResponse(
-                new DDRemoteDamHandshakeResponse(id, DDRemoteDamSettings.EMPTY, false, resumed ? null : SECRET)), true);
+                new DDRemoteDamHandshakeResponse(id, DDRemoteDamSettings.EMPTY, false)), true);
         }
 
         @Override

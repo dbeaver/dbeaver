@@ -20,7 +20,6 @@ import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeResponse;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
-import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamReconnectSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
@@ -72,8 +71,6 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         "deployment", "app-instance", "workspace", "d29ya3NwYWNlOjAwMDEyMzQ1NjdhYg", "DBeaver",
         "1.0", "DBeaver: workstation");
     private static final DDRemoteDamMessage MESSAGE = message("topic", "value");
-    private static final DDRemoteDamReconnectSecret SECRET =
-        DDRemoteDamReconnectSecret.fromBytes(new byte[DDRemoteDamReconnectSecret.BYTE_LENGTH]);
     private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
 
     @Test
@@ -168,16 +165,20 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @Test
-    void rejectsInitialReadyWithoutAReconnectSecret() throws Exception {
+    void rejectsReadyForADifferentSessionAfterResume() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
         try (var channel = channel(clients, resource -> "token")) {
             channel.observeState(events);
             channel.start();
+            Peer first = ready(clients, events, "first");
+            first.listener.onError(first.socket, new IOException("Connection lost"));
+            take(events.disconnected);
+
             Peer peer = clients.next();
             peer.open();
-            peer.nextSent();
-            peer.text(DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse("missing-secret")));
+            expectResume(peer.nextSent(), "first");
+            peer.ready("different-session");
             Mockito.verify(peer.client, Mockito.timeout(1_000)).close();
             Assertions.assertFalse(channel.getStatus().isReady());
             Assertions.assertTrue(events.connected.isEmpty());
@@ -525,9 +526,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void recoversWhenTheRotationAcknowledgementIsLost(boolean serverRotated) throws Exception {
+    @Test
+    void retransmitsResumeWithTheSameSessionIdWhenReadyIsLost() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
         try (var channel = channel(clients, resource -> "token")) {
@@ -539,28 +539,11 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
             Peer lost = clients.next();
             lost.open();
-            var pending = expectResume(lost.nextSent(), "first", SECRET);
+            expectResume(lost.nextSent(), "first");
             lost.listener.onError(lost.socket, new IOException("Ready was not received"));
 
-            Peer retry = clients.next();
-            retry.open();
-            Assertions.assertEquals(pending, DDRemoteDamProtocol.decodeRegistrationRequest(retry.nextSent().text));
-            if (serverRotated) {
-                retry.listener.onClose(retry.socket, DDRemoteDamProtocol.RESUME_REJECTED, "Could not resume the Dam session");
-                retry = clients.next();
-                retry.open();
-                pending = expectResume(retry.nextSent(), "first", pending.nextReconnectSecret());
-            }
-
-            retry.ready("first", true);
-            Assertions.assertEquals("first", take(events.connected).damSessionId());
+            resumed(clients, events, "first");
             Assertions.assertNull(channel.getMonitor().getRegistrationRejection());
-
-            retry.listener.onError(retry.socket, new IOException("Connection lost again"));
-            take(events.disconnected);
-            Peer next = clients.next();
-            next.open();
-            expectResume(next.nextSent(), "first", pending.nextReconnectSecret());
         }
     }
 
@@ -577,12 +560,12 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
             Peer failed = clients.next();
             failed.open();
-            var resume = expectResume(failed.nextSent(), "first", SECRET);
+            expectResume(failed.nextSent(), "first");
             failed.listener.onClose(failed.socket, 1011, "Storage unavailable");
 
             Peer retry = clients.next();
             retry.open();
-            Assertions.assertEquals(resume, DDRemoteDamProtocol.decodeRegistrationRequest(retry.nextSent().text));
+            expectResume(retry.nextSent(), "first");
             retry.listener.onClose(retry.socket, DDRemoteDamProtocol.RESUME_EXPIRED, "The Dam session has expired");
 
             ready(clients, events, "new-session");
@@ -599,9 +582,17 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Peer first = ready(clients, events, "first");
             first.listener.onError(first.socket, new IOException("Connection lost"));
             take(events.disconnected);
+
+            Peer interrupted = clients.next();
+            interrupted.holdSends = true;
+            interrupted.open();
+            Sent registration = interrupted.nextSent();
+            expectResume(registration, "first");
+            registration.result.completeExceptionally(new IOException("Send interrupted"));
+
             Peer retry = clients.next();
             retry.open();
-            expectResume(retry.nextSent(), "first", SECRET);
+            expectResume(retry.nextSent(), "first");
 
             String reason = "Could not resume the Dam session";
             retry.listener.onClose(retry.socket, DDRemoteDamProtocol.RESUME_REJECTED, reason);
@@ -629,7 +620,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Peer rejected = clients.next();
             rejected.open();
             if (resume) {
-                expectResume(rejected.nextSent(), "first", SECRET);
+                expectResume(rejected.nextSent(), "first");
             } else {
                 expectHello(rejected.nextSent());
             }
@@ -1180,10 +1171,10 @@ public class DBDamChannelTest extends DBeaverUnitTest {
                 if (pause) {
                     expectHello(registration);
                 } else {
-                    expectResume(registration, nextId, SECRET);
+                    expectResume(registration, nextId);
                 }
                 io.submit(() -> {
-                    replacement.ready(nextId, !pause);
+                    replacement.ready(nextId);
                     replacement.text(DDRemoteDamProtocol.encode(MESSAGE));
                 }).get(3, TimeUnit.SECONDS);
 
@@ -1243,23 +1234,17 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     private static Peer resumed(@NotNull Clients clients, @NotNull Events events, @NotNull String damSessionId) throws Exception {
         Peer peer = clients.next();
         peer.open();
-        expectResume(peer.nextSent(), damSessionId, SECRET);
-        peer.ready(damSessionId, true);
+        expectResume(peer.nextSent(), damSessionId);
+        peer.ready(damSessionId);
         Assertions.assertEquals(damSessionId, take(events.connected).damSessionId());
         return peer;
     }
 
-    @NotNull
-    private static DDRemoteDamRegistrationRequest.Resume expectResume(
-        @NotNull Sent sent, @NotNull String damSessionId, @NotNull DDRemoteDamReconnectSecret secret
-    ) {
+    private static void expectResume(@NotNull Sent sent, @NotNull String damSessionId) {
         var request = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Resume.class,
             DDRemoteDamProtocol.decodeRegistrationRequest(sent.text));
         Assertions.assertEquals(damSessionId, request.damSessionId());
-        Assertions.assertEquals(secret, request.reconnectSecret());
-        Assertions.assertNotEquals(secret, request.nextReconnectSecret());
         Assertions.assertEquals(DAM_SECRET, request.damSecret());
-        return request;
     }
 
     private static void expectHello(@NotNull Sent sent) {
@@ -1398,12 +1383,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         }
 
         private void ready(@NotNull String damSessionId) {
-            ready(damSessionId, false);
-        }
-
-        private void ready(@NotNull String damSessionId, boolean resumed) {
             text(DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse(
-                damSessionId, DDRemoteDamSettings.EMPTY, true, resumed ? null : SECRET)));
+                damSessionId, DDRemoteDamSettings.EMPTY, true)));
         }
 
         private void text(@NotNull String text) {
