@@ -62,6 +62,7 @@ public class InformixMetaModel extends GenericMetaModel
     }
 
     @Override
+    @NotNull
     public String getProcedureDDL(@NotNull DBRProgressMonitor monitor, @NotNull GenericProcedure sourceObject) throws DBException {
         return InformixUtils.getProcedureSource(monitor, (InformixProcedure) sourceObject);
     }
@@ -211,9 +212,9 @@ public class InformixMetaModel extends GenericMetaModel
                     continue;
                 }
                 for (InformixProcedureMeta meta : metas) {
-                    String specificName = procName + "(" + meta.paramTypes + ")";
+                    String specificName = procName + "(" + meta.paramTypes() + ")";
                     container.addProcedure(new InformixProcedure(
-                        container, meta.procid, procName, specificName, meta.paramTypes, null, meta.procedureType, null));
+                        container, meta.procid(), procName, specificName, meta.paramTypes(), null, meta.procedureType(), null));
                 }
             }
         } catch (SQLException e) {
@@ -223,11 +224,12 @@ public class InformixMetaModel extends GenericMetaModel
 
     // Reads the user-visible routine names (and their type) via JDBC metadata. This honors
     // the driver's filtering, so system built-ins do not leak into the navigator.
+    @NotNull
     private Map<String, DBSProcedureType> readRoutineNames(
-        DBRProgressMonitor monitor,
-        JDBCSession session,
-        GenericObjectContainer container,
-        String schemaName
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull JDBCSession session,
+        @NotNull GenericObjectContainer container,
+        @Nullable String schemaName
     ) throws SQLException {
         Map<String, DBSProcedureType> result = new LinkedHashMap<>();
         String catalog = container.getCatalog() == null ? null : container.getCatalog().getName();
@@ -266,9 +268,10 @@ public class InformixMetaModel extends GenericMetaModel
     }
 
     // Maps routine name -> overloads (procid + parameter signature + type) from sysprocedures.
+    @NotNull
     private Map<String, List<InformixProcedureMeta>> readProcedureOverloads(
-        JDBCSession session,
-        String schemaName
+        @NotNull JDBCSession session,
+        @Nullable String schemaName
     ) throws SQLException {
         Map<String, List<InformixProcedureMeta>> overloads = new HashMap<>();
         StringBuilder sql = new StringBuilder(
@@ -308,15 +311,6 @@ public class InformixMetaModel extends GenericMetaModel
         return overloads;
     }
 
-    private static class InformixProcedureMeta {
-        final int procid;
-        final String paramTypes;
-        final DBSProcedureType procedureType;
-
-        InformixProcedureMeta(int procid, String paramTypes, DBSProcedureType procedureType) {
-            this.procid = procid;
-            this.paramTypes = paramTypes;
-            this.procedureType = procedureType;
-        }
+    private record InformixProcedureMeta(int procid, @NotNull String paramTypes, @NotNull DBSProcedureType procedureType) {
     }
 }

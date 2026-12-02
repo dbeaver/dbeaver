@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ext.informix.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericFunctionResultType;
@@ -41,14 +43,14 @@ public class InformixProcedure extends GenericProcedure {
     private final String paramTypes;
 
     public InformixProcedure(
-        GenericStructContainer container,
+        @NotNull GenericStructContainer container,
         int procid,
-        String procedureName,
-        String specificName,
-        String paramTypes,
-        String description,
-        DBSProcedureType procedureType,
-        GenericFunctionResultType functionResultType
+        @NotNull String procedureName,
+        @NotNull String specificName,
+        @Nullable String paramTypes,
+        @Nullable String description,
+        @NotNull DBSProcedureType procedureType,
+        @Nullable GenericFunctionResultType functionResultType
     ) {
         super(container, procedureName, specificName, description, procedureType, functionResultType);
         this.procid = procid;
@@ -59,12 +61,13 @@ public class InformixProcedure extends GenericProcedure {
         return procid;
     }
 
+    @NotNull
     public String getParamTypes() {
         return paramTypes;
     }
 
     @Override
-    public void loadProcedureColumns(DBRProgressMonitor monitor) throws DBException {
+    public void loadProcedureColumns(@NotNull DBRProgressMonitor monitor) throws DBException {
         // Informix JDBC driver collapses overloaded procedures into a single row in
         // getProcedures(), and getProcedureColumns() returns the parameters of every
         // overload concatenated together with the overload signature only present in
@@ -117,6 +120,7 @@ public class InformixProcedure extends GenericProcedure {
         }
     }
 
+    @NotNull
     private static DBSProcedureParameterKind getParameterKindFromJdbc(int columnTypeNum) {
         return switch (columnTypeNum) {
             case DatabaseMetaData.procedureColumnIn -> DBSProcedureParameterKind.IN;
@@ -128,14 +132,16 @@ public class InformixProcedure extends GenericProcedure {
         };
     }
 
-    private static String normalizeSignature(String paramTypes) {
+    @NotNull
+    private static String normalizeSignature(@Nullable String paramTypes) {
         if (paramTypes == null) {
             return "";
         }
         return paramTypes.replaceAll("\\s+", "").toLowerCase();
     }
 
-    private static String extractSignature(String remarks) {
+    @Nullable
+    private static String extractSignature(@Nullable String remarks) {
         if (remarks == null) {
             return null;
         }

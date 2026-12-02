@@ -17,6 +17,7 @@
 
 package org.jkiss.dbeaver.ext.informix;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
@@ -74,7 +75,8 @@ public class InformixUtils {
         return sbResult.toString();
     }
 
-    public static String getProcedureSource(DBRProgressMonitor monitor, InformixProcedure procedure) throws DBException {
+    @NotNull
+    public static String getProcedureSource(@NotNull DBRProgressMonitor monitor, @NotNull InformixProcedure procedure) throws DBException {
         // Filter by procid so overloaded procedures don't share source.
         String sqlProcedure = String.format("select b.data "
             + "from sysprocbody b "
