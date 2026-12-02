@@ -835,9 +835,14 @@ dialectKnownValue locals[
     KnownValueMatch match = dialectKnownValueMatch();
 } : {dialectKnownValueAhead()}? { $value = match.value(); } dialectKnownValueName[match.endTokenIndex()] dialectKnownValuePrecision?;
 
-dialectKnownValueName[int endTokenIndex]: (
-        {_input.index() < $endTokenIndex}? (Identifier|nonReserved|FUNCTION|OPTION|TABLE|WITH)
-    )+ {_input.index() == $endTokenIndex}?;
+// Keep clause keywords out of the start set and bound continuation tokens to the trie match.
+dialectKnownValueName[int endTokenIndex]:
+    dialectKnownValueNameStart
+    (
+        {_input.index() < $endTokenIndex}? (dialectKnownValueNameStart|DEFAULT|GROUP)
+    )* {_input.index() == $endTokenIndex}?;
+
+dialectKnownValueNameStart: Identifier|nonReserved|FUNCTION|OPTION|TABLE|WITH;
 
 // Keep unsupported suffixes and malformed arguments in the special-value node for semantic diagnostics.
 dialectKnownValuePrecision: LeftParen (UnsignedInteger | anyValue (Comma anyValue)*)? RightParen;

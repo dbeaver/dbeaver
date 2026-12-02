@@ -144,6 +144,27 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesReservedWordsInsideRegisterWithoutConsumingGroupBy() throws DBException {
+        String register = "CURRENT DEFAULT TRANSFORM GROUP";
+        String sql = "SELECT " + register + ", 1 FROM SYSIBM.SYSDUMMY1 GROUP BY IBMREQD";
+        SQLDialect dialect = db2Dialect();
+        SQLSyntaxManager syntaxManager = new SQLSyntaxManager();
+        syntaxManager.init(dialect, DBWorkbench.getPlatform().getPreferenceStore());
+        SQLQueryRecognitionContext context = new SQLQueryRecognitionContext(
+            new VoidProgressMonitor(), null, false, false, syntaxManager, dialect);
+
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
+        Assertions.assertNotNull(model);
+        Assertions.assertTrue(context.getProblems().isEmpty(), () -> context.getProblems().toString());
+        SQLQueryValueKnownValueExpression expression = Assertions.assertInstanceOf(
+            SQLQueryValueKnownValueExpression.class, model.findNodeContaining(sql.indexOf(register) + 1));
+        Assertions.assertEquals(DBPDataKind.STRING, expression.getValueType().getDataKind());
+        Assertions.assertTrue(model.getAllSymbols().stream().anyMatch(symbol ->
+            symbol.getName().equals(register) && symbol.getRawName().equals(register)));
+        Assertions.assertTrue(model.getAllSymbols().stream().anyMatch(symbol -> symbol.getName().equals("IBMREQD")));
+    }
+
+    @Test
     void rejectsNonLiteralAndOutOfRangePrecision() throws DBException {
         SQLQueryRecognitionContext context = recognitionContext();
         SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, """
