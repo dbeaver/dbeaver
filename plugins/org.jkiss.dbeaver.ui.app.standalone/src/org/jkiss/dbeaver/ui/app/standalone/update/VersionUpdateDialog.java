@@ -38,6 +38,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
+import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.registry.updater.VersionDescriptor;
@@ -493,6 +494,7 @@ public class VersionUpdateDialog extends Dialog {
                         @Override
                         public void postShutdown(@NotNull IWorkbench workbench) {
                             try {
+                                DBPPlatformDesktop.getInstance().getApplication().prepareForProductUpdate();
                                 installer.run(file, log);
                             } catch (Exception e) {
                                 log.error("Failed to run the installer script", e);

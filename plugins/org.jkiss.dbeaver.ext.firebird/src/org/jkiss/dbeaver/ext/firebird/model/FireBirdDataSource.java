@@ -37,11 +37,13 @@ import org.jkiss.dbeaver.model.exec.plan.DBCQueryPlannerConfiguration;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.parser.SQLQueryParameterParser;
+import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.IntKeyMap;
 
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -72,7 +74,10 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
+    private final FireBirdUserCache userCache = new FireBirdUserCache();
     private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
+    private final FireBirdRoleCache roleCache = new FireBirdRoleCache();
+    private final FireBirdExceptionCache exceptionCache = new FireBirdExceptionCache();
     private final FireBirdCharacterSetCache characterSetCache = new FireBirdCharacterSetCache();
     private final FireBirdCollationCache collationCache = new FireBirdCollationCache();
 
@@ -150,26 +155,46 @@ public class FireBirdDataSource extends GenericDataSource
     @Nullable
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        userCache.clearCache();
         packageCache.clearCache();
+        roleCache.clearCache();
+        exceptionCache.clearCache();
+        // Domains live in the data type cache, which the generic refresh keeps. Clear it so that
+        // initialize() reloads RDB$FIELDS and created or dropped domains become visible.
+        getDataTypeCache().clearCache();
         characterSetCache.clearCache();
         collationCache.clearCache();
         return super.refreshObject(monitor);
     }
 
-	@NotNull
+    @NotNull
     @Override
-	public DBCPlan planQueryExecution(@NotNull DBCSession session, @NotNull String query, @NotNull DBCQueryPlannerConfiguration configuration) throws DBException {
-		FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query);
+    public DBCPlan planQueryExecution(
+        @NotNull DBCSession session,
+        @NotNull String query,
+        @NotNull DBCQueryPlannerConfiguration configuration
+    ) throws DBException {
+        FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query);
         plan.explain();
         return plan;
-	}
+    }
 
-	@NotNull
+    @NotNull
     @Override
-	public DBCPlanStyle getPlanStyle() {
-		return DBCPlanStyle.PLAN;
-	}
+    public DBCPlanStyle getPlanStyle() {
+        return DBCPlanStyle.PLAN;
+    }
 
+    /**
+     * Firebird has stored procedures and functions (PSQL functions since Firebird 3, UDFs before), which are shown
+     * in separate folders. Not read from the driver parameter: saved driver settings keep its default (false).
+     */
+    @Override
+    public boolean splitProceduresAndFunctions() {
+        return true;
+    }
+
+    @Nullable
     @Override
     public List<FireBirdTable> getPhysicalTables(@NotNull DBRProgressMonitor monitor) throws DBException {
         return (List<FireBirdTable>) super.getPhysicalTables(monitor);
@@ -204,14 +229,36 @@ public class FireBirdDataSource extends GenericDataSource
             .toList();
     }
 
+    @Nullable
     @Override
     public List<FireBirdTable> getTables(@NotNull DBRProgressMonitor monitor) throws DBException {
         return (List<FireBirdTable>) super.getTables(monitor);
     }
 
+    @Nullable
     @Override
     public List<FireBirdProcedure> getProcedures(@NotNull DBRProgressMonitor monitor) throws DBException {
         return (List<FireBirdProcedure>) super.getProcedures(monitor);
+    }
+
+    @NotNull
+    public Collection<FireBirdRole> getRoles(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return roleCache.getAllObjects(monitor, this);
+    }
+
+    @Nullable
+    public FireBirdRole getRole(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return roleCache.getObject(monitor, this, name);
+    }
+
+    @NotNull
+    public Collection<FireBirdException> getExceptions(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return exceptionCache.getAllObjects(monitor, this);
+    }
+
+    @Nullable
+    public FireBirdException getException(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return exceptionCache.getObject(monitor, this, name);
     }
 
     @NotNull
@@ -232,6 +279,50 @@ public class FireBirdDataSource extends GenericDataSource
     @NotNull
     public Collection<FireBirdCollation> getCollations(@NotNull DBRProgressMonitor monitor) throws DBException {
         return collationCache.getAllObjects(monitor, this);
+    }
+
+    /**
+     * Users can be read with SQL (SEC$USERS) since Firebird 3.
+     */
+    public boolean supportsUsers() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
+    @NotNull
+    public Collection<FireBirdUser> getUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return userCache.getAllObjects(monitor, this);
+    }
+
+    /**
+     * Built-in data types, shown in the navigator "Data Types" folder. Domains are listed separately.
+     */
+    @NotNull
+    public List<FireBirdDataType> getBuiltInDataTypes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getFireBirdDataTypes(monitor).stream()
+            .filter(dataType -> !dataType.isDomain())
+            .toList();
+    }
+
+    /**
+     * User-defined domains, shown in the navigator "Domains" folder.
+     * System domains and implicit RDB$ domains created for each column are excluded.
+     */
+    @NotNull
+    public List<FireBirdDataType> getDomains(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getFireBirdDataTypes(monitor).stream()
+            .filter(dataType -> dataType.isDomain() && !dataType.isSystem())
+            .toList();
+    }
+
+    @NotNull
+    private List<FireBirdDataType> getFireBirdDataTypes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        List<FireBirdDataType> result = new ArrayList<>();
+        for (DBSDataType dataType : getDataTypes(monitor)) {
+            if (dataType instanceof FireBirdDataType fireBirdDataType) {
+                result.add(fireBirdDataType);
+            }
+        }
+        return result;
     }
 
     /**

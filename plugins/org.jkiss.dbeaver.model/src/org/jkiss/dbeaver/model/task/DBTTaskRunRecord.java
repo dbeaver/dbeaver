@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.task;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 
 import java.util.Date;
 
@@ -167,8 +168,8 @@ public record DBTTaskRunRecord(
     @Override
     public String getErrorMessage() {
         return switch (status) {
-            case FAILED -> resultSummary == null ? "Failed" : resultSummary;
-            case CANCELED -> "Canceled";
+            case FAILED -> resultSummary == null ? ModelMessages.task_execution_failed : resultSummary;
+            case CANCELED -> ModelMessages.task_execution_canceled;
             default -> null;
         };
     }

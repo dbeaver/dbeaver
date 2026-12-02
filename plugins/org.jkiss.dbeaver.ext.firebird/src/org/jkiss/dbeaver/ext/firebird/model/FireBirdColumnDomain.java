@@ -14,18 +14,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.datadam.sync.core;
+package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.DBException;
+import org.jkiss.code.Nullable;
 
-public class DDTransportException extends DBException {
-
-    public DDTransportException(@NotNull String message) {
-        super(message);
-    }
-
-    public DDTransportException(@NotNull String message, @NotNull Throwable cause) {
-        super(message, cause);
-    }
+/**
+ * Domain of a table column as stored in RDB$RELATION_FIELDS.
+ *
+ * @param domainName    field source of the column: a user-defined domain or an implicit RDB$ domain
+ * @param collationName collation stored on the column itself (e.g. declared as DOMAIN_NAME COLLATE X), or null
+ */
+public record FireBirdColumnDomain(@NotNull String domainName, @Nullable String collationName) {
 }

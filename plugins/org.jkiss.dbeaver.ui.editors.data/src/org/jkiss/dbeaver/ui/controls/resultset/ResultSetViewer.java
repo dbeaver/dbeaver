@@ -2611,9 +2611,11 @@ public class ResultSetViewer extends Viewer
             }
         } else {
             if (recordMode) {
-                statusMessage =
-                    ResultSetMessages.controls_resultset_viewer_status_row + (curRow == null ? 0 : curRow.getVisualNumber() + 1) +
-                        "/" + model.getRowCount() +
+                statusMessage = NLS.bind(
+                    ResultSetMessages.controls_resultset_viewer_status_row,
+                    curRow == null ? 0 : curRow.getVisualNumber() + 1,
+                    model.getRowCount()
+                ) +
                     (curRow == null ? getExecutionTimeMessage(isTooltip) : "");
             } else {
                 long rowsFetched, rowsUpdated = -1;

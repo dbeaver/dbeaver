@@ -42,6 +42,15 @@ public class MySQLDialectTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void offsetColumnNameIsQuoted() {
+        dialect.initDriverSettings(null, null, Mockito.mock(JDBCDatabaseMetaData.class));
+
+        Assertions.assertEquals("`Offset`", dialect.getQuotedIdentifier("Offset", false, false));
+        Assertions.assertEquals("`offset`", dialect.getQuotedIdentifier("offset", false, false));
+        Assertions.assertEquals("`OFFSET`", dialect.getQuotedIdentifier("OFFSET", false, false));
+    }
+
+    @Test
     public void escapeString_whenSimpleStringPasses_thenSameStringReturn(){
         // GIVEN
         String expected = "There is simple string without any quotes and slashes";
