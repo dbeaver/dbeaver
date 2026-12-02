@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.model.net.DBWHandlerType;
 import org.jkiss.dbeaver.model.net.DBWNetworkHandler;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
 import org.jkiss.dbeaver.registry.RegistryConstants;
+import org.jkiss.dbeaver.utils.ExtensionLocalizationUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
@@ -68,8 +69,8 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
         this.id = config.getAttribute(RegistryConstants.ATTR_ID);
         this.codeName = config.getAttribute("codeName") == null ? this.id : config.getAttribute("codeName");
         this.prefix = config.getAttribute("prefix") == null ? this.id : config.getAttribute("prefix");
-        this.label = PropertyDescriptor.readDisplayAttribute(config, RegistryConstants.ATTR_LABEL, null);
-        this.description = PropertyDescriptor.readDisplayAttribute(config, RegistryConstants.ATTR_DESCRIPTION, null);
+        this.label = ExtensionLocalizationUtils.readDisplayAttribute(config, RegistryConstants.ATTR_LABEL, null);
+        this.description = ExtensionLocalizationUtils.readDisplayAttribute(config, RegistryConstants.ATTR_DESCRIPTION, null);
         this.type = DBWHandlerType.valueOf(config.getAttribute(RegistryConstants.ATTR_TYPE).toUpperCase(Locale.ENGLISH));
         this.secured = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_SECURED), false);
         this.handlerType = new ObjectType(config.getAttribute(RegistryConstants.ATTR_HANDLER_CLASS));
@@ -127,7 +128,7 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
     @Nullable
     private String getLocalizedAttribute(@NotNull String attribute, @NotNull String locale, @Nullable String defaultValue) {
         try {
-            String localizedValue = PropertyDescriptor.readDisplayAttribute(configurationElement, attribute, locale);
+            String localizedValue = ExtensionLocalizationUtils.readDisplayAttribute(configurationElement, attribute, locale);
             if (localizedValue != null) {
                 return localizedValue;
             }

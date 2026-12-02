@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.model.impl;
 
 import org.eclipse.core.runtime.IConfigurationElement;
 import org.eclipse.core.runtime.InvalidRegistryObjectException;
-import org.eclipse.core.runtime.RegistryFactory;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
@@ -29,6 +28,7 @@ import org.jkiss.dbeaver.model.DBPObjectWithDescriptionLocalized;
 import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
+import org.jkiss.dbeaver.utils.ExtensionLocalizationUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
@@ -37,9 +37,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Locale;
-import java.util.MissingResourceException;
-import java.util.ResourceBundle;
 
 /**
  * PropertyDescriptor
@@ -48,8 +45,6 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
     DBPConditionalProperty, DBPNamedObjectLocalized, DBPObjectWithDescriptionLocalized {
 
     public static final String CURRENT_DATE_STRING_VAR_PREFIX = "${now as ";
-    private static final String SHARED_TEXT_PREFIX = "@common.";
-    private static final String SHARED_TEXT_BUNDLE = "OSGI-INF.l10n.bundle";
 
     public enum PropertyType {
         t_string(String.class),
@@ -141,7 +136,7 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
     protected static String getPropertyCategory(IConfigurationElement config) {
         String category = NAME_UNDEFINED;
         if (TAG_PROPERTY_GROUP.equals(config.getName())) {
-            category = readDisplayAttribute(config, ATTR_LABEL, null);
+            category = ExtensionLocalizationUtils.readDisplayAttribute(config, ATTR_LABEL, null);
             if (CommonUtils.isEmpty(category)) {
                 category = NAME_UNDEFINED;
             }
@@ -179,11 +174,11 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
         this.category = category;
         this.configurationElement = config;
         this.id = config.getAttribute(ATTR_ID);
-        this.name = readDisplayAttribute(config, ATTR_LABEL, null);
+        this.name = ExtensionLocalizationUtils.readDisplayAttribute(config, ATTR_LABEL, null);
         if (CommonUtils.isEmpty(this.name)) {
             this.name = CommonUtils.toString(this.id);
         }
-        this.description = readDisplayAttribute(config, ATTR_DESCRIPTION, null);
+        this.description = ExtensionLocalizationUtils.readDisplayAttribute(config, ATTR_DESCRIPTION, null);
         this.hint = config.getAttribute(ATTR_HINT);
         this.required = CommonUtils.getBoolean(config.getAttribute(ATTR_REQUIRED));
         this.desktop = CommonUtils.getBoolean(config.getAttribute(ATTR_DESKTOP), false);
@@ -276,7 +271,7 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
             if (configurationElement != null &&
                 configurationElement.getParent() instanceof IConfigurationElement group &&
                 TAG_PROPERTY_GROUP.equals(group.getName())) {
-                String localizedCategory = readDisplayAttribute(group, ATTR_LABEL, locale);
+                String localizedCategory = ExtensionLocalizationUtils.readDisplayAttribute(group, ATTR_LABEL, locale);
                 if (!CommonUtils.isEmpty(localizedCategory)) {
                     return localizedCategory;
                 }
@@ -322,45 +317,12 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
     private String getLocalizedAttribute(@NotNull String attribute, @NotNull String locale) {
         try {
             if (configurationElement != null) {
-                return readDisplayAttribute(configurationElement, attribute, locale);
+                return ExtensionLocalizationUtils.readDisplayAttribute(configurationElement, attribute, locale);
             }
         } catch (InvalidRegistryObjectException e) {
             // The contribution may have been removed since the descriptor was created.
         }
         return null;
-    }
-
-    private static boolean isMultiLanguage() {
-        var registry = RegistryFactory.getRegistry();
-        return registry != null && registry.isMultiLanguage();
-    }
-
-    /**
-     * Ordinary Eclipse NLS keys belong to the contributing bundle.
-     * {@code @common.*} references explicitly use the model bundle's shared connection text.
-     */
-    @Nullable
-    public static String readDisplayAttribute(
-        @NotNull IConfigurationElement element,
-        @NotNull String attribute,
-        @Nullable String locale
-    ) {
-        String value = element.getAttribute(attribute);
-        if (value != null && value.startsWith(SHARED_TEXT_PREFIX)) {
-            Locale displayLocale = locale == null ? Locale.getDefault() : Locale.forLanguageTag(locale.replace('_', '-'));
-            try {
-                return ResourceBundle.getBundle(
-                    SHARED_TEXT_BUNDLE,
-                    displayLocale,
-                    PropertyDescriptor.class.getClassLoader(),
-                    ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)
-                ).getString(value.substring(1));
-            } catch (MissingResourceException e) {
-                log.warn("Missing shared connection text: " + value, e);
-                return value;
-            }
-        }
-        return locale != null && isMultiLanguage() ? element.getAttribute(attribute, locale) : value;
     }
 
     @Override
