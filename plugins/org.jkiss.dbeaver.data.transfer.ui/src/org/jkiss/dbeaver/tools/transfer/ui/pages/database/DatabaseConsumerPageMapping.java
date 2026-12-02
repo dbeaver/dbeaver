@@ -341,7 +341,8 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                 null,
                 DTUIMessages.data_transfer_wizard_page_preview_description,
                 SelectionListener.widgetSelectedAdapter(e -> {
-                    DBPDataSourceContainer dataSourceContainer = getDatabaseConsumerSettings().getContainer().getDataSource().getContainer();
+                    DBPDataSourceContainer dataSourceContainer = getDatabaseConsumerSettings()
+                        .getContainer().getDataSource().getContainer();
                     if (!dataSourceContainer.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)) {
                         UIUtils.showMessageBox(
                             getShell(),

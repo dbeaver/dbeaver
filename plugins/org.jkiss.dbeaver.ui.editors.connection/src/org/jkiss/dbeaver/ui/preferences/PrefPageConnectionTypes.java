@@ -81,7 +81,8 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
     private ToolItem deleteButton;
     private DBPConnectionType selectedType;
 
-    private final boolean canEdit = DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER);
+    private final boolean canEdit = DBWorkbench.getPlatform().getWorkspace()
+        .hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER);
     private final Map<DBPConnectionType, DBPConnectionType> changedInfo = new HashMap<>();
 
     @Override

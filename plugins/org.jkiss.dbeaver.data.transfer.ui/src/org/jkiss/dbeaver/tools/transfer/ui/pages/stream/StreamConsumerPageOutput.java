@@ -301,7 +301,10 @@ public class StreamConsumerPageOutput extends DataTransferPageNodeSettings {
             Composite resultsSettings = UIUtils.createComposite(expander, 2);
             expander.setClient(resultsSettings);
 
-            showFinalMessageCheckbox = UIUtils.createCheckbox(resultsSettings, DTUIMessages.stream_consumer_page_output_label_show_finish_message, getWizard().getSettings().isShowFinalMessage());
+            showFinalMessageCheckbox = UIUtils.createCheckbox(
+                resultsSettings,
+                DTUIMessages.stream_consumer_page_output_label_show_finish_message,
+                getWizard().getSettings().isShowFinalMessage());
             showFinalMessageCheckbox.addSelectionListener(SelectionListener.widgetSelectedAdapter(e ->
                 getWizard().getSettings().setShowFinalMessage(showFinalMessageCheckbox.getSelection())));
 
@@ -359,10 +362,10 @@ public class StreamConsumerPageOutput extends DataTransferPageNodeSettings {
             1
         );
         clipboardCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                settings.setOutputClipboard(clipboardCheck.getSelection());
-                updateControlsEnablement();
-                updatePageCompletion();
-            }));
+            settings.setOutputClipboard(clipboardCheck.getSelection());
+            updateControlsEnablement();
+            updatePageCompletion();
+        }));
         ToolBar settingsToolBar = new ToolBar(generalSettings, SWT.FLAT | SWT.HORIZONTAL);
         settingsToolBar.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_END));
         UIUtils.createToolItem(

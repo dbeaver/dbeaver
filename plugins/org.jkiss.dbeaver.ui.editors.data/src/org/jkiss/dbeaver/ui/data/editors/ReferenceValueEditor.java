@@ -332,19 +332,19 @@ public class ReferenceValueEditor {
                     labelGroup,
                     "<a>" + refTable.getName() + "</a>",
                     SelectionListener.widgetSelectedAdapter(e -> {
-                            // Open
-                            final IWorkbenchWindow window = valueController.getValueSite().getWorkbenchWindow();
-                            UIUtils.runInUI(window, monitor -> {
-                                DBNDatabaseNode tableNode = DBNUtils.getNodeByObject(
-                                    monitor,
-                                    refTable,
-                                    true
-                                );
-                                if (tableNode != null) {
-                                    NavigatorHandlerObjectOpen.openEntityEditor(tableNode, DatabaseDataEditor.class.getName(), window);
-                                }
-                            });
-                        }));
+                        // Open
+                        final IWorkbenchWindow window = valueController.getValueSite().getWorkbenchWindow();
+                        UIUtils.runInUI(window, monitor -> {
+                            DBNDatabaseNode tableNode = DBNUtils.getNodeByObject(
+                                monitor,
+                                refTable,
+                                true
+                            );
+                            if (tableNode != null) {
+                                NavigatorHandlerObjectOpen.openEntityEditor(tableNode, DatabaseDataEditor.class.getName(), window);
+                            }
+                        });
+                    }));
                 dictLabel.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
 
                 ToolBar configurationToolBar = new ToolBar(labelGroup, SWT.FLAT | SWT.HORIZONTAL);
@@ -354,11 +354,11 @@ public class ReferenceValueEditor {
                     ResultSetMessages.reference_value_editor_define_description_value,
                     UIIcon.CONFIGURATION,
                     SelectionListener.widgetSelectedAdapter(e -> {
-                            EditDictionaryPage editDictionaryPage = new EditDictionaryPage(refTable);
-                            if (editDictionaryPage.edit(parent.getShell())) {
-                                controller.reload(true);
-                            }
-                        })
+                        EditDictionaryPage editDictionaryPage = new EditDictionaryPage(refTable);
+                        if (editDictionaryPage.edit(parent.getShell())) {
+                            controller.reload(true);
+                        }
+                    })
                 );
                 UIUtils.installAndUpdateMainFont(labelGroup);
             }

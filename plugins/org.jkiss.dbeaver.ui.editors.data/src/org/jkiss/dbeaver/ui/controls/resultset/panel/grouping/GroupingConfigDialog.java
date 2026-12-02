@@ -252,15 +252,14 @@ public class GroupingConfigDialog extends BaseDialog {
             addCustomColumn(rootManager);
             for (String columnName : columnNames) {
                 rootManager.add(new Action(columnName) {
-                                    @Override
-                                    public void run() {
-                                        addTableItem(SQLGroupingAttribute.makeCustom(
-                                            resultsContainer.getDataContainer().getDataSource(),
-                                            columnName
-                                        ));
-                                    }
-                                }
-                );
+                    @Override
+                    public void run() {
+                        addTableItem(SQLGroupingAttribute.makeCustom(
+                            resultsContainer.getDataContainer().getDataSource(),
+                            columnName
+                        ));
+                    }
+                });
             }
             return rootManager.createContextMenu(toolbar);
         }

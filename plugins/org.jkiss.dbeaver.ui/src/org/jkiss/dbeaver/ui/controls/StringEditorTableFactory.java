@@ -307,7 +307,7 @@ public class StringEditorTableFactory<T> {
     }
 
     @Nullable
-    private <T> T getCustomValue(TableItem tableItem) {
+    private <T> T getCustomValue(@NotNull TableItem tableItem) {
         return (T) tableItem.getData(CUSTOM_EDITABLE_LIST_VALUE_KEY);
     }
 

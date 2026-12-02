@@ -87,8 +87,8 @@ public abstract class PrefPageNetworkProfiles extends AbstractPrefPage {
     private Table profilesTable;
     private CTabFolder handlersFolder;
 
-    private Button deleteProfileItem;
-    private Button copyProfileItem;
+    private ToolItem deleteProfileItem;
+    private ToolItem copyProfileItem;
 
     private final List<NetworkHandlerDescriptor> allHandlers = new ArrayList<>();
     private DBWNetworkProfile selectedProfile;
@@ -174,38 +174,35 @@ public abstract class PrefPageNetworkProfiles extends AbstractPrefPage {
             }));
     }
 
-    private void createProfilesToolBar(Composite profilesGroup) {
-        Composite toolbar = UIUtils.createComposite(profilesGroup, 3);
+    private void createProfilesToolBar(@NotNull Composite profilesGroup) {
+        ToolBar toolbar = new ToolBar(profilesGroup, SWT.FLAT | SWT.HORIZONTAL);
 
-        UIUtils.createPushButton(
+        UIUtils.createToolItem(
             toolbar,
             UIConnectionMessages.pref_page_network_profiles_tool_create_title,
-            UIConnectionMessages.pref_page_network_profiles_tool_create_text,
             UIIcon.ROW_ADD,
             SelectionListener.widgetSelectedAdapter(e -> createAndShowProfile(null))
         );
 
-        deleteProfileItem = UIUtils.createPushButton(
+        deleteProfileItem = UIUtils.createToolItem(
             toolbar,
             WorkbenchMessages.Workbench_delete,
-            UIConnectionMessages.pref_page_network_profiles_tool_delete_text,
             UIIcon.ROW_DELETE,
             SelectionListener.widgetSelectedAdapter(e -> {
-                    if (deleteProfile(selectedProfile)) {
-                        final int index = profilesTable.getSelectionIndex();
-                        profilesTable.remove(index);
-                        profilesTable.select(CommonUtils.clamp(index, 0, profilesTable.getItemCount() - 1));
-                        profilesTable.notifyListeners(SWT.Selection, new Event());
+                if (deleteProfile(selectedProfile)) {
+                    final int index = profilesTable.getSelectionIndex();
+                    profilesTable.remove(index);
+                    profilesTable.select(CommonUtils.clamp(index, 0, profilesTable.getItemCount() - 1));
+                    profilesTable.notifyListeners(SWT.Selection, new Event());
 
-                        updateControlsState();
-                    }
-                })
+                    updateControlsState();
+                }
+            })
         );
 
-        copyProfileItem = UIUtils.createPushButton(
+        copyProfileItem = UIUtils.createToolItem(
             toolbar,
             WorkbenchMessages.Workbench_copy,
-            UIConnectionMessages.pref_page_network_profiles_tool_copy_text,
             UIIcon.ROW_COPY,
             SelectionListener.widgetSelectedAdapter(e -> createAndShowProfile(selectedProfile)));
     }

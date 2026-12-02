@@ -91,7 +91,7 @@ public class TextWithOpen {
                 toolbar,
                 secured ? UIMessages.text_with_open_dialog_set_text : UIMessages.text_with_open_dialog_edit_text,
                 UIIcon.TEXTFIELD,
-            SelectionListener.widgetSelectedAdapter(e -> {
+                SelectionListener.widgetSelectedAdapter(e -> {
                     String newText = getNewTextFromUser(secured);
                     if (newText != null) {
                         setText(newText);
