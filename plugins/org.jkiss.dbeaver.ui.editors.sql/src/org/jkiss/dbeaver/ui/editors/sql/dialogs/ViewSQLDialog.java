@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,11 +18,15 @@ package org.jkiss.dbeaver.ui.editors.sql.dialogs;
 
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.IDialogSettings;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IWorkbenchPartSite;
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPContextProvider;
 import org.jkiss.dbeaver.model.DBPImage;
@@ -44,17 +48,36 @@ public class ViewSQLDialog extends BaseSQLDialog {
     private boolean wordWrap = false;
     private boolean showOpenEditorButton;
 
-    public ViewSQLDialog(final IWorkbenchPartSite parentSite, @Nullable DBPContextProvider contextProvider, String title, @Nullable DBPImage image, String text)
+    public ViewSQLDialog(
+        @NotNull final IWorkbenchPartSite parentSite,
+        @Nullable DBPContextProvider contextProvider,
+        @NotNull String title,
+        @Nullable DBPImage image,
+        @NotNull String text)
     {
         super(parentSite, title, image);
         this.contextProvider = contextProvider;
         this.text = text;
     }
 
+    @NotNull
     @Override
     protected IDialogSettings getDialogBoundsSettings()
     {
         return UIUtils.getDialogSettings(DIALOG_ID);
+    }
+
+    @NotNull
+    @Override
+    protected Point getInitialSize() {
+        Point size = super.getInitialSize();
+        int buttonBarWidth = getButtonBar().computeSize(SWT.DEFAULT, SWT.DEFAULT).x;
+        Point minimumSize = getShell().getMinimumSize();
+        minimumSize.x = Math.max(minimumSize.x, getShell().computeTrim(0, 0, buttonBarWidth, 0).width);
+        // A saved dialog width may be too narrow after changing the UI language.
+        getShell().setMinimumSize(minimumSize);
+        size.x = Math.max(size.x, minimumSize.x);
+        return size;
     }
 
     public void setShowSaveButton(boolean showSaveButton)
@@ -79,8 +102,9 @@ public class ViewSQLDialog extends BaseSQLDialog {
         this.wordWrap = wordWrap;
     }
 
+    @NotNull
     @Override
-    protected Control createContents(Composite parent) {
+    protected Control createContents(@NotNull Composite parent) {
         Control contents = super.createContents(parent);
 
         Button closeButton = getButton(showSaveButton ? IDialogConstants.PROCEED_ID : IDialogConstants.OK_ID);
@@ -91,8 +115,9 @@ public class ViewSQLDialog extends BaseSQLDialog {
         return contents;
     }
 
+    @NotNull
     @Override
-    protected Composite createDialogArea(Composite parent)
+    protected Composite createDialogArea(@NotNull Composite parent)
     {
         Composite composite = super.createDialogArea(parent);
         Composite sqlPanel = createSQLPanel(composite);
@@ -108,8 +133,9 @@ public class ViewSQLDialog extends BaseSQLDialog {
     }
 
     @Override
-    protected void createButtonsForButtonBar(Composite parent)
+    protected void createButtonsForButtonBar(@NotNull Composite parent)
     {
+        ((GridLayout) parent.getLayout()).makeColumnsEqualWidth = false;
         if (showOpenEditorButton) {
             createButton(parent, IDialogConstants.OPEN_ID, ResultSetMessages.dialog_text_view_open_editor, true);
         }
@@ -128,13 +154,14 @@ public class ViewSQLDialog extends BaseSQLDialog {
         }
     }
 
+    @NotNull
     @Override
     protected String getSQLText()
     {
         return text;
     }
 
-    public void setSQLText(String text) {
+    public void setSQLText(@NotNull String text) {
         this.text = text;
     }
 
@@ -162,6 +189,7 @@ public class ViewSQLDialog extends BaseSQLDialog {
         }
     }
 
+    @Nullable
     @Override
     protected DBCExecutionContext getExecutionContext() {
         return contextProvider.getExecutionContext();
