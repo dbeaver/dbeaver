@@ -525,6 +525,31 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @Test
+    void retriesResumeAfterATemporaryServerErrorAndStartsAgainAfterExpiration() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.start();
+            Peer first = ready(clients, events, "first");
+            first.listener.onError(first.socket, new IOException("Connection lost"));
+            take(events.disconnected);
+
+            Peer failed = clients.next();
+            failed.open();
+            var resume = expectResume(failed.nextSent(), "first", SECRET);
+            failed.listener.onClose(failed.socket, 1011, "Storage unavailable");
+
+            Peer retry = clients.next();
+            retry.open();
+            Assertions.assertEquals(resume, DDRemoteDamProtocol.decodeRegistrationRequest(retry.nextSent().text));
+            retry.listener.onClose(retry.socket, DDRemoteDamProtocol.RESUME_EXPIRED, "The Dam session has expired");
+
+            ready(clients, events, "new-session");
+        }
+    }
+
+    @Test
     void rejectedResumeStopsRetriesUntilTheUserStartsANewSession() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();

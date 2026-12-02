@@ -661,6 +661,19 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         return true;
     }
 
+    private boolean restartAfterExpiredResume(@NotNull Attempt attempt) {
+        synchronized (lock) {
+            if (current != attempt || attempt.resume == null || attempt.session != null) {
+                return false;
+            }
+            clearReconnect();
+            detach(attempt, true);
+        }
+        cleanup(attempt, false);
+        notifyStateObservers();
+        return true;
+    }
+
     private void clearReconnect() {
         reconnect = null;
         pendingResume = null;
@@ -866,6 +879,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         @Override
         protected void closed(int statusCode, @NotNull String reason) {
+            if (statusCode == DDRemoteDamProtocol.RESUME_EXPIRED && restartAfterExpiredResume(attempt)) {
+                return;
+            }
             if (statusCode == DDRemoteDamProtocol.RESUME_REJECTED && retryWithNextSecret(attempt)) {
                 return;
             }

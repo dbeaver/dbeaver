@@ -15,6 +15,8 @@ Imported project encryption keys are not prerequisites for the remote DAM sessio
   and a new secret. Wait for `ready` with the same ID before accepting application messages or reporting the session as ready.
 - Keep both secrets in memory until `ready` confirms the change. If `ready` is lost, retry the same pair. If the server
   rejects that retry, try the proposed secret as the current secret. If that attempt is rejected, stop rather than send `hello`.
+- Retry `resume` after temporary server failures. If the server confirms that the authenticated session has expired,
+  discard its reconnect credentials and start a new session with `hello`.
 - Retry transport failures with bounded backoff. Pause when authorization is unavailable or the upgrade is rejected with HTTP 401/403.
 - Close cached RPC endpoints and pause the current channel before changing the Desktop identity or signing out.
   Pausing discards reconnect credentials. The next authorized start sends `hello` for a new session.
