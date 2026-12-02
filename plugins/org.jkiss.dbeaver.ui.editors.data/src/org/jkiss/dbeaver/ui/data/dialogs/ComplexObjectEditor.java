@@ -85,6 +85,7 @@ import java.util.stream.Stream;
 public class ComplexObjectEditor extends TreeViewer {
 
     private static final Log log = Log.getLog(ComplexObjectEditor.class);
+    private static final int MAX_ALIGNMENT_CELLS = 100_000;
 
     private final IValueController parentController;
     private final IValueEditor editor;
@@ -294,22 +295,7 @@ public class ComplexObjectEditor extends TreeViewer {
         if (node instanceof CollectionElement collection) {
             boolean changed = false;
             if (originalValue instanceof Collection<?> originalCollection) {
-                final Object[] originalItems = originalCollection.toArray();
-                final int originalSize = originalItems.length;
-                final int size = collection.items.size();
-                // Size difference means that some elements were added or removed
-                changed = size != originalSize;
-                for (int i = 0; i < size; i++) {
-                    if (i < originalSize) {
-                        if (markChanges(collection.items.get(i), originalItems[i])) {
-                            changed = true;
-                        }
-                    } else {
-                        // Element doesn't exist in the original value
-                        markAdded(collection.items.get(i));
-                        changed = true;
-                    }
-                }
+                changed = markCollectionChanges(collection, originalCollection);
             } else {
                 // The whole collection was added
                 for (ComplexElementItem child : collection.items) {
@@ -351,7 +337,136 @@ public class ComplexObjectEditor extends TreeViewer {
             return false;
         }
         // Leaf value
+        if (isUncomparableValue(originalValue) || isUncomparableValue(node)) {
+            // Cloned values are new instances which usually don't implement value equality
+            return false;
+        }
         return !CommonUtils.equalObjects(originalValue, node);
+    }
+
+    /**
+     * Marks elements of the edited collection which differ from the original one.
+     * Elements are aligned by their values because new elements may appear in the middle
+     * of the collection after moving them.
+     */
+    private boolean markCollectionChanges(
+        @NotNull CollectionElement collection,
+        @NotNull Collection<?> originalCollection
+    ) {
+        final Object[] originalItems = originalCollection.toArray();
+        final List<CollectionElement.Item> currentItems = collection.items;
+        boolean changed = currentItems.size() != originalItems.length;
+
+        int currentIndex = 0;
+        int originalIndex = 0;
+        for (int[] anchor : findSameValueAnchors(currentItems, originalItems)) {
+            if (markChangedRange(currentItems, currentIndex, anchor[0], originalItems, originalIndex, anchor[1])) {
+                changed = true;
+            }
+            currentIndex = anchor[0] + 1;
+            originalIndex = anchor[1] + 1;
+        }
+        if (markChangedRange(currentItems, currentIndex, currentItems.size(), originalItems, originalIndex, originalItems.length)) {
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * Marks the changed part of the collection between two equal elements.
+     *
+     * @return true if any element differs from the original value
+     */
+    private boolean markChangedRange(
+        @NotNull List<CollectionElement.Item> currentItems,
+        int currentStart,
+        int currentEnd,
+        @NotNull Object[] originalItems,
+        int originalStart,
+        int originalEnd
+    ) {
+        boolean changed = false;
+        final int currentCount = currentEnd - currentStart;
+        final int originalCount = originalEnd - originalStart;
+        final int pairedCount = Math.min(currentCount, originalCount);
+        for (int i = 0; i < pairedCount; i++) {
+            if (markChanges(currentItems.get(currentStart + i), originalItems[originalStart + i])) {
+                changed = true;
+            }
+        }
+        for (int i = pairedCount; i < currentCount; i++) {
+            // Element doesn't exist in the original value
+            markAdded(currentItems.get(currentStart + i));
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * Finds pairs of equal elements of the edited and original collections.
+     * The longest common subsequence is used to keep the original element order.
+     */
+    @NotNull
+    private List<int[]> findSameValueAnchors(
+        @NotNull List<CollectionElement.Item> currentItems,
+        @NotNull Object[] originalItems
+    ) {
+        final int currentSize = currentItems.size();
+        final int originalSize = originalItems.length;
+        if ((long) currentSize * originalSize > MAX_ALIGNMENT_CELLS) {
+            // Huge collections: fall back to the positional comparison
+            return List.of();
+        }
+        final int[][] lengths = new int[currentSize + 1][originalSize + 1];
+        for (int currentIndex = currentSize - 1; currentIndex >= 0; currentIndex--) {
+            final Object currentValue = currentItems.get(currentIndex).value;
+            for (int originalIndex = originalSize - 1; originalIndex >= 0; originalIndex--) {
+                lengths[currentIndex][originalIndex] = isSameValue(currentValue, originalItems[originalIndex])
+                    ? lengths[currentIndex + 1][originalIndex + 1] + 1
+                    : Math.max(lengths[currentIndex + 1][originalIndex], lengths[currentIndex][originalIndex + 1]);
+            }
+        }
+        final List<int[]> anchors = new ArrayList<>();
+        int currentIndex = 0;
+        int originalIndex = 0;
+        while (currentIndex < currentSize && originalIndex < originalSize) {
+            if (isSameValue(currentItems.get(currentIndex).value, originalItems[originalIndex])) {
+                anchors.add(new int[]{currentIndex, originalIndex});
+                currentIndex++;
+                originalIndex++;
+            } else if (lengths[currentIndex + 1][originalIndex] >= lengths[currentIndex][originalIndex + 1]) {
+                currentIndex++;
+            } else {
+                originalIndex++;
+            }
+        }
+        return anchors;
+    }
+
+    /**
+     * Checks that two collection elements are equal. Cloned and complex values are skipped because
+     * they don't provide value equality and would always be treated as different.
+     */
+    private static boolean isSameValue(@Nullable Object originalValue, @Nullable Object value) {
+        if (originalValue == value) {
+            return true;
+        }
+        if (originalValue == null || value == null) {
+            return false;
+        }
+        if (originalValue instanceof ComplexElement || value instanceof ComplexElement) {
+            // Complex values are editor wrappers, they cannot be compared with the original value
+            return false;
+        }
+        if (isUncomparableValue(originalValue) || isUncomparableValue(value)) {
+            return false;
+        }
+        return CommonUtils.equalObjects(originalValue, value);
+    }
+
+    private static boolean isUncomparableValue(@Nullable Object value) {
+        // Cloned values are new instances which usually don't implement value equality
+        return value instanceof DBDValueCloneable;
     }
 
     /**

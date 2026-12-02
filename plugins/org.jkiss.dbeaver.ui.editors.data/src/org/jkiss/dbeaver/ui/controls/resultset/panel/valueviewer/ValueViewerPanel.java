@@ -159,6 +159,11 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
 
     @Override
     public void refresh(boolean force) {
+        ResultSetCellLocation cellLocation = presentation.getCurrentCellLocation();
+        if (force && isDirty() && cellLocation != null && previewController != null && isSameCell(cellLocation)) {
+            // Forced refresh re-primes the editor and would discard unsaved user input
+            return;
+        }
         refreshValue(force);
     }
 
@@ -203,9 +208,7 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
             updateActions = true;
             force = true;
         } else {
-            boolean cellChanged = previewController.getBinding() != cellLocation.getAttribute()
-                || !CommonUtils.equalObjects(cellLocation.getRowIndexes(), previewController.getRowIndexes())
-                || !CommonUtils.equalObjects(cellLocation.getValuePath(), previewController.getValuePath());
+            boolean cellChanged = !isSameCell(cellLocation);
             allowEditorReuse = !force && cellChanged;
             updateActions = force = force || cellChanged;
             previewController.setCellLocation(cellLocation);
@@ -218,6 +221,12 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
         if (updateActions) {
             presentation.getController().updatePanelActions();
         }
+    }
+
+    private boolean isSameCell(@NotNull ResultSetCellLocation cellLocation) {
+        return previewController.getBinding() == cellLocation.getAttribute()
+            && CommonUtils.equalObjects(cellLocation.getRowIndexes(), previewController.getRowIndexes())
+            && CommonUtils.equalObjects(cellLocation.getValuePath(), previewController.getValuePath());
     }
 
     private void viewValue(boolean forceRefresh, boolean allowEditorReuse) {
