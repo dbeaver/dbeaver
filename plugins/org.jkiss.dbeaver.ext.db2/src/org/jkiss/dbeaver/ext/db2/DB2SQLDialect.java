@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.ext.db2.model.DB2Routine;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
+import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.data.DBDBinaryFormatter;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
@@ -47,9 +48,7 @@ import org.jkiss.utils.CommonUtils;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /**
  * DB2 SQL dialect
@@ -72,6 +71,7 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
 
     public DB2SQLDialect() {
         super("Db2 for LUW", "db2_luw");
+        setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {
@@ -200,7 +200,18 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
 
         private static final ValuePrecision TIMESTAMP_PRECISION = new ValuePrecision(0, 12, true);
 
-        private static final List<GlobalVariableInfo> KNOWN_VALUES = List.of(
+        private static final GlobalVariableInfo[] GLOBAL_VARIABLES = {
+            register("CLIENT_IPADDR", DB2Messages.global_variable_client_ipaddr_description, DBPDataKind.STRING),
+            register("CURRENT_DATE", DB2Messages.global_variable_current_date_description, DBPDataKind.DATETIME),
+            register("CURRENT_PATH", DB2Messages.global_variable_current_path_description, DBPDataKind.STRING),
+            register("CURRENT_SCHEMA", DB2Messages.global_variable_current_schema_description, DBPDataKind.STRING),
+            register("CURRENT_SERVER", DB2Messages.global_variable_current_server_description, DBPDataKind.STRING),
+            register("CURRENT_TIME", DB2Messages.global_variable_current_time_description, DBPDataKind.DATETIME),
+            timestamp("CURRENT_TIMESTAMP"),
+            register("CURRENT_TIMEZONE", DB2Messages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
+            register("CURRENT_USER", DB2Messages.global_variable_current_user_description, DBPDataKind.STRING),
+            timestamp("LOCALTIMESTAMP"),
+            register("SYSDATE", DB2Messages.global_variable_sysdate_description, DBPDataKind.DATETIME),
             register("CURRENT CLIENT_ACCTNG", DB2Messages.global_variable_current_client_acctng_description, DBPDataKind.STRING),
             register("CLIENT ACCTNG", DB2Messages.global_variable_current_client_acctng_description, DBPDataKind.STRING),
             register("CURRENT CLIENT_APPLNAME", DB2Messages.global_variable_current_client_applname_description, DBPDataKind.STRING),
@@ -245,22 +256,13 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
             register("CURRENT TIME", DB2Messages.global_variable_current_time_description, DBPDataKind.DATETIME),
             timestamp("CURRENT TIMESTAMP"),
             register("CURRENT TIMEZONE", DB2Messages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
-            register("CURRENT USER", DB2Messages.global_variable_current_user_description, DBPDataKind.STRING)
-        );
-
-        private static final GlobalVariableInfo[] GLOBAL_VARIABLES = Stream.concat(Stream.of(
-            register("CLIENT_IPADDR", DB2Messages.global_variable_client_ipaddr_description, DBPDataKind.STRING),
-            register("CURRENT_DATE", DB2Messages.global_variable_current_date_description, DBPDataKind.DATETIME),
-            register("CURRENT_PATH", DB2Messages.global_variable_current_path_description, DBPDataKind.STRING),
-            register("CURRENT_SCHEMA", DB2Messages.global_variable_current_schema_description, DBPDataKind.STRING),
-            register("CURRENT_SERVER", DB2Messages.global_variable_current_server_description, DBPDataKind.STRING),
-            register("CURRENT_TIME", DB2Messages.global_variable_current_time_description, DBPDataKind.DATETIME),
-            timestamp("CURRENT_TIMESTAMP"),
-            register("CURRENT_TIMEZONE", DB2Messages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
-            register("CURRENT_USER", DB2Messages.global_variable_current_user_description, DBPDataKind.STRING),
-            timestamp("LOCALTIMESTAMP"),
-            register("SYSDATE", DB2Messages.global_variable_sysdate_description, DBPDataKind.DATETIME)
-        ), KNOWN_VALUES.stream()).toArray(GlobalVariableInfo[]::new);
+            register("CURRENT USER", DB2Messages.global_variable_current_user_description, DBPDataKind.STRING),
+            register("CURRENT TENANT", DB2Messages.global_variable_current_tenant_description, DBPDataKind.STRING),
+            register("CURRENT_TENANT", DB2Messages.global_variable_current_tenant_description, DBPDataKind.STRING),
+            register("SESSION_USER", DB2Messages.global_variable_session_user_description, DBPDataKind.STRING),
+            register("SYSTEM_USER", DB2Messages.global_variable_system_user_description, DBPDataKind.STRING),
+            register("USER", DB2Messages.global_variable_session_user_description, DBPDataKind.STRING)
+        };
 
         static final DialectFeatures INSTANCE = new DialectFeatures();
 

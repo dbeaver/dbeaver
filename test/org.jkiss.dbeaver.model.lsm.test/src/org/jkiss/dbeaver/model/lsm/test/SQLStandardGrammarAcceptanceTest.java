@@ -307,6 +307,31 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void parsesUserKeywordsAsIdentifiersInExpressions() {
+        SQLStandardParser parser = makeParser("SELECT CURRENT_USER, SESSION_USER, SYSTEM_USER, t.SESSION_USER FROM t");
+        SQLStandardParser.SqlQueryContext tree = parser.sqlQuery();
+
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1));
+        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueReference).size());
+        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_nonReserved).size());
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_generalValueSpecification).isEmpty());
+    }
+
+    @Test
+    void preservesUserKeywordsInSessionAuthorizationSyntax() {
+        for (String keyword : List.of("CURRENT_USER", "SESSION_USER", "SYSTEM_USER")) {
+            SQLStandardParser parser = makeParser("SET SESSION AUTHORIZATION " + keyword);
+            SQLStandardParser.SqlQueryContext tree = parser.sqlQuery();
+
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1));
+            Assertions.assertEquals(1,
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_setSessionAuthorizationIdentifierStatement).size());
+        }
+    }
+
+    @Test
     void acceptsArraySubqueriesAsValueExpressions() {
         for (String sql : List.of(
             "SELECT ARRAY(SELECT id FROM items) AS ids",

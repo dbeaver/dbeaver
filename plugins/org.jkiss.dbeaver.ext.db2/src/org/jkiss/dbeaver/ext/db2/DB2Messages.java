@@ -78,6 +78,9 @@ public class DB2Messages extends NLS {
     public static String global_variable_current_timestamp_description;
     public static String global_variable_current_timezone_description;
     public static String global_variable_current_user_description;
+    public static String global_variable_current_tenant_description;
+    public static String global_variable_session_user_description;
+    public static String global_variable_system_user_description;
     public static String global_variable_sysdate_description;
     public static String pseudo_column_datasliceid_description;
     public static String pseudo_column_rid_bit_description;

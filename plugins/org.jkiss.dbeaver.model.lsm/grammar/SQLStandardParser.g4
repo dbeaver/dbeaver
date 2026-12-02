@@ -368,7 +368,8 @@ nullSpecification: NULL;
 defaultSpecification: DEFAULT;
 rowValueConstructorList: rowValueConstructorElement (Comma rowValueConstructorElement)*;
 rowSubquery: subquery;
-generalValueSpecification: (parameterSpecification|dynamicParameterSpecification|USER|CURRENT_USER|SESSION_USER|SYSTEM_USER|VALUE);
+// User keywords use the nonReserved identifier path in expressions.
+generalValueSpecification: (parameterSpecification|dynamicParameterSpecification|VALUE);
 parameterSpecification: parameterName (indicatorParameter)?;
 parameterName: Colon identifier;
 indicatorParameter: (INDICATOR)? parameterName;
@@ -650,7 +651,7 @@ rollbackStatement: ROLLBACK (WORK)?;
 // session
 sqlSessionStatement: (setCatalogStatement|setSchemaStatement|setNamesStatement|setSessionAuthorizationIdentifierStatement|setLocalTimeZoneStatement);
 setCatalogStatement: SET CATALOG (identifier|valueSpecification);
-valueSpecification: (literal|generalValueSpecification);
+valueSpecification: (literal|generalValueSpecification|USER|CURRENT_USER|SESSION_USER|SYSTEM_USER);
 setSchemaStatement: SET SCHEMA (identifier|valueSpecification);
 setNamesStatement: SET NAMES (identifier|valueSpecification);
 setSessionAuthorizationIdentifierStatement: SET SESSION AUTHORIZATION valueSpecification;
