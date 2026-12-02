@@ -20,6 +20,7 @@ import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.dnd.TextTransfer;
@@ -630,7 +631,7 @@ public class ReferenceValueEditor {
         private final ExceptableFunction<DBSDictionaryAccessor, List<DBDLabelValuePair>, DBException> action;
 
         private SelectorLoaderService(ExceptableFunction<DBSDictionaryAccessor, List<DBDLabelValuePair>, DBException> action) {
-            super(ResultSetMessages.dialog_value_view_job_selector_name + valueController.getValueName() + " possible values");
+            super(NLS.bind(ResultSetMessages.dialog_value_view_job_selector_name, valueController.getValueName()));
             this.action = action;
             actionGoBackward.setEnabled(false);
             actionGoForward.setEnabled(false);

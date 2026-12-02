@@ -269,6 +269,29 @@ public class FireBirdProcedure extends GenericProcedure implements DBSObjectWith
         setSource(source);
     }
 
+    /**
+     * Objects this procedure or function depends on, from RDB$DEPENDENCIES
+     */
+    @NotNull
+    public List<FireBirdDependency> getDependencies(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return FireBirdDependency.readDependencies(monitor, this, getRoutineDependencyTypes(), false);
+    }
+
+    /**
+     * Objects that use this procedure or function, from RDB$DEPENDENCIES
+     */
+    @NotNull
+    public List<FireBirdDependency> getDependents(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return FireBirdDependency.readDependencies(monitor, this, getRoutineDependencyTypes(), true);
+    }
+
+    @NotNull
+    private int[] getRoutineDependencyTypes() {
+        return new int[] {
+            getProcedureType() == DBSProcedureType.FUNCTION ? FireBirdDependency.TYPE_FUNCTION : FireBirdDependency.TYPE_PROCEDURE
+        };
+    }
+
     static final class ProcedureParameters extends AbstractList<GenericProcedureParameter> {
         private final List<GenericProcedureParameter> parameters;
         private final boolean executable;
