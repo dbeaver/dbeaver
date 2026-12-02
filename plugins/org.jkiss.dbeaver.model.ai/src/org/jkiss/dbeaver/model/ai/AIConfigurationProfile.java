@@ -45,7 +45,7 @@ public class AIConfigurationProfile {
 
     private transient AIEngineDescriptor engineDescriptor;
     private transient JsonObject unavailableProfile;
-    private transient boolean userCredentialsLoaded;
+    private transient boolean secretsResolved;
 
     public AIConfigurationProfile() {
     }
@@ -101,7 +101,10 @@ public class AIConfigurationProfile {
         return configuration == null ? global : configuration.isGlobal();
     }
 
-    public void setGlobal(boolean global) {
+    public synchronized void setGlobal(boolean global) {
+        if (isGlobal() != global) {
+            secretsResolved = false;
+        }
         this.global = global;
         if (configuration != null) {
             configuration.setGlobal(global);
@@ -143,9 +146,10 @@ public class AIConfigurationProfile {
         return configuration;
     }
 
-    public void setConfiguration(@NotNull AIEngineProperties configuration) {
+    public synchronized void setConfiguration(@NotNull AIEngineProperties configuration) {
         this.configuration = configuration;
         this.global = configuration.isGlobal();
+        secretsResolved = false;
     }
 
     public void saveSecrets() throws DBException {
@@ -156,16 +160,18 @@ public class AIConfigurationProfile {
         }
     }
 
-    public void resolveSecrets() throws DBException {
+    public synchronized void resolveSecrets() throws DBException {
+        if (secretsResolved) {
+            return;
+        }
         if (AIUserProfileCredentials.isUserProfile(this)) {
-            // secrets are requested from the server, so read them once per loaded settings
-            if (!userCredentialsLoaded) {
-                AIUserProfileCredentials.load(this);
-                userCredentialsLoaded = true;
-            }
+            AIUserProfileCredentials.load(this);
         } else {
             getConfiguration().resolveSecrets(this);
         }
+        // Missing optional secrets must also be resolved only once per loaded configuration.
+        // In Team Edition, each lookup is a server request repeated by AI enablement checks.
+        secretsResolved = true;
     }
 
     @Override
