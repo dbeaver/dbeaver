@@ -244,14 +244,7 @@ public class StringEditorTableFactory<T> {
         Button removeButton = new Button(buttonsGroup, SWT.PUSH);
         removeButton.setText(UIMessages.button_remove);
         removeButton.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-        removeButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                int selectionIndex = valueTable.getSelectionIndex();
-                if (selectionIndex >= 0) {
-                    tableEditor.closeEditor();
-                    valueTable.remove(selectionIndex);
-                    buttonsRefresher.run();
-                }
-            }));
+        removeButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> removeSelectedItem()));
         removeButton.setEnabled(false);
         return removeButton;
     }
@@ -261,11 +254,7 @@ public class StringEditorTableFactory<T> {
         final Button clearButton = new Button(buttonsGroup, SWT.PUSH);
         clearButton.setText(UIMessages.button_clear);
         clearButton.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-        clearButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                tableEditor.closeEditor();
-                valueTable.removeAll();
-                buttonsRefresher.run();
-            }));
+        clearButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> clearItems()));
         return clearButton;
     }
 
@@ -274,17 +263,7 @@ public class StringEditorTableFactory<T> {
         final Button upButton = new Button(buttonsGroup, SWT.PUSH);
         upButton.setImage(DBeaverIcons.getImage(UIIcon.ARROW_UP));
         upButton.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-        upButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                int selectionIndex = valueTable.getSelectionIndex();
-                if (selectionIndex >= 1 && selectionIndex < valueTable.getItemCount()) {
-                    T value = getCustomValue(valueTable.getItem(selectionIndex));
-                    valueTable.remove(selectionIndex);
-                    TableItem tableItem = new TableItem(valueTable, SWT.LEFT, selectionIndex - 1);
-                    setTableItemValue(tableItem, value);
-                    valueTable.setSelection(selectionIndex - 1);
-                    buttonsRefresher.run();
-                }
-            }));
+        upButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> moveSelectedItem(-1)));
         upButton.setVisible(withReordering);
         return upButton;
     }
@@ -294,19 +273,37 @@ public class StringEditorTableFactory<T> {
         final Button downButton = new Button(buttonsGroup, SWT.PUSH);
         downButton.setImage(DBeaverIcons.getImage(UIIcon.ARROW_DOWN));
         downButton.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-        downButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                int selectionIndex = valueTable.getSelectionIndex();
-                if (selectionIndex >= 0 && selectionIndex < valueTable.getItemCount() - 1) {
-                    T value = getCustomValue(valueTable.getItem(selectionIndex));
-                    valueTable.remove(selectionIndex);
-                    TableItem tableItem = new TableItem(valueTable, SWT.LEFT, selectionIndex + 1);
-                    setTableItemValue(tableItem, value);
-                    valueTable.setSelection(selectionIndex + 1);
-                    buttonsRefresher.run();
-                }
-            }));
+        downButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> moveSelectedItem(1)));
         downButton.setVisible(withReordering);
         return downButton;
+    }
+
+    protected void removeSelectedItem() {
+        int selectionIndex = valueTable.getSelectionIndex();
+        if (selectionIndex >= 0) {
+            tableEditor.closeEditor();
+            valueTable.remove(selectionIndex);
+            buttonsRefresher.run();
+        }
+    }
+
+    protected void clearItems() {
+        tableEditor.closeEditor();
+        valueTable.removeAll();
+        buttonsRefresher.run();
+    }
+
+    protected void moveSelectedItem(int offset) {
+        int selectionIndex = valueTable.getSelectionIndex();
+        int targetIndex = selectionIndex + offset;
+        if (selectionIndex >= 0 && targetIndex >= 0 && targetIndex < valueTable.getItemCount()) {
+            T value = getCustomValue(valueTable.getItem(selectionIndex));
+            valueTable.remove(selectionIndex);
+            TableItem tableItem = new TableItem(valueTable, SWT.LEFT, targetIndex);
+            setTableItemValue(tableItem, value);
+            valueTable.setSelection(targetIndex);
+            buttonsRefresher.run();
+        }
     }
 
     @Nullable
