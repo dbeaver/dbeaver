@@ -59,8 +59,8 @@
                 </driver>
                 <provider-properties>
                     <propertyGroup label="SQL">
-                        <property id="duckdb.dd.plain.string" label="Show $$ quote as String" type="boolean" description="Show $$ quote as String"/>
-                        <property id="duckdb.dd.tag.string" label="Show $tagName$ quote as String" type="boolean" description="Show $tagName$ quote as String"/>
+                        <property id="duckdb.dd.plain.string" label="@common.connection.sql.dollarQuoteAsString" type="boolean" description="@common.connection.sql.dollarQuoteAsString"/>
+                        <property id="duckdb.dd.tag.string" label="@common.connection.sql.taggedDollarQuoteAsString" type="boolean" description="@common.connection.sql.taggedDollarQuoteAsString"/>
                     </propertyGroup>
                 </provider-properties>
             </drivers>

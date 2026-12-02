@@ -697,20 +697,20 @@
                 </driver>
 
                 <provider-properties drivers="*">
-                    <propertyGroup label="Misc">
-                        <property id="@dbeaver-chosen-role@" label="User role" type="string" description="User role for connection"/>
+                    <propertyGroup label="@common.connection.misc">
+                        <property id="@dbeaver-chosen-role@" label="%provider.property.userRole.name" type="string" description="%provider.property.userRole.description"/>
                     </propertyGroup>
-                    <propertyGroup label="Database list">
-                        <property id="@dbeaver-show-non-default-db@" label="Show all databases" type="boolean" description="Show all databases on server. Otherwise show current database only."/>
-                        <property id="@dbeaver-show-template-db@" label="Show template databases" type="boolean" description="Show template databases."/>
-                        <property id="@dbeaver-show-unavailable-db@" label="Show unavailable databases" type="boolean" description="Show databases not unavailable for connection."/>
-                        <property id="@dbeaver-read-all-data-types-db@" label="Read all data types" type="boolean" description="Read all database data types. Including array types."/>
-                        <property id="read-keys-with-columns" label="Read table keys with columns" type="boolean" description="Read table constraints at the stage of reading columns for proper keys recognition. This setting may reduce metadata loading performance."/>
-                        <property id="replace-legacy-timezone" label="Replace legacy timezone" type="boolean" description="Replace legacy timezone. Enable only if you need to connect with legacy timezone like Europe/Kyiv or Asia/Calcutta"/>
+                    <propertyGroup label="%provider.property.group.databases">
+                        <property id="@dbeaver-show-non-default-db@" label="@common.connection.showAllDatabases" type="boolean" description="@common.connection.provider.property.showAllDatabases.description"/>
+                        <property id="@dbeaver-show-template-db@" label="%provider.property.showTemplateDatabases.name" type="boolean" description="%provider.property.showTemplateDatabases.description"/>
+                        <property id="@dbeaver-show-unavailable-db@" label="%provider.property.showUnavailableDatabases.name" type="boolean" description="%provider.property.showUnavailableDatabases.description"/>
+                        <property id="@dbeaver-read-all-data-types-db@" label="%provider.property.readAllDataTypes.name" type="boolean" description="%provider.property.readAllDataTypes.description"/>
+                        <property id="read-keys-with-columns" label="%provider.property.readKeysWithColumns.name" type="boolean" description="%provider.property.readKeysWithColumns.description"/>
+                        <property id="replace-legacy-timezone" label="%provider.property.replaceLegacyTimeZone.name" type="boolean" description="%provider.property.replaceLegacyTimeZone.description"/>
                     </propertyGroup>
                     <propertyGroup label="SQL">
-                        <property id="postgresql.dd.plain.string" label="Show $$ quote as String" type="boolean" description="Show $$ quote as String"/>
-                        <property id="postgresql.dd.tag.string" label="Show $tagName$ quote as String" type="boolean" description="Show $tagName$ quote as String"/>
+                        <property id="postgresql.dd.plain.string" label="@common.connection.sql.dollarQuoteAsString" type="boolean" description="@common.connection.sql.dollarQuoteAsString"/>
+                        <property id="postgresql.dd.tag.string" label="@common.connection.sql.taggedDollarQuoteAsString" type="boolean" description="@common.connection.sql.taggedDollarQuoteAsString"/>
                     </propertyGroup>
                 </provider-properties>
 
@@ -809,8 +809,8 @@
                 id="postgre_ssl"
                 codeName="SSL"
                 prefix="ssl"
-                label="%handler.ssl.name"
-                description="%handler.ssl.description"
+                label="SSL"
+                description="@common.connection.ssl.secureSocketLayer"
                 desktop="false"
                 secured="false"
                 order="2"
@@ -819,10 +819,10 @@
                 <property id="ssl.method" label="Method" type="string" validValues="CERTIFICATES" defaultValue="CERTIFICATES"
                           desktop="true" hidden="true"/>
             </propertyGroup>
-            <propertyGroup label="SSL Settings">
-                <property id="ssl.ca.cert.value" label="CA Certificate" type="file" description="Choose CA certificate file" features="secured,file" length="MULTILINE"/>
-                <property id="ssl.client.cert.value" label="Client Certificate" type="file" description="Choose client certificate file" features="secured,file" length="MULTILINE"/>
-                <property id="ssl.client.key.value" label="Client Private Key" type="file" description="Choose client private key file" features="secured,password,file" length="MULTILINE"/>
+            <propertyGroup label="@common.connection.ssl.settings">
+                <property id="ssl.ca.cert.value" label="@common.connection.ssl.caCertificate.label" type="file" description="@common.connection.ssl.caCertificate.description" features="secured,file" length="MULTILINE"/>
+                <property id="ssl.client.cert.value" label="@common.connection.ssl.clientCertificate.label" type="file" description="@common.connection.ssl.clientCertificate.description" features="secured,file" length="MULTILINE"/>
+                <property id="ssl.client.key.value" label="@common.connection.ssl.clientPrivateKey.label" type="file" description="@common.connection.ssl.clientPrivateKey.description" features="secured,password,file" length="MULTILINE"/>
                 <property id="ssl.ca.cert" label="CA Certificate Path" type="string" description="Path to a CA certificate file"
                           desktop="true"/>
                 <property id="ssl.client.cert" label="Client Certificate Path" type="string" description="Path to a client certificate file"
@@ -830,11 +830,11 @@
                 <property id="ssl.client.key" label="Client Private Key Path" type="string" description="Path to a client private key file"
                           desktop="true"/>
             </propertyGroup>
-            <propertyGroup label="Advanced SSL Settings">
-                <property id="sslMode" label="SSL Mode" type="string" description="SSL Mode" validValues="disable,allow,prefer,require,verify-ca,verify-full" defaultValue=""/>
+            <propertyGroup label="%handler.ssl.group.advanced">
+                <property id="sslMode" label="%handler.ssl.property.sslMode.name" type="string" description="%handler.ssl.property.sslMode.name" validValues="disable,allow,prefer,require,verify-ca,verify-full" defaultValue=""/>
                 <property id="sslNegotiation" label="%handler.ssl.property.sslNegotiation.name" type="string"
                           description="%handler.ssl.property.sslNegotiation.description" validValues="postgres,direct" defaultValue=""/>
-                <property id="sslFactory" label="SSL Factory" type="file" description="SSL Factory"/>
+                <property id="sslFactory" label="%handler.ssl.property.sslFactory.name" type="file" description="%handler.ssl.property.sslFactory.name"/>
             </propertyGroup>
             <objectType name="org.jkiss.dbeaver.ext.postgresql.PostgreDataSourceProvider"/>
         </handler>

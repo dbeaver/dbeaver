@@ -449,11 +449,11 @@
                               value="yyyy-MM-dd-HH.mm.ss.ffffff"/>
                 </driver>
                 <provider-properties drivers="*">
-                    <propertyGroup label="Settings">
-                        <property id="@dbeaver-backupHostList" label="Use backup host list" type="boolean"/>
-                        <property id="@dbeaver-encrypt" label="Encrypt Communication" type="boolean"/>
-                        <property id="exasol.useLegacyEncryption" label="Use Legacy Encryption" type="boolean"
-                                  description="All connections created using Exasol-provided 7.1 drivers will try to establish TLS connections to Exasol first, regardless of the database version."/>
+                    <propertyGroup label="@common.connection.settings">
+                        <property id="@dbeaver-backupHostList" label="%provider.property.backupHostList.label" type="boolean"/>
+                        <property id="@dbeaver-encrypt" label="%provider.property.encryptCommunication.label" type="boolean"/>
+                        <property id="exasol.useLegacyEncryption" label="%provider.property.useLegacyEncryption.label" type="boolean"
+                                  description="%provider.property.useLegacyEncryption.description"/>
                     </propertyGroup>
                 </provider-properties>
             </drivers>

@@ -17,7 +17,9 @@
 package org.jkiss.dbeaver.registry.network;
 
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.eclipse.core.runtime.InvalidRegistryObjectException;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -42,6 +44,7 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
     public static final String EXTENSION_ID = "org.jkiss.dbeaver.networkHandler"; //$NON-NLS-1$
     private static final Log log = Log.getLog(NetworkHandlerDescriptor.class);
 
+    private final IConfigurationElement configurationElement;
     private final String id;
     private final String label;
     private final String codeName;
@@ -61,11 +64,12 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
         IConfigurationElement config) {
         super(config);
 
+        this.configurationElement = config;
         this.id = config.getAttribute(RegistryConstants.ATTR_ID);
         this.codeName = config.getAttribute("codeName") == null ? this.id : config.getAttribute("codeName");
         this.prefix = config.getAttribute("prefix") == null ? this.id : config.getAttribute("prefix");
-        this.label = config.getAttribute(RegistryConstants.ATTR_LABEL);
-        this.description = config.getAttribute(RegistryConstants.ATTR_DESCRIPTION);
+        this.label = PropertyDescriptor.readDisplayAttribute(config, RegistryConstants.ATTR_LABEL, null);
+        this.description = PropertyDescriptor.readDisplayAttribute(config, RegistryConstants.ATTR_DESCRIPTION, null);
         this.type = DBWHandlerType.valueOf(config.getAttribute(RegistryConstants.ATTR_TYPE).toUpperCase(Locale.ENGLISH));
         this.secured = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_SECURED), false);
         this.handlerType = new ObjectType(config.getAttribute(RegistryConstants.ATTR_HANDLER_CLASS));
@@ -109,6 +113,28 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
     @Override
     public String getDescription() {
         return description;
+    }
+
+    public String getLocalizedLabel(@NotNull String locale) {
+        return getLocalizedAttribute(RegistryConstants.ATTR_LABEL, locale, getLabel());
+    }
+
+    @Nullable
+    public String getLocalizedDescription(@NotNull String locale) {
+        return getLocalizedAttribute(RegistryConstants.ATTR_DESCRIPTION, locale, getDescription());
+    }
+
+    @Nullable
+    private String getLocalizedAttribute(@NotNull String attribute, @NotNull String locale, @Nullable String defaultValue) {
+        try {
+            String localizedValue = PropertyDescriptor.readDisplayAttribute(configurationElement, attribute, locale);
+            if (localizedValue != null) {
+                return localizedValue;
+            }
+        } catch (InvalidRegistryObjectException e) {
+            // The contribution may have been removed since the descriptor was created.
+        }
+        return defaultValue;
     }
 
     @NotNull
