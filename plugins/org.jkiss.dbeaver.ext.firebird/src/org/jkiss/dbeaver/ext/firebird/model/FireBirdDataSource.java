@@ -74,7 +74,10 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
+    private final FireBirdUserCache userCache = new FireBirdUserCache();
     private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
+    private final FireBirdRoleCache roleCache = new FireBirdRoleCache();
+    private final FireBirdExceptionCache exceptionCache = new FireBirdExceptionCache();
     private final FireBirdCharacterSetCache characterSetCache = new FireBirdCharacterSetCache();
     private final FireBirdCollationCache collationCache = new FireBirdCollationCache();
 
@@ -152,7 +155,10 @@ public class FireBirdDataSource extends GenericDataSource
     @Nullable
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        userCache.clearCache();
         packageCache.clearCache();
+        roleCache.clearCache();
+        exceptionCache.clearCache();
         // Domains live in the data type cache, which the generic refresh keeps. Clear it so that
         // initialize() reloads RDB$FIELDS and created or dropped domains become visible.
         getDataTypeCache().clearCache();
@@ -236,6 +242,26 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     @NotNull
+    public Collection<FireBirdRole> getRoles(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return roleCache.getAllObjects(monitor, this);
+    }
+
+    @Nullable
+    public FireBirdRole getRole(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return roleCache.getObject(monitor, this, name);
+    }
+
+    @NotNull
+    public Collection<FireBirdException> getExceptions(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return exceptionCache.getAllObjects(monitor, this);
+    }
+
+    @Nullable
+    public FireBirdException getException(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return exceptionCache.getObject(monitor, this, name);
+    }
+
+    @NotNull
     public Collection<FireBirdCharacterSet> getCharacterSets(@NotNull DBRProgressMonitor monitor) throws DBException {
         return characterSetCache.getAllObjects(monitor, this);
     }
@@ -253,6 +279,18 @@ public class FireBirdDataSource extends GenericDataSource
     @NotNull
     public Collection<FireBirdCollation> getCollations(@NotNull DBRProgressMonitor monitor) throws DBException {
         return collationCache.getAllObjects(monitor, this);
+    }
+
+    /**
+     * Users can be read with SQL (SEC$USERS) since Firebird 3.
+     */
+    public boolean supportsUsers() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
+    @NotNull
+    public Collection<FireBirdUser> getUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return userCache.getAllObjects(monitor, this);
     }
 
     /**
