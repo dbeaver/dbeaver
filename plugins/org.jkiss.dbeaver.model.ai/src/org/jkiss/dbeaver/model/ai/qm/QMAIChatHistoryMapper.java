@@ -183,7 +183,7 @@ public class QMAIChatHistoryMapper {
         Throwable exception = result.exception() == null || result.exception().isJsonNull()
             ? null
             : new DBException(toExceptionMessage(result.exception(), value));
-        return new AIFunctionResult(result.type(), value, null, exception);
+        return new AIFunctionResult(result.type(), value, null, exception, result.data());
     }
 
     @NotNull
@@ -267,13 +267,15 @@ public class QMAIChatHistoryMapper {
     private record PersistedFunctionResult(
         @NotNull AIFunctionType type,
         @NotNull JsonElement value,
-        @Nullable JsonElement exception
+        @Nullable JsonElement exception,
+        @Nullable JsonObject data
     ) {
         private PersistedFunctionResult(@NotNull AIFunctionResult result) {
             this(
                 result.getType(),
                 new JsonPrimitive(CommonUtils.toString(result.getValue())),
-                toJsonElement(result.getException())
+                toJsonElement(result.getException()),
+                result.getData()
             );
         }
 
