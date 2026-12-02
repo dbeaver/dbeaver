@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.access;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 
 /**
@@ -27,4 +28,12 @@ import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 public interface DBAAuthModelExternal<CREDENTIALS extends DBAAuthCredentials> extends DBAAuthModel<CREDENTIALS> {
     @Nullable
     String getRequiredExternalAuth(@NotNull DBPConnectionConfiguration configuration);
+
+    @Nullable
+    default String getRequiredExternalAuth(
+        @NotNull DBPDataSourceContainer container,
+        @NotNull DBPConnectionConfiguration configuration
+    ) {
+        return getRequiredExternalAuth(configuration);
+    }
 }
