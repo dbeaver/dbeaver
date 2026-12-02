@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.exec.DBCStatistics;
@@ -34,6 +35,7 @@ import org.jkiss.dbeaver.model.navigator.DBNStreamData;
 import org.jkiss.dbeaver.model.rm.RMControllerProvider;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
+import org.jkiss.dbeaver.model.runtime.PrintStreamProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLScriptCommitType;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
@@ -43,6 +45,7 @@ import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.task.*;
+import org.jkiss.dbeaver.registry.ApplicationPolicyProvider;
 import org.jkiss.dbeaver.tools.sql.SQLScriptExecuteSettings;
 import org.jkiss.dbeaver.tools.transfer.DTUtils;
 import org.jkiss.utils.IOUtils;
@@ -52,15 +55,53 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * SQLScriptExecuteHandler
  */
-public class SQLScriptExecuteHandler implements DBTTaskHandler {
+public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTransformer, DBTTaskResourceUpdater {
 
     private final DBCStatistics totalStatistics = new DBCStatistics();
+
+    @Override
+    public boolean updateResourceReferences(
+        @NotNull Map<String, Object> state,
+        @NotNull String oldPath,
+        @NotNull String newPath
+    ) {
+        if (oldPath.isEmpty() || oldPath.equals(newPath)
+            || !(state.get(SQLScriptExecuteSettings.PROP_SCRIPT_FILES) instanceof List<?> scriptFiles)
+        ) {
+            return false;
+        }
+        List<Object> updatedFiles = new ArrayList<>(scriptFiles);
+        boolean changed = false;
+        for (int i = 0; i < scriptFiles.size(); i++) {
+            if (scriptFiles.get(i) instanceof String path
+                && (path.equals(oldPath) || path.startsWith(oldPath + "/"))
+            ) {
+                updatedFiles.set(i, newPath + path.substring(oldPath.length()));
+                changed = true;
+            }
+        }
+        if (changed) {
+            state.put(SQLScriptExecuteSettings.PROP_SCRIPT_FILES, updatedFiles);
+        }
+        return changed;
+    }
+
+    @Override
+    public boolean transformTaskState(@NotNull Map<String, Object> state, @NotNull Map<String, String> projectNames) {
+        boolean changed = DBTTaskImportTransformer.remapProjectReference(state, projectNames);
+        for (Object dataSource : JSONUtils.getObjectList(state, "dataSources")) {
+            changed |= DBTTaskImportTransformer.remapProjectReference(dataSource, projectNames);
+        }
+        return changed;
+    }
 
     @Override
     @NotNull
@@ -72,6 +113,9 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler {
         @NotNull PrintStream logStream,
         @NotNull DBTTaskExecutionListener listener) throws DBException
     {
+        if (ApplicationPolicyProvider.getInstance().isPolicyEnabled(ApplicationPolicyProvider.POLICY_SQL_EXECUTION)) {
+            throw new DBException("Error: SQL script execution is restricted by policy"); //$NON-NLS-1$
+        }
         SQLScriptExecuteSettings settings = new SQLScriptExecuteSettings();
         settings.loadConfiguration(task);
         executeWithSettings(runnableContext, task, locale, log, logStream, listener, settings);
@@ -95,7 +139,7 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler {
         try {
             runnableContext.run(true, true, monitor -> {
                 try {
-                    runScripts(monitor, task, settings, log, logStream);
+                    runScripts(new PrintStreamProgressMonitor(monitor, logStream), task, settings, log, logStream);
                 } catch (Exception e) {
                     throw new InvocationTargetException(e);
                 }
@@ -113,7 +157,13 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler {
         log.debug("SQL script execute completed");
     }
 
-    private void runScripts(DBRProgressMonitor monitor, DBTTask task, SQLScriptExecuteSettings settings, Log log, PrintStream logStream) throws DBException {
+    private void runScripts(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBTTask task,
+        @NotNull SQLScriptExecuteSettings settings,
+        @NotNull Log log,
+        @NotNull PrintStream logStream
+    ) throws DBException {
         List<DBPDataSourceContainer> dataSources = settings.getDataSources();
 
         for (String filePath : settings.getScriptFiles()) {
@@ -121,7 +171,7 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler {
                 for (DBPDataSourceContainer dataSourceContainer : dataSources) {
                     var sqlScriptContent = readScriptContents(monitor, task.getProject(), filePath);
                     if (!dataSourceContainer.isConnected()) {
-                        dataSourceContainer.connect(monitor, true, true);
+                        DBUtils.connectDataSourceIfNeeded(monitor, dataSourceContainer);
                     }
                     DBPDataSource dataSource = dataSourceContainer.getDataSource();
                     if (dataSource == null) {
@@ -142,7 +192,7 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler {
                         }
                     }
 
-                    processScript(monitor, task, settings, executionContext, filePath, sqlScriptContent, log, logStream);
+                    processScript(monitor, task, settings, executionContext, sqlScriptContent, log, logStream);
                 }
             } catch (Throwable e) {
                 Throwable error = e instanceof InvocationTargetException ? ((InvocationTargetException) e).getTargetException() : e;
@@ -151,7 +201,15 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler {
         }
     }
 
-    private void processScript(DBRProgressMonitor monitor, DBTTask task, SQLScriptExecuteSettings settings, DBCExecutionContext executionContext, String filePath, String sqlScriptContent, Log log, PrintStream logStream) throws DBException {
+    private void processScript(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBTTask task,
+        @NotNull SQLScriptExecuteSettings settings,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String sqlScriptContent,
+        @NotNull Log log,
+        @NotNull PrintStream logStream
+    ) throws DBException {
         PrintWriter logWriter = new PrintWriter(logStream, true);
         List<SQLScriptElement> scriptElements = SQLScriptParser.parseScript(executionContext.getDataSource(), sqlScriptContent);
         SQLScriptContext scriptContext = new SQLScriptContext(null, () -> executionContext, null, logWriter, null);
@@ -170,6 +228,7 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler {
         totalStatistics.accumulate(scriptProcessor.getTotalStatistics());
     }
 
+    @NotNull
     public static String readScriptContents(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPProject project,

@@ -42,10 +42,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.task.DBTTask;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI.UserChoiceResponse;
-import org.jkiss.dbeaver.tools.transfer.DTConstants;
-import org.jkiss.dbeaver.tools.transfer.DTUtils;
-import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
-import org.jkiss.dbeaver.tools.transfer.IDataTransferEventProcessor;
+import org.jkiss.dbeaver.tools.transfer.*;
 import org.jkiss.dbeaver.tools.transfer.internal.DTActivator;
 import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferEventProcessorDescriptor;
@@ -378,7 +375,14 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 this.outputBuffer = new StringWriter(2048);
                 this.writer = new PrintWriter(this.outputBuffer, true);
             } else {
-                openOutputStreams(session.getProgressMonitor());
+                try {
+                    openOutputStreams(session.getProgressMonitor());
+                } finally {
+                    if (outputFile != null) {
+                        // Conflict resolution may rename the file; keep the recorded path in sync.
+                        outputFiles.set(outputFiles.size() - 1, outputFile);
+                    }
+                }
             }
         } catch (IOException e) {
             try {
@@ -424,7 +428,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             UserChoiceResponse response = DBWorkbench.getPlatformUI().showUserChoice(
                 DTMessages.data_transfer_file_conflict_ask_title, NLS.bind(DTMessages.data_transfer_file_conflict_ask_message, fileName),
                 Arrays.asList(
-                    processor instanceof IAppendableDataExporter ? DataFileConflictBehavior.APPEND.title : null,
+                    processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()
+                        ? DataFileConflictBehavior.APPEND.title : null,
                     DataFileConflictBehavior.PATCHNAME.title,
                     DataFileConflictBehavior.OVERWRITE.title,
                     DTMessages.data_transfer_file_conflict_cancel
@@ -455,13 +460,14 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         }
 
         if (behavior == DataFileConflictBehavior.APPEND) {
-            if (processor instanceof IAppendableDataExporter) {
+            if (processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()) {
                 try {
-                    ((IAppendableDataExporter) processor).importData(exportSite);
+                    appendable.importData(exportSite);
                 } catch (DBException e) {
-                    log.warn("Error importing existing data for appending, data loss might occur", e);
+                    // Never truncate the original file if preloading its data failed.
+                    throw new IllegalStateException("Error importing existing data for appending", e);
                 }
-                if (((IAppendableDataExporter) processor).shouldTruncateOutputFileBeforeExport()) {
+                if (appendable.shouldTruncateOutputFileBeforeExport()) {
                     // appendable but not patchable file should be overwritten after the old data was preloaded
                     behavior = DataFileConflictBehavior.OVERWRITE;
                 }
@@ -583,6 +589,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         outputFiles.add(outputFile);
 
         openOutputStreams(monitor);
+        // The same rename can happen when opening a split file.
+        outputFiles.set(outputFiles.size() - 1, outputFile);
     }
 
     @Override
@@ -600,6 +608,12 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         this.settings = settings;
         this.processorProperties = processorProperties;
         this.project = project;
+        this.initialized = false;
+        this.firstRow = true;
+        this.multiFileNumber = 0;
+        this.bytesWritten = 0;
+        this.statStream = null;
+        this.outputFiles.clear();
         
         if (runtimeParameters == null) {
             runtimeParameters = settings.prepareRuntimeParameters();
@@ -631,6 +645,15 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     ) throws DBException {
         List<Exception> errors = new ArrayList<>(0);
 
+        if (error != null) {
+            try {
+                closeExporter();
+            } catch (IOException e) {
+                log.warn("Error closing data exporter after failed transfer", e);
+                error.addSuppressed(e);
+            }
+        }
+
         if (!last && error == null) {
             exportFooterInFile(monitor);
 
@@ -661,14 +684,22 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             try {
                 final IDataTransferEventProcessor<StreamTransferConsumer> processor = descriptor.create();
 
+                // Batch processors run once from the task handler; local error processors have already run per pipe.
+                if (processor instanceof IDataTransferBatchEventProcessor<?> || (last && error != null)) {
+                    continue;
+                }
                 if (error == null) {
                     processor.processEvent(monitor, IDataTransferEventProcessor.Event.FINISH, this, task, entry.getValue());
                 } else {
                     processor.processError(monitor, error, this, task, entry.getValue());
                 }
             } catch (DBException e) {
-                DBWorkbench.getPlatformUI().showError("Transfer event processor", "Error executing data transfer event processor '" + entry.getKey() + "'", e);
-                log.error("Error executing event processor '" + entry.getKey() + "'", e);
+                DBWorkbench.getPlatformUI().showError(
+                    DTMessages.data_transfer_event_processor_error_title,
+                    NLS.bind(DTMessages.data_transfer_event_processor_error_message, descriptor.getLabel()),
+                    e
+                );
+                log.error("Error executing event processor '" + descriptor.getLabel() + "'", e);
                 errors.add(e);
             }
         }

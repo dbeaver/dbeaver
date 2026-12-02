@@ -50,6 +50,7 @@ import org.jkiss.dbeaver.ui.data.IValueController;
 import org.jkiss.dbeaver.ui.data.IValueEditor;
 import org.jkiss.dbeaver.ui.data.IValueManager;
 import org.jkiss.dbeaver.ui.data.editors.BaseValueEditor;
+import org.jkiss.dbeaver.ui.data.editors.ContentPanelEditor;
 import org.jkiss.dbeaver.ui.data.editors.ReferenceValueEditor;
 import org.jkiss.utils.CommonUtils;
 
@@ -180,6 +181,7 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
         }
 
         boolean updateActions;
+        boolean allowEditorReuse = false;
         if (previewController == null) {
             previewController = new ResultSetValueController(
                 presentation.getController(),
@@ -201,55 +203,75 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
             updateActions = true;
             force = true;
         } else {
-            updateActions = force = (
-                force || previewController.getBinding() != cellLocation.getAttribute()
-                    || !CommonUtils.equalObjects(cellLocation.getRowIndexes(), previewController.getRowIndexes())
-                    || !CommonUtils.equalObjects(cellLocation.getValuePath(), previewController.getValuePath())
-            );
+            boolean cellChanged = previewController.getBinding() != cellLocation.getAttribute()
+                || !CommonUtils.equalObjects(cellLocation.getRowIndexes(), previewController.getRowIndexes())
+                || !CommonUtils.equalObjects(cellLocation.getValuePath(), previewController.getValuePath());
+            allowEditorReuse = !force && cellChanged;
+            updateActions = force = force || cellChanged;
             previewController.setCellLocation(cellLocation);
         }
         if (!force && (valueManager == null || valueEditor == null)) {
             force = true;
             updateActions = true;
         }
-        viewValue(force);
+        viewValue(force, allowEditorReuse);
         if (updateActions) {
             presentation.getController().updatePanelActions();
         }
     }
 
-    private void viewValue(boolean forceRefresh) {
+    private void viewValue(boolean forceRefresh, boolean allowEditorReuse) {
         if (valueSaving) {
             return;
         }
         if (forceRefresh) {
-            cleanupPanel();
             IResultSetController controller = presentation.getController();
+            boolean panelEditor = previewController.getEditType() == IValueController.EditType.PANEL;
 
-            referenceValueEditor = new ReferenceValueEditor(controller, previewController, valueEditor);
+            ReferenceValueEditor newReferenceValueEditor = new ReferenceValueEditor(controller, previewController, valueEditor);
             final boolean showDictionaryView = controller.getPreferenceStore().getInt(ModelPreferences.DICTIONARY_MAX_ROWS) > 0
-                && referenceValueEditor.isReferenceValue();
+                && newReferenceValueEditor.isReferenceValue();
             if (showDictionaryView) {
                 previewController.setEditType(IValueController.EditType.INLINE);
             } else {
                 previewController.setEditType(IValueController.EditType.PANEL);
             }
 
-            // Create a new one
-            valueManager = previewController.getValueManager();
+            IValueManager newValueManager = previewController.getValueManager();
+            IValueEditor newValueEditor;
             try {
-                valueEditor = valueManager.createEditor(previewController);
+                newValueEditor = newValueManager.createEditor(previewController);
             } catch (Throwable e) {
+                cleanupPanel();
+                valueManager = newValueManager;
+                referenceValueEditor = newReferenceValueEditor;
                 DBWorkbench.getPlatformUI()
                     .showError(ResultSetMessages.value_viewer_preview_error_title, ResultSetMessages.value_viewer_preview_error_message, e);
                 return;
             }
-            if (valueEditor != null) {
+            boolean reuseValueEditor = allowEditorReuse && valueEditor != null && valueEditor.getControl() != null
+                && !valueEditor.getControl().isDisposed() && newValueEditor != null
+                && valueEditor.getClass() == newValueEditor.getClass()
+                && valueEditor instanceof ContentPanelEditor contentPanelEditor
+                && panelEditor && !showDictionaryView
+                && contentPanelEditor.canReuseControl();
+            if (reuseValueEditor) {
+                newValueEditor.dispose();
+                valueManager = newValueManager;
+                referenceValueEditor = newReferenceValueEditor;
+            } else {
+                cleanupPanel();
+                valueManager = newValueManager;
+                valueEditor = newValueEditor;
+                referenceValueEditor = newReferenceValueEditor;
+            }
+            if (valueEditor != null && !reuseValueEditor) {
                 try {
                     if (showDictionaryView) {
                         Label valueLabel = new Label(viewPlaceholder, SWT.NONE);
                         valueLabel.setText(ResultSetMessages.reference_value_editor_value_label);
                         valueLabel.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
+                        UIUtils.installAndUpdateMainFont(valueLabel);
                     }
                     valueEditor.createControl();
                 } catch (Exception e) {
@@ -332,10 +354,17 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
         }
     }
 
-    private void handleTraverseEvent(TraverseEvent e) {
+    private void handleTraverseEvent(@NotNull TraverseEvent e) {
         if (e.detail == SWT.TRAVERSE_TAB_NEXT) {
             e.doit = false;
-            UIUtils.asyncExec(() -> presentation.getControl().setFocus());
+            Control control = presentation.getControl();
+            if (control != null) {
+                UIUtils.asyncExec(() -> {
+                    if (!control.isDisposed()) {
+                        control.setFocus();
+                    }
+                });
+            }
         }
     }
 
@@ -394,7 +423,7 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
         }
         if (valueEditor != null && !valueEditor.isReadOnly()) {
             ActionContributionItem item = new ActionContributionItem(new SaveValueAction());
-            //item.setMode(ActionContributionItem.MODE_FORCE_TEXT);
+            item.setMode(ActionContributionItem.MODE_FORCE_TEXT);
             contributionManager.add(item);
         }
     }
@@ -428,10 +457,6 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
 
                 menuManager.add(
                     new Action(ResultSetMessages.value_viewer_auto_apply_action_text, Action.AS_CHECK_BOX) {
-                        {
-                            //setImageDescriptor(DBeaverIcons.getImageDescriptor(UIIcon.AUTO_SAVE));
-                        }
-
                         @Override
                         public boolean isChecked() {
                             return DBWorkbench.getPlatform().getPreferenceStore().getBoolean(

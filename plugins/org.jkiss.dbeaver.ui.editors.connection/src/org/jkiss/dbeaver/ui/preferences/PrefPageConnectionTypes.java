@@ -22,7 +22,8 @@ import org.eclipse.jface.preference.ColorSelector;
 import org.eclipse.jface.resource.StringConverter;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.*;
+import org.eclipse.swt.events.ControlAdapter;
+import org.eclipse.swt.events.ControlEvent;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.layout.GridData;
@@ -31,6 +32,7 @@ import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 import org.eclipse.ui.IWorkbenchPropertyPage;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
@@ -40,17 +42,17 @@ import org.jkiss.dbeaver.model.connection.DBPConnectionType;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.registry.DataSourceProviderRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
 import org.jkiss.dbeaver.ui.ShellUtils;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.connection.EditConnectionPermissionsDialog;
-import org.jkiss.dbeaver.ui.internal.UIMessages;
+import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
 import org.jkiss.dbeaver.utils.HelpUtils;
 import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.SecurityUtils;
 
 import java.util.*;
+import java.util.List;
 
 /**
  * PrefPageConnectionTypes
@@ -76,10 +78,11 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
     private Text autoCloseConnectionsTtlText;
     private Button smartCommitCheck;
     private Button smartCommitRecoverCheck;
-    private Button deleteButton;
+    private ToolItem deleteButton;
     private DBPConnectionType selectedType;
 
-    private final boolean canEdit = DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER);
+    private final boolean canEdit = DBWorkbench.getPlatform().getWorkspace()
+        .hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER);
     private final Map<DBPConnectionType, DBPConnectionType> changedInfo = new HashMap<>();
 
     @Override
@@ -92,7 +95,7 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
         Composite composite = UIUtils.createComposite(parent, 1);
 
         if (!canEdit) {
-            UIUtils.createWarningLabel(composite, UIMessages.preference_page_no_edit_access, SWT.NONE, 1);
+            UIUtils.createWarningLabel(composite, UIConnectionMessages.preference_page_no_edit_access, SWT.NONE, 1);
         }
 
         {
@@ -105,10 +108,9 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
             typeTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> showSelectedType(getSelectedType())));
 
             if (canEdit) {
-                Composite toolbar = UIUtils.createComposite(composite, 2);
-                Button newButton = UIUtils.createPushButton(
+                ToolBar toolbar = new ToolBar(composite, SWT.FLAT | SWT.HORIZONTAL);
+                UIUtils.createToolItem(
                     toolbar,
-                    null,
                     "Add connection type",
                     UIIcon.ROW_ADD,
                     SelectionListener.widgetSelectedAdapter(selectionEvent -> {
@@ -135,10 +137,9 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
                         typeTable.showSelection();
                         showSelectedType(newType);
                     }));
-                deleteButton = UIUtils.createPushButton(
+                deleteButton = UIUtils.createToolItem(
                     toolbar,
-                    null,
-                "Delete connection type",
+                    "Delete connection type",
                     UIIcon.ROW_DELETE,
                     SelectionListener.widgetSelectedAdapter(selectionEvent -> {
                         DBPConnectionType connectionType = getSelectedType();
@@ -538,14 +539,15 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
             }
         }
 
-        Set<DBPDataSourceRegistry> affectedDataSourceRegs = new HashSet<>();
+        List<DBPDataSourceContainer> affectedDataSources = new ArrayList<>();
         if (!changedSet.isEmpty()) {
             registry.saveConnectionTypes();
         }
         if (hasExistingTypeChanges) {
-            // Flush projects configs (as they cache connection type information)
+            // Update project data sources (they may cache connection type information and permissions snapshots)
             for (DBPProject project : DBWorkbench.getPlatform().getWorkspace().getProjects()) {
                 DBPDataSourceRegistry projectRegistry = project.getDataSourceRegistry();
+                List<DBPDataSourceContainer> affectedDataSourcesPerProject = new ArrayList<>();
                 for (DBPDataSourceContainer ds : projectRegistry.getDataSources()) {
                     DBPConnectionConfiguration cnnCfg = ds.getConnectionConfiguration();
                     DBPConnectionType cnnType = cnnCfg.getConnectionType();
@@ -553,15 +555,27 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
                         if (toRemove.contains(cnnType)) {
                             cnnCfg.setConnectionType(DBPConnectionType.DEFAULT_TYPE);
                         }
-                        projectRegistry.flushConfig();
-                        affectedDataSourceRegs.add(projectRegistry);
-                        break;
+                        affectedDataSourcesPerProject.add(ds);
+                        affectedDataSources.add(ds);
                     }
+                }
+                if (affectedDataSourcesPerProject.isEmpty()) {
+                    continue;
+                }
+                try {
+                    projectRegistry.updateDataSources(affectedDataSourcesPerProject);
+                } catch (DBException e) {
+                    DBWorkbench.getPlatformUI().showError(
+                        UIConnectionMessages.pref_page_connection_types_error_title,
+                        e.getMessage(),
+                        e
+                    );
+                    return false;
                 }
             }
         }
-        for (DBPDataSourceRegistry dsReg : affectedDataSourceRegs) {
-            dsReg.notifyDataSourceListeners(new DBPEvent(DBPEvent.Action.OBJECT_UPDATE, null, dsReg));
+        for (DBPDataSourceContainer ds : affectedDataSources) {
+            ds.getRegistry().notifyDataSourceListeners(new DBPEvent(DBPEvent.Action.OBJECT_UPDATE, ds, ds.getRegistry()));
         }
         return super.performOk();
     }

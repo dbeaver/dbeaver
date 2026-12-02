@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.ext.mysql.MySQLDataSourceProvider;
 import org.jkiss.dbeaver.ext.mysql.model.plan.MySQLPlanAnalyser;
 import org.jkiss.dbeaver.ext.mysql.model.session.MySQLSessionManager;
 import org.jkiss.dbeaver.model.*;
+import org.jkiss.dbeaver.model.access.DBAPasswordChangeInfo;
 import org.jkiss.dbeaver.model.access.DBAuthUtils;
 import org.jkiss.dbeaver.model.admin.sessions.DBAServerSessionManager;
 import org.jkiss.dbeaver.model.app.DBACertificateStorage;
@@ -78,18 +79,6 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
     private static final Log log = Log.getLog(MySQLDataSource.class);
     private static final Pattern VERSION_PATTERN = Pattern.compile("([0-9]+\\.[0-9]+\\.[0-9]+).+");
 
-    private static final Map<String, String> PROHIBITED_DRIVER_PROPERTIES = new HashMap<>();
-
-    static {
-        PROHIBITED_DRIVER_PROPERTIES.putAll(Map.of(
-            "autoDeserialize", "false",
-            "allowLocalInfile", "false",
-            "allowLoadLocalInfile", "false",
-            "allowUrlInLocalInfile", "false"
-        ));
-        PROHIBITED_DRIVER_PROPERTIES.put("allowLoadLocalInfileInPath", null);
-    }
-
     private final JDBCBasicDataTypeCache<MySQLDataSource, JDBCDataType> dataTypeCache;
     private List<MySQLEngine> engines;
     private final CatalogCache catalogCache = new CatalogCache() {
@@ -108,6 +97,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
     private SQLHelpProvider helpProvider;
     private volatile boolean hasStatistics;
     private boolean containsCheckConstraintTable;
+    private boolean partialRevokes;
 
     private transient boolean inServerTimezoneHandle;
 
@@ -144,11 +134,12 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return lowerCaseTableNames;
     }
 
+    @NotNull
     @Override
     protected Map<String, String> getInternalConnectionProperties(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDriver driver,
-        @NotNull JDBCExecutionContext context,
+        @Nullable JDBCExecutionContext context,
         @NotNull String purpose,
         @NotNull DBPConnectionConfiguration connectionInfo
     ) throws DBCException {
@@ -195,8 +186,9 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return props;
     }
 
+    @NotNull
     @Override
-    protected DBPDataSourceInfo createDataSourceInfo(DBRProgressMonitor monitor, @NotNull JDBCDatabaseMetaData metaData) {
+    protected DBPDataSourceInfo createDataSourceInfo(@NotNull DBRProgressMonitor monitor, @NotNull JDBCDatabaseMetaData metaData) {
         return new MySQLDataSourceInfo(metaData);
     }
 
@@ -252,19 +244,24 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         }
     }
 
+    @NotNull
     @Override
-    protected JDBCExecutionContext createExecutionContext(JDBCRemoteInstance instance, String type) {
+    protected JDBCExecutionContext createExecutionContext(@NotNull JDBCRemoteInstance instance, @NotNull String type) {
         return new MySQLExecutionContext(instance, type);
     }
 
-    protected void initializeContextState(@NotNull DBRProgressMonitor monitor, @NotNull JDBCExecutionContext context, JDBCExecutionContext initFrom) throws DBException {
+    protected void initializeContextState(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull JDBCExecutionContext context,
+        @Nullable JDBCExecutionContext initFrom
+    ) throws DBException {
         if (initFrom != null && !context.getDataSource().getContainer().isConnectionReadOnly()) {
-            MySQLCatalog object = ((MySQLExecutionContext)initFrom).getDefaultCatalog();
+            MySQLCatalog object = ((MySQLExecutionContext) initFrom).getDefaultCatalog();
             if (object != null) {
-                ((MySQLExecutionContext)context).setCurrentDatabase(monitor, object);
+                ((MySQLExecutionContext) context).setCurrentDatabase(monitor, object);
             }
         } else {
-            ((MySQLExecutionContext)context).refreshDefaults(monitor, true);
+            ((MySQLExecutionContext) context).refreshDefaults(monitor, true);
         }
     }
 
@@ -426,6 +423,19 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
                 log.debug("Error reading default server charset/collation", ex);
             }
 
+            partialRevokes = false;
+            if (!isMariaDB()) {
+                try (JDBCPreparedStatement dbStat = session.prepareStatement("SHOW VARIABLES LIKE 'partial_revokes'")) {
+                    try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                        if (dbResult.next()) {
+                            partialRevokes = "ON".equalsIgnoreCase(JDBCUtils.safeGetString(dbResult, 2)); //$NON-NLS-1$
+                        }
+                    }
+                } catch (Throwable ex) {
+                    log.debug("Error reading partial_revokes", ex);
+                }
+            }
+
             // Read catalogs
             catalogCache.getAllObjects(monitor, this);
             //activeCatalogName = MySQLUtils.determineCurrentDatabase(session);
@@ -537,10 +547,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
                     inServerTimezoneHandle = false;
                     throw e2;
                 }
-            } else if (
-                isPasswordExpired(e) &&
-                DBAuthUtils.promptAndChangePasswordForCurrentUser(monitor, container, this::changeUserPassword)
-            ) {
+            } else if (isPasswordExpired(e) && changeExpiredPassword(monitor)) {
                 return openConnection(monitor, context, purpose);
             } else {
                 throw e;
@@ -631,6 +638,147 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
 
     public MySQLCollation getDefaultCollation() {
         return getCollation(defaultCollation);
+    }
+
+    /**
+     * Collects the accounts that hold any privilege on objects of the given catalog.
+     *
+     * <p>Returned keys are in {@code user@host} form (unquoted), matching
+     * {@code MySQLUser.getUserName() + "@" + MySQLUser.getHost()}.
+     */
+    @NotNull
+    public Set<String> getObjectGrantees(@NotNull DBRProgressMonitor monitor, @NotNull MySQLCatalog catalog) throws DBException {
+        Set<String> keys = new HashSet<>();
+        String catalogName = catalog.getName();
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Find users with grants on object")) {
+            if (supportsInformationSchema()) {
+                collectSchemaGrantees(session, keys, catalogName);
+                collectGrantees(session, keys,
+                    "SELECT DISTINCT GRANTEE FROM information_schema.TABLE_PRIVILEGES WHERE TABLE_SCHEMA = ?", catalogName);
+                collectGrantees(session, keys,
+                    "SELECT DISTINCT GRANTEE FROM information_schema.COLUMN_PRIVILEGES WHERE TABLE_SCHEMA = ?", catalogName);
+                // Global (*.*) grantees are intentionally not collected here: the object editor keeps
+                // only grants matching the catalog, so global grants are managed at the user level.
+            }
+            try (JDBCPreparedStatement dbStat = session.prepareStatement(
+                "SELECT DISTINCT User, Host FROM mysql.procs_priv WHERE Db = ?")) {
+                dbStat.setString(1, catalogName);
+                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    while (dbResult.next()) {
+                        keys.add(
+                            JDBCUtils.safeGetString(dbResult, "User") + "@" + JDBCUtils.safeGetString(dbResult, "Host"));
+                    }
+                }
+            } catch (SQLException e) {
+                log.debug("Can't query mysql.procs_priv: " + e.getMessage());
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * Schema-level grants may target a LIKE pattern (e.g. {@code `tenant\_%`.*}), so the stored
+     * schema is matched with the same LIKE semantics as {@link MySQLGrant#matches(MySQLCatalog)}.
+     */
+    private static void collectSchemaGrantees(
+        @NotNull JDBCSession session, @NotNull Set<String> keys, @NotNull String catalogName) {
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT DISTINCT GRANTEE, TABLE_SCHEMA FROM information_schema.SCHEMA_PRIVILEGES")) {
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    String schema = JDBCUtils.safeGetString(dbResult, "TABLE_SCHEMA");
+                    if (schema == null || !SQLUtils.matchesLike(catalogName, schema)) {
+                        continue;
+                    }
+                    String key = granteeToKey(JDBCUtils.safeGetString(dbResult, "GRANTEE"));
+                    if (key != null) {
+                        keys.add(key);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            log.debug("Can't query schema privileges: " + e.getMessage());
+        }
+    }
+
+    private static void collectGrantees(
+        @NotNull JDBCSession session, @NotNull Set<String> keys, @NotNull String sql, @Nullable String param) {
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
+            if (param != null) {
+                dbStat.setString(1, param);
+            }
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    String key = granteeToKey(JDBCUtils.safeGetString(dbResult, "GRANTEE"));
+                    if (key != null) {
+                        keys.add(key);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            log.debug("Can't query privileges view: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Converts a {@code GRANTEE} value of the INFORMATION_SCHEMA privilege views ({@code 'user'@'host'},
+     * each part an SQL string literal) to the raw {@code user@host} account key of {@link MySQLUser}.
+     */
+    @Nullable
+    static String granteeToKey(@Nullable String grantee) {
+        if (grantee == null) {
+            return null;
+        }
+        int at = grantee.lastIndexOf("@");
+        if (at < 0) {
+            return null;
+        }
+        return unquoteAccountPart(grantee.substring(0, at)) + "@" + unquoteAccountPart(grantee.substring(at + 1));
+    }
+
+    @NotNull
+    private static String unquoteAccountPart(@NotNull String value) {
+        String trimmed = value.trim();
+        if (trimmed.length() >= 2) {
+            char q = trimmed.charAt(0);
+            if ((q == '\'' || q == '`' || q == '"') && trimmed.charAt(trimmed.length() - 1) == q) {
+                String body = trimmed.substring(1, trimmed.length() - 1);
+                return q == '`' ? body.replace("``", "`") : unescapeStringLiteral(body, q);
+            }
+        }
+        return trimmed;
+    }
+
+    /**
+     * Decodes the body of a MySQL string literal: a doubled quote and the backslash escapes
+     * ({@code \'}, {@code \\}, {@code \n}, ...) stand for one character each.
+     */
+    @NotNull
+    private static String unescapeStringLiteral(@NotNull String body, char quote) {
+        StringBuilder result = new StringBuilder(body.length());
+        for (int i = 0; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (c == '\\' && i + 1 < body.length()) {
+                char next = body.charAt(++i);
+                switch (next) {
+                    case '0' -> result.append('\0');
+                    case 'b' -> result.append('\b');
+                    case 'n' -> result.append('\n');
+                    case 'r' -> result.append('\r');
+                    case 't' -> result.append('\t');
+                    case 'Z' -> result.append('\u001A');
+                    // As in LIKE patterns, \% and \_ keep the backslash
+                    case '%', '_' -> result.append(c).append(next);
+                    default -> result.append(next);
+                }
+            } else if (c == quote && i + 1 < body.length() && body.charAt(i + 1) == quote) {
+                result.append(quote);
+                i++;
+            } else {
+                result.append(c);
+            }
+        }
+        return result.toString();
     }
 
     @NotNull
@@ -752,6 +900,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return super.createQueryTransformer(type);
     }
 
+    @Nullable
     @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
         if (adapter == DBSStructureAssistant.class) {
@@ -868,7 +1017,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         @Override
         protected JDBCStatement prepareObjectsStatement(@NotNull JDBCSession session, @NotNull MySQLDataSource owner) throws SQLException {
             StringBuilder catalogQuery = new StringBuilder("show databases");
-            DBSObjectFilter catalogFilters = owner.getContainer().getObjectFilter(MySQLCatalog.class, null, false);
+            DBSObjectFilter catalogFilters = owner.getContainer().getEffectiveObjectFilter(MySQLCatalog.class, null, false);
             DBPConnectionConfiguration configuration = owner.getContainer().getConnectionConfiguration();
             boolean showAllDatabases = CommonUtils.getBoolean(
                 configuration.getProviderProperty(MySQLConstants.PROP_SHOW_ALL_DBS),
@@ -936,9 +1085,23 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
             getContainer().getDriver().getDriverClassName());
     }
 
+    /**
+     * Whether the MySQL partial_revokes system variable is enabled: then {@code %} and {@code _} in schema
+     * names of schema-level GRANT/REVOKE statements are literal characters, not LIKE wildcards.
+     */
+    public boolean isPartialRevokes() {
+        return partialRevokes;
+    }
+
     @NotNull
     @Override
     public ErrorType discoverErrorType(@NotNull Throwable error) {
+        if (isPasswordExpired(error)) {
+            return ErrorType.PASSWORD_EXPIRED;
+        }
+        if (JDBCUtils.matchesSQLException(error, exception -> exception.getErrorCode() == MySQLConstants.ER_ACCESS_DENIED_ERROR)) {
+            return ErrorType.AUTHENTICATION_FAILED;
+        }
         if (isMariaDB()) {
             // MariaDB-specific. They have bad SQLState support
             if ("08".equals(SQLState.getStateFromException(error))) {
@@ -1149,35 +1312,29 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return readeAllCaches;
     }
 
-    @Override
-    protected void fillConnectionProperties(@NotNull DBPConnectionConfiguration connectionInfo, @NotNull Properties connectProps) {
-        super.fillConnectionProperties(connectionInfo, connectProps);
-
-        if (!DBWorkbench.getPlatform().getApplication().isMultiuser()) {
-            return;
-        }
-
-        for (String prohibitedDriverProperty : PROHIBITED_DRIVER_PROPERTIES.keySet()) {
-            if (connectProps.containsKey(prohibitedDriverProperty)) {
-                log.warn("The driver settings contain a prohibited property, this property will be forcibly removed: "
-                    + prohibitedDriverProperty);
-            }
-            String propertyValue = PROHIBITED_DRIVER_PROPERTIES.get(prohibitedDriverProperty);
-            if (propertyValue == null) {
-                connectProps.remove(prohibitedDriverProperty);
-            } else {
-                log.trace("Set " + prohibitedDriverProperty + ":" + propertyValue);
-                connectProps.put(prohibitedDriverProperty, propertyValue);
-            }
-        }
+    private boolean isPasswordExpired(@NotNull Throwable error) {
+        int errorCode = isMariaDB()
+            ? MySQLConstants.MARIA_ER_MUST_CHANGE_PASSWORD_LOGIN
+            : MySQLConstants.ER_MUST_CHANGE_PASSWORD_LOGIN;
+        return JDBCUtils.matchesSQLException(error, exception -> exception.getErrorCode() == errorCode);
     }
 
-    private boolean isPasswordExpired(@NotNull DBCException e) {
-        int code = SQLState.getCodeFromException(e);
-        if (isMariaDB()) {
-            return code == MySQLConstants.MARIA_ER_MUST_CHANGE_PASSWORD_LOGIN;
-        } else {
-            return code == MySQLConstants.ER_MUST_CHANGE_PASSWORD_LOGIN;
+    private boolean changeExpiredPassword(@NotNull DBRProgressMonitor monitor) throws DBCException {
+        DBAPasswordChangeInfo passwordChangeInfo = DBAuthUtils.getPendingPasswordChange(
+            container.getActualConnectionConfiguration());
+        if (passwordChangeInfo == null) {
+            return DBAuthUtils.promptAndChangePasswordForCurrentUser(monitor, container, this::changeUserPassword);
+        }
+        try {
+            DBAuthUtils.changePasswordForCurrentUser(
+                monitor,
+                container,
+                this::changeUserPassword,
+                passwordChangeInfo
+            );
+            return true;
+        } catch (DBException e) {
+            throw new DBCException("Error changing expired password", e);
         }
     }
 
@@ -1191,8 +1348,9 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         try (Connection connection = super.openConnection(monitor, null, "Change expired password")) {
             try (Statement stmt = connection.createStatement()) {
                 if (isMariaDB()) {
-                    stmt.execute("SET PASSWORD FOR %s = PASSWORD(%s)".formatted(
-                        SQLUtils.quoteString(this, userName),
+                    // Do not pass the account name here: the connection is already authenticated as this account,
+                    // while "SET PASSWORD FOR '<user>'" does not match host-limited accounts (e.g. user@host)
+                    stmt.execute("SET PASSWORD = PASSWORD(%s)".formatted(
                         SQLUtils.quoteString(this, newPassword)
                     ));
                 } else {
