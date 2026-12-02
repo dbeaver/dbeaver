@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ui.datadam.project.keys;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
-import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.window.Window;
 import org.jkiss.code.NotNull;
@@ -212,14 +211,16 @@ public final class DDProjectKeyUIManager {
             @Override
             @Nullable
             public Recovery runWithResult() {
-                int choice = new MessageDialog(UIUtils.getActiveWorkbenchShell(), DDTrackingUIMessages.project_keys_mismatch_title,
-                    null, DDTrackingUIMessages.project_keys_mismatch_message, MessageDialog.WARNING,
-                    new String[] { DDTrackingUIMessages.project_keys_reset_local, DDTrackingUIMessages.project_keys_enter_new,
-                        IDialogConstants.CANCEL_LABEL }, 2).open();
-                if (choice == 0) {
-                    return new Recovery(null);
-                }
-                if (choice == 1) {
+                while (!monitor.isCanceled()) {
+                    int choice = new MessageDialog(UIUtils.getActiveWorkbenchShell(), DDTrackingUIMessages.project_keys_mismatch_title,
+                        null, DDTrackingUIMessages.project_keys_mismatch_message, MessageDialog.WARNING,
+                        new String[] { DDTrackingUIMessages.project_keys_reset_local, DDTrackingUIMessages.project_keys_enter_new }, 1).open();
+                    if (choice == 0) {
+                        return new Recovery(null);
+                    }
+                    if (choice != 1) {
+                        return null;
+                    }
                     DDImportKeyDialog dialog = new DDImportKeyDialog(UIUtils.getActiveWorkbenchShell());
                     if (dialog.open() == Window.OK) {
                         return new Recovery(dialog.getPhrase());
