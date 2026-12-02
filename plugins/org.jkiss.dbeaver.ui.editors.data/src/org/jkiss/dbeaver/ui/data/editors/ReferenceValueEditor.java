@@ -347,9 +347,10 @@ public class ReferenceValueEditor {
                         }));
                 dictLabel.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
 
-                Button hintLabel = UIUtils.createPushButton(
-                    labelGroup,
-                    null,
+                ToolBar configurationToolBar = new ToolBar(labelGroup, SWT.FLAT | SWT.HORIZONTAL);
+                configurationToolBar.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
+                UIUtils.createToolItem(
+                    configurationToolBar,
                     ResultSetMessages.reference_value_editor_define_description_value,
                     UIIcon.CONFIGURATION,
                     SelectionListener.widgetSelectedAdapter(e -> {
@@ -359,7 +360,6 @@ public class ReferenceValueEditor {
                             }
                         })
                 );
-                hintLabel.setLayoutData(new GridData(GridData.FILL_HORIZONTAL | GridData.HORIZONTAL_ALIGN_END));
                 UIUtils.installAndUpdateMainFont(labelGroup);
             }
         }
