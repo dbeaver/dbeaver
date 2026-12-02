@@ -14,18 +14,21 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.datadam.sync.core;
+package org.jkiss.dbeaver.model.task;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.DBException;
 
-public class DDTransportException extends DBException {
+import java.nio.file.Path;
+import java.util.List;
 
-    public DDTransportException(@NotNull String message) {
-        super(message);
-    }
+/**
+ * Task settings exposing files produced by the completed task.
+ */
+public interface DBTTaskOutputFiles extends DBTTaskSettings {
 
-    public DDTransportException(@NotNull String message, @NotNull Throwable cause) {
-        super(message, cause);
-    }
+    /**
+     * Returns the actual output paths, including remote files, or an empty list if no files were produced.
+     */
+    @NotNull
+    List<Path> getOutputFiles();
 }

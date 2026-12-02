@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,16 +14,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.datadam.auth.desktop;
+package org.jkiss.dbeaver.data.office.export;
 
-import org.jkiss.code.Nullable;
+import org.jkiss.code.NotNull;
 
-import java.util.UUID;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
 
-public record DDLoggedUserView(
-    @Nullable UUID userId,
-    @Nullable String userName,
-    @Nullable UUID accountId,
-    @Nullable String accountName
-) {
+/**
+ * Optional reader supplied by Pro products. Community remains writer-only.
+ */
+public interface XlsxAppendService {
+    @NotNull
+    List<XlsxWorksheet> readWorkbook(@NotNull Path file) throws IOException;
 }
