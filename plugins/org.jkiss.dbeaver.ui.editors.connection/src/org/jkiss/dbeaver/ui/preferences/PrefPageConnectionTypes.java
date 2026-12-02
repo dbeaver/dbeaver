@@ -78,7 +78,7 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
     private Text autoCloseConnectionsTtlText;
     private Button smartCommitCheck;
     private Button smartCommitRecoverCheck;
-    private Button deleteButton;
+    private ToolItem deleteButton;
     private DBPConnectionType selectedType;
 
     private final boolean canEdit = DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER);
@@ -107,10 +107,9 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
             typeTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> showSelectedType(getSelectedType())));
 
             if (canEdit) {
-                Composite toolbar = UIUtils.createComposite(composite, 2);
-                Button newButton = UIUtils.createPushButton(
+                ToolBar toolbar = new ToolBar(composite, SWT.FLAT | SWT.HORIZONTAL);
+                UIUtils.createToolItem(
                     toolbar,
-                    null,
                     "Add connection type",
                     UIIcon.ROW_ADD,
                     SelectionListener.widgetSelectedAdapter(selectionEvent -> {
@@ -137,10 +136,9 @@ public class PrefPageConnectionTypes extends AbstractPrefPage implements IWorkbe
                         typeTable.showSelection();
                         showSelectedType(newType);
                     }));
-                deleteButton = UIUtils.createPushButton(
+                deleteButton = UIUtils.createToolItem(
                     toolbar,
-                    null,
-                "Delete connection type",
+                    "Delete connection type",
                     UIIcon.ROW_DELETE,
                     SelectionListener.widgetSelectedAdapter(selectionEvent -> {
                         DBPConnectionType connectionType = getSelectedType();
