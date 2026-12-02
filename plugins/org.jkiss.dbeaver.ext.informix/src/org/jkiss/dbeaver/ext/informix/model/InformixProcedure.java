@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.ext.generic.model.GenericFunctionResultType;
 import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
 import org.jkiss.dbeaver.ext.generic.model.GenericProcedureParameter;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
+import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPOverloadedObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
@@ -70,6 +71,14 @@ public class InformixProcedure extends GenericProcedure implements DBPOverloaded
     }
 
     @NotNull
+    @Override
+    public String getProcedureSignature(@NotNull DBRProgressMonitor monitor, boolean showParamNames) throws DBException {
+        return showParamNames
+            ? super.getProcedureSignature(monitor, true)
+            : getFullyQualifiedName(DBPEvaluationContext.DDL) + "(" + paramTypes + ")";
+    }
+
+    @NotNull
     public String getParamTypes() {
         return paramTypes;
     }
@@ -83,11 +92,14 @@ public class InformixProcedure extends GenericProcedure implements DBPOverloaded
         // the signature embedded in REMARKS against paramTypes from sysprocedures.
         String expectedSignature = normalizeSignature(paramTypes);
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load Informix procedure columns")) {
-            try (JDBCResultSet dbResult = session.getMetaData().getProcedureColumns(
-                getCatalog() == null ? null : getCatalog().getName(),
-                getSchema() == null ? null : JDBCUtils.escapeWildCards(session, getSchema().getName()),
-                JDBCUtils.escapeWildCards(session, getName()),
-                getDataSource().getAllObjectsPattern())) {
+            String catalog = getCatalog() == null ? null : getCatalog().getName();
+            String schema = getSchema() == null ? null : JDBCUtils.escapeWildCards(session, getSchema().getName());
+            String name = JDBCUtils.escapeWildCards(session, getName());
+            String pattern = getDataSource().getAllObjectsPattern();
+            boolean function = getProcedureType() == DBSProcedureType.FUNCTION;
+            try (JDBCResultSet dbResult = function
+                ? session.getMetaData().getFunctionColumns(catalog, schema, name, pattern)
+                : session.getMetaData().getProcedureColumns(catalog, schema, name, pattern)) {
                 while (dbResult.next()) {
                     String remarks = JDBCUtils.safeGetString(dbResult, JDBCConstants.REMARKS);
                     String rowSignature = extractSignature(remarks);
@@ -99,11 +111,12 @@ public class InformixProcedure extends GenericProcedure implements DBPOverloaded
                     int valueType = JDBCUtils.safeGetInt(dbResult, JDBCConstants.DATA_TYPE);
                     String typeName = JDBCUtils.safeGetString(dbResult, JDBCConstants.TYPE_NAME);
                     int columnSize = JDBCUtils.safeGetInt(dbResult, JDBCConstants.LENGTH);
-                    boolean notNull = JDBCUtils.safeGetInt(dbResult, JDBCConstants.NULLABLE) == DatabaseMetaData.procedureNoNulls;
+                    boolean notNull = JDBCUtils.safeGetInt(dbResult, JDBCConstants.NULLABLE)
+                        == (function ? DatabaseMetaData.functionNoNulls : DatabaseMetaData.procedureNoNulls);
                     int scale = JDBCUtils.safeGetInt(dbResult, JDBCConstants.SCALE);
                     int precision = JDBCUtils.safeGetInt(dbResult, JDBCConstants.PRECISION);
                     int position = JDBCUtils.safeGetInt(dbResult, JDBCConstants.ORDINAL_POSITION);
-                    DBSProcedureParameterKind parameterKind = getParameterKindFromJdbc(columnTypeNum);
+                    DBSProcedureParameterKind parameterKind = getParameterKind(columnTypeNum);
                     if (CommonUtils.isEmpty(columnName) && parameterKind == DBSProcedureParameterKind.RETURN) {
                         columnName = "RETURN";
                     }
@@ -125,18 +138,6 @@ public class InformixProcedure extends GenericProcedure implements DBPOverloaded
         } catch (SQLException e) {
             throw new DBDatabaseException(e, getDataSource());
         }
-    }
-
-    @NotNull
-    private static DBSProcedureParameterKind getParameterKindFromJdbc(int columnTypeNum) {
-        return switch (columnTypeNum) {
-            case DatabaseMetaData.procedureColumnIn -> DBSProcedureParameterKind.IN;
-            case DatabaseMetaData.procedureColumnInOut -> DBSProcedureParameterKind.INOUT;
-            case DatabaseMetaData.procedureColumnOut -> DBSProcedureParameterKind.OUT;
-            case DatabaseMetaData.procedureColumnReturn -> DBSProcedureParameterKind.RETURN;
-            case DatabaseMetaData.procedureColumnResult -> DBSProcedureParameterKind.RESULTSET;
-            default -> DBSProcedureParameterKind.UNKNOWN;
-        };
     }
 
     @NotNull

@@ -181,6 +181,11 @@ public class InformixMetaModel extends GenericMetaModel
     }
 
     @Override
+    public boolean supportsOverloadedProcedureNames() {
+        return true;
+    }
+
+    @Override
     public boolean isTrimObjectNames() {
         // Some old drivers can return object names with spaces around. And we can't create names with spaces. So let's trim them.
         return true;
