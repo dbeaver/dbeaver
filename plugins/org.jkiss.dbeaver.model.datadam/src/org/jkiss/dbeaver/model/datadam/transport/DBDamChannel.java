@@ -21,6 +21,7 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamReconnectSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.transport.*;
 import org.eclipse.core.runtime.IStatus;
@@ -31,6 +32,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
+import org.jkiss.dbeaver.model.datadam.auth.DBDamSecretStore;
 import org.jkiss.dbeaver.model.datadam.internal.DDConnectionMessages;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -48,6 +50,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -72,8 +75,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final DDConnectionMonitor monitor = new DDConnectionMonitor();
     private final URI endpoint;
     private final DDRemoteDamHandshakeRequest hello;
-    private final String helloMessage;
     private final TokenProvider tokens;
+    private final DamSecretProvider damSecrets;
     private final Supplier<BaseWebSocketClient> clients;
     private final Duration heartbeatTimeout;
     private final long retryDelayMillis;
@@ -98,6 +101,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         String getAccessToken(@NotNull URI resource) throws DBException;
     }
 
+    @FunctionalInterface
+    interface DamSecretProvider {
+        @NotNull
+        DDRemoteDamSecret getDamSecret(@NotNull String clientDamId) throws DBException;
+    }
+
     public DBDamChannel(
         @NotNull URI endpoint,
         @NotNull DDRemoteDamHandshakeRequest hello,
@@ -112,23 +121,25 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull TokenProvider tokens,
         @NotNull Supplier<BaseWebSocketClient> clients
     ) throws DBException {
-        this(endpoint, hello, tokens, clients, HEARTBEAT_TIMEOUT);
+        this(endpoint, hello, tokens,
+            clientDamId -> new DDRemoteDamSecret(DBDamSecretStore.getInstance().getOrCreate(clientDamId)), clients);
     }
 
     DBDamChannel(
         @NotNull URI endpoint,
         @NotNull DDRemoteDamHandshakeRequest hello,
         @NotNull TokenProvider tokens,
-        @NotNull Supplier<BaseWebSocketClient> clients,
-        @NotNull Duration heartbeatTimeout
+        @NotNull DamSecretProvider damSecrets,
+        @NotNull Supplier<BaseWebSocketClient> clients
     ) throws DBException {
-        this(endpoint, hello, tokens, clients, heartbeatTimeout, Duration.ofMillis(RETRY_MILLIS));
+        this(endpoint, hello, tokens, damSecrets, clients, HEARTBEAT_TIMEOUT, Duration.ofMillis(RETRY_MILLIS));
     }
 
     DBDamChannel(
         @NotNull URI endpoint,
         @NotNull DDRemoteDamHandshakeRequest hello,
         @NotNull TokenProvider tokens,
+        @NotNull DamSecretProvider damSecrets,
         @NotNull Supplier<BaseWebSocketClient> clients,
         @NotNull Duration heartbeatTimeout,
         @NotNull Duration retryDelay
@@ -136,12 +147,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         DDEndpoints.requireSecureWebSocketTransport(endpoint);
         this.endpoint = endpoint;
         this.hello = hello;
-        this.helloMessage = DDRemoteDamProtocol.encodeHandshakeRequest(hello);
         this.tokens = tokens;
+        this.damSecrets = damSecrets;
         this.clients = clients;
         this.heartbeatTimeout = heartbeatTimeout;
         this.retryDelayMillis = retryDelay.toMillis();
-        if (helloMessage.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
+        if (DDRemoteDamProtocol.encodeHandshakeRequest(hello).getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
             throw new DBException("Desktop hello exceeds the message size limit");
         }
     }
@@ -350,12 +361,27 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (!isCurrent(attempt)) {
                 return;
             }
+            String registration;
+            try {
+                registration = encodeRegistration(attempt);
+            } catch (DBException | RuntimeException e) {
+                finish(attempt, false, DDConnectionMessages.dam_secret_failed, null, true);
+                return;
+            }
+            if (registration.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
+                finish(attempt, false, DDConnectionMessages.invalid_message, null, true);
+                return;
+            }
+            if (!isCurrent(attempt)) {
+                return;
+            }
             BaseWebSocketClient client = clients.get();
             boolean accepted;
             synchronized (lock) {
                 accepted = current == attempt;
                 if (accepted) {
                     attempt.client = client;
+                    attempt.outgoing.add(new Outgoing(registration, new CompletableFuture<>()));
                 }
             }
             if (!accepted) {
@@ -377,6 +403,17 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
     }
 
+    @NotNull
+    private String encodeRegistration(@NotNull Attempt attempt) throws DBException {
+        DDRemoteDamSecret damSecret = Objects.requireNonNull(damSecrets.getDamSecret(hello.clientDamId()));
+        var resume = attempt.resume;
+        if (resume == null) {
+            return DDRemoteDamProtocol.encodeHandshakeRequest(hello, damSecret);
+        }
+        return DDRemoteDamProtocol.encodeReconnectRequest(new DDRemoteDamRegistrationRequest.Resume(
+            resume.damSessionId(), resume.reconnectSecret(), resume.nextReconnectSecret(), damSecret));
+    }
+
     private static boolean isAuthorizationFailure(@NotNull Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof WebSocketHandshakeException handshake) {
@@ -395,8 +432,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             attempt.socket = socket;
             monitor.opened();
             pendingResume = attempt.resume;
-            String registration = attempt.resume == null ? helloMessage : DDRemoteDamProtocol.encodeReconnectRequest(attempt.resume);
-            attempt.outgoing.add(new Outgoing(registration, new CompletableFuture<>()));
             attempt.readyDeadline.schedule(READY_TIMEOUT_MILLIS);
             attempt.lastActivityNanos = System.nanoTime();
             if (heartbeatTimeout.isPositive()) {
@@ -883,6 +918,10 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 return;
             }
             if (statusCode == DDRemoteDamProtocol.RESUME_REJECTED && retryWithNextSecret(attempt)) {
+                return;
+            }
+            if (statusCode == DDRemoteDamProtocol.DAM_REGISTRATION_REJECTED) {
+                finish(attempt, false, DDConnectionMessages.dam_registration_rejected, null, true);
                 return;
             }
             String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));

@@ -19,10 +19,11 @@ package org.jkiss.dbeaver.model.datadam.transport;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeResponse;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamReconnectSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
-import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import org.jkiss.code.NotNull;
@@ -53,6 +54,7 @@ import java.util.concurrent.TimeUnit;
 public class DBDamMonitoringTest extends DBeaverUnitTest {
     private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
         "deployment", "instance", "workspace", "client", "DBeaver", "1.0.0");
+    private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
 
     @Test
     void keepsCollectingAcrossObserverDisposalAndReopening() throws Exception {
@@ -96,7 +98,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
             take(fixture.received);
             Assertions.assertEquals(handshakeReceived + utf8Length(encoded), channel.getMonitor().snapshot().bytesReceived());
             channel.send(message).toCompletableFuture().get(1, TimeUnit.SECONDS);
-            Assertions.assertEquals(utf8Length(DDRemoteDamProtocol.encodeHandshakeRequest(HELLO)) + utf8Length(encoded),
+            Assertions.assertEquals(utf8Length(DDRemoteDamProtocol.encodeHandshakeRequest(HELLO, DAM_SECRET)) + utf8Length(encoded),
                 channel.getMonitor().snapshot().bytesSent());
 
             first.listener.onClose(first.socket, 1008, "expired");
@@ -175,8 +177,8 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
             var clients = new LinkedBlockingQueue<BaseWebSocketClient>();
             clients.add(client());
             clients.add(client());
-            channel = new DBDamChannel(URI.create("wss://example.com/ws"), HELLO, resource -> "token", clients::remove,
-                Duration.ofSeconds(90), Duration.ofMillis(10));
+            channel = new DBDamChannel(URI.create("wss://example.com/ws"), HELLO, resource -> "token", clientDamId -> DAM_SECRET,
+                clients::remove, Duration.ofSeconds(90), Duration.ofMillis(10));
             channel.subscribe("test", (session, message) -> received.add(message));
             stateObservation = channel.observeState(status -> {
                 if (status.isReady()) {
@@ -230,7 +232,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
         @NotNull
         private Peer handshake(@NotNull String id) throws InterruptedException {
             var peer = take(peers);
-            Assertions.assertEquals(DDRemoteDamProtocol.encodeHandshakeRequest(HELLO), take(peer.sent));
+            Assertions.assertEquals(DDRemoteDamProtocol.encodeHandshakeRequest(HELLO, DAM_SECRET), take(peer.sent));
             sendReady(peer, id, false);
             return peer;
         }
