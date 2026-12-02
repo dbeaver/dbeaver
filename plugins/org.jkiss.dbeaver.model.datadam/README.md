@@ -10,16 +10,16 @@ Imported project encryption keys are not prerequisites for the remote DAM sessio
 - Open the channel only while the existing authorization service reports `SIGNED_IN`, after login or session restoration.
   Initialization while signed out only registers observers; it does not open a socket or restore credentials.
 - Request the current access token before every socket attempt.
-- Send `hello` to start a new session. The server sends `ready` with a new `damSessionId` and an initial reconnect secret.
-- After a transport failure, open a new WebSocket and send `resume` with the existing `damSessionId`, the current secret,
-  and a new secret. Wait for `ready` with the same ID before accepting application messages or reporting the session as ready.
-- Keep both secrets in memory until `ready` confirms the change. If `ready` is lost, retry the same pair. If the server
-  rejects that retry, try the proposed secret as the current secret. If that attempt is rejected, stop rather than send `hello`.
-- Retry `resume` after temporary server failures. If the server confirms that the authenticated session has expired,
-  discard its reconnect credentials and start a new session with `hello`.
+- Keep one persistent Dam secret per `clientDamId` in secure storage. Do not replace an unreadable secret.
+- Send `hello` with the stored secret to start a new session. The server sends `ready` with a new `damSessionId` and
+  the authenticated `accountId`, not a secret.
+- After a transport interruption, open a new WebSocket and send `resume` with the existing `damSessionId` and the same
+  stored secret. Wait for `ready` with the same session ID before accepting application messages.
+- Retry the same `resume` after a temporary server failure or a lost `ready`. If the server confirms that the session
+  has expired, start a new session with `hello`. If it rejects recovery, stop instead of falling back to `hello`.
 - Retry transport failures with bounded backoff. Pause when authorization is unavailable or the upgrade is rejected with HTTP 401/403.
 - Close cached RPC endpoints and pause the current channel before changing the Desktop identity or signing out.
-  Pausing discards reconnect credentials. The next authorized start sends `hello` for a new session.
+  Pausing forgets the session ID but keeps the stored Dam secret. The next authorized start sends `hello`.
 - The access service schedules token expiry using the same 30-second safety margin as its status checks. Expiry
   invalidates cached RPC endpoints and pauses the channel without starting login or clearing saved tokens and keys.
   A new access operation replaces the scheduled task, and stale tasks cannot invalidate a newer session.
@@ -55,7 +55,7 @@ Neither ID replaces `clientDamId`.
 
 `channel.getStatus()` returns the current immutable state: `DISCONNECTED`, `CONNECTING`, `CONNECTED`, or `CLOSED`.
 The connected snapshot contains its `DDRemoteDamSessionInfo` through `status.session()`; `status.isReady()` reports readiness
-for application messages. Session metadata exposes `appDeploymentId()`, `appInstanceId()`, and `damSessionId()`.
+for application messages. Session metadata exposes `appDeploymentId()`, `appInstanceId()`, `damSessionId()`, and `accountId()`.
 Readiness is a local observation, so every send must still handle failure.
 
 `channel.observeState(observer)` delivers the current state and then subsequent changes in order, without a
