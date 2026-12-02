@@ -18,8 +18,10 @@
 package org.jkiss.dbeaver.ext.informix;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.generic.model.GenericCatalog;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
@@ -97,13 +99,14 @@ public class InformixUtils {
 
     @NotNull
     public static String getProcedureSource(@NotNull DBRProgressMonitor monitor, @NotNull GenericProcedure procedure) throws DBException {
-        String sql = "SELECT b.data FROM sysprocbody b ";
+        String catalogPrefix = getSystemTablePrefix(procedure.getCatalog());
+        String sql = "SELECT b.data FROM " + catalogPrefix + "sysprocbody b ";
         Object[] parameters;
         if (procedure instanceof InformixProcedure overload) {
             sql += "WHERE b.datakey = 'T' AND b.procid = ?";
             parameters = new Object[] {overload.getProcid()};
         } else {
-            sql += "JOIN sysprocedures p ON p.procid = b.procid WHERE b.datakey = 'T' AND p.procname = ?";
+            sql += "JOIN " + catalogPrefix + "sysprocedures p ON p.procid = b.procid WHERE b.datakey = 'T' AND p.procname = ?";
             GenericSchema schema = procedure.getSchema();
             if (schema != null && !DBUtils.isVirtualObject(schema)) {
                 sql += " AND p.owner = ?";
@@ -114,6 +117,11 @@ public class InformixUtils {
         }
         return listToString(getSource(monitor, sql + " ORDER BY b.procid, b.seqno", procedure.getName(),
             procedure.getDataSource(), parameters), null);
+    }
+
+    @NotNull
+    public static String getSystemTablePrefix(@Nullable GenericCatalog catalog) {
+        return catalog == null ? "informix." : DBUtils.getQuotedIdentifier(catalog) + ":informix.";
     }
 
     public static String getViewSource(DBRProgressMonitor monitor,

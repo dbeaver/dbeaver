@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.utils.CommonUtils;
 
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -198,7 +199,7 @@ public class InformixMetaModel extends GenericMetaModel
             ? null : container.getSchema().getName();
         try (JDBCSession session = DBUtils.openMetaSession(monitor, container, "Load Informix procedures")) {
             Map<String, DBSProcedureType> routineNames = readRoutineNames(monitor, session, container, schemaName);
-            Map<String, List<InformixProcedureMeta>> overloads = readProcedureOverloads(session, schemaName);
+            Map<String, List<InformixProcedureMeta>> overloads = readProcedureOverloads(session, container.getCatalog(), schemaName);
             for (Map.Entry<String, DBSProcedureType> entry : routineNames.entrySet()) {
                 if (monitor.isCanceled()) {
                     break;
@@ -258,7 +259,13 @@ public class InformixMetaModel extends GenericMetaModel
                     }
                     String name = JDBCUtils.safeGetString(dbResult, JDBCConstants.PROCEDURE_NAME);
                     if (!CommonUtils.isEmpty(name)) {
-                        result.putIfAbsent(name.trim(), DBSProcedureType.PROCEDURE);
+                        int jdbcType = JDBCUtils.safeGetInt(dbResult, JDBCConstants.PROCEDURE_TYPE);
+                        DBSProcedureType type = switch (jdbcType) {
+                            case DatabaseMetaData.procedureReturnsResult -> DBSProcedureType.FUNCTION;
+                            case DatabaseMetaData.procedureNoResult, DatabaseMetaData.procedureResultUnknown -> DBSProcedureType.PROCEDURE;
+                            default -> DBSProcedureType.UNKNOWN;
+                        };
+                        result.putIfAbsent(name.trim(), type);
                     }
                 }
             }
@@ -270,6 +277,7 @@ public class InformixMetaModel extends GenericMetaModel
     @NotNull
     private Map<String, List<InformixProcedureMeta>> readProcedureOverloads(
         @NotNull JDBCSession session,
+        @Nullable GenericCatalog catalog,
         @Nullable String schemaName
     ) throws SQLException {
         Map<String, List<InformixProcedureMeta>> overloads = new HashMap<>();
@@ -278,7 +286,7 @@ public class InformixMetaModel extends GenericMetaModel
             // isproc/internal are BOOLEAN columns - compare against the boolean literals
             // and project a plain char so the driver returns a clean 't'/'f' string.
             "CASE WHEN isproc = 't' THEN 't' ELSE 'f' END AS isproc " +
-            "FROM informix.sysprocedures " +
+            "FROM " + InformixUtils.getSystemTablePrefix(catalog) + "sysprocedures " +
             "WHERE internal = 'f'");
         if (schemaName != null) {
             sql.append(" AND TRIM(owner) = ?");
