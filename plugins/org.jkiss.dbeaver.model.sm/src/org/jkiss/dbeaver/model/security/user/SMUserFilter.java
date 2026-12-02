@@ -36,6 +36,10 @@ public class SMUserFilter {
     private Boolean enabledState;
     @Nullable
     private Set<String> authRoles;
+    @Nullable
+    private String teamId;
+    @Nullable
+    private String authProviderId;
     private boolean includeLinkedProviders;
     @Nullable
     private OrderField orderField = OrderField.USER_ID;
@@ -74,6 +78,24 @@ public class SMUserFilter {
 
     public void setAuthRoles(@Nullable Set<String> authRoles) {
         this.authRoles = authRoles;
+    }
+
+    @Nullable
+    public String getTeamId() {
+        return teamId;
+    }
+
+    public void setTeamId(@Nullable String teamId) {
+        this.teamId = teamId;
+    }
+
+    @Nullable
+    public String getAuthProviderId() {
+        return authProviderId;
+    }
+
+    public void setAuthProviderId(@Nullable String authProviderId) {
+        this.authProviderId = authProviderId;
     }
 
     public boolean isIncludeLinkedProviders() {
@@ -124,6 +146,8 @@ public class SMUserFilter {
             "enabledState=" + enabledState +
             ", userIdMask='" + userIdMask + '\'' +
             ", authRoles=" + authRoles +
+            ", teamId='" + teamId + '\'' +
+            ", authProviderId='" + authProviderId + '\'' +
             ", includeLinkedProviders=" + includeLinkedProviders +
             ", orderField=" + orderField +
             ", ascending=" + ascending +
