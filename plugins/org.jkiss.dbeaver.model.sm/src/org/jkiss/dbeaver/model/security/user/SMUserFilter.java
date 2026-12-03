@@ -32,7 +32,6 @@ public class SMUserFilter {
 
     @Nullable
     private String userIdMask;
-    private boolean literalSearch;
     @Nullable
     private Boolean enabledState;
     @Nullable
@@ -61,14 +60,6 @@ public class SMUserFilter {
     @Nullable
     public String getUserIdMask() {
         return userIdMask;
-    }
-
-    public boolean isLiteralSearch() {
-        return literalSearch;
-    }
-
-    public void setLiteralSearch(boolean literalSearch) {
-        this.literalSearch = literalSearch;
     }
 
     @Nullable
@@ -132,7 +123,6 @@ public class SMUserFilter {
         return "SMUserFilter{" +
             "enabledState=" + enabledState +
             ", userIdMask='" + userIdMask + '\'' +
-            ", literalSearch=" + literalSearch +
             ", authRoles=" + authRoles +
             ", includeLinkedProviders=" + includeLinkedProviders +
             ", orderField=" + orderField +
