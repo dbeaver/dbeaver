@@ -77,7 +77,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         }
 
         @Override
-        public void accessChanged() {
+        public void accessChanged(@NotNull DBDamTokenManager.Status status) {
             UIUtils.asyncExec(() -> {
                 if (content != null && !content.isDisposed()) {
                     refresh();
