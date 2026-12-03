@@ -40,6 +40,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
+import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.IActionConstants;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.app.standalone.update.CheckForUpdateAction;
@@ -235,9 +236,9 @@ public final class WorkbenchPatcher {
     }
 
     /**
-     * Patches the {@code workbench.xmi} file, updating all view and editor
-     * parts' icons to their actual values taken directly from contributed
-     * extensions.
+     * Patches the {@code workbench.xmi} file, updating contributed view icons
+     * and repairing missing editor icons. Valid editor icons are input-specific
+     * and must be preserved.
      * <p>
      * Does not update the file if no changes were made.
      *
@@ -374,9 +375,12 @@ public final class WorkbenchPatcher {
             depth--;
         }
 
-        private void checkIcon(String oldIcon, String elementId) throws SAXException {
+        private void checkIcon(
+            @NotNull String oldIcon,
+            @Nullable String elementId
+        ) throws SAXException {
             PartDescriptor part = parts.get(elementId);
-            if (part != null && !oldIcon.equals(part.icon())) {
+            if (part != null && part.needsIconPatch(oldIcon)) {
                 throw PATCH_REQUIRED;
             }
         }
@@ -407,7 +411,7 @@ public final class WorkbenchPatcher {
                 }
 
                 PartDescriptor part = parts.get(elementId);
-                if (part != null && !iconURI.getNodeValue().equals(part.icon())) {
+                if (part != null && part.needsIconPatch(iconURI.getNodeValue())) {
                     log.debug("Replacing icon for part '" + part.id() + "' with '" + part.icon() + "'");
                     iconURI.setNodeValue(part.icon());
                     modified = true;
@@ -538,6 +542,14 @@ public final class WorkbenchPatcher {
         @NotNull
         String id() {
             return id;
+        }
+
+        boolean needsIconPatch(@NotNull String oldIcon) {
+            // Editor icons describe their inputs, not their editor type. Preserve valid per-input icons.
+            if ("editor".equals(element.getName()) && DBeaverIcons.isImageAvailable(oldIcon)) {
+                return false;
+            }
+            return !oldIcon.equals(icon());
         }
 
         @NotNull

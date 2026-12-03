@@ -17,6 +17,7 @@
 
 package org.jkiss.dbeaver.ui;
 
+import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.SWT;
@@ -31,9 +32,12 @@ import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBIconComposite;
 import org.jkiss.dbeaver.model.DBPImage;
 
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -106,6 +110,21 @@ public class DBeaverIcons {
     @NotNull
     public static ImageDescriptor getImageDescriptor(@Nullable DBPImage image) {
         return getIconDescriptor(image, true).imageDescriptor; 
+    }
+
+    public static boolean isImageAvailable(@Nullable String location) {
+        if (location == null || location.isEmpty()) {
+            return false;
+        }
+        try {
+            // Validate saved paths without rasterizing images or making network requests during startup.
+            URI uri = URI.create(location);
+            return "platform".equals(uri.getScheme()) && FileLocator.find(uri.toURL()) != null ||
+                "file".equals(uri.getScheme()) && Files.isRegularFile(Path.of(uri));
+        } catch (IOException | IllegalArgumentException e) {
+            log.debug("Cached icon is unavailable: " + location, e);
+            return false;
+        }
     }
 
     @NotNull
