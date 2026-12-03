@@ -37,6 +37,7 @@ Export-Package: org.jkiss.dbeaver.runtime,
  org.jkiss.dbeaver.ui.validator,
  org.jkiss.dbeaver.ui.workbench
 Require-Bundle: org.eclipse.emf.common,
+ org.eclipse.jface;bundle-version="3.41.0",
  org.eclipse.e4.core.services,
  org.eclipse.e4.ui.css.core;visibility:=reexport,
  org.eclipse.e4.ui.css.swt;visibility:=reexport,

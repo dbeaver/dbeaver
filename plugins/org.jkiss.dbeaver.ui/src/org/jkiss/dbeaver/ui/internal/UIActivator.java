@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,8 +16,10 @@
  */
 package org.jkiss.dbeaver.ui.internal;
 
+import org.eclipse.jface.internal.provisional.resource.IImageURLModifier;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
+import org.jkiss.code.NotNull;
 import org.osgi.framework.BundleContext;
 
 public class UIActivator extends AbstractUIPlugin {
@@ -32,13 +34,14 @@ public class UIActivator extends AbstractUIPlugin {
     }
 
     @Override
-    public void start(BundleContext context) throws Exception {
+    public void start(@NotNull BundleContext context) throws Exception {
         super.start(context);
         plugin = this;
+        context.registerService(IImageURLModifier.class, new EclipseIconReplacements(context), null);
     }
 
     @Override
-    public void stop(BundleContext context) throws Exception {
+    public void stop(@NotNull BundleContext context) throws Exception {
         plugin = null;
         super.stop(context);
     }

@@ -205,6 +205,9 @@ public class DBeaverIcons {
                 ImageDescriptor imageDescriptor = themeable
                     ? trackImages(new DBIcon(location), SVGUtils.createThemedDescriptor(location, IconThemeManager::getPalette))
                     : ImageDescriptor.createFromURL(URI.create(location).toURL());
+                if (!themeable && MenuIcons.hasReplacement(location)) {
+                    imageDescriptor = trackImages(new DBIcon(location), imageDescriptor);
+                }
                 icon = new IconDescriptor(key, imageDescriptor);
                 imageMap.put(key, icon);
             } catch (Exception e) {

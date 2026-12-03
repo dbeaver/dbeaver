@@ -1,3 +1,5 @@
-<svg width="24" height="23" viewBox="0 0 24 23" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M18 12L6 12M18.5 5L18.5 18L5.5 18L5.5 5L18.5 5Z" stroke="#3387C5"/>
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M1.5 8.5H14.5V14.5H1.5V8.5Z" fill="white"/>
+<path opacity="0.15" d="M1.5 8.5H14.5V14.5H1.5V8.5Z" fill="#71717A"/>
+<path d="M1.5 8.5H14.5M1.5 1.5H14.5V14.5H1.5V1.5Z" stroke="#71717A"/>
 </svg>

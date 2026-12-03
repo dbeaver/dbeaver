@@ -242,6 +242,7 @@ public class UIIcon {
     public static final DBIcon SQL_VALIDATE = new DBIcon("sql_validate", "sql/sql_validate.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SQL_PREVIEW = new DBIcon("sql_preview", "sql/sql_preview.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SQL_SCRIPT = new DBIcon("sql_script", "sql/sql_script.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon SQL_EDITOR_TAB = new DBIcon("sql_editor_tab", "sql/editor_tab.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SQL_VARIABLE = new DBIcon("sql_variable", "sql/variable.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SQL_VARIABLE2 = new DBIcon("sql_variable2", "sql/variable2.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SQL_PARAMETER = new DBIcon("sql_parameter", "sql/parameter.svg"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -301,6 +302,7 @@ public class UIIcon {
     public static final DBIcon SHARED_PASTE = new DBIcon("eclipse/etool16/paste_edit.svg");
     public static final DBIcon SHARED_DEFAULT_PERSPECTIVE = new DBIcon("eclipse/eview16/default_persp.svg");
     public static final DBIcon SHARED_DEFAULT_VIEW = new DBIcon("eclipse/eview16/defaultview_misc.svg");
+    public static final DBIcon SHARED_ERROR_LOG = new DBIcon("eclipse/eview16/error_log.svg");
     public static final DBIcon SHARED_ERROR = new DBIcon("eclipse/obj16/error_tsk.svg");
     public static final DBIcon SHARED_FILE = new DBIcon("eclipse/obj16/file_obj.svg");
 
