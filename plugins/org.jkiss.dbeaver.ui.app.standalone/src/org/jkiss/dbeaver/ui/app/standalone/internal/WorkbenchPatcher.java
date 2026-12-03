@@ -44,6 +44,7 @@ import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.IActionConstants;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.app.standalone.update.CheckForUpdateAction;
+import org.jkiss.dbeaver.ui.editors.DatabaseEditorInputFactory;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseBrowserView;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.xml.XMLException;
@@ -237,8 +238,8 @@ public final class WorkbenchPatcher {
 
     /**
      * Patches the {@code workbench.xmi} file, updating contributed view icons
-     * and repairing missing editor icons. Valid editor icons are input-specific
-     * and must be preserved.
+     * and fixed editor icons. Valid database-node editor icons are input-specific
+     * and must be preserved; missing resources are repaired.
      * <p>
      * Does not update the file if no changes were made.
      *
@@ -348,7 +349,8 @@ public final class WorkbenchPatcher {
                 if ("memento".equals(attributes.getValue("key"))) {
                     String value = attributes.getValue("value");
                     if (value != null) {
-                        checkIcon(editorIcon, extractCompatibilityEditorId(value));
+                        EditorState editor = extractCompatibilityEditorState(value);
+                        checkIcon(editorIcon, editor == null ? null : editor.id(), editor != null && editor.hasInputIcon());
                     }
                 }
             }
@@ -363,7 +365,7 @@ public final class WorkbenchPatcher {
                 editorIcon = icon;
                 editorStateSeen = false;
             } else {
-                checkIcon(icon, elementId);
+                checkIcon(icon, elementId, false);
             }
         }
 
@@ -377,10 +379,11 @@ public final class WorkbenchPatcher {
 
         private void checkIcon(
             @NotNull String oldIcon,
-            @Nullable String elementId
+            @Nullable String elementId,
+            boolean preserveInputIcon
         ) throws SAXException {
             PartDescriptor part = parts.get(elementId);
-            if (part != null && part.needsIconPatch(oldIcon)) {
+            if (part != null && part.needsIconPatch(oldIcon, preserveInputIcon)) {
                 throw PATCH_REQUIRED;
             }
         }
@@ -403,15 +406,18 @@ public final class WorkbenchPatcher {
             if (child.hasAttribute("elementId") && child.hasAttribute("iconURI")) {
                 Attr iconURI = child.getAttributeNode("iconURI");
                 String elementId = child.getAttribute("elementId");
+                boolean preserveInputIcon = false;
 
                 if (elementId.equals(CompatibilityEditor.MODEL_ELEMENT_ID)) {
                     // CompatibilityEditor is not an editor itself
                     // See org.eclipse.ui.internal.WorkbenchPage.createEditorReferenceForPart
-                    elementId = extractCompatibilityEditorId(child);
+                    EditorState editor = extractCompatibilityEditorState(child);
+                    elementId = editor == null ? null : editor.id();
+                    preserveInputIcon = editor != null && editor.hasInputIcon();
                 }
 
                 PartDescriptor part = parts.get(elementId);
-                if (part != null && part.needsIconPatch(iconURI.getNodeValue())) {
+                if (part != null && part.needsIconPatch(iconURI.getNodeValue(), preserveInputIcon)) {
                     log.debug("Replacing icon for part '" + part.id() + "' with '" + part.icon() + "'");
                     iconURI.setNodeValue(part.icon());
                     modified = true;
@@ -444,7 +450,7 @@ public final class WorkbenchPatcher {
     }
 
     @Nullable
-    private static String extractCompatibilityEditorId(@NotNull Element element) {
+    private static EditorState extractCompatibilityEditorState(@NotNull Element element) {
         // For explanation behind this logic, see org.eclipse.ui.internal.EditorReference#EditorReference
 
         Element persistedState = XMLUtils.getChildElement(element, "persistedState");
@@ -458,22 +464,28 @@ public final class WorkbenchPatcher {
             return null;
         }
 
-        return extractCompatibilityEditorId(value);
+        return extractCompatibilityEditorState(value);
     }
 
     @Nullable
-    private static String extractCompatibilityEditorId(@NotNull String value) {
+    private static EditorState extractCompatibilityEditorState(@NotNull String value) {
         try {
             var memento = XMLUtils.parseDocument(new StringReader(value));
             var editor = memento.getDocumentElement();
             if (editor.getTagName().equals("editor") && editor.hasAttribute("id")) {
-                return editor.getAttribute("id");
+                Element input = XMLUtils.getChildElement(editor, "input");
+                boolean hasInputIcon = input != null &&
+                    DatabaseEditorInputFactory.ID_FACTORY.equals(input.getAttribute("factoryID"));
+                return new EditorState(editor.getAttribute("id"), hasInputIcon);
             }
         } catch (XMLException e) {
             log.debug("Error parsing editor memento", e);
         }
 
         return null;
+    }
+
+    private record EditorState(@NotNull String id, boolean hasInputIcon) {
     }
 
     @NotNull
@@ -544,9 +556,9 @@ public final class WorkbenchPatcher {
             return id;
         }
 
-        boolean needsIconPatch(@NotNull String oldIcon) {
-            // Editor icons describe their inputs, not their editor type. Preserve valid per-input icons.
-            if ("editor".equals(element.getName()) && DBeaverIcons.isImageAvailable(oldIcon)) {
+        boolean needsIconPatch(@NotNull String oldIcon, boolean preserveInputIcon) {
+            // Preserve cached database-node icons; fixed editor icons still follow their contribution.
+            if (preserveInputIcon && "editor".equals(element.getName()) && DBeaverIcons.isImageAvailable(oldIcon)) {
                 return false;
             }
             return !oldIcon.equals(icon());
