@@ -104,7 +104,7 @@ public class DDUIUtils {
     }
 
     public static void openCredentialReset() {
-        UIUtils.openWebBrowser(URI.create(DDEndpoints.getAccountBaseUrl()).resolve(DDUIConstants.SHARED_PROJECTS_PATH).toString());
+        UIUtils.openWebBrowser(URI.create(DDEndpoints.getAccountBaseUrl()).resolve(DDEndpoints.SHARED_PROJECTS_PATH).toString());
     }
 
     public static void showNotification(
