@@ -39,6 +39,7 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
     @Nullable
     private UUID accountId;
     private boolean persisted;
+    private boolean loaded;
 
     DBDamAccountIdHolder(@NotNull DBSSecretController secrets) {
         this.secrets = secrets;
@@ -63,10 +64,17 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
         listeners.remove(listener);
     }
 
+    public synchronized boolean isLoaded() {
+        return loaded;
+    }
+
     public void load() throws DBException {
         boolean changed;
         UUID loaded;
         synchronized (this) {
+            if (this.loaded) {
+                return;
+            }
             String saved = secrets.getPrivateSecretValue(SECRET_ID);
             try {
                 loaded = saved == null ? null : UUID.fromString(saved);
@@ -76,6 +84,7 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
                 throw new DBException("Invalid saved DataDam account ID", e);
             }
             persisted = true;
+            this.loaded = true;
         }
         if (changed) {
             notifyListeners(loaded);
@@ -114,6 +123,8 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
                     return;
                 }
                 accountId = updated;
+                // A session update or sign-out supersedes any pending initial load, even if saving fails.
+                loaded = true;
                 persisted = false;
                 secrets.setPrivateSecretValue(SECRET_ID, updated == null ? null : updated.toString());
                 secrets.flushChanges();

@@ -34,6 +34,7 @@ import java.util.function.Consumer;
 public final class DBDamDesktopLifecycle implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamDesktopLifecycle.class);
     private static final long TOKEN_LOAD_RETRY_DELAY = 30_000;
+    private static final long ACCOUNT_LOAD_RETRY_DELAY = 30_000;
     @FunctionalInterface
     public interface SessionFactory {
         @NotNull
@@ -48,6 +49,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     private final URI storageUrl;
     private final Job tokenLoadRetry;
     private final Job keyBundleLoadRetry;
+    private final Job accountLoadRetry;
     private final long keyBundleLoadRetryDelay;
     @Nullable
     private DBDamSessionService session;
@@ -92,6 +94,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         this.keyBundleLoadRetryDelay = keyBundleLoadRetryDelay;
         tokenLoadRetry = Job.createSystem("Retry DataDam desktop token loading", this::retryTokenLoad);
         keyBundleLoadRetry = Job.createSystem("Retry DataDam local key loading", this::retryKeyBundleLoad);
+        accountLoadRetry = Job.createSystem("Retry DataDam account loading", this::retryAccountLoad);
     }
 
     private void retryTokenLoad(@NotNull IProgressMonitor monitor) {
@@ -126,6 +129,22 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         }
     }
 
+    private void retryAccountLoad(@NotNull IProgressMonitor monitor) {
+        if (monitor.isCanceled() || closed || accountHolder.isLoaded()) {
+            return;
+        }
+        try {
+            accountHolder.load();
+        } catch (DBException e) {
+            log.debug("DataDam account loading will be retried", e);
+            synchronized (this) {
+                if (!closed && !monitor.isCanceled() && !accountHolder.isLoaded()) {
+                    accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
+                }
+            }
+        }
+    }
+
     public synchronized void start() throws DBException {
         if (started || closed) {
             return;
@@ -135,6 +154,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             accountHolder.load();
         } catch (DBException e) {
             log.warn("Cannot load the last DataDam account", e);
+            accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
         }
         tokens.addAccessListener(accountHolder);
         accountHolder.addListener(accountListener);
@@ -181,6 +201,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         tokens.removeAccessListener(accountHolder);
         tokenLoadRetry.cancel();
         keyBundleLoadRetry.cancel();
+        accountLoadRetry.cancel();
         if (observation != null) {
             observation.close();
             observation = null;
