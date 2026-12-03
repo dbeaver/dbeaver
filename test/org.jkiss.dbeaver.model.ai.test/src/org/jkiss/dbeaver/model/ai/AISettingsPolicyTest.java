@@ -17,17 +17,29 @@
 package org.jkiss.dbeaver.model.ai;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.qm.AIChatStorage;
+import org.jkiss.dbeaver.model.ai.quota.QuotaStatus;
+import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
+import org.jkiss.dbeaver.model.app.DBPWorkspace;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -165,6 +177,66 @@ class AISettingsPolicyTest {
             assertArrayEquals(new String[] {"safe"}, effective.getCustomObjectIds());
         }
     }
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void submissionUsesLockedConnectionScope(boolean confirmTool) throws DBException {
+        try (var preferences = Mockito.mockConstruction(BundlePreferenceStore.class)) {
+            DBPDataSourceContainer connection = restrictedConnection();
+            connection.getExtensionModel(AIContextSettingsDataSource.AI_DS_EXTENSION,
+                AIContextSettings.PersistentSettings.class).confirmed = true;
+            Mockito.when(connection.isConnected()).thenReturn(true);
+            AIChatContextProvider contextProvider = Mockito.mock(AIChatContextProvider.class);
+            Mockito.when(contextProvider.getExecutionContext(connection)).thenReturn(Mockito.mock(DBCExecutionContext.class));
+            UserTokenQuotaService quota = Mockito.mock(UserTokenQuotaService.class);
+            Mockito.when(quota.getUserQuotaStatus("session", "engine")).thenReturn(QuotaStatus.EMPTY);
+            AIChatSession session = new AIChatSession(Mockito.mock(DBPWorkspace.class), contextProvider,
+                Mockito.mock(AIChatStorage.class), monitor -> "session", quota);
+            AIConfigurationProfile profile = Mockito.mock(AIConfigurationProfile.class);
+            Mockito.when(profile.getEngineId()).thenReturn("engine");
+            AIPromptGenerator prompt = Mockito.mock(AIPromptGenerator.class);
+            Mockito.when(prompt.configureDatabaseContext(Mockito.any(AIDatabaseContext.Builder.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+            AIChatConversation conversation = new AIChatConversation(UUID.randomUUID(), "Chat", prompt,
+                List.of(), connection, 0, profile);
+            AIContextSettingsChatConversation override = new AIContextSettingsChatConversation(session, conversation);
+            override.setMetaTransferConfirmed(true);
+            override.setScope(AIDatabaseScope.CURRENT_DATASOURCE);
+            AIChatResponseConsumer consumer = Mockito.mock(AIChatResponseConsumer.class);
+            System.setProperty(AIConstants.POLICY_AI_SETTINGS_LOCKED, "true");
+
+            session.processAICompletion(new VoidProgressMonitor(), conversation, consumer, override,
+                confirmTool ? new AIFunctionCallConfirmation(List.of()) : null).join();
+
+            var error = ArgumentCaptor.forClass(Throwable.class);
+            Mockito.verify(consumer).error(error.capture());
+            assertEquals("Custom scope is empty. Add database objects or select a non-custom scope in the AI context settings.",
+                error.getValue().getMessage());
+            Mockito.verify(consumer).complete(List.of(), true, false);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void submissionCannotReuseConversationConsent(boolean confirmTool) throws DBException {
+        try (var preferences = Mockito.mockConstruction(BundlePreferenceStore.class)) {
+            DBPDataSourceContainer connection = restrictedConnection();
+            AIChatConversation conversation = Mockito.mock(AIChatConversation.class);
+            Mockito.when(conversation.getDataSource()).thenReturn(connection);
+            AIChatSession session = Mockito.mock(AIChatSession.class, Mockito.CALLS_REAL_METHODS);
+            AIContextSettingsChatConversation override = new AIContextSettingsChatConversation(session, conversation);
+            override.setMetaTransferConfirmed(true);
+            AIChatResponseConsumer consumer = Mockito.mock(AIChatResponseConsumer.class);
+            System.setProperty(AIConstants.POLICY_AI_SETTINGS_LOCKED, "true");
+
+            session.processAICompletion(new VoidProgressMonitor(), conversation, consumer, override,
+                confirmTool ? new AIFunctionCallConfirmation(List.of()) : null).join();
+
+            Mockito.verify(consumer).complete(List.of(), true, false);
+            Mockito.verify(consumer, Mockito.never()).error(Mockito.any());
+            Mockito.verify(session, Mockito.never()).getAssistant();
+        }
+    }
+
     @NotNull
     private DBPDataSourceContainer restrictedConnection() {
         DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);

@@ -459,6 +459,13 @@ public class AIChatSession {
         if (conversation.isRemoved() || conversation.getState() == AIChatConversation.State.CANCELED) {
             return CompletableFuture.completedFuture(conversation);
         }
+        if (AISettingsPolicy.isLocked()) {
+            settings = getConversationSettings(conversation);
+            if (settings != null && !settings.isMetaTransferConfirmed()) {
+                chatListener.complete(List.of(), true, false);
+                return CompletableFuture.completedFuture(conversation);
+            }
+        }
         try {
             loadConversationImages(monitor, conversation);
         } catch (DBException exception) {
