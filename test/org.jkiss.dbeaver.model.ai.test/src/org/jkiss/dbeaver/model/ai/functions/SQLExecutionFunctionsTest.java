@@ -79,6 +79,37 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
+    void dataEditRestrictionStopsDmlButAllowsReads() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)).thenReturn(false);
+        DBException error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDMLFunction().callFunction(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM,
+                "UPDATE public.orders SET id = 1")));
+        Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
+        Mockito.verify(fixture.databaseContext, Mockito.never()).getExecutionContext();
+        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT * FROM public.orders");
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)).thenReturn(true);
+        error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDMLFunction().callFunction(fixture.context, Map.of()));
+        Assertions.assertEquals("Parameter 'sqlQuery' not specified", error.getMessage());
+    }
+
+    @Test
+    void structureEditRestrictionStopsDdlButAllowsDataChanges() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)).thenReturn(false);
+        DBException error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDDLFunction().callFunction(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM,
+                "ALTER TABLE public.orders ADD amount integer")));
+        Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
+        Mockito.verify(fixture.databaseContext, Mockito.never()).getExecutionContext();
+        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT * FROM public.orders");
+        error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDMLFunction().callFunction(fixture.context, Map.of()));
+        Assertions.assertEquals("Parameter 'sqlQuery' not specified", error.getMessage());
+    }
+
+    @Test
     void readOnlyConnectionRejectsMutationsBeforeCheckingScopeButAllowsReads() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         Mockito.when(fixture.connection.isConnectionReadOnly()).thenReturn(true);

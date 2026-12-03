@@ -44,7 +44,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
-import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -151,10 +150,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         int maxRows
     ) throws DBException {
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
-        DBPDataSourceContainer container = databaseContext.getDataSource().getDataSourceContainer();
-        if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)) {
-            throw new DBException("SQL execution is restricted by connection settings");
-        }
+        checkConnectionPermission(context, DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS);
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
             throw new DBException("Parameter '" + SQL_PARAM + "' not specified");
@@ -171,6 +167,15 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             if (executionContext != originalContext) {
                 executionContext.close();
             }
+        }
+    }
+
+    protected final void checkConnectionPermission(
+        @NotNull AIFunctionContext context,
+        @NotNull DBPDataSourcePermission permission
+    ) throws DBException {
+        if (!requireDatabaseContext(context).getDataSource().getDataSourceContainer().hasModifyPermission(permission)) {
+            throw new DBException("SQL execution is restricted by connection settings");
         }
     }
 
