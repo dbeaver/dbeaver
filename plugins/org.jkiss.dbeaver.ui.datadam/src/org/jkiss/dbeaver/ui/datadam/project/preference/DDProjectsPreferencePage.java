@@ -391,7 +391,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void updateStreamSyncStatus() {
         var keys = keyBundles.getBundle();
         DDRemoteDamSettings settings = settingsStore.getSettings();
-        if (keys.status() != DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE || settings == null || !canManageStreamSync) {
+        if (!keys.status().matchesAccount() || settings == null || !canManageStreamSync) {
             showStreamSyncStatus(settings);
             return;
         }
@@ -582,7 +582,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                         }
                         projectRefreshJob = null;
                         if (!monitor.isCanceled() && version == projectRefreshVersion
-                            && keys.status() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE
+                            && keys.status().matchesAccount()
                             && keys.equals(keyBundles.getBundle()) && result != null) {
                             viewer.setInput(result);
                             updateTableHeight();

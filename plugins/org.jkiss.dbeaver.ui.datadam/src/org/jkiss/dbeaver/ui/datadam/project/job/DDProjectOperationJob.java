@@ -79,7 +79,7 @@ public abstract class DDProjectOperationJob<T> extends AbstractJob {
     protected boolean canRun(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (validatedKeys != null) {
             var snapshot = DBDamKeyBundleService.getInstance().getBundle();
-            if (snapshot.status() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE
+            if (snapshot.status().matchesAccount()
                 && validatedKeys.equals(snapshot.bundle())) {
                 return true;
             }
