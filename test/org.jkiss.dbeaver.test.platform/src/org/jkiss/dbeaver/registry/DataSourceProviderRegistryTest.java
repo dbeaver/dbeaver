@@ -26,11 +26,16 @@ import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeDescriptor;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeItem;
 import org.jkiss.dbeaver.registry.driver.DriverDescriptor;
+import org.jkiss.dbeaver.registry.driver.DriverDescriptorSerializerLegacy;
+import org.jkiss.dbeaver.registry.driver.DriverFileInfo;
 import org.jkiss.dbeaver.registry.driver.MissingDataSourceProvider;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -121,6 +126,45 @@ public class DataSourceProviderRegistryTest {
 
         Assertions.assertNotNull(driver);
         Assertions.assertFalse(driver.getDriverLibraries().isEmpty());
+    }
+
+    @Test
+    public void testDriverResetRetainsBundledFileMappings() throws Exception {
+        var provider = provider(DataSourceProviderRegistry.getInstance(), Map.of("id", "reset-test-provider"));
+        String bundledPath = "drivers/reset-test";
+        String mavenPath = "maven:/test:reset-artifact:RELEASE[1.0]";
+        var driver = new DriverDescriptor(provider, element("driver", Map.of("id", "reset-test", "label", "Reset test"),
+            element("file", Map.of("type", "jar", "path", bundledPath)),
+            element("file", Map.of("type", "jar", "path", mavenPath))
+        ));
+        provider.addDriver(driver);
+        var bundled = driver.getDriverLibraries().getFirst();
+        var maven = driver.getDriverLibraries().getLast();
+        var custom = driver.addDriverLibrary("custom.jar", bundled.getType());
+        Path jar = Path.of(bundledPath, "bundled.jar");
+        var bundledFile = new DriverFileInfo("bundled.jar", null, bundled.getType(), jar, jar.toString());
+        bundledFile.setFileCRC(123);
+        var loader = driver.getDefaultDriverLoader();
+        loader.addLibraryFile(bundled, bundledFile);
+        loader.addLibraryFile(maven, new DriverFileInfo("maven.jar", "2.0", maven.getType(), Path.of("maven.jar"), "maven.jar"));
+        loader.addLibraryFile(custom, new DriverFileInfo("custom.jar", null, custom.getType(), Path.of("custom.jar"), "custom.jar"));
+
+        driver.setDriverLibraries(List.of(maven, custom));
+        Assertions.assertTrue(bundled.isDisabled());
+
+        driver.resetToDefaults();
+        driver.resetToDefaults();
+
+        Assertions.assertEquals(List.of(bundled, maven), driver.getDriverLibraries());
+        Assertions.assertFalse(bundled.isDisabled());
+        Assertions.assertEquals(Map.of(bundled, List.of(bundledFile)), loader.getResolvedFiles());
+
+        var output = new ByteArrayOutputStream();
+        new DriverDescriptorSerializerLegacy().serializeDrivers(output, List.of(provider));
+        String xml = output.toString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(xml.contains("bundled.jar"));
+        Assertions.assertFalse(xml.contains("custom.jar"));
+        Assertions.assertFalse(xml.contains("maven.jar"));
     }
 
     @Test

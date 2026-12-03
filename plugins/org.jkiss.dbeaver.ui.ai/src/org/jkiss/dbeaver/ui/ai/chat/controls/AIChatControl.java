@@ -485,7 +485,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     }
 
     public void deleteActiveConversationWithConfirmation() {
-        if (isBusy() || !chatSession.getStorage().canPersist()) {
+        if (isBusy()) {
             return;
         }
         if (DBWorkbench.getPlatformUI().confirmAction(
