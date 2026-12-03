@@ -445,7 +445,7 @@ valueExpressionPrimary: valueExpressionAtom valueExpressionAttributeSpec? valueE
 valueExpressionAttributeSpec: Colon Identifier; // https://docs.snowflake.com/en/user-guide/tutorials/json-basics-tutorial
 valueExpressionCastSpec: TypeCast dataType typeModifier*;
 valueExpressionAtom: unsignedNumericLiteral|generalLiteral|countAllExpression
-    |scalarSubquery|caseExpression|LeftParen valueExpression anyUnexpected?? RightParen|castSpecification
+    |scalarSubquery|NOT? existsPredicate|caseExpression|LeftParen valueExpression anyUnexpected?? RightParen|castSpecification
     |nullSpecification|truthValue|variableExpression|generalValueSpecification|functionCallExpression|aggregateExpression|valueReference|anyWordsWithProperty;
 
 variableExpression: BatchVariableName|ClientVariableName|namedParameter|anonymouseParameter;
