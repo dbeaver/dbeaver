@@ -149,7 +149,6 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @Nullable DataTransferProcessorDescriptor processor,
         int maxRows
     ) throws DBException {
-        AIDatabaseContext databaseContext = requireDatabaseContext(context);
         checkConnectionPermission(context, DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS);
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
@@ -158,6 +157,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         if (processor != null && maxRows <= 0) {
             throw new DBException("Maximum row count must be greater than zero");
         }
+        AIDatabaseContext databaseContext = requireDatabaseContext(context);
         DBCExecutionContext originalContext = databaseContext.getExecutionContext();
         DBCExecutionContext executionContext = openExecutionContext(context,
             CommonUtils.toString(parameters.get(AIFunctionParams.CATALOG_PARAM), null));
