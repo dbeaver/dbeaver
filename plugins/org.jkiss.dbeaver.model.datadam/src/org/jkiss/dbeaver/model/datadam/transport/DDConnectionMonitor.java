@@ -133,6 +133,8 @@ public final class DDConnectionMonitor {
     @Nullable
     private String error;
     @Nullable
+    private String registrationRejection;
+    @Nullable
     private String damName;
     private long startedNanos;
     private long durationNanos;
@@ -181,6 +183,10 @@ public final class DDConnectionMonitor {
         }
     }
 
+    public synchronized void damNameLoaded(@Nullable String name) {
+        damName = name;
+    }
+
     public synchronized void damNameChanged(@Nullable String name) {
         if (!Objects.equals(damName, name)) {
             damName = name;
@@ -199,6 +205,23 @@ public final class DDConnectionMonitor {
     public synchronized void failed(@NotNull String message) {
         error = limit(message);
         record(EventType.ERROR, error);
+    }
+
+    synchronized void registrationRejected(@NotNull String reason) {
+        registrationRejection = reason;
+        failed(reason);
+    }
+
+    @Nullable
+    public synchronized String getRegistrationRejection() {
+        return registrationRejection;
+    }
+
+    synchronized void clearRegistrationRejection() {
+        if (registrationRejection != null) {
+            clearError(registrationRejection);
+            registrationRejection = null;
+        }
     }
 
     public synchronized void clearError(@NotNull String expectedError) {

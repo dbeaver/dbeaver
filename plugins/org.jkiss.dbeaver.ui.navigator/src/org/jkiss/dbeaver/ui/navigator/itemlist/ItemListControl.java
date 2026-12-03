@@ -273,8 +273,7 @@ public class ItemListControl extends NodeListControl
         private final DBXTreeNode metaNode;
 
         ItemLoadService(@Nullable DBXTreeNode metaNode) {
-            super(ModelMessages.model_navigator_load_.trim() +
-                ": " + getRootNode().getNodeDisplayName(),
+            super(NLS.bind(ModelMessages.model_navigator_load_node, getRootNode().getNodeDisplayName()),
                 getRootNode() instanceof DBSWrapper ? (DBSWrapper)getRootNode() : null);
             this.metaNode = metaNode;
         }

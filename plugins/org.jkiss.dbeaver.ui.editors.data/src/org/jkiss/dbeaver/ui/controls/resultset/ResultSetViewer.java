@@ -927,7 +927,7 @@ public class ResultSetViewer extends Viewer
                     if (preferredPresentation != null) {
                         newPresentations = Collections.singletonList(preferredPresentation);
                     } else {
-                        log.error("Presentation '" + preferredPresentationId + "' not found");
+                        log.debug("Presentation '" + preferredPresentationId + "' not found");
                         newPresentations = Collections.emptyList();
                     }
                 }
@@ -1271,7 +1271,7 @@ public class ResultSetViewer extends Viewer
             String pId = pSection.getName();
             ResultSetPresentationDescriptor presentation = ResultSetPresentationRegistry.getInstance().getPresentation(pId);
             if (presentation == null) {
-                log.warn("Presentation '" + pId + "' not found. ");
+                log.debug("Saved presentation '" + pId + "' not found. ");
                 continue;
             }
             PresentationSettings settings = new PresentationSettings();
@@ -2611,9 +2611,11 @@ public class ResultSetViewer extends Viewer
             }
         } else {
             if (recordMode) {
-                statusMessage =
-                    ResultSetMessages.controls_resultset_viewer_status_row + (curRow == null ? 0 : curRow.getVisualNumber() + 1) +
-                        "/" + model.getRowCount() +
+                statusMessage = NLS.bind(
+                    ResultSetMessages.controls_resultset_viewer_status_row,
+                    curRow == null ? 0 : curRow.getVisualNumber() + 1,
+                    model.getRowCount()
+                ) +
                     (curRow == null ? getExecutionTimeMessage(isTooltip) : "");
             } else {
                 long rowsFetched, rowsUpdated = -1;
