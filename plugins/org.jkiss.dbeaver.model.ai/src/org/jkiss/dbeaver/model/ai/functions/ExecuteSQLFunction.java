@@ -543,7 +543,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
-    private void verifyFunctionReference(
+    protected void verifyFunctionReference(
         @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
     ) throws DBException {
         SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
