@@ -1113,11 +1113,18 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         this.customConnectionProperties.putAll(this.originalConnectionProperties);
         this.nativeClientHomes.clear();
 
+        var resolvedFiles = getDefaultDriverLoader().getResolvedFiles();
+        Map<DBPDriverLibrary, List<DriverFileInfo>> bundledFiles = new HashMap<>();
         List<DBPDriverLibrary> originalLibraries = getOrigLibraries();
         for (DBPDriverLibrary library : originalLibraries) {
             library.setDisabled(false);
             if (library instanceof DriverLibraryMavenArtifact mavenArtifact) {
                 mavenArtifact.resetToDefaults();
+            } else if (library instanceof DriverLibraryLocal && !library.isDownloadable()) {
+                List<DriverFileInfo> files = resolvedFiles.get(library);
+                if (!CommonUtils.isEmpty(files)) {
+                    bundledFiles.put(library, files);
+                }
             }
         }
         List<DBPDriverLibrary> driverLibraries = getDriverLibraries();
@@ -1125,7 +1132,9 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         driverLibraries.addAll(originalLibraries);
 
         resetDriverInstance();
-        setModified(false);
+        // Keep the bundled file mappings in drivers.xml so distributed loaders can find them.
+        resolvedFiles.putAll(bundledFiles);
+        setModified(!bundledFiles.isEmpty());
     }
 
     @NotNull
