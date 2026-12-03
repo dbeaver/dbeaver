@@ -43,7 +43,6 @@ import org.eclipse.ui.internal.util.PrefUtil;
 import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.osgi.service.event.EventHandler;
 
@@ -326,24 +325,6 @@ final class IconThemeManager {
         return null;
     }
 
-    @Nullable
-    private static Image refreshedMenuImage(@NotNull MenuItem item) {
-        Image image = refreshedModelImage(item, item.getImage());
-        if (image == null || image.isDisposed()) {
-            return image;
-        }
-        DBPImage icon = trackedImages.get(image);
-        if (icon == null && item.getData(E4_MODEL_ELEMENT) instanceof MUILabel model
-            && MenuIcons.hasReplacement(model.getIconURI())) {
-            icon = new DBIcon(model.getIconURI());
-        }
-        if (icon == null) {
-            return image;
-        }
-        DBPImage menuIcon = MenuIcons.resolve(icon);
-        return menuIcon == icon ? image : DBeaverIcons.getImage(menuIcon);
-    }
-
     private static void refreshControl(@NotNull Control control) {
         if (control.isDisposed()) {
             return;
@@ -506,7 +487,7 @@ final class IconThemeManager {
             return;
         }
         for (MenuItem item : menu.getItems()) {
-            Image image = refreshedMenuImage(item);
+            Image image = refreshedModelImage(item, item.getImage());
             if (image != item.getImage()) {
                 item.setImage(image);
             }
