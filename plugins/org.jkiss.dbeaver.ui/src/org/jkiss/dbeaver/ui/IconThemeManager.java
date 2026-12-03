@@ -186,7 +186,7 @@ final class IconThemeManager {
         });
     }
 
-    static void updateColorDefaults(
+    private static void updateColorDefaults(
         @NotNull IPreferenceStore store,
         @NotNull Function<String, RGB> defaultLookup
     ) {
@@ -309,7 +309,7 @@ final class IconThemeManager {
     }
 
     @Nullable
-    static String getMenuIconLocation(@NotNull MenuManager manager) {
+    private static String getMenuIconLocation(@NotNull MenuManager manager) {
         // URL descriptors expose the source without rasterizing or allocating an SWT image.
         // Leave opaque/custom descriptors alone so their artwork and overlays are preserved.
         if (manager.getImageDescriptor() instanceof IAdaptable adaptable) {
