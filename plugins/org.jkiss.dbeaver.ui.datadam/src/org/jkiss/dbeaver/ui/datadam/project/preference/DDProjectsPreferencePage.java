@@ -51,7 +51,6 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPProjectListener;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
@@ -167,7 +166,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
         projectsDescription = DDUIUtils.create(content, DDTrackingUIMessages.projects_page_description,
-            DDTrackingUIMessages.projects_page_about_link, DDEndpoints.DATADAM_DOCS_URL + "Projects");
+            DDTrackingUIMessages.projects_page_about_link, DDUIUtils.getDocumentationUrl("Shared-Projects"));
         keysSection = new DDEncryptionKeysSection(content, this::refreshKeys, this::showError);
 
         streamSyncCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.projects_stream_sync_checkbox,
