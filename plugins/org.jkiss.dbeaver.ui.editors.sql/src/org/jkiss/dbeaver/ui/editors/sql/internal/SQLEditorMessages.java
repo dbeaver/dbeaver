@@ -442,6 +442,8 @@ public class SQLEditorMessages extends NLS {
     public static String script_selector_project_table_folder_label;
 
     public static String source_viewer_open_in_sql_console;
+    public static String source_viewer_unsaved_changes_title;
+    public static String source_viewer_unsaved_changes_message;
     public static String source_viewer_show_ddl_text;
     public static String source_viewer_show_ddl_tip;
     public static String source_viewer_show_permissions_text;
@@ -566,6 +568,23 @@ public class SQLEditorMessages extends NLS {
     public static String controls_querylog_savepoint;
     public static String controls_querylog_shell_text;
     public static String controls_querylog_transaction;
+
+    public static String sql_variables_panel_label_value;
+    public static String sql_variables_panel_column_variable;
+    public static String sql_variables_panel_column_variable_tip;
+    public static String sql_variables_panel_column_value;
+    public static String sql_variables_panel_column_value_tip;
+    public static String sql_variables_panel_column_type;
+    public static String sql_variables_panel_column_type_tip;
+    public static String sql_variables_panel_action_find_variable;
+    public static String sql_variables_panel_action_add_variable;
+    public static String sql_variables_panel_action_delete_variable;
+    public static String sql_variables_panel_action_show_parameters;
+    public static String sql_variables_panel_action_show_parameters_tip;
+
+    public static String script_selector_panel_dialog_title;
+    public static String script_selector_panel_dialog_title_datasource;
+    public static String script_selector_panel_hint_text;
 
     static {
         // initialize resource bundle

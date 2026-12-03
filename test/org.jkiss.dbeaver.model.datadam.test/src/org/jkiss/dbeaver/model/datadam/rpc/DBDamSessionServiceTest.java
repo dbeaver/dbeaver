@@ -22,11 +22,14 @@ import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import com.google.gson.JsonObject;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.datadam.auth.DDKeyStore;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DDLoggedUserView;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamDesktopLifecycle;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.junit.jupiter.api.*;
@@ -36,28 +39,30 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 @Timeout(15)
 class DBDamSessionServiceTest {
-    private final DBDamAccessService access = Mockito.mock(DBDamAccessService.class);
+    private static final UUID ACCOUNT_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
     private final DBDamChannel channel = Mockito.mock(DBDamChannel.class);
+    private final DBDamTokenManager sessionTokens = Mockito.mock(DBDamTokenManager.class);
     private final DBDamRpcRegistrationRegistry registrations = Mockito.mock(DBDamRpcRegistrationRegistry.class);
-    private final DBDamSessionService service = new DBDamSessionService(
-        access, channel, registrations);
+    private final DBDamSessionService service = new DBDamSessionService(sessionTokens, channel, registrations);
     private final AtomicReference<DDRemoteDamChannelStatus> status = new AtomicReference<>(
         new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));
 
     @BeforeEach
     void configureChannel() {
-        Mockito.when(access.getLoggedUserIdentity()).thenReturn(new DDLoggedUserView(null, null, null, null));
+        Mockito.when(sessionTokens.getStatus()).thenReturn(DBDamTokenManager.Status.SIGNED_IN);
         Mockito.when(channel.getMonitor()).thenReturn(new DDConnectionMonitor());
         Mockito.when(channel.getStatus()).thenAnswer(invocation -> status.get());
         Mockito.doAnswer(invocation -> {
@@ -72,52 +77,7 @@ class DBDamSessionServiceTest {
     }
 
     @Test
-    void recordsLoginIdentityWithoutDuplicatingTokenRefreshAndDetectsUserChanges() {
-        var firstId = UUID.randomUUID();
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
-        Mockito.when(access.getLoggedUserIdentity()).thenReturn(new DDLoggedUserView(firstId, "user@example.com", null, null));
-        service.start();
-        listener().accessChanged();
-        listener().accessChanged();
-        var events = channel.getMonitor().getEvents();
-        Assertions.assertEquals(1, events.size());
-        Assertions.assertEquals(DDConnectionMonitor.EventType.SIGNED_IN, events.getFirst().type());
-        Assertions.assertEquals("user@example.com", events.getFirst().details());
-
-        var secondId = UUID.randomUUID();
-        Mockito.when(access.getLoggedUserIdentity()).thenReturn(new DDLoggedUserView(secondId, null, null, null));
-        listener().accessChanged();
-        Assertions.assertEquals(2, channel.getMonitor().getEvents().size());
-        Assertions.assertEquals("", channel.getMonitor().getEvents().getLast().details());
-        Assertions.assertFalse(channel.getMonitor().getEvents().toString().contains(firstId.toString()));
-        Assertions.assertFalse(channel.getMonitor().getEvents().toString().contains(secondId.toString()));
-        Mockito.verify(access, Mockito.never()).getLoggedUserView();
-    }
-
-    @Test
-    void disablingConnectionPausesRpcAndCannotBeUndoneByAnAccessChange() throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
-        service.start();
-        Mockito.verify(channel).start();
-        service.setConnectionEnabled(false);
-        listener().accessChanged();
-        Mockito.verify(channel, Mockito.times(1)).start();
-        Mockito.verify(channel, Mockito.atLeastOnce()).pause();
-        service.setConnectionEnabled(true);
-        Mockito.verify(channel, Mockito.times(2)).start();
-    }
-
-    @Test
-    void disabledConnectionDoesNotStartAtStartup() {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
-        service.setConnectionEnabled(false);
-        service.start();
-        Mockito.verify(channel, Mockito.never()).start();
-    }
-
-    @Test
     void waitsForRegistrationsBeforeReturningTheEndpoint() throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
         service.start();
         ready("session");
         var entered = new CountDownLatch(1);
@@ -143,7 +103,6 @@ class DBDamSessionServiceTest {
 
     @Test
     void failedRegistrationClosesTheEndpointAndRetriesOnTheNextCall() throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
         service.start();
         ready("session");
         var failed = new AtomicReference<MessagingRpcEndpoint>();
@@ -160,19 +119,21 @@ class DBDamSessionServiceTest {
 
     @Test
     void successfulRpcInitializationRetryClearsItsErrorWithoutReconnect() throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
         ready("session");
         var observer = new AtomicReference<Consumer<DDRemoteDamChannelStatus>>();
         Mockito.when(channel.observeState(Mockito.any())).thenAnswer(invocation -> {
             observer.set(invocation.getArgument(0));
             return (DDRemoteDamSubscription) () -> {};
         });
-        Mockito.doThrow(new DBException("Registration failed")).doNothing()
+        Mockito.doThrow(new DBException("Registration failed")).doThrow(new DBException("Still unavailable")).doNothing()
             .when(registrations).registerEndpoint(Mockito.any(), Mockito.any());
         service.start();
 
         observer.get().accept(status.get());
         Assertions.assertNotNull(channel.getMonitor().snapshot().error());
+        observer.get().accept(status.get());
+        Assertions.assertEquals(1, channel.getMonitor().getEvents().stream()
+            .filter(event -> event.type() == DDConnectionMonitor.EventType.ERROR).count());
         observer.get().accept(status.get());
         Assertions.assertNull(channel.getMonitor().snapshot().error());
         Assertions.assertTrue(channel.getMonitor().getEvents().stream()
@@ -181,11 +142,10 @@ class DBDamSessionServiceTest {
 
     @Test
     void retriesInitialRegistrationFailureWhileTheChannelStaysReady() throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
         ready("session");
+        var observer = new AtomicReference<Consumer<DDRemoteDamChannelStatus>>();
         Mockito.when(channel.observeState(Mockito.any())).thenAnswer(invocation -> {
-            Consumer<DDRemoteDamChannelStatus> observer = invocation.getArgument(0);
-            observer.accept(status.get());
+            observer.set(invocation.getArgument(0));
             return (DDRemoteDamSubscription) () -> {};
         });
         var registered = new CountDownLatch(1);
@@ -195,6 +155,7 @@ class DBDamSessionServiceTest {
         }).when(registrations).registerEndpoint(Mockito.any(), Mockito.any());
 
         service.start();
+        observer.get().accept(status.get());
 
         Assertions.assertTrue(registered.await(3, TimeUnit.SECONDS));
         Assertions.assertFalse(service.getRpc().isClosed());
@@ -204,7 +165,6 @@ class DBDamSessionServiceTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void invalidatingDuringRegistrationDoesNotBlockAndRejectsTheLateEndpoint(boolean close) throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
         service.start();
         ready("session");
         var entered = new CountDownLatch(1);
@@ -223,7 +183,7 @@ class DBDamSessionServiceTest {
                 if (close) {
                     service.close();
                 } else {
-                    listener().accessChanging();
+                    service.setConnectionEnabled(false);
                 }
                 Assertions.assertTrue(opened.get().isClosed());
             } finally {
@@ -232,6 +192,20 @@ class DBDamSessionServiceTest {
             var error = Assertions.assertThrows(ExecutionException.class, () -> opening.get(3, TimeUnit.SECONDS));
             Assertions.assertInstanceOf(DBException.class, error.getCause());
         }
+    }
+
+    @Test
+    void clientDamIdentityIsAvailableWithoutServerMetadata() {
+        String clientDamId = DBDamSessionService.formatClientDamId("workspace", "HOST123");
+        Mockito.when(channel.getClientDamId()).thenReturn(clientDamId);
+
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
+
+        ready("session");
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
+
+        status.set(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));
+        Assertions.assertEquals(clientDamId, service.getClientDamId());
     }
 
     @Test
@@ -255,80 +229,159 @@ class DBDamSessionServiceTest {
     }
 
     @Test
-    void startsTheChannelWithoutRequiringImportedKeys() {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
-
+    void startsTheChannelAndObservesStateOnce() {
         service.start();
         service.start();
 
         Mockito.verify(channel).start();
-        Mockito.verify(access, Mockito.never()).getKeyBundle();
+        Mockito.verify(channel).observeState(Mockito.any());
         Assertions.assertSame(channel, service.getChannel());
     }
 
+    @Test
+    void initialSignedOutStateIsSilentButSigningOutAfterLoginIsRecorded() throws DBException {
+        var tokens = sessionTokens;
+        var current = new AtomicReference<>(DBDamTokenManager.Status.SIGNED_OUT);
+        Mockito.when(tokens.getStatus()).thenAnswer(invocation -> current.get());
+        try (var lifecycle = lifecycle(tokens)) {
+            lifecycle.start();
+            var listener = tokenListener(tokens);
+            listener.accessChanged();
+            Assertions.assertTrue(channel.getMonitor().getEvents().isEmpty());
+
+            current.set(DBDamTokenManager.Status.SIGNED_IN);
+            listener.accessChanged();
+            current.set(DBDamTokenManager.Status.SIGNED_OUT);
+            listener.accessChanged();
+            listener.accessChanged();
+            Assertions.assertEquals(
+                List.of(DDConnectionMonitor.EventType.SIGNED_IN, DDConnectionMonitor.EventType.SIGNED_OUT),
+                channel.getMonitor().getEvents().stream().map(DDConnectionMonitor.Event::type).toList());
+        }
+    }
+
+    @Test
+    void recordsLoginIdentityWithoutDuplicatingTokenRefreshAndDetectsUserChanges() throws DBException {
+        var tokens = sessionTokens;
+        Mockito.when(tokens.getStatus()).thenReturn(DBDamTokenManager.Status.SIGNED_IN);
+        var first = new JsonObject();
+        first.addProperty("email", "user@example.com");
+        var second = new JsonObject();
+        second.addProperty("email", "other@example.com");
+        Mockito.when(tokens.getUnverifiedTokenClaims()).thenReturn(first, first, second);
+        try (var lifecycle = lifecycle(tokens)) {
+            lifecycle.start();
+            var listener = tokenListener(tokens);
+            listener.accessChanged();
+            listener.accessChanged();
+            Assertions.assertEquals(1, channel.getMonitor().getEvents().size());
+            Assertions.assertEquals("user@example.com", channel.getMonitor().getEvents().getFirst().details());
+
+            listener.accessChanged();
+            Assertions.assertEquals(2, channel.getMonitor().getEvents().size());
+            Assertions.assertEquals("other@example.com", channel.getMonitor().getEvents().getLast().details());
+        }
+    }
+
+    @NotNull
+    private DBDamDesktopLifecycle lifecycle(@NotNull DBDamTokenManager tokens) {
+        return new DBDamDesktopLifecycle(tokens,
+            new DBDamKeyBundleService(Mockito.mock(DDKeyStore.class)), () -> service,
+            URI.create("https://storage.example.invalid"));
+    }
+
+    @NotNull
+    private static DBDamAccessListener tokenListener(@NotNull DBDamTokenManager tokens) {
+        var listener = ArgumentCaptor.forClass(DBDamAccessListener.class);
+        Mockito.verify(tokens).addAccessListener(listener.capture());
+        return listener.getValue();
+    }
+
+    @Test
+    void disablingConnectionPausesRpcAndCannotBeUndoneByAnAccessChange() throws DBException {
+        var tokens = sessionTokens;
+        Mockito.when(tokens.getStatus()).thenReturn(DBDamTokenManager.Status.SIGNED_IN);
+        service.setConnectionEnabled(false);
+        try (var lifecycle = lifecycle(tokens)) {
+            lifecycle.start();
+            var listener = tokenListener(tokens);
+            listener.accessChanged();
+            Mockito.verify(channel, Mockito.never()).start();
+
+            service.setConnectionEnabled(true);
+            Mockito.verify(channel).start();
+            service.setConnectionEnabled(false);
+            listener.accessChanged();
+            Mockito.verify(channel, Mockito.times(1)).start();
+            Mockito.verify(channel, Mockito.atLeastOnce()).pause();
+        }
+    }
+
     @ParameterizedTest
-    @EnumSource(value = DBDamAccessService.Status.class, names = {"SIGNED_OUT", "INVALID_TOKEN"})
-    void doesNotStartLoginOrTransportWhenAuthorizationIsUnavailable(@NotNull DBDamAccessService.Status status) {
-        Mockito.when(access.getStatus()).thenReturn(status);
-
-        service.start();
-
-        Mockito.verify(channel).pause();
-        Mockito.verify(channel, Mockito.never()).start();
-        ready("unauthorized");
-        Assertions.assertThrows(DBException.class, service::getRpc);
+    @EnumSource(value = DBDamTokenManager.Status.class, names = {"SIGNED_OUT", "INVALID_TOKEN"})
+    void doesNotStartLoginOrTransportWhenAuthorizationIsUnavailable(@NotNull DBDamTokenManager.Status status) throws DBException {
+        var tokens = sessionTokens;
+        Mockito.when(tokens.getStatus()).thenReturn(status);
+        try (var lifecycle = lifecycle(tokens)) {
+            lifecycle.start();
+            tokenListener(tokens).accessChanged();
+            Mockito.verify(channel, Mockito.never()).start();
+            Assertions.assertThrows(DBException.class, service::getRpc);
+        }
     }
 
     @Test
-    void pausesBeforeAnIdentityChangeAndResumesAfterASuccessfulLogin() {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
-        service.start();
-        DBDamAccessListener listener = listener();
+    void pausesOnLogoutAndCanResumeAfterANewLogin() throws DBException {
+        var tokens = sessionTokens;
+        var current = new AtomicReference<>(DBDamTokenManager.Status.SIGNED_IN);
+        Mockito.when(tokens.getStatus()).thenAnswer(invocation -> current.get());
+        try (var lifecycle = lifecycle(tokens)) {
+            lifecycle.start();
+            var listener = tokenListener(tokens);
+            listener.accessChanging();
+            current.set(DBDamTokenManager.Status.SIGNED_OUT);
+            listener.accessChanged();
+            current.set(DBDamTokenManager.Status.SIGNED_IN);
+            listener.accessChanged();
 
-        listener.accessChanging();
+            Mockito.verify(channel, Mockito.times(2)).start();
+            Assertions.assertEquals(
+                List.of(DDConnectionMonitor.EventType.SIGNED_OUT, DDConnectionMonitor.EventType.SIGNED_IN),
+                channel.getMonitor().getEvents().stream().map(DDConnectionMonitor.Event::type).toList());
+        }
+    }
+
+    @Test
+    void pausesAndResumesTheChannel() {
+        service.start();
+        Mockito.verify(channel).start();
+
+        service.setConnectionEnabled(false);
         Mockito.verify(channel).pause();
-        listener.accessChanged();
+        service.setConnectionEnabled(true);
 
         Mockito.verify(channel, Mockito.times(2)).start();
     }
 
     @Test
-    void pausesOnLogoutAndCanResumeAfterANewLogin() {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
+    void shutdownDetachesTheObservationAndCannotBeReversed() {
+        DDRemoteDamSubscription observation = Mockito.mock(DDRemoteDamSubscription.class);
+        Mockito.when(channel.observeState(Mockito.any())).thenReturn(observation);
         service.start();
-        DBDamAccessListener listener = listener();
-
-        listener.accessChanging();
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_OUT);
-        listener.accessChanged();
-        Mockito.verify(channel, Mockito.times(2)).pause();
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
-        listener.accessChanged();
-
-        Mockito.verify(channel, Mockito.times(2)).start();
-    }
-
-    @Test
-    void shutdownDetachesTheListenerAndCannotBeReversedByLateAccessEvents() {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
-        service.start();
-        DBDamAccessListener listener = listener();
 
         service.close();
         service.close();
-        listener.accessChanged();
         service.start();
 
         Mockito.verify(channel).close();
         Mockito.verify(channel).start();
-        Mockito.verify(access).removeAccessListener(listener);
+        Mockito.verify(observation).close();
         Mockito.verify(channel).observeState(Mockito.any());
     }
 
     @Test
     void opensOneLazyRpcEndpointOnlyAfterReadyWithoutStartingLogin() throws Exception {
         Assertions.assertThrows(DBException.class, service::getRpc);
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
         service.start();
         Assertions.assertThrows(DBException.class, service::getRpc);
 
@@ -338,12 +391,11 @@ class DBDamSessionServiceTest {
         Assertions.assertSame(endpoint, service.getRpc());
         Mockito.verify(channel, Mockito.never()).subscribe(Mockito.anyString(), Mockito.any());
         Mockito.verify(channel).observeState(Mockito.any());
-        Mockito.verify(access, Mockito.never()).getAccessTokenForResource(Mockito.any());
+        Mockito.verify(registrations).registerEndpoint(endpoint, DDRemoteDamSettings.EMPTY);
     }
 
     @Test
-    void identityChangeClosesRpcBeforePausingAndRequiresFreshEndpoints() throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
+    void pauseClosesRpcBeforePausingAndRequiresFreshEndpoints() throws Exception {
         service.start();
         ready("first");
         MessagingRpcEndpoint endpoint = service.getRpc();
@@ -354,10 +406,9 @@ class DBDamSessionServiceTest {
             return null;
         }).when(channel).pause();
 
-        DBDamAccessListener listener = listener();
-        listener.accessChanging();
-        listener.accessChanged();
+        service.setConnectionEnabled(false);
         Assertions.assertThrows(DBException.class, service::getRpc);
+        service.setConnectionEnabled(true);
         ready("second");
 
         Assertions.assertNotSame(endpoint, service.getRpc());
@@ -365,7 +416,6 @@ class DBDamSessionServiceTest {
 
     @Test
     void shutdownClosesRpcBeforeThePhysicalChannel() throws Exception {
-        Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
         service.start();
         ready("first");
         MessagingRpcEndpoint endpoint = service.getRpc();
@@ -379,59 +429,13 @@ class DBDamSessionServiceTest {
         Assertions.assertThrows(DBException.class, service::getRpc);
     }
 
-    @ParameterizedTest
-    @EnumSource(value = DBDamAccessService.Status.class, names = {"SIGNED_IN", "SIGNED_OUT"})
-    void identityChangeDuringStartupCannotRestoreAnOutdatedAuthorizationSnapshot(
-        @NotNull DBDamAccessService.Status initialStatus
-    ) throws Exception {
-        CountDownLatch reading = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger reads = new AtomicInteger();
-        DBDamAccessService.Status nextStatus = initialStatus == DBDamAccessService.Status.SIGNED_IN
-            ? DBDamAccessService.Status.SIGNED_OUT : DBDamAccessService.Status.SIGNED_IN;
-        Mockito.when(access.getStatus()).thenAnswer(invocation -> {
-            if (reads.incrementAndGet() == 1) {
-                reading.countDown();
-                Assertions.assertTrue(release.await(3, TimeUnit.SECONDS));
-                return initialStatus;
-            }
-            return nextStatus;
-        });
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var starting = executor.submit(service::start);
-            try {
-                Assertions.assertTrue(reading.await(3, TimeUnit.SECONDS));
-                DBDamAccessListener listener = listener();
-                listener.accessChanging();
-                listener.accessChanged();
-            } finally {
-                release.countDown();
-            }
-            starting.get(3, TimeUnit.SECONDS);
-        }
-        if (nextStatus == DBDamAccessService.Status.SIGNED_IN) {
-            Mockito.verify(channel).start();
-            ready("new-identity");
-            Assertions.assertFalse(service.getRpc().isClosed());
-        } else {
-            Mockito.verify(channel, Mockito.never()).start();
-            Assertions.assertThrows(DBException.class, service::getRpc);
-        }
-    }
-
     private void ready(@NotNull String damSessionId) {
         setStatus(new DDRemoteDamChannelStatus(
-            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", damSessionId)));
+            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", damSessionId,
+                DDRemoteDamSettings.EMPTY, ACCOUNT_ID)));
     }
 
     private void setStatus(@NotNull DDRemoteDamChannelStatus next) {
         status.set(next);
-    }
-
-    @NotNull
-    private DBDamAccessListener listener() {
-        ArgumentCaptor<DBDamAccessListener> listener = ArgumentCaptor.forClass(DBDamAccessListener.class);
-        Mockito.verify(access).addAccessListener(listener.capture());
-        return listener.getValue();
     }
 }

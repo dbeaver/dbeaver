@@ -514,7 +514,6 @@ public class AIAssistantImpl implements AIAssistant {
         if (aiSettings.isAiDisabled()) {
             throw new DBException("AI integration is disabled");
         }
-        aiSettings.resolveSecrets();
     }
 
     @NotNull

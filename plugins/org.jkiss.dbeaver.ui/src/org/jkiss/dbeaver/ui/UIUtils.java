@@ -42,7 +42,8 @@ import org.eclipse.jface.preference.PreferenceManager;
 import org.eclipse.jface.resource.ColorRegistry;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.resource.JFaceResources;
-import org.eclipse.jface.viewers.*;
+import org.eclipse.jface.viewers.AbstractTreeViewer;
+import org.eclipse.jface.viewers.ISelectionProvider;
 import org.eclipse.jface.window.IShellProvider;
 import org.eclipse.jface.window.Window;
 import org.eclipse.jface.wizard.IWizardContainer;
@@ -86,7 +87,6 @@ import org.jkiss.dbeaver.runtime.RunnableContextDelegate;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils;
 import org.jkiss.dbeaver.ui.contentassist.SmartTextContentAdapter;
 import org.jkiss.dbeaver.ui.contentassist.StringContentProposalProvider;
-import org.jkiss.dbeaver.ui.controls.CellControlColumn;
 import org.jkiss.dbeaver.ui.controls.CustomSashForm;
 import org.jkiss.dbeaver.ui.controls.ExpandableCompositeEx;
 import org.jkiss.dbeaver.ui.controls.TitledComposite;
@@ -108,9 +108,6 @@ import java.text.DecimalFormatSymbols;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.SortedMap;
-import java.util.function.BiConsumer;
-import java.util.function.BiFunction;
-import java.util.function.BooleanSupplier;
 
 /**
  * UI Utils
@@ -775,8 +772,13 @@ public class UIUtils {
     }
 
     @NotNull
-    public static Label createLabel(@NotNull Composite parent, String label) {
-        Label textLabel = new Label(parent, SWT.NONE);
+    public static Label createLabel(@NotNull Composite parent, @NotNull String label) {
+        return createLabel(parent, label, SWT.NONE);
+    }
+
+    @NotNull
+    public static Label createLabel(@NotNull Composite parent, @NotNull String label, int style) {
+        Label textLabel = new Label(parent, style);
         textLabel.setText(label);
         return textLabel;
     }
@@ -920,16 +922,21 @@ public class UIUtils {
     ) {
         createControlLabel(parent, label);
 
+        Text text = createText(parent, value, style);
+        if (layoutData != null) {
+            text.setLayoutData(layoutData);
+        }
+
+        return text;
+    }
+
+    @NotNull
+    public static Text createText(@NotNull Composite parent, @Nullable String value, int style) {
         Text text = new Text(parent, style);
         fixReadonlyTextBackground(text);
         if (value != null) {
             text.setText(value);
         }
-
-        if (layoutData != null) {
-            text.setLayoutData(layoutData);
-        }
-
         return text;
     }
 
@@ -1078,28 +1085,6 @@ public class UIUtils {
         }
 
         return button;
-    }
-
-    public static <T, C extends Control> void attachCellControlColumn(
-        @NotNull TreeViewer viewer,
-        @NotNull TreeViewerColumn column,
-        @NotNull Class<T> elementType,
-        @NotNull BiFunction<Composite, T, C> createControl,
-        @NotNull BiConsumer<C, T> updateControl,
-        @NotNull BooleanSupplier enabled
-    ) {
-        CellControlColumn.attach(viewer, column, elementType, createControl, updateControl, enabled);
-    }
-
-    public static <T, C extends Control> void attachCellControlColumn(
-        @NotNull TableViewer viewer,
-        @NotNull TableViewerColumn column,
-        @NotNull Class<T> elementType,
-        @NotNull BiFunction<Composite, T, C> createControl,
-        @NotNull BiConsumer<C, T> updateControl,
-        @NotNull BooleanSupplier enabled
-    ) {
-        CellControlColumn.attach(viewer, column, elementType, createControl, updateControl, enabled);
     }
 
     @NotNull
@@ -2908,11 +2893,23 @@ public class UIUtils {
     }
 
     /**
-     * Creates an {@link ExpandableComposite} that paints a separator on top.
+     * Creates an {@link ExpandableCompositeEx} with the supplied control and expansion styles.
      *
      * @param parent         the parent
      * @param style          the control style (as expected by SWT subclass)
      * @param expansionStyle the style of the expansion widget (see {@link ExpandableComposite})
+     */
+    @NotNull
+    public static ExpandableCompositeEx createExpandableComposite(
+        @NotNull Composite parent,
+        int style,
+        int expansionStyle
+    ) {
+        return new ExpandableCompositeEx(parent, style, expansionStyle);
+    }
+
+    /**
+     * Creates an expandable composite with a separator beside its heading.
      */
     @NotNull
     public static ExpandableCompositeEx createExpandableCompositeWithSeparator(
@@ -2920,7 +2917,7 @@ public class UIUtils {
         int style,
         int expansionStyle
     ) {
-        return new ExpandableCompositeEx(parent, style | SWT.SEPARATOR, expansionStyle);
+        return createExpandableComposite(parent, style | SWT.SEPARATOR, expansionStyle);
     }
 
     /**

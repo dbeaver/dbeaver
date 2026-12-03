@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.ai;
 
+import com.google.gson.JsonObject;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithReturn;
@@ -31,6 +32,8 @@ public class AIFunctionResult {
     private final boolean recoverableError;
     @Nullable
     private final transient DBRRunnableWithReturn<?> callback;
+    @Nullable
+    private final JsonObject data;
 
     public AIFunctionResult(
         @NotNull AIFunctionType type,
@@ -53,7 +56,17 @@ public class AIFunctionResult {
         @Nullable DBRRunnableWithReturn<?> callback,
         @Nullable Throwable exception
     ) {
-        this(type, value, callback, exception, false);
+        this(type, value, callback, exception, null);
+    }
+
+    public AIFunctionResult(
+        @NotNull AIFunctionType type,
+        @NotNull Object value,
+        @Nullable DBRRunnableWithReturn<?> callback,
+        @Nullable Throwable exception,
+        @Nullable JsonObject data
+    ) {
+        this(type, value, callback, exception, data, false);
     }
 
     public AIFunctionResult(
@@ -63,11 +76,23 @@ public class AIFunctionResult {
         @Nullable Throwable exception,
         boolean recoverableError
     ) {
+        this(type, value, callback, exception, null, recoverableError);
+    }
+
+    public AIFunctionResult(
+        @NotNull AIFunctionType type,
+        @NotNull Object value,
+        @Nullable DBRRunnableWithReturn<?> callback,
+        @Nullable Throwable exception,
+        @Nullable JsonObject data,
+        boolean recoverableError
+    ) {
         this.type = type;
         this.value = value;
         this.callback = callback;
         this.exception = exception;
         this.recoverableError = recoverableError;
+        this.data = data;
     }
 
     @NotNull
@@ -92,5 +117,10 @@ public class AIFunctionResult {
 
     public boolean isRecoverableError() {
         return recoverableError;
+    }
+
+    @Nullable
+    public JsonObject getData() {
+        return data;
     }
 }

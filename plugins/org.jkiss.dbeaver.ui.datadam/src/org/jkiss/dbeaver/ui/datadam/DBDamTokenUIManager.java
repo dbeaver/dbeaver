@@ -24,12 +24,13 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.RunnableWithResult;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
-import org.jkiss.dbeaver.ui.datadam.project.DDProjectKeyUIManager;
+import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 
 /**
  * Interactive access check performed before a user-requested network operation.
@@ -38,7 +39,7 @@ public class DBDamTokenUIManager {
     private static final Log log = Log.getLog(DBDamTokenUIManager.class);
     private static final DBDamTokenUIManager INSTANCE = new DBDamTokenUIManager();
 
-    private final DBDamAccessService accessService = DBDamAccessService.getInstance();
+    private final DBDamTokenManager tokens = DBDamTokenManager.getInstance();
 
     private DBDamTokenUIManager() {
     }
@@ -52,17 +53,21 @@ public class DBDamTokenUIManager {
         if (monitor.isCanceled() || !DDProductConfig.isIntegrationEnabled()) {
             return false;
         }
-        DBDamAccessService.Status status = accessService.getStatus();
-        if (status == DBDamAccessService.Status.UNLOADED) {
+        DBDamTokenManager.Status status = tokens.getStatus();
+        if (status == DBDamTokenManager.Status.UNLOADED) {
             try {
-                accessService.load();
+                tokens.load();
             } catch (DBException e) {
                 log.debug("Could not load DataDam desktop access", e);
             }
-            status = accessService.getStatus();
+            status = tokens.getStatus();
         }
-        if (status == DBDamAccessService.Status.INVALID_TOKEN) {
-            DDKeyBundle keys = accessService.getKeyBundle();
+        if (status == DBDamTokenManager.Status.INVALID_TOKEN) {
+            var snapshot = DBDamKeyBundleService.getInstance().getBundle();
+            if (snapshot.status() == DBDamKeyBundleService.Status.UNLOADED) {
+                throw new DBException("DataDam local keys have not been loaded");
+            }
+            DDKeyBundle keys = snapshot.bundle();
             String message = keys == null ? DDTrackingUIMessages.desktop_relogin_message
                 : DDTrackingUIMessages.desktop_relogin_delete_projects_message;
             ReloginChoice choice = promptRelogin(message);
@@ -74,13 +79,13 @@ public class DBDamTokenUIManager {
             }
 
             try {
-                accessService.signIn(monitor);
+                tokens.signIn(monitor);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;
             }
         }
-        return !monitor.isCanceled() && accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN;
+        return !monitor.isCanceled() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN;
     }
 
     @Nullable
