@@ -28,6 +28,8 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 
 import java.net.URI;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 public final class DBDamDesktopLifecycle implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamDesktopLifecycle.class);
@@ -41,6 +43,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     private final DBDamTokenManager tokens;
     private final DBDamKeyBundleService keys;
     private final DBDamAccountIdHolder accountHolder;
+    private final Consumer<UUID> accountListener;
     private final SessionFactory sessions;
     private final URI storageUrl;
     private final Job tokenLoadRetry;
@@ -82,6 +85,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     ) {
         this.tokens = tokens;
         this.keys = keys;
+        this.accountListener = keys::setAccountId;
         this.accountHolder = accountHolder;
         this.sessions = sessions;
         this.storageUrl = storageUrl;
@@ -133,6 +137,8 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             log.warn("Cannot load the last DataDam account", e);
         }
         tokens.addAccessListener(accountHolder);
+        accountHolder.addListener(accountListener);
+        keys.setAccountId(accountHolder.getLastConfirmedAccountId());
         observation = session.getChannel().observeState(this::updateKeys);
         try {
             keys.load();
@@ -171,6 +177,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         closed = true;
+        accountHolder.removeListener(accountListener);
         tokens.removeAccessListener(accountHolder);
         tokenLoadRetry.cancel();
         keyBundleLoadRetry.cancel();

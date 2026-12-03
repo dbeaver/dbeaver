@@ -23,7 +23,10 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.auth.DDSecretStorage;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /** Remembers the last account confirmed by a desktop session, independently of connection availability. */
 public final class DBDamAccountIdHolder implements DBDamAccessListener {
@@ -32,6 +35,7 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
     private static final DBDamAccountIdHolder INSTANCE = new DBDamAccountIdHolder(DDSecretStorage.getInstance());
 
     private final DBSSecretController secrets;
+    private final CopyOnWriteArrayList<Consumer<UUID>> listeners = new CopyOnWriteArrayList<>();
     @Nullable
     private UUID accountId;
     private boolean persisted;
@@ -50,25 +54,36 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
         return accountId;
     }
 
-    public synchronized void load() throws DBException {
-        String saved = secrets.getPrivateSecretValue(SECRET_ID);
-        try {
-            accountId = saved == null ? null : UUID.fromString(saved);
-        } catch (IllegalArgumentException e) {
-            throw new DBException("Invalid saved DataDam account ID", e);
-        }
-        persisted = true;
+    /** Listeners receive the account ID, or null on sign-out. */
+    public void addListener(@NotNull Consumer<UUID> listener) {
+        listeners.add(listener);
     }
 
-    public synchronized void accountChanged(@NotNull UUID confirmed) throws DBException {
-        if (persisted && confirmed.equals(accountId)) {
-            return;
+    public void removeListener(@NotNull Consumer<UUID> listener) {
+        listeners.remove(listener);
+    }
+
+    public void load() throws DBException {
+        boolean changed;
+        UUID loaded;
+        synchronized (this) {
+            String saved = secrets.getPrivateSecretValue(SECRET_ID);
+            try {
+                loaded = saved == null ? null : UUID.fromString(saved);
+                changed = !Objects.equals(accountId, loaded);
+                accountId = loaded;
+            } catch (IllegalArgumentException e) {
+                throw new DBException("Invalid saved DataDam account ID", e);
+            }
+            persisted = true;
         }
-        accountId = confirmed;
-        persisted = false;
-        secrets.setPrivateSecretValue(SECRET_ID, confirmed.toString());
-        secrets.flushChanges();
-        persisted = true;
+        if (changed) {
+            notifyListeners(loaded);
+        }
+    }
+
+    public void accountChanged(@NotNull UUID confirmed) throws DBException {
+        updateAccountId(confirmed);
     }
 
     @Override
@@ -86,11 +101,39 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
         }
     }
 
-    private synchronized void signOut() throws DBException {
-        accountId = null;
-        persisted = false;
-        secrets.setPrivateSecretValue(SECRET_ID, null);
-        secrets.flushChanges();
-        persisted = true;
+    private void signOut() throws DBException {
+        updateAccountId(null);
+    }
+
+    private void updateAccountId(@Nullable UUID updated) throws DBException {
+        boolean changed = false;
+        try {
+            synchronized (this) {
+                changed = !Objects.equals(accountId, updated);
+                if (!changed && persisted) {
+                    return;
+                }
+                accountId = updated;
+                persisted = false;
+                secrets.setPrivateSecretValue(SECRET_ID, updated == null ? null : updated.toString());
+                secrets.flushChanges();
+                persisted = true;
+            }
+        } finally {
+            // The in-memory account changes even if persistence fails.
+            if (changed) {
+                notifyListeners(updated);
+            }
+        }
+    }
+
+    private void notifyListeners(@Nullable UUID accountId) {
+        for (Consumer<UUID> listener : listeners) {
+            try {
+                listener.accept(accountId);
+            } catch (RuntimeException e) {
+                log.warn("DataDam account listener failed", e);
+            }
+        }
     }
 }

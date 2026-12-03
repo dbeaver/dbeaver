@@ -44,7 +44,8 @@ public final class DBDamKeyBundleService {
     private static final DBDamKeyBundleService INSTANCE = new DBDamKeyBundleService(new DDKeyStore(DDSecretStorage.getInstance()));
 
     private final DDKeyStore store;
-    private final DBDamAccountIdHolder accountHolder;
+    @Nullable
+    private UUID accountId;
     private final Object storeLock = new Object();
     private final CopyOnWriteArrayList<Consumer<Status>> listeners = new CopyOnWriteArrayList<>();
     @Nullable
@@ -52,12 +53,18 @@ public final class DBDamKeyBundleService {
     private boolean loaded;
 
     public DBDamKeyBundleService(@NotNull DDKeyStore store) {
-        this(store, DBDamAccountIdHolder.getInstance());
+        this.store = store;
     }
 
-    public DBDamKeyBundleService(@NotNull DDKeyStore store, @NotNull DBDamAccountIdHolder accountHolder) {
-        this.store = store;
-        this.accountHolder = accountHolder;
+    public void setAccountId(@Nullable UUID accountId) {
+        boolean changed;
+        synchronized (storeLock) {
+            changed = !Objects.equals(this.accountId, accountId);
+            this.accountId = accountId;
+        }
+        if (changed) {
+            notifyListeners();
+        }
     }
 
     @NotNull
@@ -131,7 +138,7 @@ public final class DBDamKeyBundleService {
             if (!loaded) {
                 throw new DBException("DataDam local keys have not been loaded");
             }
-            accountId = accountHolder.getLastConfirmedAccountId();
+            accountId = this.accountId;
         }
         if (accountId == null) {
             throw new DBException("Connect to DataDam before importing keys");
@@ -143,8 +150,10 @@ public final class DBDamKeyBundleService {
         DDKeyBundle prepared = DDKeyStore.unpack(new DDCryptoState(
             remote.accountId(), remote.cryptoConfigured(), remote.encryptedBundle(), remote.generation(),
             remote.salt(), remote.iterations(), remote.apiKeyId()), recoveryPhrase);
-        if (!accountId.equals(accountHolder.getLastConfirmedAccountId())) {
-            throw new DBException("DataDam account changed during key import");
+        synchronized (storeLock) {
+            if (!accountId.equals(this.accountId)) {
+                throw new DBException("DataDam account changed during key import");
+            }
         }
         return prepared;
     }
@@ -164,7 +173,7 @@ public final class DBDamKeyBundleService {
         DDKeyBundle prepared = prepareKeyImport(recoveryPhrase);
         boolean changed;
         synchronized (storeLock) {
-            if (!prepared.accountId().equals(accountHolder.getLastConfirmedAccountId())
+            if (!prepared.accountId().equals(accountId)
                 || bundle != null && !sameKeys(bundle, prepared)) {
                 throw new DBException("DataDam account or encryption key changed during import");
             }
@@ -234,7 +243,6 @@ public final class DBDamKeyBundleService {
 
     @NotNull
     private Status status() {
-        UUID accountId = accountHolder.getLastConfirmedAccountId();
         return !loaded ? Status.UNLOADED : bundle == null ? Status.NO_BUNDLE
             : accountId == null ? Status.ACCOUNT_UNKNOWN
                 : accountId.equals(bundle.accountId()) ? Status.MATCHES_ACCOUNT : Status.OTHER_ACCOUNT;
