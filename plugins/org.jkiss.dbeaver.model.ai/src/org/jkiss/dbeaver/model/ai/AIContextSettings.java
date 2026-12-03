@@ -26,6 +26,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
@@ -52,6 +53,7 @@ public abstract class AIContextSettings {
         public boolean confirmed;
         public boolean mcpEnabled;
         public boolean datadamMcpEnabled;
+        public Boolean dataReadingAllowed;
         public AIDatabaseScope scope;
         public String[] objects;
 
@@ -62,6 +64,7 @@ public abstract class AIContextSettings {
             confirmed = source.confirmed;
             mcpEnabled = source.mcpEnabled;
             datadamMcpEnabled = source.datadamMcpEnabled;
+            dataReadingAllowed = source.dataReadingAllowed;
             scope = source.scope;
             objects = source.objects == null ? null : Arrays.stream(source.objects)
                 .filter(o -> !CommonUtils.isEmpty(o)).toArray(String[]::new);
@@ -79,6 +82,23 @@ public abstract class AIContextSettings {
 
     public void setMetaTransferConfirmed(boolean metaTransferConfirmed) {
         this.settings.confirmed = metaTransferConfirmed;
+    }
+
+    @Nullable
+    public Boolean getDataReadingAllowed() {
+        return settings.dataReadingAllowed;
+    }
+
+    public void setDataReadingAllowed(@Nullable Boolean dataReadingAllowed) {
+        settings.dataReadingAllowed = dataReadingAllowed;
+    }
+
+    public boolean isDataReadingAllowed() {
+        if (settings.dataReadingAllowed != null) {
+            return settings.dataReadingAllowed;
+        }
+        var store = DBWorkbench.getPlatform().getPreferenceStore();
+        return !store.contains(AIConstants.AI_ALLOW_DATA_READING) || store.getBoolean(AIConstants.AI_ALLOW_DATA_READING);
     }
 
     public boolean isMcpEnabled() {
@@ -140,6 +160,7 @@ public abstract class AIContextSettings {
         return settings.confirmed == that.settings.confirmed &&
             settings.mcpEnabled == that.settings.mcpEnabled &&
             settings.datadamMcpEnabled == that.settings.datadamMcpEnabled &&
+            Objects.equals(settings.dataReadingAllowed, that.settings.dataReadingAllowed) &&
             settings.scope == that.settings.scope &&
             Objects.deepEquals(settings.objects, that.settings.objects);
     }
