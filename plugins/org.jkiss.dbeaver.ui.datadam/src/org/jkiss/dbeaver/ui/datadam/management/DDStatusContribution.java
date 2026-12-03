@@ -33,7 +33,7 @@ import org.eclipse.ui.services.IServiceLocator;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.impl.GlobalPropertyTester;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
@@ -119,7 +119,7 @@ public class DDStatusContribution extends ContributionItem {
         String details = "";
         if (!DDProductConfig.isIntegrationEnabled()) {
             status = DDTrackingUIMessages.status_disabled;
-        } else if (DBDamAccessService.getInstance().getStatus() != DBDamAccessService.Status.SIGNED_IN) {
+        } else if (DBDamTokenManager.getInstance().getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
             status = DDTrackingUIMessages.status_not_logged_in;
         } else {
             var monitor = DDManagementActions.getMonitor();

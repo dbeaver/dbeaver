@@ -20,6 +20,7 @@ import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeResponse;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import org.jkiss.code.NotNull;
@@ -40,11 +41,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
+import java.util.UUID;
+import java.util.concurrent.*;
 
 @Timeout(5)
 public class DBDamMonitoringTest extends DBeaverUnitTest {
@@ -109,7 +107,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
 
     @Test
     void malformedAndOversizedTextReportsAnInvalidMessage() throws Exception {
-        for (String text : List.of("\uD800x", "\uDC00", "\uD800", "x".repeat(65_537))) {
+        for (String text : List.of("\uD800x", "\uDC00", "\uD800", "x".repeat(4 * 1024 * 1024 + 1))) {
             try (var fixture = new Fixture()) {
                 var peer = fixture.ready("session");
                 peer.listener.onText(peer.socket, text, true);
@@ -213,7 +211,8 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
         private Peer handshake(@NotNull String id) throws InterruptedException {
             var peer = take(peers);
             Assertions.assertEquals(DDRemoteDamProtocol.encodeHandshakeRequest(HELLO), take(peer.sent));
-            peer.listener.onText(peer.socket, DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse(id)), true);
+            peer.listener.onText(peer.socket, DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse(
+                id, DDRemoteDamSettings.EMPTY, false, UUID.fromString("961f685b-84a7-488e-b649-25604ab160c0"))), true);
             return peer;
         }
 
