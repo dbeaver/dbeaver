@@ -205,6 +205,10 @@ public final class DDProjectKeyUIManager {
         if (!snapshot.status().matchesAccount() || bundle == null || monitor.isCanceled()) {
             return false;
         }
+        // Offline keys have not been rejected by the server; do not offer destructive key recovery.
+        if (snapshot.status() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT_OFFLINE) {
+            return true;
+        }
         if (keyBundles.validateProjectKeysMatchesServer()) {
             return !monitor.isCanceled();
         }
