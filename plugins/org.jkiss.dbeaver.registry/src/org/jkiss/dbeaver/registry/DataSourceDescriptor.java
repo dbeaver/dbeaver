@@ -1780,7 +1780,7 @@ public class DataSourceDescriptor
                         model = JSONUtils.convertMapToObject((Map<String, Object>) map, modelType);
                     }
                 } catch (JsonParseException e) {
-                    log.error("Error loading datasource extension " + extId, e);
+                    log.error("Error loading datasource '" + getName() + "' extension " + extId, e);
                 }
                 models.put(modelType, model);
             }

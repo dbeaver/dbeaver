@@ -33,7 +33,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ui.BaseEditorColors;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
-import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 
 import java.util.function.Consumer;
@@ -94,10 +93,12 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
             BaseEditorColors.COLOR_BACKGROUND_GREEN, themeListener, null
         );
         BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_ERROR, themeListener, null);
+        BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_ERROR_FOREGROUND, themeListener, null);
         item.addDisposeListener(event -> {
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_BACKGROUND_BLUE, themeListener);
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_BACKGROUND_GREEN, themeListener);
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_ERROR, themeListener);
+            BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_ERROR_FOREGROUND, themeListener);
         });
         // Apply after the workbench has styled the native toolbar during creation.
         UIUtils.asyncExec(() -> updateColors(item));
@@ -145,7 +146,7 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
         boolean critical = VersionUpdateHandler.isCriticalUpdate();
         var background = critical ? BaseThemeSettings.instance.colorError
             : VersionUpdatePresentation.getUpdateBackground(VersionUpdateHandler.isMajorUpdate());
-        var foreground = critical ? UIStyles.getContrastColor(background) : item.getParent().getParent().getForeground();
+        var foreground = critical ? BaseThemeSettings.instance.colorErrorForeground : item.getParent().getParent().getForeground();
         item.setBackground(background);
         item.setForeground(foreground);
     }
