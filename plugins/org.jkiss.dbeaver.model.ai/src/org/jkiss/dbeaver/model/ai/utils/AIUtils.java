@@ -75,10 +75,18 @@ public final class AIUtils {
     }
 
     public static boolean hasValidConfiguration() throws DBException {
-        AISettings aiSettings = AISettingsManager.getInstance().getSettings();
-        aiSettings.resolveSecrets();
-        AIConfigurationProfile profile = aiSettings.getDefaultConfigurationOrNull();
-        return profile != null && profile.getConfiguration().isValidConfiguration();
+        return hasValidConfiguration(null);
+    }
+
+    public static boolean hasValidConfiguration(@Nullable AIConfigurationProfile profile) throws DBException {
+        if (profile == null) {
+            profile = AISettingsManager.getInstance().getSettings().getDefaultConfigurationOrNull();
+        }
+        if (profile == null) {
+            return false;
+        }
+        profile.resolveSecrets();
+        return profile.getConfiguration().isValidConfiguration();
     }
 
     /**

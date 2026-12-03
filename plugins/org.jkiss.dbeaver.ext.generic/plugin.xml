@@ -302,8 +302,9 @@
             label="CSV"
             description="CSV files"
             dataSourceInformation="Tabular data stored in comma-separated text files"
-            icon="icons/csv_icon.png"
-            iconBig="icons/csv_icon_big.png"/>
+            icon="icons/csv_icon.svg"
+            iconBig="icons/csv_icon_big.svg"
+            logoImage="icons/csv_logo.svg"/>
         <dataSourceType
             id="teradata"
             label="Teradata"
@@ -1587,7 +1588,7 @@
                         webURL="https://jdbc.postgresql.org/"
                         description="%driver.postgresql_generic.description">
 
-                    <file type="jar" path="maven:/org.postgresql:postgresql:RELEASE[42.7.14]" bundle="!drivers.postgresql"/>
+                    <file type="jar" path="maven:/org.postgresql:postgresql:RELEASE[42.7.15]" bundle="!drivers.postgresql"/>
                     <file type="license" path="drivers/postgresql/LICENSE.txt" bundle="drivers.postgresql"/>
                     <file type="jar" path="drivers/postgresql" bundle="drivers.postgresql"/>
 
