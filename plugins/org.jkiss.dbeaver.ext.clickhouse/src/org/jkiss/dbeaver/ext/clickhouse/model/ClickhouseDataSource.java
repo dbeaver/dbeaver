@@ -69,7 +69,7 @@ public class ClickhouseDataSource extends GenericDataSource {
     private static final Version JSON_AS_STRING_MIN_VERSION = new Version(24, 10, 0);
     // Vendor builds (e.g. Altinity's 26.8.39.20001.altinityantalya) append a suffix to the version
     // returned by VERSION(), which OSGi Version rejects because qualifiers may not contain dots.
-    private static final Pattern SERVER_VERSION_PATTERN = Pattern.compile("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?");
+    private static final Pattern SERVER_VERSION_PATTERN = Pattern.compile("\\d+(?:\\.\\d+){0,2}");
     // Driver methods used to enable JSON-as-string serialization. Resolved once (the driver class does not
     // change during a data source's lifetime) and reused, so we don't re-resolve on every connection.
     private Method getDefaultQuerySettingsMethod;
@@ -258,11 +258,8 @@ public class ClickhouseDataSource extends GenericDataSource {
             return null;
         }
         try {
-            int major = Integer.parseInt(matcher.group(1));
-            int minor = matcher.group(2) == null ? 0 : Integer.parseInt(matcher.group(2));
-            int micro = matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3));
-            return new Version(major, minor, micro);
-        } catch (NumberFormatException e) {
+            return Version.parseVersion(matcher.group());
+        } catch (IllegalArgumentException e) {
             return null;
         }
     }
