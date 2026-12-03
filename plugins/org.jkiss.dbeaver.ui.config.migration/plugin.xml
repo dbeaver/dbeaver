@@ -16,7 +16,7 @@
             class="org.jkiss.dbeaver.ui.config.migration.wizards.dbvis.ConfigImportWizardDbvis"
             id="org.jkiss.dbeaver.config.migration.dbvis"
             name="DBVisualizer"
-            icon="icons/dbvis.png">
+            icon="icons/dbvis.svg">
             <description>DBVisualizer</description>
         </wizard>
         <wizard
