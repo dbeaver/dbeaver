@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.exec.DBCStatistics;
@@ -34,6 +35,7 @@ import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLScriptElement;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityContainer;
 import org.jkiss.dbeaver.model.struct.DBSEntityType;
@@ -46,6 +48,8 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -107,6 +111,51 @@ class SQLExecutionFunctionsTest {
         error = Assertions.assertThrows(DBException.class,
             () -> new ExecuteDMLFunction().callFunction(fixture.context, Map.of()));
         Assertions.assertEquals("Parameter 'sqlQuery' not specified", error.getMessage());
+    }
+
+    @Test
+    void chatRejectsRestrictedScriptsBeforeAskingForConfirmation() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        DBPPlatformUI platformUI = Mockito.mock(DBPPlatformUI.class);
+        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.withSettings().mockMaker("mock-maker-inline"))) {
+            workbench.when(DBWorkbench::getPlatformUI).thenReturn(platformUI);
+            Map<DBPDataSourcePermission, String> restricted = Map.of(
+                DBPDataSourcePermission.PERMISSION_EDIT_DATA, "UPDATE public.orders SET id = 1",
+                DBPDataSourcePermission.PERMISSION_EDIT_METADATA, "CREATE TABLE public.copied (id integer)",
+                DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS, "SELECT 1");
+            for (var entry : restricted.entrySet()) {
+                Mockito.when(fixture.connection.hasModifyPermission(entry.getKey())).thenReturn(false);
+                Assertions.assertFalse(AIUtils.confirmExecutionIfNeeded(fixture.dataSource,
+                    List.of(new SQLQuery(null, "SELECT 1"), new SQLQuery(null, entry.getValue())), false));
+                Mockito.when(fixture.connection.hasModifyPermission(entry.getKey())).thenReturn(true);
+            }
+            workbench.verify(DBWorkbench::getPlatform, Mockito.never());
+            Mockito.verify(platformUI, Mockito.times(3)).showError(Mockito.any(), Mockito.isNull(), Mockito.isA(DBException.class));
+        }
+    }
+
+    @Test
+    void chatUsesExistingQueryModelAndRejectsUnclassifiedExecutionWhenEditingIsRestricted() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        for (DBPDataSourcePermission permission : List.of(
+            DBPDataSourcePermission.PERMISSION_EDIT_DATA, DBPDataSourcePermission.PERMISSION_EDIT_METADATA
+        )) {
+            Mockito.when(fixture.connection.hasModifyPermission(permission)).thenReturn(false);
+            AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, "SELECT * FROM public.orders")));
+            String allowed = permission == DBPDataSourcePermission.PERMISSION_EDIT_DATA
+                ? "CREATE TABLE public.copied (id integer)" : "UPDATE public.orders SET id = 1";
+            AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, allowed)));
+            for (String sql : List.of("CALL public.refresh_orders()",
+                "WITH changed AS (DELETE FROM public.orders RETURNING *) SELECT * FROM changed",
+                "SELECT * INTO public.copied FROM public.orders")) {
+                Assertions.assertThrows(DBException.class,
+                    () -> AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, sql))));
+            }
+            Assertions.assertThrows(DBException.class,
+                () -> AIUtils.checkQueryPermissions(fixture.connection, List.of(Mockito.mock(SQLScriptElement.class))));
+            Mockito.when(fixture.connection.hasModifyPermission(permission)).thenReturn(true);
+        }
+        AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, "CALL public.refresh_orders()")));
     }
 
     @Test
