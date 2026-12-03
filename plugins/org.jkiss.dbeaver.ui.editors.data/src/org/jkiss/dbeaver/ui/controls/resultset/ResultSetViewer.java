@@ -927,7 +927,7 @@ public class ResultSetViewer extends Viewer
                     if (preferredPresentation != null) {
                         newPresentations = Collections.singletonList(preferredPresentation);
                     } else {
-                        log.error("Presentation '" + preferredPresentationId + "' not found");
+                        log.debug("Presentation '" + preferredPresentationId + "' not found");
                         newPresentations = Collections.emptyList();
                     }
                 }
@@ -1271,7 +1271,7 @@ public class ResultSetViewer extends Viewer
             String pId = pSection.getName();
             ResultSetPresentationDescriptor presentation = ResultSetPresentationRegistry.getInstance().getPresentation(pId);
             if (presentation == null) {
-                log.warn("Presentation '" + pId + "' not found. ");
+                log.debug("Saved presentation '" + pId + "' not found. ");
                 continue;
             }
             PresentationSettings settings = new PresentationSettings();
