@@ -830,8 +830,8 @@
                 <property id="ssl.client.key" label="Client Private Key Path" type="string" description="Path to a client private key file"
                           desktop="true"/>
             </propertyGroup>
-            <propertyGroup label="%handler.ssl.group.advanced">
-                <property id="sslMode" label="%handler.ssl.property.sslMode.name" type="string" description="%handler.ssl.property.sslMode.name" validValues="disable,allow,prefer,require,verify-ca,verify-full" defaultValue=""/>
+            <propertyGroup label="@common.connection.ssl.advancedSettings">
+                <property id="sslMode" label="@common.connection.ssl.mode" type="string" description="@common.connection.ssl.mode" validValues="disable,allow,prefer,require,verify-ca,verify-full" defaultValue=""/>
                 <property id="sslNegotiation" label="%handler.ssl.property.sslNegotiation.name" type="string"
                           description="%handler.ssl.property.sslNegotiation.description" validValues="postgres,direct" defaultValue=""/>
                 <property id="sslFactory" label="%handler.ssl.property.sslFactory.name" type="file" description="%handler.ssl.property.sslFactory.name"/>

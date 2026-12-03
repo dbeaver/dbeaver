@@ -122,8 +122,8 @@
                 <property id="ssl.client.key" label="Client Private Key Path" type="string" description="Path to a client private key file"
                           desktop="true"/>
             </propertyGroup>
-            <propertyGroup label="%handler.ssl.group.advanced">
-                <property id="ssl.mode" label="%handler.ssl.property.sslMode.name" type="string" description="%handler.ssl.property.sslMode.description" validValues="STRICT,NONE" defaultValue="STRICT"/>
+            <propertyGroup label="@common.connection.ssl.advancedSettings">
+                <property id="ssl.mode" label="@common.connection.ssl.mode" type="string" description="%handler.ssl.property.sslMode.description" validValues="STRICT,NONE" defaultValue="STRICT"/>
             </propertyGroup>
             <objectType name="org.jkiss.dbeaver.ext.clickhouse.ClickhouseDataSourceProvider"/>
         </handler>
