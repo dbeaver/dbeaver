@@ -297,9 +297,13 @@ final class IconThemeManager {
         } else if (model instanceof MUILabel label) {
             location = label.getIconURI();
         }
-        if (location == null && widget instanceof MenuItem item && item.getData() instanceof MenuManager manager) {
-            // JFace submenu headers carry their contribution manager, not an E4 modelElement.
-            location = getMenuIconLocation(manager);
+        if (location == null && widget instanceof MenuItem item) {
+            // JFace stores the manager on the submenu, even when its header has no contribution data.
+            Menu submenu = item.getMenu();
+            if (submenu != null && !submenu.isDisposed()
+                && submenu.getData(MenuManager.MANAGER_KEY) instanceof MenuManager manager) {
+                location = getMenuIconLocation(manager);
+            }
         }
         if (refreshed != image || !SVGUtils.isThemeableSvg(location)) {
             return refreshed;
