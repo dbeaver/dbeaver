@@ -1,4 +1,11 @@
+---
+name: dbeaver-new-database-driver
+description: Add a new database driver to DBeaver. Use when registering a driver, creating database plugins, or implementing database-specific data sources and SQL dialects.
+---
+
 # Adding a new database driver
+
+Paths below are relative to the repository root.
 
 Note: For many drivers, updating `plugin.xml` alone is enough — you only need to implement Java classes when the existing JDBC infrastructure does not cover your use case.
 

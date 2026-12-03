@@ -1,3 +1,8 @@
+---
+name: dbeaver-architecture
+description: Design, modify, or review DBeaver plugins and shared model APIs. Use for model/UI separation, Eclipse extension points, and platform interface naming.
+---
+
 # DBeaver architecture
 
 ### Model / UI separation
