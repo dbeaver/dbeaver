@@ -26,10 +26,7 @@ import com.google.gson.JsonObject;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyStore;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamDesktopLifecycle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.*;
 import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.junit.jupiter.api.*;
@@ -285,15 +282,16 @@ class DBDamSessionServiceTest {
 
     @NotNull
     private DBDamDesktopLifecycle lifecycle(@NotNull DBDamTokenManager tokens) {
+        DBDamAccountIdHolder accountHolder = Mockito.mock(DBDamAccountIdHolder.class);
         return new DBDamDesktopLifecycle(tokens,
-            new DBDamKeyBundleService(Mockito.mock(DDKeyStore.class)), () -> service,
-            URI.create("https://storage.example.invalid"));
+            new DBDamKeyBundleService(Mockito.mock(DDKeyStore.class), accountHolder), () -> service,
+            URI.create("https://storage.example.invalid"), accountHolder);
     }
 
     @NotNull
     private static DBDamAccessListener tokenListener(@NotNull DBDamTokenManager tokens) {
         var listener = ArgumentCaptor.forClass(DBDamAccessListener.class);
-        Mockito.verify(tokens).addAccessListener(listener.capture());
+        Mockito.verify(tokens, Mockito.times(2)).addAccessListener(listener.capture());
         return listener.getValue();
     }
 

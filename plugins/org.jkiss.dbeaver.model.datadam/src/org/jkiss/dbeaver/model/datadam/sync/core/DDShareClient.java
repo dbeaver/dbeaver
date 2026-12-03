@@ -157,7 +157,7 @@ public class DDShareClient {
     @NotNull
     private DDKeyBundle requireCredentialBundle() throws DBException {
         DBDamKeyBundleService.BundleState state = keys.getBundle();
-        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT ? state.bundle() : null;
         if (bundle == null || bundle.apiKeyId() == null) {
             throw new DBException("Import the current DataDam encryption key before sharing projects");
         }
@@ -167,7 +167,7 @@ public class DDShareClient {
     @NotNull
     private SecretKey getDataKey() throws DBException {
         DBDamKeyBundleService.BundleState state = keys.getBundle();
-        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT ? state.bundle() : null;
         if (bundle == null) {
             throw new DBException("Import the encryption key for the current DataDam account before transferring files");
         }

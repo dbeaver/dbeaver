@@ -40,6 +40,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
 
     private final DBDamTokenManager tokens;
     private final DBDamKeyBundleService keys;
+    private final DBDamAccountIdHolder accountHolder;
     private final SessionFactory sessions;
     private final URI storageUrl;
     private final Job tokenLoadRetry;
@@ -58,7 +59,17 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         @NotNull SessionFactory sessions,
         @NotNull URI storageUrl
     ) {
-        this(tokens, keys, sessions, storageUrl, TOKEN_LOAD_RETRY_DELAY);
+        this(tokens, keys, sessions, storageUrl, TOKEN_LOAD_RETRY_DELAY, DBDamAccountIdHolder.getInstance());
+    }
+
+    public DBDamDesktopLifecycle(
+        @NotNull DBDamTokenManager tokens,
+        @NotNull DBDamKeyBundleService keys,
+        @NotNull SessionFactory sessions,
+        @NotNull URI storageUrl,
+        @NotNull DBDamAccountIdHolder accountHolder
+    ) {
+        this(tokens, keys, sessions, storageUrl, TOKEN_LOAD_RETRY_DELAY, accountHolder);
     }
 
     DBDamDesktopLifecycle(
@@ -66,10 +77,12 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         @NotNull DBDamKeyBundleService keys,
         @NotNull SessionFactory sessions,
         @NotNull URI storageUrl,
-        long keyBundleLoadRetryDelay
+        long keyBundleLoadRetryDelay,
+        @NotNull DBDamAccountIdHolder accountHolder
     ) {
         this.tokens = tokens;
         this.keys = keys;
+        this.accountHolder = accountHolder;
         this.sessions = sessions;
         this.storageUrl = storageUrl;
         this.keyBundleLoadRetryDelay = keyBundleLoadRetryDelay;
@@ -114,6 +127,12 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         session = sessions.create();
+        try {
+            accountHolder.load();
+        } catch (DBException e) {
+            log.warn("Cannot load the last DataDam account", e);
+        }
+        tokens.addAccessListener(accountHolder);
         observation = session.getChannel().observeState(this::updateKeys);
         try {
             keys.load();
@@ -135,7 +154,13 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         if (!closed && session != null) {
             DDRemoteDamSessionInfo sessionFromStatus = status.session();
             if (session.getChannel().getStatus().session() == sessionFromStatus) {
-                keys.setSessionAccountId(status.isReady() && sessionFromStatus != null ? sessionFromStatus.accountId() :null);
+                if (status.isReady()) {
+                    try {
+                        accountHolder.accountChanged(sessionFromStatus.accountId());
+                    } catch (DBException e) {
+                        log.warn("Cannot save the last DataDam account", e);
+                    }
+                }
             }
         }
     }
@@ -146,13 +171,13 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         closed = true;
+        tokens.removeAccessListener(accountHolder);
         tokenLoadRetry.cancel();
         keyBundleLoadRetry.cancel();
         if (observation != null) {
             observation.close();
             observation = null;
         }
-        keys.setSessionAccountId(null);
         if (session != null) {
             session.close();
             session = null;

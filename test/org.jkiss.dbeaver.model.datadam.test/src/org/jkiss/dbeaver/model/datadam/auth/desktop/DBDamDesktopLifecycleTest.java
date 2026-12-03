@@ -39,10 +39,11 @@ class DBDamDesktopLifecycleTest {
         DDKeyBundle bundle = new DDKeyBundle(UUID.randomUUID(), "signing", "data", 1, UUID.randomUUID());
         Mockito.when(store.loadBundle()).thenThrow(new DBException("Temporary storage failure"))
             .thenThrow(new DBException("Temporary storage failure")).thenReturn(bundle);
-        DBDamKeyBundleService keys = new DBDamKeyBundleService(store);
+        DBDamAccountIdHolder accountHolder = Mockito.mock(DBDamAccountIdHolder.class);
+        DBDamKeyBundleService keys = new DBDamKeyBundleService(store, accountHolder);
         CountDownLatch loaded = new CountDownLatch(1);
         keys.addListener(status -> {
-            if (status == DBDamKeyBundleService.Status.SESSION_UNAVAILABLE) {
+            if (status == DBDamKeyBundleService.Status.ACCOUNT_UNKNOWN) {
                 loaded.countDown();
             }
         });
@@ -52,7 +53,8 @@ class DBDamDesktopLifecycleTest {
         Mockito.when(channel.observeState(Mockito.any())).thenReturn(() -> {});
 
         try (var lifecycle = new DBDamDesktopLifecycle(Mockito.mock(DBDamTokenManager.class), keys,
-            () -> session, URI.create("https://storage.example.invalid"), 10)) {
+            () -> session, URI.create("https://storage.example.invalid"), 10,
+            accountHolder)) {
             lifecycle.start();
             assertTrue(loaded.await(3, TimeUnit.SECONDS));
             assertEquals(bundle, keys.getBundle().bundle());

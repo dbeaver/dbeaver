@@ -202,7 +202,7 @@ public final class DDProjectKeyUIManager {
         }
         var snapshot = keyBundles.getBundle();
         DDKeyBundle bundle = snapshot.bundle();
-        if (snapshot.status() != DBDamKeyBundleService.Status.MATCHES_SESSION || bundle == null || monitor.isCanceled()) {
+        if (snapshot.status() != DBDamKeyBundleService.Status.MATCHES_ACCOUNT || bundle == null || monitor.isCanceled()) {
             return false;
         }
         if (keyBundles.validateProjectKeysMatchesServer()) {
