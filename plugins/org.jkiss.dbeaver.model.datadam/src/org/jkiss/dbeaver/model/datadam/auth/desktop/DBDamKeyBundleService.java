@@ -27,6 +27,8 @@ import org.jkiss.dbeaver.model.datadam.auth.DDCryptoState;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyStore;
 import org.jkiss.dbeaver.model.datadam.auth.DDSecretStorage;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccountIdHolder.AccountState;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccountIdHolder.AccountStateListener;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 
 import java.util.Objects;
@@ -34,8 +36,14 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-public final class DBDamKeyBundleService {
-    public enum Status { UNLOADED, NO_BUNDLE, ACCOUNT_UNKNOWN, MATCHES_ACCOUNT, OTHER_ACCOUNT }
+public final class DBDamKeyBundleService implements AccountStateListener {
+    public enum Status {
+        UNLOADED, NO_BUNDLE, ACCOUNT_UNKNOWN, MATCHES_ACCOUNT_ONLINE, MATCHES_ACCOUNT_OFFLINE, OTHER_ACCOUNT;
+
+        public boolean matchesAccount() {
+            return this == MATCHES_ACCOUNT_ONLINE || this == MATCHES_ACCOUNT_OFFLINE;
+        }
+    }
 
     public record BundleState(@NotNull Status status, @Nullable DDKeyBundle bundle) {
     }
@@ -44,8 +52,7 @@ public final class DBDamKeyBundleService {
     private static final DBDamKeyBundleService INSTANCE = new DBDamKeyBundleService(new DDKeyStore(DDSecretStorage.getInstance()));
 
     private final DDKeyStore store;
-    @Nullable
-    private UUID accountId;
+    private AccountState accountState = new AccountState(null, false);
     private final Object storeLock = new Object();
     private final CopyOnWriteArrayList<Consumer<Status>> listeners = new CopyOnWriteArrayList<>();
     @Nullable
@@ -56,11 +63,12 @@ public final class DBDamKeyBundleService {
         this.store = store;
     }
 
-    public void setAccountId(@Nullable UUID accountId) {
+    @Override
+    public void accountStateChanged(@NotNull AccountState state) {
         boolean changed;
         synchronized (storeLock) {
-            changed = !Objects.equals(this.accountId, accountId);
-            this.accountId = accountId;
+            changed = !accountState.equals(state);
+            accountState = state;
         }
         if (changed) {
             notifyListeners();
@@ -138,7 +146,7 @@ public final class DBDamKeyBundleService {
             if (!loaded) {
                 throw new DBException("DataDam local keys have not been loaded");
             }
-            accountId = this.accountId;
+            accountId = accountState.online() ? accountState.accountId() : null;
         }
         if (accountId == null) {
             throw new DBException("Connect to DataDam before importing keys");
@@ -151,7 +159,7 @@ public final class DBDamKeyBundleService {
             remote.accountId(), remote.cryptoConfigured(), remote.encryptedBundle(), remote.generation(),
             remote.salt(), remote.iterations(), remote.apiKeyId()), recoveryPhrase);
         synchronized (storeLock) {
-            if (!accountId.equals(this.accountId)) {
+            if (!accountState.online() || !accountId.equals(accountState.accountId())) {
                 throw new DBException("DataDam account changed during key import");
             }
         }
@@ -160,7 +168,7 @@ public final class DBDamKeyBundleService {
 
     public boolean validateProjectKeysMatchesServer() throws DBException {
         BundleState original = getBundle();
-        if (original.status() != Status.MATCHES_ACCOUNT) {
+        if (original.status() != Status.MATCHES_ACCOUNT_ONLINE) {
             return false;
         }
         DDGatewayCryptoState remote = getCryptoState();
@@ -173,7 +181,7 @@ public final class DBDamKeyBundleService {
         DDKeyBundle prepared = prepareKeyImport(recoveryPhrase);
         boolean changed;
         synchronized (storeLock) {
-            if (!prepared.accountId().equals(accountId)
+            if (!accountState.online() || !prepared.accountId().equals(accountState.accountId())
                 || bundle != null && !sameKeys(bundle, prepared)) {
                 throw new DBException("DataDam account or encryption key changed during import");
             }
@@ -215,7 +223,8 @@ public final class DBDamKeyBundleService {
     }
 
     private void requireRecoveryKeys(@NotNull DDKeyBundle expected, @Nullable DDKeyBundle replacement) throws DBException {
-        if (status() != Status.MATCHES_ACCOUNT || !expected.equals(bundle)
+        if (!status().matchesAccount() || !expected.equals(bundle)
+            || replacement != null && !accountState.online()
             || replacement != null && !expected.accountId().equals(replacement.accountId())) {
             throw new DBException("DataDam account or encryption key changed during import");
         }
@@ -244,8 +253,9 @@ public final class DBDamKeyBundleService {
     @NotNull
     private Status status() {
         return !loaded ? Status.UNLOADED : bundle == null ? Status.NO_BUNDLE
-            : accountId == null ? Status.ACCOUNT_UNKNOWN
-                : accountId.equals(bundle.accountId()) ? Status.MATCHES_ACCOUNT : Status.OTHER_ACCOUNT;
+            : accountState.accountId() == null ? Status.ACCOUNT_UNKNOWN
+                : !accountState.accountId().equals(bundle.accountId()) ? Status.OTHER_ACCOUNT
+                    : accountState.online() ? Status.MATCHES_ACCOUNT_ONLINE : Status.MATCHES_ACCOUNT_OFFLINE;
     }
 
     private void notifyListeners() {

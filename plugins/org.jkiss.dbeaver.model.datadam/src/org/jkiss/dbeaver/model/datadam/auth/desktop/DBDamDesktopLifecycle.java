@@ -28,8 +28,6 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 
 import java.net.URI;
-import java.util.UUID;
-import java.util.function.Consumer;
 
 public final class DBDamDesktopLifecycle implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamDesktopLifecycle.class);
@@ -44,7 +42,6 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     private final DBDamTokenManager tokens;
     private final DBDamKeyBundleService keys;
     private final DBDamAccountIdHolder accountHolder;
-    private final Consumer<UUID> accountListener;
     private final SessionFactory sessions;
     private final URI storageUrl;
     private final Job tokenLoadRetry;
@@ -87,7 +84,6 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     ) {
         this.tokens = tokens;
         this.keys = keys;
-        this.accountListener = keys::setAccountId;
         this.accountHolder = accountHolder;
         this.sessions = sessions;
         this.storageUrl = storageUrl;
@@ -157,9 +153,9 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
         }
         tokens.addAccessListener(accountHolder);
-        accountHolder.addListener(accountListener);
-        keys.setAccountId(accountHolder.getLastConfirmedAccountId());
-        observation = session.getChannel().observeState(this::updateKeys);
+        accountHolder.addListener(keys);
+        keys.accountStateChanged(accountHolder.getAccountState());
+        observation = session.getChannel().observeState(this::updateAccount);
         try {
             keys.load();
         } catch (DBException e) {
@@ -176,16 +172,14 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         session.start();
     }
 
-    private void updateKeys(@NotNull DDRemoteDamChannelStatus status) {
+    private void updateAccount(@NotNull DDRemoteDamChannelStatus status) {
         if (!closed && session != null) {
             DDRemoteDamSessionInfo sessionFromStatus = status.session();
             if (session.getChannel().getStatus().session() == sessionFromStatus) {
-                if (status.isReady()) {
-                    try {
-                        accountHolder.accountChanged(sessionFromStatus.accountId());
-                    } catch (DBException e) {
-                        log.warn("Cannot save the last DataDam account", e);
-                    }
+                try {
+                    accountHolder.accountChanged(status.isReady() ? sessionFromStatus.accountId() : null);
+                } catch (DBException e) {
+                    log.warn("Cannot save the last DataDam account", e);
                 }
             }
         }
@@ -197,7 +191,12 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         closed = true;
-        accountHolder.removeListener(accountListener);
+        try {
+            accountHolder.accountChanged(null);
+        } catch (DBException e) {
+            log.warn("Cannot update DataDam account state on shutdown", e);
+        }
+        accountHolder.removeListener(keys);
         tokens.removeAccessListener(accountHolder);
         tokenLoadRetry.cancel();
         keyBundleLoadRetry.cancel();

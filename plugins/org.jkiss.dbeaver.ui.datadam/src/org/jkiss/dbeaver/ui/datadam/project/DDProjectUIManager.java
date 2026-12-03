@@ -87,7 +87,7 @@ public class DDProjectUIManager {
 
     public boolean isProjectSyncReady() {
         return DDProductConfig.isIntegrationEnabled()
-            && keys.getStatus() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT;
+            && keys.getStatus() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE;
     }
 
     @NotNull
@@ -222,7 +222,7 @@ public class DDProjectUIManager {
         for (DDSharedProject remote : manager.getRemoteProjects()) {
             remoteProjects.put(remote.id(), remote);
         }
-        if (monitor.isCanceled() || keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_ACCOUNT) {
+        if (monitor.isCanceled() || keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE) {
             return null;
         }
         List<ProjectListing> listings = new ArrayList<>();
@@ -370,7 +370,7 @@ public class DDProjectUIManager {
                 return new ProjectJobBatchResult<>(List.of(), List.of(), true);
             }
             var snapshot = keys.getBundle();
-            validatedKeys = snapshot.status() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT ? snapshot.bundle() : null;
+            validatedKeys = snapshot.status() == DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE ? snapshot.bundle() : null;
             if (validatedKeys == null) {
                 return new ProjectJobBatchResult<>(List.of(), List.of(), true);
             }

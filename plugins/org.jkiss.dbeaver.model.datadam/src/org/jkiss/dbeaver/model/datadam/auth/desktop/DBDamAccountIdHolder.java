@@ -26,18 +26,24 @@ import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
 
 /** Remembers the last account confirmed by a desktop session, independently of connection availability. */
 public final class DBDamAccountIdHolder implements DBDamAccessListener {
+    public record AccountState(@Nullable UUID accountId, boolean online) {
+    }
+
+    @FunctionalInterface
+    public interface AccountStateListener {
+        void accountStateChanged(@NotNull AccountState state);
+    }
+
     private static final Log log = Log.getLog(DBDamAccountIdHolder.class);
     private static final String SECRET_ID = "datadam.desktop.last-account-id";
     private static final DBDamAccountIdHolder INSTANCE = new DBDamAccountIdHolder(DDSecretStorage.getInstance());
 
     private final DBSSecretController secrets;
-    private final CopyOnWriteArrayList<Consumer<UUID>> listeners = new CopyOnWriteArrayList<>();
-    @Nullable
-    private UUID accountId;
+    private final CopyOnWriteArrayList<AccountStateListener> listeners = new CopyOnWriteArrayList<>();
+    private AccountState state = new AccountState(null, false);
     private boolean persisted;
     private boolean loaded;
 
@@ -50,17 +56,16 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
         return INSTANCE;
     }
 
-    @Nullable
-    public synchronized UUID getLastConfirmedAccountId() {
-        return accountId;
+    @NotNull
+    public synchronized AccountState getAccountState() {
+        return state;
     }
 
-    /** Listeners receive the account ID, or null on sign-out. */
-    public void addListener(@NotNull Consumer<UUID> listener) {
+    public void addListener(@NotNull AccountStateListener listener) {
         listeners.add(listener);
     }
 
-    public void removeListener(@NotNull Consumer<UUID> listener) {
+    public void removeListener(@NotNull AccountStateListener listener) {
         listeners.remove(listener);
     }
 
@@ -70,16 +75,16 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
 
     public void load() throws DBException {
         boolean changed;
-        UUID loaded;
+        AccountState loaded;
         synchronized (this) {
             if (this.loaded) {
                 return;
             }
             String saved = secrets.getPrivateSecretValue(SECRET_ID);
             try {
-                loaded = saved == null ? null : UUID.fromString(saved);
-                changed = !Objects.equals(accountId, loaded);
-                accountId = loaded;
+                loaded = new AccountState(saved == null ? null : UUID.fromString(saved), false);
+                changed = !state.equals(loaded);
+                state = loaded;
             } catch (IllegalArgumentException e) {
                 throw new DBException("Invalid saved DataDam account ID", e);
             }
@@ -91,8 +96,20 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
         }
     }
 
-    public void accountChanged(@NotNull UUID confirmed) throws DBException {
-        updateAccountId(confirmed);
+    public void accountChanged(@Nullable UUID confirmed) throws DBException {
+        if (confirmed != null) {
+            updateAccountState(new AccountState(confirmed, true));
+            return;
+        }
+        AccountState updated;
+        synchronized (this) {
+            if (!state.online()) {
+                return;
+            }
+            updated = new AccountState(state.accountId(), false);
+            state = updated;
+        }
+        notifyListeners(updated);
     }
 
     @Override
@@ -111,22 +128,23 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
     }
 
     private void signOut() throws DBException {
-        updateAccountId(null);
+        updateAccountState(new AccountState(null, false));
     }
 
-    private void updateAccountId(@Nullable UUID updated) throws DBException {
+    private void updateAccountState(@NotNull AccountState updated) throws DBException {
         boolean changed = false;
         try {
             synchronized (this) {
-                changed = !Objects.equals(accountId, updated);
-                if (!changed && persisted) {
+                changed = !state.equals(updated);
+                boolean accountChanged = !Objects.equals(state.accountId(), updated.accountId());
+                state = updated;
+                if (!accountChanged && persisted) {
                     return;
                 }
-                accountId = updated;
                 // A session update or sign-out supersedes any pending initial load, even if saving fails.
                 loaded = true;
                 persisted = false;
-                secrets.setPrivateSecretValue(SECRET_ID, updated == null ? null : updated.toString());
+                secrets.setPrivateSecretValue(SECRET_ID, updated.accountId() == null ? null : updated.accountId().toString());
                 secrets.flushChanges();
                 persisted = true;
             }
@@ -138,10 +156,10 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
         }
     }
 
-    private void notifyListeners(@Nullable UUID accountId) {
-        for (Consumer<UUID> listener : listeners) {
+    private void notifyListeners(@NotNull AccountState state) {
+        for (AccountStateListener listener : listeners) {
             try {
-                listener.accept(accountId);
+                listener.accountStateChanged(state);
             } catch (RuntimeException e) {
                 log.warn("DataDam account listener failed", e);
             }

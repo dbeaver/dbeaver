@@ -40,6 +40,7 @@ class DBDamDesktopLifecycleTest {
         Mockito.when(store.loadBundle()).thenThrow(new DBException("Temporary storage failure"))
             .thenThrow(new DBException("Temporary storage failure")).thenReturn(bundle);
         DBDamAccountIdHolder accountHolder = Mockito.mock(DBDamAccountIdHolder.class);
+        Mockito.when(accountHolder.getAccountState()).thenReturn(new DBDamAccountIdHolder.AccountState(null, false));
         DBDamKeyBundleService keys = new DBDamKeyBundleService(store);
         CountDownLatch loaded = new CountDownLatch(1);
         keys.addListener(status -> {
