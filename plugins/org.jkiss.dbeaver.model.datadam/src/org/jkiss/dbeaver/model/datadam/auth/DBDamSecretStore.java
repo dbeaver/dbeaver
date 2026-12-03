@@ -16,20 +16,18 @@
  */
 package org.jkiss.dbeaver.model.datadam.auth;
 
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.regex.Pattern;
 
 public final class DBDamSecretStore {
     private static final String SECRET_ID_PREFIX = "datadam.desktop.dam-secret.";
     private static final int SECRET_BYTES = 32;
-    private static final Pattern CLIENT_DAM_ID = Pattern.compile("[A-Za-z0-9_-]+");
-    private static final Pattern ENCODED_SECRET = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final DDSecretStorage storage;
@@ -45,7 +43,7 @@ public final class DBDamSecretStore {
 
     @NotNull
     public synchronized String getOrCreate(@NotNull String clientDamId) throws DBException {
-        if (!CLIENT_DAM_ID.matcher(clientDamId).matches()) {
+        if (!DDRemoteDamHandshakeRequest.isValidClientDamId(clientDamId)) {
             throw new DBException("Invalid client Dam ID");
         }
         String secretId = SECRET_ID_PREFIX + clientDamId;
@@ -55,8 +53,12 @@ public final class DBDamSecretStore {
             RANDOM.nextBytes(bytes);
             secret = ENCODER.encodeToString(bytes);
             storage.setEncryptedSecretValue(secretId, secret);
-        } else if (!ENCODED_SECRET.matcher(secret).matches() || !ENCODER.encodeToString(DECODER.decode(secret)).equals(secret)) {
-            throw new DBException("Invalid stored Dam secret");
+        } else {
+            try {
+                secret = new DDRemoteDamSecret(secret).value();
+            } catch (IllegalArgumentException e) {
+                throw new DBException("Invalid stored Dam secret", e);
+            }
         }
         storage.flushChanges();
         return secret;

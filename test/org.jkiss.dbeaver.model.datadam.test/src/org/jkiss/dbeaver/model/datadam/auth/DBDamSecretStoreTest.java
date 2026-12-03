@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.datadam.auth;
 
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import org.jkiss.dbeaver.DBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -49,12 +50,22 @@ class DBDamSecretStoreTest {
     void doesNotOverwriteAnUnreadableOrInvalidSecret() throws DBException {
         var storage = Mockito.mock(DDSecretStorage.class);
         var failure = new DBException("Secure storage is locked");
-        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString())).thenThrow(failure).thenReturn("");
+        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString())).thenThrow(failure).thenReturn("A".repeat(42) + "B");
         var store = new DBDamSecretStore(storage);
 
         Assertions.assertSame(failure, Assertions.assertThrows(DBException.class, () -> store.getOrCreate("client-one")));
         Assertions.assertThrows(DBException.class, () -> store.getOrCreate("client-one"));
         Mockito.verify(storage, Mockito.never()).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString());
+    }
+
+    @Test
+    void rejectsAnOversizedClientDamIdBeforeAccessingStorage() {
+        var storage = Mockito.mock(DDSecretStorage.class);
+        var store = new DBDamSecretStore(storage);
+        String tooLong = "a".repeat(DDRemoteDamHandshakeRequest.MAX_CLIENT_DAM_ID_LENGTH + 1);
+
+        Assertions.assertThrows(DBException.class, () -> store.getOrCreate(tooLong));
+        Mockito.verifyNoInteractions(storage);
     }
 
     @Test
