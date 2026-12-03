@@ -109,4 +109,47 @@ public class DremioSchemaTreeBuilderTest extends DBeaverUnitTest {
         Assertions.assertTrue(infoSchema.isSystem());
         Assertions.assertTrue(sysSchema.isSystem());
     }
+
+    @Test
+    public void preservesDottedEmailHomeSpacesInTreeAndFullyQualifiedNames() {
+        DremioDataSource dataSource = Mockito.mock(DremioDataSource.class);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(new DremioSQLDialect());
+        Mockito.when(dataSource.getMetaModel()).thenReturn(new DremioMetaModel());
+
+        List<String> rawSchemas = List.of(
+            "@first.last@example.com",
+            "@user@example.co.uk",
+            "@user@example.co.uk.scratch.v1"
+        );
+
+        Map<String, DremioSchema> flatIndex = new HashMap<>();
+        List<GenericSchema> roots = DremioSchemaTreeBuilder.buildTree(dataSource, null, rawSchemas, flatIndex);
+
+        Assertions.assertEquals(
+            List.of("@first.last@example.com", "@user@example.co.uk"),
+            roots.stream().map(GenericSchema::getName).toList()
+        );
+
+        DremioSchema firstLast = (DremioSchema) roots.get(0);
+        Assertions.assertTrue(firstLast.isDirectSchema());
+        Assertions.assertTrue(firstLast.getSubFolders().isEmpty());
+        Assertions.assertEquals("\"@first.last@example.com\"", firstLast.getFullyQualifiedName(DBPEvaluationContext.DML));
+
+        DremioSchema ukHome = (DremioSchema) roots.get(1);
+        Assertions.assertTrue(ukHome.isDirectSchema());
+        Assertions.assertEquals("\"@user@example.co.uk\"", ukHome.getFullyQualifiedName(DBPEvaluationContext.DML));
+
+        DremioSchema scratch = ukHome.getSubFolder("scratch");
+        Assertions.assertNotNull(scratch);
+        Assertions.assertFalse(scratch.isDirectSchema());
+
+        DremioSchema v1 = scratch.getSubFolder("v1");
+        Assertions.assertNotNull(v1);
+        Assertions.assertTrue(v1.isDirectSchema());
+        Assertions.assertEquals("@user@example.co.uk.scratch.v1", v1.getRawSchemaName());
+        Assertions.assertEquals(
+            "\"@user@example.co.uk\".scratch.v1",
+            v1.getFullyQualifiedName(DBPEvaluationContext.DML)
+        );
+    }
 }

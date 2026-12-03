@@ -47,9 +47,10 @@ public final class DremioSchemaTreeBuilder {
     ) {
         Map<String, DremioSchema> roots = new LinkedHashMap<>();
         Map<DremioSchema, Map<String, DremioSchema>> childrenByParent = new LinkedHashMap<>();
+        List<String> knownHomeSpaces = DremioPathUtils.extractKnownHomeSpaces(rawSchemaNames);
 
         for (String rawName : rawSchemaNames) {
-            List<String> segments = DremioPathUtils.splitSchemaPath(rawName);
+            List<String> segments = DremioPathUtils.splitSchemaPath(rawName, knownHomeSpaces);
             if (segments.isEmpty()) {
                 continue;
             }

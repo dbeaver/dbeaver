@@ -56,8 +56,47 @@ public class DremioPathUtilsTest extends DBeaverUnitTest {
             DremioPathUtils.splitSchemaPath("@alice@example.com")
         );
         Assertions.assertEquals(
-            List.of("@alice@example.com", "scratch", "v1"),
-            DremioPathUtils.splitSchemaPath("@alice@example.com.scratch.v1")
+            List.of("@first.last@example.com"),
+            DremioPathUtils.splitSchemaPath("@first.last@example.com")
+        );
+        Assertions.assertEquals(
+            List.of("@user@example.co.uk"),
+            DremioPathUtils.splitSchemaPath("@user@example.co.uk")
+        );
+        Assertions.assertEquals(
+            List.of("@first.last@sub.corp.example.co.uk"),
+            DremioPathUtils.splitSchemaPath("@first.last@sub.corp.example.co.uk")
+        );
+    }
+
+    @Test
+    public void splitsSubfoldersUnderDottedEmailHomeSpaces() {
+        Assertions.assertEquals(
+            List.of("@first.last@example.co.uk", "scratch", "v1"),
+            DremioPathUtils.splitSchemaPath("\"@first.last@example.co.uk\".scratch.v1")
+        );
+        Assertions.assertEquals(
+            List.of("@first.last@example.co.uk", "my folder", "v1"),
+            DremioPathUtils.splitSchemaPath("@first.last@example.co.uk.\"my folder\".v1")
+        );
+        Assertions.assertEquals(
+            List.of("@first.last@example.co.uk", "dev_folder", "v1"),
+            DremioPathUtils.splitSchemaPath("@first.last@example.co.uk.dev_folder.v1")
+        );
+        List<String> knownHomes = DremioPathUtils.extractKnownHomeSpaces(List.of(
+            "@first.last@example.co.uk",
+            "@first.last@example.co.uk.scratch",
+            "@first.last@example.co.uk.scratch.v1",
+            "@alice@example.com",
+            "@alice@example.com.reports"
+        ));
+        Assertions.assertEquals(
+            List.of("@first.last@example.co.uk", "@alice@example.com"),
+            knownHomes
+        );
+        Assertions.assertEquals(
+            List.of("@first.last@example.co.uk", "scratch", "v1"),
+            DremioPathUtils.splitSchemaPath("@first.last@example.co.uk.scratch.v1", knownHomes)
         );
     }
 

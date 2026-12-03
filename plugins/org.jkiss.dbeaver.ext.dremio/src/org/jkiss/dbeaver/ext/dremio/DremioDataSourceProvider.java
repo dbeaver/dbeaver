@@ -19,13 +19,16 @@ package org.jkiss.dbeaver.ext.dremio;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.dremio.auth.DremioAuthModelToken;
 import org.jkiss.dbeaver.ext.dremio.model.DremioDataSource;
 import org.jkiss.dbeaver.ext.dremio.model.DremioMetaModel;
 import org.jkiss.dbeaver.ext.generic.GenericDataSourceProvider;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.CommonUtils;
 
 import java.net.URLEncoder;
@@ -105,6 +108,25 @@ public class DremioDataSourceProvider extends GenericDataSourceProvider<DremioDa
             url.append("?catalog=").append(URLEncoder.encode(projectId, StandardCharsets.UTF_8));
         }
         return url.toString();
+    }
+
+    @NotNull
+    @Override
+    public DBPAuthModelDescriptor detectConnectionAuthModel(
+        @NotNull DBPDriver driver,
+        @NotNull DBPConnectionConfiguration connectionInfo
+    ) {
+        if (DremioConstants.DRIVER_ID_CLOUD.equals(driver.getId())
+            && CommonUtils.isEmpty(connectionInfo.getAuthModelId())
+        ) {
+            DBPAuthModelDescriptor tokenAuthModel = DBWorkbench.getPlatform()
+                .getDataSourceProviderRegistry()
+                .getAuthModel(DremioAuthModelToken.ID);
+            if (tokenAuthModel != null) {
+                return tokenAuthModel;
+            }
+        }
+        return super.detectConnectionAuthModel(driver, connectionInfo);
     }
 
     @NotNull

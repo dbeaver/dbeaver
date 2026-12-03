@@ -25,6 +25,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Text;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.ext.dremio.auth.DremioAuthModelToken;
 import org.jkiss.dbeaver.ext.dremio.ui.internal.DremioUIMessages;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -121,6 +122,12 @@ public class DremioConnectionPage extends ConnectionPageWithAuth implements IDia
         if (projectIdText != null) {
             projectIdText.setText(CommonUtils.notEmpty(connectionInfo.getDatabaseName()));
         }
+    }
+
+    @NotNull
+    @Override
+    protected String getDefaultAuthModelId(DBPDataSourceContainer dataSource) {
+        return DremioAuthModelToken.ID;
     }
 
     @Override

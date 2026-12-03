@@ -63,7 +63,14 @@ public class DremioDataSource extends GenericDataSource {
         if (indexed != null) {
             return indexed;
         }
-        List<String> segments = DremioPathUtils.splitSchemaPath(name);
+        List<GenericSchema> rootSchemas = getSchemas();
+        List<String> knownHomeSpaces = rootSchemas == null
+            ? Collections.emptyList()
+            : rootSchemas.stream()
+                .map(GenericSchema::getName)
+                .filter(s -> s.startsWith("@") && s.indexOf('@', 1) > 1)
+                .toList();
+        List<String> segments = DremioPathUtils.splitSchemaPath(name, knownHomeSpaces);
         if (segments.isEmpty()) {
             return null;
         }
