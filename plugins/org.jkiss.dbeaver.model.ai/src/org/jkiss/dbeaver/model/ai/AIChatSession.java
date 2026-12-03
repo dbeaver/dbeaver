@@ -159,7 +159,7 @@ public class AIChatSession {
         }
         AIContextSettingsDataSource dataSourceSettings = new AIContextSettingsDataSource(dataSource);
         AIContextSettingsChatConversation customSettings = conversation.getCustomSettings();
-        if (customSettings != null && !dataSourceSettings.equalsSettings(customSettings)) {
+        if (!AISettingsPolicy.isLocked() && customSettings != null && !dataSourceSettings.equalsSettings(customSettings)) {
             return customSettings;
         }
         return dataSourceSettings;
