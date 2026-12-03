@@ -7,15 +7,93 @@
   <groupId>com.dbeaver.build</groupId>
   <artifactId>ce.aggregate</artifactId>
   <packaging>pom</packaging>
-  <name>DBeaver CE Aggregate</name>
+  <name>DBeaver CE Aggregate${store.notice}</name>
   <version>1.0.0-SNAPSHOT</version>
 
+  <!-- Sites always need the reactor. Applications need a platform, and Store needs Windows.
+       Otherwise only the lightweight no-products POM enters the reactor. -->
+  <properties>
+    <selected.reactor>${application.reactor}</selected.reactor>
+    <application.reactor>${store.reactor}</application.reactor>
+    <no.products>../../../dbeaver/product/aggregate/no-products</no.products>
+    <store.reactor>${no.products}</store.reactor>
+    <platform.reactor>${no.products}</platform.reactor>
+    <windows.reactor>${no.products}</windows.reactor>
+    <store.notice/>
+    <windows.notice>: no Windows target selected for Microsoft Store</windows.notice>
+  </properties>
+
   <modules>
-    <!-- dbeaver common -->
-    <module>../../../dbeaver-common</module>
-    <!-- datadam api -->
-    <module>../../../datadam-api/apis</module>
-    <!-- dbeaver ce -->
-    <module>../..</module>
+    <module>${selected.reactor}</module>
   </modules>
+
+  <profiles>
+    <profile>
+      <id>build-windows-x86_64</id>
+      <properties>
+        <platform.reactor>reactor</platform.reactor>
+        <windows.reactor>reactor</windows.reactor>
+        <windows.notice/>
+      </properties>
+    </profile>
+    <profile>
+      <id>build-windows-aarch64</id>
+      <properties>
+        <platform.reactor>reactor</platform.reactor>
+        <windows.reactor>reactor</windows.reactor>
+        <windows.notice/>
+      </properties>
+    </profile>
+    <profile>
+      <id>build-linux-x86_64</id>
+      <properties>
+        <platform.reactor>reactor</platform.reactor>
+      </properties>
+    </profile>
+    <profile>
+      <id>build-linux-aarch64</id>
+      <properties>
+        <platform.reactor>reactor</platform.reactor>
+      </properties>
+    </profile>
+    <profile>
+      <id>build-macos-x86_64</id>
+      <properties>
+        <platform.reactor>reactor</platform.reactor>
+      </properties>
+    </profile>
+    <profile>
+      <id>build-macos-aarch64</id>
+      <properties>
+        <platform.reactor>reactor</platform.reactor>
+      </properties>
+    </profile>
+    <profile>
+      <id>all-platforms</id>
+      <properties>
+        <platform.reactor>reactor</platform.reactor>
+        <windows.reactor>reactor</windows.reactor>
+        <windows.notice/>
+      </properties>
+    </profile>
+    <profile>
+      <id>product-dbeaver-ce</id>
+      <properties>
+        <application.reactor>${platform.reactor}</application.reactor>
+      </properties>
+    </profile>
+    <profile>
+      <id>product-dbeaver-eclipse-ce</id>
+      <properties>
+        <selected.reactor>reactor</selected.reactor>
+      </properties>
+    </profile>
+    <profile>
+      <id>product-dbeaver-ce-msstore</id>
+      <properties>
+        <store.reactor>${windows.reactor}</store.reactor>
+        <store.notice>${windows.notice}</store.notice>
+      </properties>
+    </profile>
+  </profiles>
 </project>

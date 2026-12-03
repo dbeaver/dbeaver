@@ -14,21 +14,9 @@
 
     <profiles>
         <profile>
-            <id>product-dbeaver-ce</id>
-            <modules>
-                <module>community</module>
-            </modules>
-        </profile>
-        <profile>
             <id>product-dbeaver-eclipse-ce</id>
             <modules>
                 <module>repositories</module>
-            </modules>
-        </profile>
-        <profile>
-            <id>product-dbeaver-ce-msstore</id>
-            <modules>
-                <module>community-msstore</module>
             </modules>
         </profile>
     </profiles>
