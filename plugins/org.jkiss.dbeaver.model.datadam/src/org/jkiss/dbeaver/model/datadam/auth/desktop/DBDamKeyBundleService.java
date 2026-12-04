@@ -35,7 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 public final class DBDamKeyBundleService {
-    public enum Status { UNLOADED, NO_BUNDLE, SESSION_UNAVAILABLE, MATCHES_SESSION, OTHER_ACCOUNT }
+    public enum Status { UNLOADED, NO_BUNDLE, ACCOUNT_UNKNOWN, MATCHES_SESSION, OTHER_ACCOUNT }
 
     public record BundleState(@NotNull Status status, @Nullable DDKeyBundle bundle) {
     }
@@ -238,7 +238,7 @@ public final class DBDamKeyBundleService {
     private Status status() {
         UUID accountId = accountHolder.getAccountId();
         return !loaded ? Status.UNLOADED : bundle == null ? Status.NO_BUNDLE
-            : accountId == null ? Status.SESSION_UNAVAILABLE
+            : accountId == null ? Status.ACCOUNT_UNKNOWN
                 : accountId.equals(bundle.accountId()) ? Status.MATCHES_SESSION : Status.OTHER_ACCOUNT;
     }
 

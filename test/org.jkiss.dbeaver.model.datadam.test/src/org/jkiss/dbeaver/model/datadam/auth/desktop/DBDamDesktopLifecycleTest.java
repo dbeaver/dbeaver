@@ -43,7 +43,7 @@ class DBDamDesktopLifecycleTest {
         DBDamKeyBundleService keys = new DBDamKeyBundleService(store, accountHolder);
         CountDownLatch loaded = new CountDownLatch(1);
         keys.addListener(status -> {
-            if (status == DBDamKeyBundleService.Status.SESSION_UNAVAILABLE) {
+            if (status == DBDamKeyBundleService.Status.ACCOUNT_UNKNOWN) {
                 loaded.countDown();
             }
         });

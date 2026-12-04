@@ -473,7 +473,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 updateTableHeight();
             }
         }
-        if (!ready) {
+        if (!present) {
             if (streamSyncJob != null) {
                 streamSyncJob.cancel();
             }
