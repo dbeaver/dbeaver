@@ -45,6 +45,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
+import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
@@ -340,7 +341,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         ToolBar actions = new ToolBar(parent, SWT.FLAT | SWT.VERTICAL);
         actions.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING));
         UIUtils.createToolItem(actions, AIUIMessages.ai_mcp_connections_add,
-            UIIcon.ROW_ADD, SelectionListener.widgetSelectedAdapter(event -> onAddConnections()));
+            UIIcon.ROW_ADD, SelectionListener.widgetSelectedAdapter(event -> onAddConnections()))
+            .setEnabled(!AISettingsPolicy.isLocked());
         removeButton = UIUtils.createToolItem(actions, AIUIMessages.ai_mcp_connections_remove,
             UIIcon.ROW_DELETE, SelectionListener.widgetSelectedAdapter(event -> removeSelectedConnections()));
         viewer.addSelectionChangedListener(event -> updateRemoveButton());
@@ -408,7 +410,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         };
         Tree tree = viewer.getTree();
         tree.addListener(SWT.MouseDown, event -> {
-            if (event.button != 1) {
+            if (event.button != 1 || AISettingsPolicy.isLocked()) {
                 return;
             }
             TreeItem item = tree.getItem(new Point(event.x, event.y));
@@ -451,8 +453,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
 
             @Override
-            protected boolean canEdit(Object element) {
-                return element instanceof DBPDataSourceContainer;
+            protected boolean canEdit(@Nullable Object element) {
+                return !AISettingsPolicy.isLocked() && element instanceof DBPDataSourceContainer;
             }
 
             @Override
@@ -462,7 +464,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
 
             @Override
             protected void setValue(Object element, Object value) {
-                if (!(value instanceof Integer index) || index < 0 || index >= AIDatabaseScope.values().length) {
+                if (AISettingsPolicy.isLocked() || !(value instanceof Integer index)
+                    || index < 0 || index >= AIDatabaseScope.values().length) {
                     return;
                 }
                 DBPDataSourceContainer connection = (DBPDataSourceContainer) element;
@@ -479,6 +482,9 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     }
 
     private void openCustomScope(@NotNull DBPDataSourceContainer connection) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         UIUtils.asyncExec(() -> {
             if (!viewer.getControl().isDisposed()) {
                 onCustomScopeSelected(connection);
@@ -531,11 +537,14 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     }
 
     private void updateRemoveButton() {
-        removeButton.setEnabled(viewer.getStructuredSelection().toList().stream()
+        removeButton.setEnabled(!AISettingsPolicy.isLocked() && viewer.getStructuredSelection().toList().stream()
             .anyMatch(DBPDataSourceContainer.class::isInstance));
     }
 
     private void removeSelectedConnections() {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         for (Object element : viewer.getStructuredSelection()) {
             if (element instanceof DBPDataSourceContainer connection) {
                 getSettings(connection).setMetaTransferConfirmed(false);
@@ -545,6 +554,9 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     }
 
     private void onAddConnections() {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         List<? extends DBPProject> projects = DBWorkbench.getPlatform().getWorkspace().getVisibleProjects();
         SelectDataSourceDialog dialog = SelectDataSourceDialog.forMultipleConnections(
             getShell(), projects::contains, connection -> !getSettings(connection).isMetaTransferConfirmed());
@@ -604,7 +616,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                 DBPDataSourceContainer connection = entry.connection;
                 Object previous = connection.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION);
                 try {
-                    connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, entry.settings.saveSettingsToMap());
+                    entry.settings.saveSettingsToDataSource(connection);
                     if (!connection.persistConfiguration()) {
                         connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, previous);
                         showSaveError(new DBException("Cannot persist AI settings for connection '" + connection.getName() + "'"));
