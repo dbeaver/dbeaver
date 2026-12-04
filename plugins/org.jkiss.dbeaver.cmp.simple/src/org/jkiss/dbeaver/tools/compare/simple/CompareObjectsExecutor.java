@@ -166,59 +166,66 @@ public class CompareObjectsExecutor {
         lastLine = null;
 
         if (settings.isRefreshMetadata()) {
-            nodes = new ArrayList<>(nodes);
-            Set<DBNNode> refreshedAncestors = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (int i = 0; i < nodes.size(); i++) {
-                DBNDatabaseNode node = nodes.get(i);
-                if (node instanceof DBNDatabaseFolder folder) {
-                    DBNNode parentNode = folder.getParentNode();
-                    DBNNode refreshBoundary = parentNode != null ? parentNode : folder;
-                    if (refreshedAncestors.add(refreshBoundary)) {
-                        DBNNode refreshed = refreshBoundary.refreshNode(monitor, DBNEvent.FORCE_REFRESH);
-                        if (refreshed == null || folder.isDisposed()) {
-                            throw new DBException("Root folder '" + folder.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                        }
-                    }
-                    if (folder.getObject() instanceof DBSObjectContainer container) {
-                        container.cacheStructure(monitor, DBSObjectContainer.STRUCT_ALL);
-                    }
-                    folder.getChildren(monitor);
-                    if (!isNodeAttached(folder, monitor)) {
-                        throw new DBException("Root folder '" + folder.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                    }
-                } else {
-                    DBNNode refreshBoundary = node;
-                    for (DBNNode p = node.getParentNode(); p != null; p = p.getParentNode()) {
-                        if (p instanceof DBNDataSource || p instanceof DBNDatabaseFolder) {
-                            refreshBoundary = p;
-                            break;
-                        }
-                    }
-                    if (refreshedAncestors.add(refreshBoundary)) {
-                        DBNNode refreshed = refreshBoundary.refreshNode(monitor, DBNEvent.FORCE_REFRESH);
-                        if (refreshed == null || refreshBoundary.isDisposed()) {
-                            throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                        }
-                    }
-
-                    if (!isNodeAttached(node, monitor)) {
-                        throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                    }
-
-                    DBSObject dbObject = node.getObject();
-                    if (dbObject != null) {
-                        DBNDatabaseNode resolvedNode = DBNUtils.getNodeByObject(monitor, dbObject, false);
-                        if (resolvedNode == null || resolvedNode.isDisposed() || resolvedNode.getObject() == null || !isNodeAttached(resolvedNode, monitor)) {
-                            throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                        }
-                        nodes.set(i, resolvedNode);
-                    }
-                }
-            }
+            nodes = refreshNodesMetadata(monitor, nodes);
         }
 
         compareNodes(monitor, nodes);
         return new CompareReport(rootNodes, reportLines);
+    }
+
+    private List<DBNDatabaseNode> refreshNodesMetadata(DBRProgressMonitor monitor, List<DBNDatabaseNode> nodes)
+        throws DBException, InterruptedException
+    {
+        nodes = new ArrayList<>(nodes);
+        Set<DBNNode> refreshedAncestors = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 0; i < nodes.size(); i++) {
+            DBNDatabaseNode node = nodes.get(i);
+            if (node instanceof DBNDatabaseFolder folder) {
+                DBNNode parentNode = folder.getParentNode();
+                DBNNode refreshBoundary = parentNode != null ? parentNode : folder;
+                if (refreshedAncestors.add(refreshBoundary)) {
+                    DBNNode refreshed = refreshBoundary.refreshNode(monitor, DBNEvent.FORCE_REFRESH);
+                    if (refreshed == null || folder.isDisposed()) {
+                        throw new DBException("Root folder '" + folder.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
+                    }
+                }
+                if (folder.getObject() instanceof DBSObjectContainer container) {
+                    container.cacheStructure(monitor, DBSObjectContainer.STRUCT_ALL);
+                }
+                folder.getChildren(monitor);
+                if (!isNodeAttached(folder, monitor)) {
+                    throw new DBException("Root folder '" + folder.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
+                }
+            } else {
+                DBNNode refreshBoundary = node;
+                for (DBNNode p = node.getParentNode(); p != null; p = p.getParentNode()) {
+                    if (p instanceof DBNDataSource || p instanceof DBNDatabaseFolder) {
+                        refreshBoundary = p;
+                        break;
+                    }
+                }
+                if (refreshedAncestors.add(refreshBoundary)) {
+                    DBNNode refreshed = refreshBoundary.refreshNode(monitor, DBNEvent.FORCE_REFRESH);
+                    if (refreshed == null || refreshBoundary.isDisposed()) {
+                        throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
+                    }
+                }
+
+                if (!isNodeAttached(node, monitor)) {
+                    throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
+                }
+
+                DBSObject dbObject = node.getObject();
+                if (dbObject != null) {
+                    DBNDatabaseNode resolvedNode = DBNUtils.getNodeByObject(monitor, dbObject, false);
+                    if (resolvedNode == null || resolvedNode.isDisposed() || resolvedNode.getObject() == null || !isNodeAttached(resolvedNode, monitor)) {
+                        throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
+                    }
+                    nodes.set(i, resolvedNode);
+                }
+            }
+        }
+        return nodes;
     }
 
     private boolean isNodeAttached(@NotNull DBNNode node, @NotNull DBRProgressMonitor monitor) {
