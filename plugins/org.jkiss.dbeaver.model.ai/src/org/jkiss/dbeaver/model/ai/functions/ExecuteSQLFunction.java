@@ -46,6 +46,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunction;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
@@ -147,6 +148,10 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         int maxRows
     ) throws DBException {
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
+        if (processor != null && !new AIContextSettingsDataSource(
+            databaseContext.getDataSource().getDataSourceContainer()).isDataReadingAllowed()) {
+            throw new DBException("Data reading with AI is disabled for this connection");
+        }
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
             throw new DBException("Parameter '" + SQL_PARAM + "' not specified");
