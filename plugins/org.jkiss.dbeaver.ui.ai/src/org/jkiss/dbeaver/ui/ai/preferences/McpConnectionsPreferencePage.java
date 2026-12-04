@@ -57,6 +57,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatUtils;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.controls.CInfoLabel;
+import org.jkiss.dbeaver.ui.controls.CustomComboBoxCellEditor;
 import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 import org.jkiss.dbeaver.ui.forms.HintLabel;
 import org.jkiss.dbeaver.ui.navigator.dialogs.SelectDataSourceDialog;
@@ -390,21 +391,17 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
         };
         EditingSupport editingSupport = new EditingSupport(viewer) {
-            private final ComboBoxCellEditor editor = new ComboBoxCellEditor(viewer.getTree(), titles, SWT.READ_ONLY);
-            private DBPDataSourceContainer editingConnection;
-
-            {
-                ((CCombo) editor.getControl()).addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> {
-                    if (((CCombo) editor.getControl()).getSelectionIndex() == AIDatabaseScope.CUSTOM.ordinal()
-                        && editingConnection != null) {
-                        openCustomScope(editingConnection);
+            @Override
+            protected @NotNull CellEditor getCellEditor(@NotNull Object element) {
+                DBPDataSourceContainer connection = (DBPDataSourceContainer) element;
+                CustomComboBoxCellEditor editor = new CustomComboBoxCellEditor(
+                    viewer, viewer.getTree(), titles, SWT.DROP_DOWN | SWT.READ_ONLY);
+                CCombo combo = (CCombo) editor.getControl();
+                combo.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> {
+                    if (combo.getSelectionIndex() == AIDatabaseScope.CUSTOM.ordinal()) {
+                        openCustomScope(connection);
                     }
                 }));
-            }
-
-            @Override
-            protected @NotNull ComboBoxCellEditor getCellEditor(@NotNull Object element) {
-                editingConnection = (DBPDataSourceContainer) element;
                 return editor;
             }
 
@@ -414,22 +411,20 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
 
             @Override
-            protected Object getValue(Object element) {
-                return getSettings((DBPDataSourceContainer) element).getScope().ordinal();
+            protected @NotNull Object getValue(@NotNull Object element) {
+                return getSettings((DBPDataSourceContainer) element).getScope().getTitle();
             }
 
             @Override
-            protected void setValue(Object element, Object value) {
-                if (!(value instanceof Integer index) || index < 0 || index >= AIDatabaseScope.values().length) {
-                    return;
-                }
+            protected void setValue(@NotNull Object element, @Nullable Object value) {
                 DBPDataSourceContainer connection = (DBPDataSourceContainer) element;
-                AIDatabaseScope scope = AIDatabaseScope.values()[index];
-                if (scope == AIDatabaseScope.CUSTOM) {
-                    return;
+                for (AIDatabaseScope scope : AIDatabaseScope.values()) {
+                    if (scope != AIDatabaseScope.CUSTOM && scope.getTitle().equals(value)) {
+                        getSettings(connection).setScope(scope);
+                        viewer.update(element, null);
+                        return;
+                    }
                 }
-                getSettings(connection).setScope(scope);
-                viewer.update(element, null);
             }
         };
         columnController.addColumn(AIUIMessages.ai_mcp_connections_scope, null, SWT.LEFT, true, false,
