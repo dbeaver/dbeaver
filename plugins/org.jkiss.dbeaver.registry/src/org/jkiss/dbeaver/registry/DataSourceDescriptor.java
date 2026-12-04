@@ -1069,8 +1069,9 @@ public class DataSourceDescriptor
         return lastConnectionError;
     }
 
+    @Override
     public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
-        return connect(monitor, initialize, reflect, null);
+        return connect(monitor, initialize, null);
     }
 
     @Override
@@ -1078,11 +1079,11 @@ public class DataSourceDescriptor
         if (!isTemporary() || isSharedCredentials()) {
             throw new DBException("Explicit credentials require a temporary database connection");
         }
-        return connect(monitor, true, false, credentials);
+        return connect(monitor, true, credentials);
     }
 
     private boolean connect(
-        @NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect, @Nullable DBPAuthInfo credentials
+        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials
     ) throws DBException {
         if (connecting) {
             log.debug("Can't connect - connect/disconnect is in progress");
@@ -1117,7 +1118,7 @@ public class DataSourceDescriptor
 
                 try {
                     // Open local connection
-                    succeeded = connect0(monitor, initialize, reflect, credentials);
+                    succeeded = connect0(monitor, initialize, credentials);
                 } finally {
                     if (!detachedProcess) {
                         updateDataSourceObject(succeeded, DBPEvent.Action.AFTER_CONNECT);
@@ -1142,7 +1143,7 @@ public class DataSourceDescriptor
     }
 
     private boolean connect0(
-        @NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect, @Nullable DBPAuthInfo credentials
+        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials
     ) throws DBException {
         log.debug("Connect with '" + getName() + "' (" + getId() + ")");
 
