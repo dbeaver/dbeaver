@@ -41,6 +41,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
@@ -75,6 +76,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     private final List<McpConnectionsPageRegistry.McpConnectionsPageContribution> contributions =
         McpConnectionsPageRegistry.createContributions();
     private final List<ContributionColumn> contributionColumns = new ArrayList<>();
+    private final Set<DBPDataSourceContainer> modifiedConnections = new LinkedHashSet<>();
     private final ConnectionsSnapshot snapshot = new ConnectionsSnapshot();
 
     private TreeViewer viewer;
@@ -283,6 +285,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         ColumnViewerToolTipSupport.enableFor(viewer);
         for (McpConnectionsPageRegistry.McpConnectionsPageContribution contribution : contributions) {
             McpBooleanColumn key = contribution.createColumns(viewer, columnController, this::getSettings);
+            key.setChangeListener(this::connectionChanged);
             contributionColumns.add(new ContributionColumn(contribution, key));
         }
     }
@@ -465,6 +468,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                     return;
                 }
                 getSettings(connection).setScope(scope);
+                connectionChanged(connection);
                 viewer.update(element, null);
             }
         };
@@ -483,6 +487,14 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     @NotNull
     private AIContextSettingsDataSource getSettings(@NotNull DBPDataSourceContainer connection) {
         return snapshot.get(connection.getProject()).getSettings(connection);
+    }
+
+    private void connectionChanged(@NotNull DBPDataSourceContainer connection) {
+        if (getSettings(connection).equalsSettings(new AIContextSettingsDataSource(connection))) {
+            modifiedConnections.remove(connection);
+        } else {
+            modifiedConnections.add(connection);
+        }
     }
 
     private void openAllProjects() {
@@ -533,6 +545,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         for (Object element : viewer.getStructuredSelection()) {
             if (element instanceof DBPDataSourceContainer connection) {
                 getSettings(connection).setMetaTransferConfirmed(false);
+                connectionChanged(connection);
             }
         }
         refreshConnections();
@@ -549,6 +562,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         for (DBPDataSourceContainer connection : dialog.getSelectedDataSources()) {
             try {
                 snapshot.get(connection.getProject()).add(connection);
+                connectionChanged(connection);
                 added.add(connection);
             } catch (Exception e) {
                 showProjectError(e);
@@ -574,6 +588,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                 AIContextSettingsDataSource draft = getSettings(connection);
                 draft.setScope(AIDatabaseScope.CUSTOM);
                 draft.setCustomObjectIds(ids.toArray(String[]::new));
+                connectionChanged(connection);
                 if (!viewer.getControl().isDisposed()) {
                     viewer.update(connection, null);
                 }
@@ -590,25 +605,29 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     }
 
     private boolean saveChanges() {
-        for (ProjectEntry project : snapshot.projects.values()) {
-            if (!project.loaded()) {
-                continue;
-            }
-            for (ConnectionEntry entry : project.connections.values()) {
-                DBPDataSourceContainer connection = entry.connection;
-                Object previous = connection.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION);
-                try {
-                    connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, entry.settings.saveSettingsToMap());
-                    if (!connection.persistConfiguration()) {
-                        connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, previous);
-                        showSaveError(new DBException("Cannot persist AI settings for connection '" + connection.getName() + "'"));
-                        return false;
-                    }
-                } catch (Exception e) {
-                    connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, previous);
-                    showSaveError(e);
-                    return false;
+        Map<DBPDataSourceRegistry, List<DBPDataSourceContainer>> changes = new LinkedHashMap<>();
+        for (DBPDataSourceContainer connection : modifiedConnections) {
+            changes.computeIfAbsent(connection.getRegistry(), registry -> new ArrayList<>()).add(connection);
+        }
+        for (var projectChanges : changes.entrySet()) {
+            Map<DBPDataSourceContainer, Object> previous = new LinkedHashMap<>();
+            DBPDataSourceRegistry registry = projectChanges.getKey();
+            try {
+                for (DBPDataSourceContainer connection : projectChanges.getValue()) {
+                    previous.put(connection, connection.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION));
+                    connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, getSettings(connection).saveSettingsToMap());
                 }
+                // The remote batch update saves configuration without persisting credentials.
+                registry.updateDataSources(projectChanges.getValue());
+                registry.checkForErrors();
+            } catch (Exception e) {
+                previous.forEach((connection, value) -> connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, value));
+                showSaveError(e);
+                return false;
+            }
+            modifiedConnections.removeAll(projectChanges.getValue());
+            for (DBPDataSourceContainer connection : previous.keySet()) {
+                registry.notifyDataSourceListeners(new DBPEvent(DBPEvent.Action.OBJECT_UPDATE, connection, registry));
             }
         }
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
@@ -621,19 +640,6 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                 store.setValue(UNGROUPED_PREFERENCE, previousUngrouped);
                 showSaveError(e);
                 return false;
-            }
-        }
-        List<DBPProject> loadedProjects = snapshot.projects.values().stream()
-            .filter(ProjectEntry::loaded)
-            .map(ProjectEntry::project)
-            .toList();
-        snapshot.reload();
-        for (DBPProject project : loadedProjects) {
-            try {
-                snapshot.get(project).load();
-            } catch (Exception e) {
-                viewer.setExpandedState(project, false);
-                showProjectError(e);
             }
         }
         refreshConnections();
@@ -657,6 +663,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
 
     @Override
     public boolean performCancel() {
+        modifiedConnections.clear();
         snapshot.projects.clear();
         return super.performCancel();
     }
