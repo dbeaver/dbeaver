@@ -92,6 +92,7 @@ import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.function.ThrowableConsumer;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -644,6 +645,11 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         verifyStatementObjects(context, executionContext, statement, Set.of());
     }
 
+    protected void verifySelectExpression(
+        @NotNull DBCExecutionContext executionContext, @NotNull Expression expression
+    ) throws DBException {
+    }
+
     private void verifyStatementObjects(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
@@ -654,7 +660,8 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         Set<String> routines = new LinkedHashSet<>();
         try {
             if (statement instanceof Select select && select.getASTNode() != null) {
-                collectSelectObjects(select, names, routines, inheritedCtes);
+                collectSelectObjects(select, names, routines, inheritedCtes,
+                    expression -> verifySelectExpression(executionContext, expression));
             } else {
                 Set<String> ctes = new HashSet<>(inheritedCtes);
                 List<WithItem<?>> definitions = statement instanceof Insert insert ? insert.getWithItemsList()
@@ -723,20 +730,18 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
             @Override
             public <S> Void visit(@NotNull Select select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes);
+                collectSelectObjects(select, names, routines, ctes, ignored -> {});
                 return null;
             }
 
             @Override
             public <S> Void visit(@NotNull PlainSelect select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes);
-                return null;
+                return visit((Select) select, unused);
             }
 
             @Override
             public <S> Void visit(@NotNull ParenthesedSelect select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes);
-                return null;
+                return visit((Select) select, unused);
             }
 
             @Override
@@ -755,9 +760,10 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     private record SelectScope(@NotNull Node node, @NotNull Set<String> aliases) {
     }
 
-    private static void collectSelectObjects(
-        @NotNull Select select, @NotNull Set<String> names, @NotNull Set<String> routines, @NotNull Set<String> inheritedCtes
-    ) {
+    private static <E extends Exception> void collectSelectObjects(
+        @NotNull Select select, @NotNull Set<String> names, @NotNull Set<String> routines, @NotNull Set<String> inheritedCtes,
+        @NotNull ThrowableConsumer<Expression, E> expressionVerifier
+    ) throws E {
         if (select.getASTNode() == null) {
             if (select instanceof TableStatement table) {
                 names.add(table.getTable().getFullyQualifiedName());
@@ -773,6 +779,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             Node node = scope.node();
             Set<String> aliases = scope.aliases();
             Object value = node instanceof SimpleNode simple ? simple.jjtGetValue() : null;
+            if (value instanceof Expression expression) {
+                expressionVerifier.accept(expression);
+            }
             if (value instanceof Select nested && visited.add(nested)) {
                 Set<String> visible = new HashSet<>(aliases);
                 for (WithItem<?> item : CommonUtils.safeCollection(nested.getWithItemsList())) {
