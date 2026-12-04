@@ -22,6 +22,7 @@ import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
+import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpDatabaseAuthenticationService;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
@@ -59,9 +60,18 @@ class DDMcpDesktopRpcRegistrationTest {
                         active.incrementAndGet();
                         return (MessagingSubscription) active::decrementAndGet;
                     });
+                Mockito.when(endpoint.register(
+                    Mockito.eq(DDMcpDatabaseAuthenticationService.SERVICE_ID), Mockito.eq(DDMcpDatabaseAuthenticationService.class),
+                    Mockito.any(DDMcpDatabaseAuthenticationService.class), Mockito.any())).thenAnswer(call -> {
+                        active.incrementAndGet();
+                        return (MessagingSubscription) active::decrementAndGet;
+                    });
             }
             registration.register(first, DDRemoteDamSettings.EMPTY);
             Assertions.assertEquals(1, active.get());
+            Mockito.verify(first, Mockito.never()).register(
+                Mockito.eq(DDMcpDatabaseAuthenticationService.SERVICE_ID), Mockito.eq(DDMcpDatabaseAuthenticationService.class),
+                Mockito.any(DDMcpDatabaseAuthenticationService.class), Mockito.any());
             var catalog = ArgumentCaptor.forClass(DDMcpFunctionService.class);
             Mockito.verify(first).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID), Mockito.eq(DDMcpFunctionService.class),
                 catalog.capture(), Mockito.any());
@@ -76,14 +86,17 @@ class DDMcpDesktopRpcRegistrationTest {
             Mockito.verify(first, Mockito.times(2)).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID),
                 Mockito.eq(DDMcpFunctionService.class), service.capture(), Mockito.any());
             Assertions.assertInstanceOf(DDMcpTrackingFunctionService.class, service.getValue());
+            Mockito.verify(first).register(
+                Mockito.eq(DDMcpDatabaseAuthenticationService.SERVICE_ID), Mockito.eq(DDMcpDatabaseAuthenticationService.class),
+                Mockito.same(functions.constructed().getFirst()), Mockito.any());
             registration.register(first, enabled);
-            Assertions.assertEquals(1, active.get());
+            Assertions.assertEquals(2, active.get());
             registration.register(first, new DDRemoteDamSettings(Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "false"), enabled.dam()));
             Assertions.assertEquals(1, active.get());
             registration.register(first, enabled);
             registration.register(second, enabled);
             registration.unregister(first);
-            Assertions.assertEquals(1, active.get());
+            Assertions.assertEquals(2, active.get());
             registration.register(second, DDRemoteDamSettings.EMPTY);
             Assertions.assertEquals(1, active.get());
             registration.unregister(second);

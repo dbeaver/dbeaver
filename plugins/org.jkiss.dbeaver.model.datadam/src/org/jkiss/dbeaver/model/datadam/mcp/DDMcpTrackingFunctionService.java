@@ -63,14 +63,6 @@ public final class DDMcpTrackingFunctionService implements DDMcpFunctionService 
         return track("callFunction: " + call.functionId(), call.arguments(), () -> delegate.callFunction(call));
     }
 
-    @Override
-    @NotNull
-    public DDMcpDatabaseAuthentication.Response authenticateDatabase(
-        @NotNull DDMcpDatabaseAuthentication.Request request
-    ) throws DDMcpFunctionException {
-        return delegate.authenticateDatabase(request);
-    }
-
     @NotNull
     private <T> T track(@NotNull String operation, @Nullable Map<String, Object> arguments, @NotNull McpCall<T> call)
         throws DDMcpFunctionException {

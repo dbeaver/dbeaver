@@ -22,6 +22,7 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
+import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpDatabaseAuthenticationService;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import org.eclipse.equinox.security.storage.StorageException;
 import org.jkiss.code.NotNull;
@@ -49,7 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCloseable {
+public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpDatabaseAuthenticationService, AutoCloseable {
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
