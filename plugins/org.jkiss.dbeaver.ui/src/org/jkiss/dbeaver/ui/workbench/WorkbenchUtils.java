@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.ui.workbench;
 
-import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.jface.preference.IPreferenceNode;
@@ -37,6 +36,7 @@ import org.jkiss.dbeaver.model.DBIconComposite;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.utils.ResourceUtils;
 
 import java.io.IOException;
 import java.net.URL;
@@ -71,14 +71,11 @@ public class WorkbenchUtils {
                 }
             }
             if (url != null) {
-                if ("bundleentry".equals(url.getProtocol()) || "bundleresource".equals(url.getProtocol())) {
-                    try {
-                        // Bundle IDs and framework identifiers in these URLs can change on restart.
-                        url = FileLocator.resolve(url);
-                    } catch (IOException e) {
-                        log.debug("Error resolving editor icon location", e);
-                        return;
-                    }
+                try {
+                    url = ResourceUtils.resolveBundleURL(url);
+                } catch (IOException e) {
+                    log.debug("Error resolving editor icon location", e);
+                    return;
                 }
                 // Eclipse persists iconURI, but its dynamic title-image override is transient.
                 MPart part = partSite.getModel();

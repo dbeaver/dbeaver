@@ -17,7 +17,6 @@
 
 package org.jkiss.dbeaver.ui;
 
-import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.SWT;
@@ -31,14 +30,11 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBIconComposite;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.utils.ResourceUtils;
 
-import java.io.IOException;
-import java.net.JarURLConnection;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -114,31 +110,7 @@ public class DBeaverIcons {
     }
 
     public static boolean isImageAvailable(@Nullable String location) {
-        if (location == null || location.isEmpty()) {
-            return false;
-        }
-        try {
-            // Validate saved paths without rasterizing images or making network requests during startup.
-            URI uri = URI.create(location);
-            if ("file".equals(uri.getScheme())) {
-                return Files.isRegularFile(Path.of(uri));
-            }
-            if (!"platform".equals(uri.getScheme()) && !"bundleentry".equals(uri.getScheme()) &&
-                !"bundleresource".equals(uri.getScheme()) && !"jar".equals(uri.getScheme())) {
-                return false;
-            }
-            var connection = FileLocator.resolve(uri.toURL()).openConnection();
-            if (connection instanceof JarURLConnection jar && !"file".equals(jar.getJarFileURL().getProtocol())) {
-                return false;
-            }
-            connection.setUseCaches(false);
-            try (var stream = connection.getInputStream()) {
-                return true;
-            }
-        } catch (IOException | IllegalArgumentException e) {
-            log.debug("Cached icon is unavailable: " + location, e);
-            return false;
-        }
+        return ResourceUtils.isLocalResourceAvailable(location);
     }
 
     @NotNull
