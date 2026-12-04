@@ -56,12 +56,12 @@
                 </driver>
 
                 <provider-properties drivers="*">
-                    <propertyGroup label="Settings">
-                        <property id="warehouse" label="Warehouse" type="string" description="Snowflake warehouse name"/>
-                        <property id="schema" label="Schema" type="string" description="Default schema name"/>
+                    <propertyGroup label="@common.connection.settings">
+                        <property id="warehouse" label="@common.connection.warehouse" type="string" description="@common.connection.snowflakeWarehouseName"/>
+                        <property id="schema" label="@common.connection.schema" type="string" description="@common.connection.defaultSchemaName"/>
                     </propertyGroup>
                     <propertyGroup label="SQL">
-                        <property id="ddString" label="Show $$ quotes as String" type="boolean" supportedConfigurationTypes="MANUAL,URL"/>
+                        <property id="ddString" label="@common.connection.sql.dollarQuotesAsString" type="boolean" supportedConfigurationTypes="MANUAL,URL"/>
                     </propertyGroup>
                 </provider-properties>
 

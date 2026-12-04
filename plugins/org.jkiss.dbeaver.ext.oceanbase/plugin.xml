@@ -43,11 +43,11 @@
                     <parameter name="supports-users" value="true"/>
                 </driver>
                 <main-properties drivers="*">
-                    <propertyGroup label="Connection">
-                        <property id="host" label="Host" type="string" required="true"/>
-                        <property id="port" label="Port" type="string"/>
-                        <property id="database" label="Database" type="string"/>
-                        <property id="server" label="Tenant" type="string" required="true"/>
+                    <propertyGroup label="@common.connection.connection">
+                        <property id="host" label="@common.connection.host" type="string" required="true"/>
+                        <property id="port" label="@common.connection.port" type="string"/>
+                        <property id="database" label="@common.connection.database" type="string"/>
+                        <property id="server" label="%props.main.tenant.label" type="string" required="true"/>
                     </propertyGroup>
                 </main-properties>
             </drivers>

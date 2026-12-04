@@ -76,7 +76,7 @@
                 codeName="SSL"
                 prefix="ssl"
                 label="SSL"
-                description="SSL settings"
+                description="@common.connection.ssl.description"
                 secured="false"
                 desktop="false"
                 order="2"
