@@ -32,8 +32,11 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.jkiss.utils.BaseWebSocketClient;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
 import java.io.IOException;
@@ -41,10 +44,10 @@ import java.net.URI;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
+import java.util.stream.Stream;
 
 @Timeout(5)
 public class DBDamMonitoringTest extends DBeaverUnitTest {
@@ -53,9 +56,17 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
         "deployment", "instance", "workspace", "client", "DBeaver", "1.0.0");
     private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
 
+    private Fixture fixture;
+
+    @BeforeEach
+    void setUp() throws DBException {
+        // Cold platform startup and mock instrumentation are setup, not part of the five-second test budget.
+        fixture = new Fixture();
+    }
+
     @Test
     void keepsCollectingAcrossObserverDisposalAndReopening() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = this.fixture) {
             var channel = fixture.channel;
             fixture.ready("first");
             var monitor = channel.getMonitor();
@@ -83,7 +94,7 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
 
     @Test
     void measuresUtf8TrafficAcrossFragmentsAndIgnoresStaleSocketsAfterReconnect() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = this.fixture) {
             var channel = fixture.channel;
             var first = fixture.ready("first");
             long handshakeReceived = channel.getMonitor().snapshot().bytesReceived();
@@ -109,23 +120,27 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
         }
     }
 
-    @Test
-    void malformedAndOversizedTextReportsAnInvalidMessage() throws Exception {
-        for (String text : List.of("\uD800x", "\uDC00", "\uD800", "x".repeat(4 * 1024 * 1024 + 1))) {
-            try (var fixture = new Fixture()) {
-                var peer = fixture.ready("session");
-                peer.listener.onText(peer.socket, text, true);
-                var monitor = fixture.channel.getMonitor();
-                Assertions.assertEquals(DDConnectionMessages.invalid_message, monitor.snapshot().error());
-                Assertions.assertTrue(monitor.getEvents().stream().anyMatch(event ->
-                    event.type() == DDConnectionMonitor.EventType.ERROR && DDConnectionMessages.invalid_message.equals(event.details())));
-            }
+    @ParameterizedTest(name = "{index}")
+    @MethodSource("invalidMessages")
+    void malformedAndOversizedTextReportsAnInvalidMessage(@NotNull String text) throws Exception {
+        try (var fixture = this.fixture) {
+            var peer = fixture.ready("session");
+            peer.listener.onText(peer.socket, text, true);
+            var monitor = fixture.channel.getMonitor();
+            Assertions.assertEquals(DDConnectionMessages.invalid_message, monitor.snapshot().error());
+            Assertions.assertTrue(monitor.getEvents().stream().anyMatch(event ->
+                event.type() == DDConnectionMonitor.EventType.ERROR && DDConnectionMessages.invalid_message.equals(event.details())));
         }
+    }
+
+    @NotNull
+    private static Stream<String> invalidMessages() {
+        return Stream.of("\uD800x", "\uDC00", "\uD800", "x".repeat(4 * 1024 * 1024 + 1));
     }
 
     @Test
     void failedSendsDoNotIncreaseTrafficAndIntentionalPauseDoesNotReportAnError() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = this.fixture) {
             var channel = fixture.channel;
             var peer = fixture.ready("session");
             long sentBefore = channel.getMonitor().snapshot().bytesSent();
@@ -153,9 +168,8 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
 
     @NotNull
     private static <T> T take(@NotNull BlockingQueue<T> queue) throws InterruptedException {
-        T result = queue.poll(2, TimeUnit.SECONDS);
-        Assertions.assertNotNull(result, "Timed out waiting for channel activity");
-        return result;
+        // Wait for the actual event; @Timeout bounds the whole test instead of each scheduling step.
+        return queue.take();
     }
 
     private static class Fixture implements AutoCloseable {
@@ -166,7 +180,6 @@ public class DBDamMonitoringTest extends DBeaverUnitTest {
         private final DDRemoteDamSubscription stateObservation;
 
         private Fixture() throws DBException {
-            // Platform startup and cold instrumentation must complete before the activity wait starts.
             DBWorkbench.getPlatform();
             var clients = new LinkedBlockingQueue<BaseWebSocketClient>();
             clients.add(client());
