@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -38,6 +39,8 @@ import java.util.List;
 import java.util.Set;
 
 public class DDMcpScopeUtils {
+    private static final Log log = Log.getLog(DDMcpScopeUtils.class);
+
     private DDMcpScopeUtils() {
     }
 
@@ -85,16 +88,20 @@ public class DDMcpScopeUtils {
     static List<DBSObject> loadIsolatedCustomEntities(
         @NotNull AIContextSettingsDataSource settings, @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSourceContainer connection
-    ) throws DBException {
+    ) {
         String[] ids = settings.getCustomObjectIds();
         if (ids == null) {
             return List.of();
         }
         List<DBSObject> objects = new ArrayList<>();
         for (String id : ids) {
-            DBSObject object = DBUtils.findObjectById(monitor, connection, id);
-            if (object != null) {
-                objects.add(object);
+            try {
+                DBSObject object = DBUtils.findObjectById(monitor, connection, id);
+                if (object != null) {
+                    objects.add(object);
+                }
+            } catch (DBException e) {
+                log.debug("Could not load a selected object on the authenticated DataDam MCP connection");
             }
         }
         return objects;
