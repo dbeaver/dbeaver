@@ -58,6 +58,12 @@ public class OracleValueHandlerProvider implements DBDValueHandlerProvider {
                 return OracleObjectValueHandler.INSTANCE;
             case OracleConstants.DATA_TYPE_REFCURSOR:
                 return OracleRefCursorValueHandler.INSTANCE;
+            case OracleConstants.DATA_TYPE_VECTOR:
+            case OracleConstants.DATA_TYPE_VECTOR_INT8:
+            case OracleConstants.DATA_TYPE_VECTOR_FLOAT32:
+            case OracleConstants.DATA_TYPE_VECTOR_FLOAT64:
+            case OracleConstants.DATA_TYPE_VECTOR_BINARY:
+                return OracleVectorValueHandler.INSTANCE;
         }
 
         final String typeName = typedObject.getTypeName();
@@ -71,6 +77,8 @@ public class OracleValueHandlerProvider implements DBDValueHandlerProvider {
                 return OracleRefCursorValueHandler.INSTANCE;
             case OracleConstants.TYPE_NAME_JSON:
                 return JDBCContentValueHandler.INSTANCE;
+            case OracleConstants.TYPE_VECTOR:
+                return OracleVectorValueHandler.INSTANCE;
         }
 
         if (typeName.contains(OracleConstants.TYPE_NAME_TIMESTAMP) || typedObject.getDataKind() == DBPDataKind.DATETIME) {
