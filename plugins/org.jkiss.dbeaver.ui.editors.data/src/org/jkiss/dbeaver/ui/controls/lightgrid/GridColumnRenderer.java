@@ -22,6 +22,7 @@ import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Rectangle;
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
@@ -86,8 +87,10 @@ class GridColumnRenderer extends AbstractRenderer {
         return font != null ? font : grid.normalFont;
     }
 
-    public void paint(GC gc, Rectangle bounds, boolean selected, boolean hovering, GridColumn element) {
+    public void paint(@NotNull GC gc, @NotNull Rectangle bounds, boolean selected, boolean hovering, @NotNull GridColumn element) {
         GridColumn.HintsInfo hintInfo = element.getHintInfo();
+        int headerX = bounds.x;
+        Rectangle headerBounds = new Rectangle(0, bounds.y, bounds.width, bounds.height);
 
         gc.setBackground(grid.getLabelProvider().getHeaderBackground(element, selected || hovering));
         gc.fillRectangle(bounds.x, bounds.y, bounds.width, bounds.height);
@@ -161,37 +164,52 @@ class GridColumnRenderer extends AbstractRenderer {
         }
 
         final IGridContentProvider contentProvider = grid.getContentProvider();
-
-        { // Drop-down icon
-            final boolean hasFilters = contentProvider.isElementSupportsFilter(element);
-
-            if (hasFilters) {
-                bounds.width -= getFilterControlBounds().width;
-                gc.drawImage(IMAGE_FILTER, bounds.x + bounds.width, bounds.y);
-                bounds.width -= IMAGE_SPACING;
-            }
+        final boolean hasFilters = contentProvider.isElementSupportsFilter(element);
+        final int sortOrder = contentProvider.getSortOrder(element);
+        final boolean showSortIconAlways = contentProvider.isElementSupportsSort(element);
+        final boolean hasSort = showSortIconAlways || sortOrder > 0;
+        if (hasFilters) {
+            bounds.width -= getFilterControlBounds().width + IMAGE_SPACING;
         }
-
-        { // Sort icon
-            final int sortOrder = contentProvider.getSortOrder(element);
-            final boolean showSortIconAlways = contentProvider.isElementSupportsSort(element);
-
-            if (showSortIconAlways || sortOrder > 0) {
-                bounds.width -= getSortControlBounds().width;
-                paintSort(gc, new Rectangle(bounds.x + bounds.width, bounds.y, 0, 0), sortOrder, showSortIconAlways);
-                bounds.width -= IMAGE_SPACING;
-            }
+        if (hasSort) {
+            bounds.width -= getSortControlBounds().width + IMAGE_SPACING;
         }
+        bounds.width = Math.max(0, bounds.width);
 
         gc.setForeground(grid.getLabelProvider().getHeaderForeground(element, selected || hovering));
 
+        int controlX;
         { // Draw column name
             final String text = UITextUtils.getShortString(grid.fontMetrics, getColumnText(element), bounds.width);
             gc.setFont(getColumnFont(element));
             gc.setClipping(bounds.x, bounds.y, bounds.width, fontHeight);
             gc.drawString(text, bounds.x, bounds.y, true);
             gc.setClipping((Rectangle) null);
+            controlX = bounds.x + Math.min(bounds.width, gc.stringExtent(text).x) + IMAGE_SPACING;
         }
+
+        // Keep header actions beside the label, even when the column is wider than its contents.
+        Rectangle sortBounds = null;
+        Rectangle filterBounds = null;
+        Rectangle clip = gc.getClipping();
+        gc.setClipping(headerX, headerBounds.y, headerBounds.width, headerBounds.height);
+        if (hasSort) {
+            sortBounds = getSortControlBounds();
+            paintSort(gc, new Rectangle(controlX, bounds.y, 0, 0), sortOrder, showSortIconAlways);
+            sortBounds.x = controlX - headerX;
+            sortBounds.y = bounds.y;
+            sortBounds = sortBounds.intersection(headerBounds);
+            controlX += getSortControlBounds().width + IMAGE_SPACING;
+        }
+        if (hasFilters) {
+            filterBounds = getFilterControlBounds();
+            gc.drawImage(IMAGE_FILTER, controlX, bounds.y);
+            filterBounds.x = controlX - headerX;
+            filterBounds.y = bounds.y;
+            filterBounds = filterBounds.intersection(headerBounds);
+        }
+        gc.setClipping(clip);
+        element.setHeaderControlBounds(sortBounds, filterBounds);
 
         { // Draw column description
             String text = getColumnDescription(element);
