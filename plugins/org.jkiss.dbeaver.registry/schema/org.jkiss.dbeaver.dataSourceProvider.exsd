@@ -118,6 +118,11 @@
          <attribute name="supports-migration" type="boolean"/>
          <attribute name="migration-completed-property" type="string"/>
          <attribute name="inheritAuthModels" type="boolean"/>
+         <attribute name="inheritDrivers" type="boolean">
+            <annotation>
+                <documentation>Inherit missing attributes from the parent provider. Explicitly specified attributes override the parent, including empty values. Does not copy parent drivers; use the driver parent attribute to inherit driver attributes. Defaults to false.</documentation>
+            </annotation>
+         </attribute>
          <attribute name="driverProvider" type="boolean"/>
          <attribute name="inheritClients" type="boolean"/>
          <attribute name="inheritProviderProperties" type="boolean"/>
@@ -266,6 +271,11 @@
                </appInfo>
             </annotation>
          </attribute>
+         <attribute name="labelTerm" type="string">
+            <annotation>
+               <documentation>Optional term identifier passed to DBPTermProvider with the first child item's path and multiple=true. A nonempty term overrides the folder label; otherwise the localized label is used.</documentation>
+            </annotation>
+         </attribute>
          <attribute name="icon" type="string">
             <annotation>
                <documentation>Folder icon</documentation>
@@ -362,6 +372,11 @@
             </annotation>
          </attribute>
          <attribute name="category" type="string"/>
+         <attribute name="parent" type="string">
+            <annotation>
+                <documentation>ID of a driver declared by the parent data source provider. Missing attributes and driver parameters are inherited; explicitly specified attributes override the parent, including empty values. Other child elements are not inherited.</documentation>
+            </annotation>
+         </attribute>
          <attribute name="anonymous" type="boolean"/>
          <attribute name="os" type="string"/>
          <attribute name="clientRequired" type="boolean"/>
@@ -687,6 +702,7 @@
          <attribute name="remove" type="boolean"/>
          <attribute name="changeFolderType" type="string"/>
          <attribute name="changeFolderLabel" type="string"/>
+         <attribute name="changeProperty" type="string"/>
       </complexType>
    </element>
 

@@ -428,7 +428,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             UserChoiceResponse response = DBWorkbench.getPlatformUI().showUserChoice(
                 DTMessages.data_transfer_file_conflict_ask_title, NLS.bind(DTMessages.data_transfer_file_conflict_ask_message, fileName),
                 Arrays.asList(
-                    processor instanceof IAppendableDataExporter ? DataFileConflictBehavior.APPEND.title : null,
+                    processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()
+                        ? DataFileConflictBehavior.APPEND.title : null,
                     DataFileConflictBehavior.PATCHNAME.title,
                     DataFileConflictBehavior.OVERWRITE.title,
                     DTMessages.data_transfer_file_conflict_cancel
@@ -459,13 +460,14 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         }
 
         if (behavior == DataFileConflictBehavior.APPEND) {
-            if (processor instanceof IAppendableDataExporter) {
+            if (processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()) {
                 try {
-                    ((IAppendableDataExporter) processor).importData(exportSite);
+                    appendable.importData(exportSite);
                 } catch (DBException e) {
-                    log.warn("Error importing existing data for appending, data loss might occur", e);
+                    // Never truncate the original file if preloading its data failed.
+                    throw new IllegalStateException("Error importing existing data for appending", e);
                 }
-                if (((IAppendableDataExporter) processor).shouldTruncateOutputFileBeforeExport()) {
+                if (appendable.shouldTruncateOutputFileBeforeExport()) {
                     // appendable but not patchable file should be overwritten after the old data was preloaded
                     behavior = DataFileConflictBehavior.OVERWRITE;
                 }
@@ -693,8 +695,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 }
             } catch (DBException e) {
                 DBWorkbench.getPlatformUI().showError(
-                    "Transfer event processor",
-                    "Error executing data transfer event processor '" + descriptor.getLabel() + "'",
+                    DTMessages.data_transfer_event_processor_error_title,
+                    NLS.bind(DTMessages.data_transfer_event_processor_error_message, descriptor.getLabel()),
                     e
                 );
                 log.error("Error executing event processor '" + descriptor.getLabel() + "'", e);

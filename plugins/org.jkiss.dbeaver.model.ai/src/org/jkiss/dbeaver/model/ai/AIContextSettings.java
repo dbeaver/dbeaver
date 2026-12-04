@@ -29,8 +29,11 @@ import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AI context settings.
@@ -44,6 +47,9 @@ public abstract class AIContextSettings {
         .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
         .create();
 
+    private static final Pattern LEGACY_OBJECTS_PATTERN = Pattern.compile(
+        "(\\{(?:\\w+=[^,]*, )*objects=)\\[(.*)]((?:, \\w+=[^,]*)*})", Pattern.DOTALL);
+
     // Persistent settings. Can be saved/loaded from/to some persistent state (e.g. json)
     @NotNull
     protected PersistentSettings settings = new PersistentSettings();
@@ -51,8 +57,21 @@ public abstract class AIContextSettings {
     protected static class PersistentSettings {
         public boolean confirmed;
         public boolean mcpEnabled;
+        public boolean datadamMcpEnabled;
         public AIDatabaseScope scope;
         public String[] objects;
+
+        public PersistentSettings() {
+        }
+
+        public PersistentSettings(@NotNull PersistentSettings source) {
+            confirmed = source.confirmed;
+            mcpEnabled = source.mcpEnabled;
+            datadamMcpEnabled = source.datadamMcpEnabled;
+            scope = source.scope;
+            objects = source.objects == null ? null : Arrays.stream(source.objects)
+                .filter(o -> !CommonUtils.isEmpty(o)).toArray(String[]::new);
+        }
     }
 
     @Nullable
@@ -74,6 +93,14 @@ public abstract class AIContextSettings {
 
     public void setMcpEnabled(boolean mcpEnabled) {
         this.settings.mcpEnabled = mcpEnabled;
+    }
+
+    public boolean isDatadamMcpEnabled() {
+        return settings.datadamMcpEnabled;
+    }
+
+    public void setDatadamMcpEnabled(boolean datadamMcpEnabled) {
+        settings.datadamMcpEnabled = datadamMcpEnabled;
     }
 
     @Nullable
@@ -102,7 +129,14 @@ public abstract class AIContextSettings {
         }
     }
 
-    public void loadSettingsFromString(String dsConfig) {
+    public void loadSettingsFromString(@NotNull String dsConfig) {
+        // Map.toString() leaves object IDs unquoted; even lenient JSON rejects '/' in these paths.
+        Matcher legacyObjects = LEGACY_OBJECTS_PATTERN.matcher(dsConfig);
+        if (legacyObjects.matches()) {
+            String objects = legacyObjects.group(2);
+            List<String> objectIds = objects.isEmpty() ? List.of() : Arrays.asList(objects.split(", ", -1));
+            dsConfig = legacyObjects.group(1) + GSON.toJson(objectIds) + legacyObjects.group(3);
+        }
         loadSettingsFromMap(GSON.fromJson(dsConfig, JSONUtils.MAP_TYPE_TOKEN));
     }
 
@@ -118,6 +152,7 @@ public abstract class AIContextSettings {
     public boolean equalsSettings(AIContextSettings that) {
         return settings.confirmed == that.settings.confirmed &&
             settings.mcpEnabled == that.settings.mcpEnabled &&
+            settings.datadamMcpEnabled == that.settings.datadamMcpEnabled &&
             settings.scope == that.settings.scope &&
             Objects.deepEquals(settings.objects, that.settings.objects);
     }

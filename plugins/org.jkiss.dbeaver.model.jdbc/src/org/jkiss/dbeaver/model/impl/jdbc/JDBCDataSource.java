@@ -41,7 +41,7 @@ import org.jkiss.dbeaver.model.impl.AbstractDataSource;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCConnectionImpl;
 import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCFactoryDefault;
-import org.jkiss.dbeaver.model.messages.ModelMessages;
+import org.jkiss.dbeaver.model.impl.jdbc.internal.JDBCModelMessages;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRBlockingObject;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -244,30 +244,39 @@ public abstract class JDBCDataSource extends AbstractDataSource
                 throw new DBCException("Authentication error: " + e.getMessage(), e);
             }
 
-            Driver driverInstance = createDriverInstance(monitor, driver);
-            if (driverInstance != null) {
-                try {
-                    if (!driverInstance.acceptsURL(url)) {
-                        // Just set the mark. Some drivers are poorly coded and always returns false here.
-                        isInvalidURL = true;
-                    }
-                } catch (Throwable e) {
-                    log.debug("Error in " + driverInstance.getClass().getName() + ".acceptsURL() - " + url, e);
-                }
-                initializeDriverContext(driverInstance);
-            }
-
-            JDBCConnectionOpener connectTask = new JDBCConnectionOpener(
-                this,
-                driver,
-                driverInstance,
-                url,
-                connectProps,
-                authResult
-            );
-
+            JDBCConnectionOpener connectTask = null;
             boolean openTaskFinished;
             try {
+                try {
+                    this.fixupConnectionProperties(monitor, connectionInfo, url, connectProps);
+                } catch (DBException e) {
+                    throw new DBCException("Error preparing connection properties", e);
+                }
+                // Authentication and driver substitution may have changed both the URL and properties.
+                // Validate before creating the driver or invoking any of its URL-processing APIs.
+                validateConnectionProperties(url, connectProps);
+                validateConnectionParameters(monitor, url, connectProps);
+                Driver driverInstance = createDriverInstance(monitor, driver);
+                if (driverInstance != null) {
+                    try {
+                        if (!driverInstance.acceptsURL(url)) {
+                            // Just set the mark. Some drivers are poorly coded and always returns false here.
+                            isInvalidURL = true;
+                        }
+                    } catch (Throwable e) {
+                        log.debug("Error in " + driverInstance.getClass().getName() + ".acceptsURL() - " + url, e);
+                    }
+                    initializeDriverContext(driverInstance);
+                }
+
+                connectTask = new JDBCConnectionOpener(
+                    this,
+                    driver,
+                    driverInstance,
+                    url,
+                    connectProps,
+                    authResult
+                );
                 if (openTimeout <= 0) {
                     connectTask.run(monitor);
                     openTaskFinished = true;
@@ -277,7 +286,7 @@ public abstract class JDBCDataSource extends AbstractDataSource
             } finally {
                 authModel.endAuthentication(container, connectionInfo, connectProps);
 
-                if (connectionConfigurer != null) {
+                if (connectionConfigurer != null && connectTask != null) {
                     try {
                         connectionConfigurer.afterConnection(
                             monitor,
@@ -320,6 +329,42 @@ public abstract class JDBCDataSource extends AbstractDataSource
         }
         catch (Throwable e) {
             throw new DBCConnectException("Unexpected driver error occurred while connecting to the database", e);
+        }
+    }
+
+    protected void validateConnectionParameters(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable String url,
+        @NotNull Properties connectProps
+    ) throws DBCException {
+    }
+
+    /**
+     * Adjusts final runtime properties after driver substitution and authentication initialization, before opening a connection.
+     * The URL is supplied for interpreting overrides; implementations must not modify the saved connection configuration.
+     */
+    protected void fixupConnectionProperties(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPConnectionConfiguration connectionInfo,
+        @NotNull String connectionUrl,
+        @NotNull Properties connectionProperties
+    ) throws DBException {
+    }
+
+    /**
+     * Enforces connection policy on the final connection inputs, before any driver URL parsing.
+     * Implementations may sanitize the transient properties or reject the connection with a DBCException.
+     */
+    protected void validateConnectionProperties(@Nullable String url, @NotNull Properties connectProps) throws DBCException {
+        if (DBWorkbench.getPlatform().getApplication().isMultiuser()
+            || DBWorkbench.getPlatform().getPreferenceStore().getBoolean(ModelPreferences.CONNECTION_SANITIZE_DRIVER_PROPERTIES)) {
+            Object validatorId = container.getDriver().getDriverParameter(DBPDriverConstants.PARAM_CONNECTION_VALIDATOR);
+            JDBCConnectionValidator validator = validatorId == null
+                ? GeneralUtils.adapt(this, JDBCConnectionValidator.class)
+                : JDBCConnectionValidatorRegistry.getInstance().createValidator(CommonUtils.toString(validatorId));
+            if (validator != null) {
+                validator.validateConnectionProperties(url, connectProps);
+            }
         }
     }
 
@@ -602,7 +647,7 @@ public abstract class JDBCDataSource extends AbstractDataSource
         }
         JDBCRemoteInstance defaultInstance = getDefaultInstance();
         defaultInstance.initializeMetaContext(monitor);
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, ModelMessages.model_jdbc_read_database_meta_data)) {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, JDBCModelMessages.model_jdbc_read_database_meta_data)) {
             JDBCDatabaseMetaData metaData = session.getMetaData();
 
             readDatabaseServerVersion(session, metaData);
