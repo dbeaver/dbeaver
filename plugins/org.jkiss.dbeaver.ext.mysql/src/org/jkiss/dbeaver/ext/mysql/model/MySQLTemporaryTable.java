@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
+import org.jkiss.dbeaver.model.data.DBDAttributeBindingMeta;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
@@ -41,10 +42,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableManager.TemporaryTable {
     private final MySQLExecutionContext context;
     private final Connection connection;
+    private enum Verification {
+        CURRENT, ON_LOOKUP, ON_REQUEST
+    }
+
+    private volatile Verification verification = Verification.CURRENT;
     private volatile Metadata metadata = new Metadata(List.of(), List.of());
 
     MySQLTemporaryTable(
@@ -63,6 +70,21 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
     @NotNull
     Connection getConnection() {
         return connection;
+    }
+
+    @NotNull
+    MySQLTemporaryTable afterOpaqueStatement(boolean refreshOnLookup) {
+        MySQLTemporaryTable replacement = new MySQLTemporaryTable(context, connection, getContainer(), getName());
+        replacement.verification = refreshOnLookup ? Verification.ON_LOOKUP : Verification.ON_REQUEST;
+        return replacement;
+    }
+
+    boolean isRefreshPending() {
+        return verification == Verification.ON_LOOKUP;
+    }
+
+    boolean isUnverified() {
+        return verification != Verification.CURRENT;
     }
 
     @Override
@@ -97,6 +119,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                     return false;
                 }
                 metadata = new Metadata(List.copyOf(columns), constraints);
+                verification = Verification.CURRENT;
                 return true;
             } catch (SQLException e) {
                 throw new DBCException("Could not read metadata for temporary table " + getName(), e);
@@ -136,24 +159,16 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         @NotNull String tableName,
         @NotNull List<MySQLTableColumn> columns
     ) throws SQLException, DBException {
-        Map<String, Map<Integer, MySQLTableColumn>> keys = new LinkedHashMap<>();
-        try (JDBCPreparedStatement statement = session.prepareStatement("SHOW INDEX FROM " + tableName + " WHERE Non_unique = 0");
-             JDBCResultSet result = statement.executeQuery()) {
-            while (result.next()) {
-                MySQLTableColumn column = findColumn(columns, result.getString("Column_name"));
-                keys.computeIfAbsent(result.getString("Key_name"), key -> new TreeMap<>())
-                    .put(result.getInt("Seq_in_index"), column != null && column.isRequired() ? column : null);
-            }
-        }
         List<MySQLTableConstraint> constraints = new ArrayList<>();
-        for (var key : keys.entrySet()) {
-            if (key.getValue().containsValue(null)) {
+        for (var key : readUniqueIndexes(session, tableName).entrySet()) {
+            List<MySQLTableColumn> keyColumns = key.getValue().values().stream().map(name -> findColumn(columns, name)).toList();
+            if (keyColumns.stream().anyMatch(column -> column == null || !column.isRequired())) {
                 continue;
             }
             DBSEntityConstraintType type = key.getKey().equals("PRIMARY") ?
                 DBSEntityConstraintType.PRIMARY_KEY : DBSEntityConstraintType.UNIQUE_KEY;
             MySQLTableConstraint constraint = new MySQLTableConstraint(this, key.getKey(), null, type, true);
-            for (MySQLTableColumn column : key.getValue().values()) {
+            for (MySQLTableColumn column : keyColumns) {
                 constraint.addAttributeReference(column);
             }
             constraints.add(constraint);
@@ -161,12 +176,37 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         return List.copyOf(constraints);
     }
 
+    @NotNull
+    private static Map<String, Map<Integer, String>> readUniqueIndexes(@NotNull JDBCSession session, @NotNull String tableName)
+        throws SQLException
+    {
+        Map<String, Map<Integer, String>> keys = new LinkedHashMap<>();
+        try (JDBCPreparedStatement statement = session.prepareStatement("SHOW INDEX FROM " + tableName + " WHERE Non_unique = 0");
+             JDBCResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                // Keep every part, including expressions and nullable columns, so partial keys are never accepted.
+                String column = "".equals(result.getString("Null")) ? result.getString("Column_name") : null;
+                keys.computeIfAbsent(result.getString("Key_name"), key -> new TreeMap<>()).put(result.getInt("Seq_in_index"), column);
+            }
+        }
+        keys.values().removeIf(key -> key.containsValue(null));
+        return keys;
+    }
+
     private boolean isTemporaryInSession(@NotNull JDBCSession session) throws SQLException {
         String tableName = getFullyQualifiedName(DBPEvaluationContext.DML);
         try (JDBCPreparedStatement statement = session.prepareStatement("SHOW CREATE TABLE " + tableName);
              JDBCResultSet result = statement.executeQuery()) {
-            return result.next() && result.getString(2).startsWith("CREATE TEMPORARY TABLE ");
+            if (result.next() && result.getString(2).startsWith("CREATE TEMPORARY TABLE ")) {
+                return true;
+            }
+        } catch (SQLException e) {
+            if (!"42S02".equals(e.getSQLState())) {
+                throw e;
+            }
         }
+        context.forgetTemporaryTable(this);
+        return false;
     }
 
     @NotNull
@@ -230,7 +270,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         @NotNull DBCExecutionSource source,
         @NotNull Map<String, Object> options
     ) throws DBCException {
-        checkWriteSession(session);
+        checkWriteSession(session, null);
         return super.insertData(session, attributes, keysReceiver, source, options);
     }
 
@@ -243,7 +283,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         @Nullable DBDDataReceiver keysReceiver,
         @NotNull DBCExecutionSource source
     ) throws DBCException {
-        checkWriteSession(session);
+        checkWriteSession(session, keyAttributes);
         return super.updateData(session, updateAttributes, keyAttributes, keysReceiver, source);
     }
 
@@ -254,17 +294,31 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         @NotNull DBSAttributeBase[] keyAttributes,
         @NotNull DBCExecutionSource source
     ) throws DBCException {
-        checkWriteSession(session);
+        checkWriteSession(session, keyAttributes);
         return super.deleteData(session, keyAttributes, source);
     }
 
-    private void checkWriteSession(@NotNull DBCSession session) throws DBCException {
+    private void checkWriteSession(@NotNull DBCSession session, @Nullable DBSAttributeBase[] keyAttributes) throws DBCException {
         if (session.getExecutionContext() != context || !context.isCurrentTemporaryTable(this)) {
             throw new DBCException("The temporary table changed or its session ended. Run the query again.");
         }
         try {
             if (!(session instanceof JDBCSession jdbcSession) || !isTemporaryInSession(jdbcSession)) {
                 throw new DBCException("The source table is no longer temporary. Run the query again.");
+            }
+            if (keyAttributes != null) {
+                var predicateColumns = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+                for (DBSAttributeBase attribute : keyAttributes) {
+                    // Use the physical column that DBStructUtils.getAttributeName will put in the WHERE clause.
+                    if (attribute instanceof DBDAttributeBindingMeta binding && binding.getEntityAttribute() != null) {
+                        attribute = binding.getEntityAttribute();
+                    }
+                    predicateColumns.add(attribute.getName());
+                }
+                var liveKeys = readUniqueIndexes(jdbcSession, getFullyQualifiedName(DBPEvaluationContext.DML));
+                if (liveKeys.values().stream().noneMatch(key -> predicateColumns.containsAll(key.values()))) {
+                    throw new DBCException("The selected columns no longer form a unique key. Refresh the temporary table metadata.");
+                }
             }
         } catch (SQLException e) {
             throw new DBCException("Could not verify the temporary table before saving changes", e);

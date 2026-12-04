@@ -30,7 +30,8 @@ public record SQLObjectOperation(
     boolean temporary,
     boolean ifNotExists,
     @NotNull List<String> newName,
-    @NotNull List<String> tableNameParts
+    @NotNull List<String> tableNameParts,
+    boolean standaloneTableRename
 ) {
     public SQLObjectOperation(@NotNull Operation operation, @NotNull ObjectKind objectKind, @NotNull List<String> qualifiedNameParts) {
         this(operation, objectKind, qualifiedNameParts, false);
@@ -47,6 +48,18 @@ public record SQLObjectOperation(
         boolean temporary, boolean ifNotExists, @NotNull List<String> newName
     ) {
         this(operation, objectKind, qualifiedNameParts, temporary, ifNotExists, newName, List.of());
+    }
+
+    public SQLObjectOperation(
+        @NotNull Operation operation, @NotNull ObjectKind objectKind, @NotNull List<String> qualifiedNameParts,
+        boolean temporary, boolean ifNotExists, @NotNull List<String> newName, @NotNull List<String> tableNameParts
+    ) {
+        this(operation, objectKind, qualifiedNameParts, temporary, ifNotExists, newName, tableNameParts, false);
+    }
+
+    @NotNull
+    public static SQLObjectOperation renameTable(@NotNull List<String> source, @NotNull List<String> destination) {
+        return new SQLObjectOperation(Operation.RENAME, ObjectKind.TABLE, source, false, false, destination, List.of(), true);
     }
 
     public SQLObjectOperation {

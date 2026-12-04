@@ -148,6 +148,14 @@ public final class SQLObjectOperationRecognizer {
         }
         if (statement.getNodeName().equals(STMKnownRuleNames.renameNamedObjectStatement)) {
             STMTreeNode kindNode = findDescendant(statement, STMKnownRuleNames.renameObjectKind);
+            if (kindNode != null && getObjectKind(kindNode) == SQLObjectOperation.ObjectKind.TABLE) {
+                var names = statement.findChildrenOfName(STMKnownRuleNames.qualifiedName);
+                List<SQLObjectOperation> renames = new ArrayList<>();
+                for (int i = 0; i + 1 < names.size(); i += 2) {
+                    renames.add(SQLObjectOperation.renameTable(getNameParts(names.get(i)), getNameParts(names.get(i + 1))));
+                }
+                return renames;
+            }
             return kindNode == null ? List.of() : createOperations(
                 statement,
                 SQLObjectOperation.Operation.RENAME,

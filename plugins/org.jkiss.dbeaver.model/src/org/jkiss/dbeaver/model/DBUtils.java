@@ -2576,7 +2576,7 @@ public final class DBUtils {
         @NotNull DBCEntityMetaData entityMeta
     ) throws DBException {
         if (executionContext instanceof DBCTemporaryTableManager temporaryTables) {
-            DBSEntity temporaryTable = temporaryTables.findTemporaryTable(entityMeta);
+            DBSEntity temporaryTable = temporaryTables.resolveTemporaryTable(monitor, entityMeta);
             if (temporaryTable != null) {
                 return temporaryTable;
             }

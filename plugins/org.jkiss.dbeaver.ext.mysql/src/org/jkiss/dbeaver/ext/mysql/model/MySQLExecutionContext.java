@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.mysql.model;
 
+import net.sf.jsqlparser.statement.UseStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -29,6 +30,9 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
+import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.utils.CommonUtils;
 
@@ -46,12 +50,41 @@ public class MySQLExecutionContext extends JDBCExecutionContext
     implements DBCExecutionContextDefaults<MySQLCatalog, DBSSchema>, DBCTemporaryTableManager {
     private static final Log log = Log.getLog(MySQLExecutionContext.class);
 
-    //private MySQLCatalog activeDatabase;
     private String activeDatabaseName;
+    private volatile String scriptDatabaseName;
     private final Map<TemporaryTableName, MySQLTemporaryTable> temporaryTables = new ConcurrentHashMap<>();
 
     MySQLExecutionContext(@NotNull JDBCRemoteInstance instance, String purpose) {
         super(instance, purpose);
+    }
+
+    @Override
+    @NotNull
+    public List<? extends TemporaryTable> handleSessionQuery(@NotNull SQLQuery query, boolean successful, boolean refreshOnLookup) {
+        String keyword = query.getFirstKeyword();
+        if (keyword == null) {
+            keyword = SQLUtils.getFirstKeyword(getDataSource().getSQLDialect(), query.getText());
+        }
+        if (successful && SQLConstants.KEYWORD_USE.equalsIgnoreCase(keyword) && query.getStatement() instanceof UseStatement use) {
+            scriptDatabaseName = getDataSource().getSQLDialect().getUnquotedIdentifier(use.getName(), true);
+        }
+        if (!temporaryTables.isEmpty() && (SQLConstants.KEYWORD_CALL.equalsIgnoreCase(keyword) ||
+            SQLConstants.KEYWORD_EXECUTE.equalsIgnoreCase(keyword))) {
+            // Even a failed procedure can have dropped and recreated a table under the same name and key.
+            temporaryTables.replaceAll((name, table) -> table.afterOpaqueStatement(refreshOnLookup));
+            return List.copyOf(temporaryTables.values());
+        }
+        return List.of();
+    }
+
+    @NotNull
+    @Override
+    public List<String> getCachedQualifiedName(@NotNull List<String> name) {
+        if (name.size() != 1) {
+            return name;
+        }
+        String catalog = scriptDatabaseName;
+        return CommonUtils.isEmpty(catalog) ? List.of() : List.of(catalog, name.getFirst());
     }
 
     @Nullable
@@ -97,7 +130,9 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             return registerTemporaryTable(session, newName.size() == 1 ? List.of(name.catalog(), newName.getFirst()) : newName, false);
         }
         if (dropped) {
-            return temporaryTables.remove(name);
+            MySQLTemporaryTable removed = temporaryTables.remove(name);
+            // After an opaque statement a plain DROP may have removed the underlying permanent table.
+            return removed != null && removed.isUnverified() ? null : removed;
         }
         return temporaryTables.computeIfPresent(name, (key, table) ->
             new MySQLTemporaryTable(this, table.getConnection(), table.getContainer(), table.getName()));
@@ -105,13 +140,28 @@ public class MySQLExecutionContext extends JDBCExecutionContext
 
     @Nullable
     @Override
-    public TemporaryTable findTemporaryTable(@NotNull DBCEntityMetaData metadata) {
+    public TemporaryTable renameTemporaryTable(
+        @NotNull DBCSession session, @NotNull List<String> source, @NotNull List<String> destination
+    ) throws DBException {
+        // Connector/J can connect to either server, independently of the configured driver.
+        if (temporaryTables.isEmpty() ||
+            !CommonUtils.notEmpty(getDataSource().getInfo().getDatabaseProductVersion()).toLowerCase(Locale.ROOT).contains("mariadb")) {
+            return null;
+        }
+        // Both names in RENAME TABLE resolve independently against the active catalog.
+        TemporaryTableName target = temporaryTableName(session, destination);
+        return target == null ? null : temporaryTableChanged(session, source, false, List.of(target.catalog(), destination.getLast()));
+    }
+
+    @Nullable
+    @Override
+    public MySQLTemporaryTable findTemporaryTable(@NotNull DBCEntityMetaData metadata) {
         if (temporaryTables.isEmpty()) {
             return null;
         }
         String catalogName = CommonUtils.isEmpty(metadata.getCatalogName()) ? metadata.getSchemaName() : metadata.getCatalogName();
         if (CommonUtils.isEmpty(catalogName)) {
-            catalogName = activeDatabaseName;
+            catalogName = scriptDatabaseName;
         }
         String tableName = metadata.getEntityName();
         if (CommonUtils.isEmpty(catalogName) || CommonUtils.isEmpty(tableName)) {
@@ -126,12 +176,30 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             temporaryTables.get(temporaryTableName(table.getContainer().getName(), table.getName())) == table;
     }
 
+    @Nullable
+    @Override
+    public TemporaryTable resolveTemporaryTable(@NotNull DBRProgressMonitor monitor, @NotNull DBCEntityMetaData metadata)
+        throws DBException
+    {
+        MySQLTemporaryTable table = findTemporaryTable(metadata);
+        if (table != null && table.isRefreshPending() && !monitor.isForceCacheUsage()) {
+            table.refreshTemporaryMetadata(monitor);
+            return findTemporaryTable(metadata);
+        }
+        return table;
+    }
+
+    void forgetTemporaryTable(@NotNull MySQLTemporaryTable table) {
+        temporaryTables.remove(temporaryTableName(table.getContainer().getName(), table.getName()), table);
+    }
+
     @Override
     protected void disconnect(boolean removeContext) {
         try {
             super.disconnect(removeContext);
         } finally {
             temporaryTables.clear();
+            scriptDatabaseName = null;
         }
     }
 
@@ -253,6 +321,7 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             }
 
             activeDatabaseName = MySQLUtils.determineCurrentDatabase(session);
+            scriptDatabaseName = activeDatabaseName;
         } catch (DBException e) {
             throw new DBCException(e, this);
         }
@@ -277,6 +346,7 @@ public class MySQLExecutionContext extends JDBCExecutionContext
                 throw new DBCException(e, session.getExecutionContext());
             }
             this.activeDatabaseName = databaseName;
+            scriptDatabaseName = databaseName;
             return true;
         }
     }

@@ -68,7 +68,8 @@ public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
         assertOperation("DROP SYNONYM sch.syn", SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.SYNONYM, "sch", "syn");
         assertOperation("ALTER SYNONYM sch.syn COMPILE", SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.SYNONYM, "sch", "syn");
         assertOperation("ALTER INDEX sch.idx REBUILD", SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.INDEX, "sch", "idx");
-        assertOperation("RENAME TABLE sch.old_name TO sch.new_name", SQLObjectOperation.Operation.RENAME, SQLObjectOperation.ObjectKind.TABLE, "sch", "old_name");
+        Assertions.assertEquals(SQLObjectOperation.renameTable(List.of("sch", "old_name"), List.of("sch", "new_name")),
+            parse("RENAME TABLE sch.old_name TO sch.new_name"));
 
         assertOperation("CREATE OR REPLACE SCHEMA root.child", SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.SCHEMA, "root", "child");
         assertOperation("DROP SCHEMA IF EXISTS `root`.`child`", SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.SCHEMA, "`root`", "`child`");
@@ -203,42 +204,13 @@ public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
     @Test
     void recognizesRenameSourceAndDestinationInOrder() {
         Assertions.assertEquals(
-            List.of(
-                new SQLObjectOperation(
-                    SQLObjectOperation.Operation.RENAME,
-                    SQLObjectOperation.ObjectKind.TABLE,
-                    List.of("db1", "source")
-                ),
-                new SQLObjectOperation(
-                    SQLObjectOperation.Operation.RENAME,
-                    SQLObjectOperation.ObjectKind.TABLE,
-                    List.of("db2", "destination")
-                )
-            ),
+            List.of(SQLObjectOperation.renameTable(List.of("db1", "source"), List.of("db2", "destination"))),
             recognizeAll(BasicSQLDialect.INSTANCE, "RENAME TABLE db1.source TO db2.destination")
         );
         Assertions.assertEquals(
             List.of(
-                new SQLObjectOperation(
-                    SQLObjectOperation.Operation.RENAME,
-                    SQLObjectOperation.ObjectKind.TABLE,
-                    List.of("db1", "source1")
-                ),
-                new SQLObjectOperation(
-                    SQLObjectOperation.Operation.RENAME,
-                    SQLObjectOperation.ObjectKind.TABLE,
-                    List.of("db1", "destination1")
-                ),
-                new SQLObjectOperation(
-                    SQLObjectOperation.Operation.RENAME,
-                    SQLObjectOperation.ObjectKind.TABLE,
-                    List.of("db2", "source2")
-                ),
-                new SQLObjectOperation(
-                    SQLObjectOperation.Operation.RENAME,
-                    SQLObjectOperation.ObjectKind.TABLE,
-                    List.of("db2", "destination2")
-                )
+                SQLObjectOperation.renameTable(List.of("db1", "source1"), List.of("db1", "destination1")),
+                SQLObjectOperation.renameTable(List.of("db2", "source2"), List.of("db2", "destination2"))
             ),
             recognizeAll(
                 BasicSQLDialect.INSTANCE,

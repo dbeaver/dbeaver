@@ -4562,6 +4562,15 @@ public class SQLEditor extends SQLEditorBase implements
                         owner.getActivePreferenceStore().getString(SQLPreferenceConstants.SHOW_METADATA_REFRESH_NOTIFICATION)
                     );
                     SQLQuery query = result.getStatement();
+                    if (session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables) {
+                        var invalidated = temporaryTables.handleSessionQuery(query, !result.hasError(),
+                            refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS);
+                        if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
+                            for (var table : invalidated) {
+                                temporaryTableRefreshTargets.add(new RefreshTarget.TemporaryTable(table));
+                            }
+                        }
+                    }
                     if (!result.hasError() && (refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER ||
                         (session.getExecutionContext() instanceof DBCTemporaryTableManager && query.mayBeDDLStatement()))) {
                         List<SQLObjectOperation> objectOperations = query.mayBeDDLStatement()
@@ -4654,38 +4663,28 @@ public class SQLEditor extends SQLEditorBase implements
             @NotNull SQLObjectOperation operation,
             @NotNull SQLPreferenceConstants.MetadataRefreshBehavior refreshBehavior
         ) {
-            boolean indexOperation = operation.objectKind() == SQLObjectOperation.ObjectKind.INDEX && !operation.tableNameParts().isEmpty();
-            if ((!indexOperation && operation.objectKind() != SQLObjectOperation.ObjectKind.TABLE) ||
-                (!indexOperation && operation.operation() == SQLObjectOperation.Operation.CREATE && !operation.temporary()) ||
-                !(session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables)) {
+            if (!(session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables)) {
                 return false;
             }
-            SQLDialect dialect = session.getDataSource().getSQLDialect();
-            List<String> name = (indexOperation ? operation.tableNameParts() : operation.qualifiedNameParts()).stream()
-                .map(part -> SQLUtils.identifierToCanonicalForm(dialect, part, true, false))
-                .toList();
-            List<String> newName = operation.newName().stream()
-                .map(part -> SQLUtils.identifierToCanonicalForm(dialect, part, true, false))
-                .toList();
-            boolean removed = !indexOperation && (operation.operation() == SQLObjectOperation.Operation.DROP ||
-                operation.operation() == SQLObjectOperation.Operation.RENAME);
+            DBCTemporaryTableManager.TemporaryTable table = SQLMetadataRefreshTargetResolver.resolveTemporaryTable(
+                session, temporaryTables, operation, refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.NEVER
+            );
+            if (table == null) {
+                return operation.temporary();
+            }
             try {
-                DBCTemporaryTableManager.TemporaryTable table = operation.temporary() ?
-                    temporaryTables.registerTemporaryTable(session, name, operation.ifNotExists()) :
-                    temporaryTables.temporaryTableChanged(session, name, removed, newName);
-                if (table == null) {
-                    return operation.temporary();
-                }
                 RefreshTarget.TemporaryTable target = new RefreshTarget.TemporaryTable(table);
-                if (removed && newName.isEmpty()) {
+                if (operation.objectKind() == SQLObjectOperation.ObjectKind.TABLE &&
+                    operation.operation() == SQLObjectOperation.Operation.DROP) {
                     temporaryTableRefreshTargets.remove(target);
                 } else if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
                     temporaryTableRefreshTargets.add(target);
                 } else if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS) {
-                    table.refreshTemporaryMetadata(session.getProgressMonitor());
+                    return table.refreshTemporaryMetadata(session.getProgressMonitor()) || operation.temporary();
                 }
             } catch (DBException e) {
                 log.debug("Error refreshing temporary table metadata", e);
+                return operation.temporary();
             }
             return true;
         }
@@ -4700,6 +4699,10 @@ public class SQLEditor extends SQLEditorBase implements
             }
             RefreshTarget target = SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, objectOperation);
             metadataRefreshHandling.add(target);
+            if (objectOperation.standaloneTableRename()) {
+                var destination = new SQLObjectOperation(objectOperation.operation(), objectOperation.objectKind(), objectOperation.newName());
+                metadataRefreshHandling.add(SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, destination));
+            }
         }
 
         private void processQueryResult(
