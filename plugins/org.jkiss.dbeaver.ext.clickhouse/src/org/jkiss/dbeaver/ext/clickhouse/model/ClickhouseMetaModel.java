@@ -39,7 +39,9 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
 
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.Map;
 
 /**
@@ -95,6 +97,59 @@ public class ClickhouseMetaModel extends GenericMetaModel implements DBCQueryTra
             dbStat.setString(2, table != null ? table.getName() : tableName);
         }
         return dbStat;
+    }
+
+    @NotNull
+    @Override
+    public JDBCStatement prepareTableColumnLoadStatement(
+        @NotNull JDBCSession session,
+        @NotNull GenericStructContainer owner,
+        @Nullable GenericTableBase forTable
+    ) throws SQLException {
+        if (owner.getDataSource().isServerVersionAtLeast(22, 12)) {
+            return super.prepareTableColumnLoadStatement(session, owner, forTable);
+        }
+        // SHOW FULL TABLES, used by recent JDBC drivers for column metadata, requires ClickHouse 22.12.
+        // Read system.columns directly on older servers, as the previous driver did.
+        String sql = """
+            SELECT
+                '' AS TABLE_CAT,
+                database AS TABLE_SCHEM,
+                table AS TABLE_NAME,
+                name AS COLUMN_NAME,
+                %d AS DATA_TYPE,
+                type AS TYPE_NAME,
+                coalesce(character_octet_length, numeric_precision, 0) AS COLUMN_SIZE,
+                0 AS BUFFER_LENGTH,
+                nullIf(numeric_scale, 0) AS DECIMAL_DIGITS,
+                numeric_precision_radix AS NUM_PREC_RADIX,
+                if(position(type, 'Nullable(') > 0, %d, %d) AS NULLABLE,
+                comment AS REMARKS,
+                default_expression AS COLUMN_DEF,
+                0 AS SQL_DATA_TYPE,
+                0 AS SQL_DATETIME_SUB,
+                character_octet_length AS CHAR_OCTET_LENGTH,
+                position AS ORDINAL_POSITION,
+                if(position(upper(type), 'NULLABLE') > 0, 'YES', 'NO') AS IS_NULLABLE,
+                NULL AS SCOPE_CATALOG,
+                NULL AS SCOPE_SCHEMA,
+                NULL AS SCOPE_TABLE,
+                NULL AS SOURCE_DATA_TYPE,
+                'NO' AS IS_AUTOINCREMENT,
+                'NO' AS IS_GENERATEDCOLUMN
+            FROM system.columns
+            WHERE database = ?
+            """.formatted(Types.OTHER, DatabaseMetaData.columnNullable, DatabaseMetaData.columnNoNulls);
+        if (forTable != null) {
+            sql += " AND table = ?\n";
+        }
+        sql += " ORDER BY TABLE_SCHEM, TABLE_NAME, ORDINAL_POSITION";
+        JDBCPreparedStatement statement = session.prepareStatement(sql);
+        statement.setString(1, owner.getName());
+        if (forTable != null) {
+            statement.setString(2, forTable.getName());
+        }
+        return statement;
     }
 
     @NotNull
