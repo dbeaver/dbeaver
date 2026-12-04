@@ -85,6 +85,7 @@ import java.util.stream.Stream;
 public class ComplexObjectEditor extends TreeViewer {
 
     private static final Log log = Log.getLog(ComplexObjectEditor.class);
+    private static final int MAX_ALIGNMENT_CELLS = 100_000;
 
     private final IValueController parentController;
     private final IValueEditor editor;
@@ -234,15 +235,256 @@ public class ComplexObjectEditor extends TreeViewer {
 
     public void setModel(DBCExecutionContext executionContext, final Object value)
     {
+        setModel(executionContext, value, null);
+    }
+
+    /**
+     * Sets the value to edit and highlights the elements which differ from the original (committed) value.
+     *
+     * @param executionContext execution context
+     * @param value            value to edit
+     * @param originalValue    original (committed) value used to restore pending changes highlighting,
+     *                         or {@code null} if the value has no pending changes
+     */
+    public void setModel(
+        DBCExecutionContext executionContext,
+        final Object value,
+        @Nullable Object originalValue
+    ) {
         getTree().setRedraw(false);
         try {
             this.executionContext = executionContext;
             this.cache.clear();
             setInput(wrap(null, value));
             expandAll();
+            if (originalValue != null) {
+                // The editor is recreated on every focus change, so the highlighting flags of the element
+                // items are lost and must be restored from the value stored in the row change history
+                markChanges(getInput(), originalValue);
+            }
             updateActions();
         } finally {
             getTree().setRedraw(true);
+        }
+        // Highlighting flags are set after the input is populated, so repaint the tree explicitly:
+        // the label provider reads the flags of the element items at paint time
+        refresh();
+    }
+
+    /**
+     * Marks elements of the structure editor which differ from the original (committed) value.
+     * Pending changes highlighting stays until the value is committed or rejected.
+     *
+     * @return true if the node content differs from the original value
+     */
+    private boolean markChanges(@Nullable Object node, @Nullable Object originalValue) {
+        if (node instanceof CollectionRootElement rootElement) {
+            // The root element wraps the whole edited value in a single item
+            return markChanges(rootElement.items.getFirst(), originalValue);
+        }
+        if (node instanceof ComplexElementItem item) {
+            if (item.created || item.modified) {
+                return true;
+            }
+            final boolean changed = markChanges(item.value, originalValue);
+            if (changed) {
+                item.modified = true;
+            }
+            return changed;
+        }
+        if (node instanceof CollectionElement collection) {
+            boolean changed = false;
+            if (originalValue instanceof Collection<?> originalCollection) {
+                changed = markCollectionChanges(collection, originalCollection);
+            } else {
+                // The whole collection was added
+                for (ComplexElementItem child : collection.items) {
+                    markAdded(child);
+                }
+                changed = !collection.items.isEmpty();
+            }
+            return changed;
+        }
+        if (node instanceof CompositeElement composite) {
+            final DBDComposite originalComposite = originalValue instanceof DBDComposite compositeValue ? compositeValue : null;
+            if (originalComposite == null) {
+                // The whole composite value was added
+                for (ComplexElementItem child : composite.getChildren()) {
+                    markAdded(child);
+                }
+                return composite.getChildren().length > 0;
+            }
+            final ComplexElementItem[] children = composite.getChildren();
+            // Attribute count difference means that some attributes were added or removed
+            boolean changed = children.length != originalComposite.getAttributeCount();
+            for (ComplexElementItem child : children) {
+                Object originalAttributeValue = null;
+                if (child instanceof CompositeElement.Item compoundItem) {
+                    try {
+                        originalAttributeValue = originalComposite.getAttributeValue(compoundItem.attribute);
+                    } catch (DBCException e) {
+                        log.error("Error reading original attribute value", e);
+                    }
+                }
+                if (markChanges(child, originalAttributeValue)) {
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+        if (node instanceof ReferenceElement) {
+            // References are read-only, do not mark them as modified
+            return false;
+        }
+        // Leaf value
+        if (isUncomparableValue(originalValue) || isUncomparableValue(node)) {
+            // Cloned values are new instances which usually don't implement value equality
+            return false;
+        }
+        return !CommonUtils.equalObjects(originalValue, node);
+    }
+
+    /**
+     * Marks elements of the edited collection which differ from the original one.
+     * Elements are aligned by their values because new elements may appear in the middle
+     * of the collection after moving them.
+     */
+    private boolean markCollectionChanges(
+        @NotNull CollectionElement collection,
+        @NotNull Collection<?> originalCollection
+    ) {
+        final Object[] originalItems = originalCollection.toArray();
+        final List<CollectionElement.Item> currentItems = collection.items;
+        boolean changed = currentItems.size() != originalItems.length;
+
+        int currentIndex = 0;
+        int originalIndex = 0;
+        for (int[] anchor : findSameValueAnchors(currentItems, originalItems)) {
+            if (markChangedRange(currentItems, currentIndex, anchor[0], originalItems, originalIndex, anchor[1])) {
+                changed = true;
+            }
+            currentIndex = anchor[0] + 1;
+            originalIndex = anchor[1] + 1;
+        }
+        if (markChangedRange(currentItems, currentIndex, currentItems.size(), originalItems, originalIndex, originalItems.length)) {
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * Marks the changed part of the collection between two equal elements.
+     *
+     * @return true if any element differs from the original value
+     */
+    private boolean markChangedRange(
+        @NotNull List<CollectionElement.Item> currentItems,
+        int currentStart,
+        int currentEnd,
+        @NotNull Object[] originalItems,
+        int originalStart,
+        int originalEnd
+    ) {
+        boolean changed = false;
+        final int currentCount = currentEnd - currentStart;
+        final int originalCount = originalEnd - originalStart;
+        final int pairedCount = Math.min(currentCount, originalCount);
+        for (int i = 0; i < pairedCount; i++) {
+            if (markChanges(currentItems.get(currentStart + i), originalItems[originalStart + i])) {
+                changed = true;
+            }
+        }
+        for (int i = pairedCount; i < currentCount; i++) {
+            // Element doesn't exist in the original value
+            markAdded(currentItems.get(currentStart + i));
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * Finds pairs of equal elements of the edited and original collections.
+     * The longest common subsequence is used to keep the original element order.
+     */
+    @NotNull
+    private List<int[]> findSameValueAnchors(
+        @NotNull List<CollectionElement.Item> currentItems,
+        @NotNull Object[] originalItems
+    ) {
+        final int currentSize = currentItems.size();
+        final int originalSize = originalItems.length;
+        if ((long) currentSize * originalSize > MAX_ALIGNMENT_CELLS) {
+            // Huge collections: fall back to the positional comparison
+            return List.of();
+        }
+        final int[][] lengths = new int[currentSize + 1][originalSize + 1];
+        for (int currentIndex = currentSize - 1; currentIndex >= 0; currentIndex--) {
+            final Object currentValue = currentItems.get(currentIndex).value;
+            for (int originalIndex = originalSize - 1; originalIndex >= 0; originalIndex--) {
+                lengths[currentIndex][originalIndex] = isSameValue(currentValue, originalItems[originalIndex])
+                    ? lengths[currentIndex + 1][originalIndex + 1] + 1
+                    : Math.max(lengths[currentIndex + 1][originalIndex], lengths[currentIndex][originalIndex + 1]);
+            }
+        }
+        final List<int[]> anchors = new ArrayList<>();
+        int currentIndex = 0;
+        int originalIndex = 0;
+        while (currentIndex < currentSize && originalIndex < originalSize) {
+            if (isSameValue(currentItems.get(currentIndex).value, originalItems[originalIndex])) {
+                anchors.add(new int[]{currentIndex, originalIndex});
+                currentIndex++;
+                originalIndex++;
+            } else if (lengths[currentIndex + 1][originalIndex] >= lengths[currentIndex][originalIndex + 1]) {
+                currentIndex++;
+            } else {
+                originalIndex++;
+            }
+        }
+        return anchors;
+    }
+
+    /**
+     * Checks that two collection elements are equal. Cloned and complex values are skipped because
+     * they don't provide value equality and would always be treated as different.
+     */
+    private static boolean isSameValue(@Nullable Object originalValue, @Nullable Object value) {
+        if (originalValue.equals(value)) {
+            return true;
+        }
+        if (originalValue == null || value == null) {
+            return false;
+        }
+        if (originalValue instanceof ComplexElement || value instanceof ComplexElement) {
+            // Complex values are editor wrappers, they cannot be compared with the original value
+            return false;
+        }
+        if (isUncomparableValue(originalValue) || isUncomparableValue(value)) {
+            return false;
+        }
+        return CommonUtils.equalObjects(originalValue, value);
+    }
+
+    private static boolean isUncomparableValue(@Nullable Object value) {
+        // Cloned values are new instances which usually don't implement value equality
+        return value instanceof DBDValueCloneable;
+    }
+
+    /**
+     * Marks the given element subtree as added (doesn't exist in the original value).
+     */
+    private void markAdded(@Nullable Object node) {
+        if (node instanceof ComplexElementItem item) {
+            item.modified = false;
+            item.created = true;
+            markAdded(item.value);
+        } else if (node instanceof CollectionElement collection) {
+            for (ComplexElementItem child : collection.items) {
+                markAdded(child);
+            }
+        } else if (node instanceof CompositeElement composite) {
+            for (ComplexElementItem child : composite.getChildren()) {
+                markAdded(child);
+            }
         }
     }
 
