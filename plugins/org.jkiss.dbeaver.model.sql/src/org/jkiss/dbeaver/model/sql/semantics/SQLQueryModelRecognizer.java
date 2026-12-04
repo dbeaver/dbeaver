@@ -728,6 +728,8 @@ public class SQLQueryModelRecognizer {
     }
 
     private static final Set<String> knownValueExpressionRootNames = Set.of(
+        STMKnownRuleNames.signedNumericLiteral,
+        STMKnownRuleNames.valueExpressionPrimary,
         STMKnownRuleNames.valueExpression,
         STMKnownRuleNames.valueExpressionAtom,
         STMKnownRuleNames.searchCondition,

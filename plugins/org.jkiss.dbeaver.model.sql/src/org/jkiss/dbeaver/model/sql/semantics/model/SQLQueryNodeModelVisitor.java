@@ -149,6 +149,11 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     @Nullable
     R visitRowsProjection(@NotNull SQLQueryRowsProjectionModel projection, T arg);
 
+    @Nullable
+    default R visitRowsProjectionDistinct(@NotNull SQLQueryRowsProjectionDistinctModel distinct, T arg) {
+        return null;
+    }
+
     /**
      * Visit set operation kind
      */

@@ -103,7 +103,8 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
         public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
             return EnumSet.of(
                 ProjectionAliasVisibilityScope.GROUP_BY,
-                ProjectionAliasVisibilityScope.ORDER_BY
+                ProjectionAliasVisibilityScope.ORDER_BY,
+                ProjectionAliasVisibilityScope.DISTINCT_ON
             );
         }
 
