@@ -376,9 +376,10 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
-    void mysqlOrdinaryCommentsAndHintsPassTheScriptCheck() throws DBException {
-        ExecuteSQLFunction.rejectExecutableCommentMarkers(new MySQLDialect(), "SELECT /* comment */ 1; SELECT /*+ hint */ 2");
-        ExecuteSQLFunction.rejectExecutableCommentMarkers(BasicSQLDialect.INSTANCE, "SELECT '/*!'");
+    void mysqlOrdinaryCommentsAndHintsPassTheScriptCheck() {
+        Assertions.assertDoesNotThrow(() ->
+            ExecuteSQLFunction.rejectExecutableCommentMarkers(new MySQLDialect(), "SELECT /* comment */ 1; SELECT /*+ hint */ 2"));
+        Assertions.assertDoesNotThrow(() -> ExecuteSQLFunction.rejectExecutableCommentMarkers(BasicSQLDialect.INSTANCE, "SELECT '/*!'"));
     }
 
     @Test
