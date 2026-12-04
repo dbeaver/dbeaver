@@ -27,11 +27,14 @@ import org.jkiss.dbeaver.ext.postgresql.edit.PostgreCommandGrantPrivilege;
 import org.jkiss.dbeaver.ext.postgresql.edit.PostgreViewManager;
 import org.jkiss.dbeaver.ext.postgresql.model.*;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgrePrivilege.ObjectPermission;
+import org.jkiss.dbeaver.ext.postgresql.model.data.type.PostgreTypeHandler;
+import org.jkiss.dbeaver.ext.postgresql.model.data.type.PostgreTypeHandlerProvider;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerType;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerTypeRegistry;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -468,6 +471,16 @@ public class PostgreUtils {
             }
             return dataSource.getLocalDataType(typeName);
         }
+    }
+
+    @NotNull
+    public static String getFullTypeName(@NotNull PostgreDataType dataType, int typeMod) {
+        String typeName = dataType.getFullyQualifiedName(DBPEvaluationContext.DDL);
+        if (PostgreConstants.TYPE_BPCHAR.equals(dataType.getName()) && typeMod > 0) {
+            typeName = PostgreConstants.TYPE_CHARACTER;
+        }
+        @Nullable PostgreTypeHandler handler = PostgreTypeHandlerProvider.getTypeHandler(dataType);
+        return handler == null ? typeName : typeName + handler.getTypeModifiersString(dataType, typeMod);
     }
 
     @Nullable
