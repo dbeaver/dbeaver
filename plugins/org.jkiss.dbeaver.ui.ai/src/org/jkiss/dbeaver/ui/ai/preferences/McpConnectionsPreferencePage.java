@@ -27,7 +27,6 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CCombo;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
-import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.IWorkbench;
@@ -389,43 +388,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                 return element instanceof DBPDataSourceContainer connection
                     ? getSettings(connection).getScope().getTitle() : "";
             }
-
-            @Nullable
-            @Override
-            public Image getImage(@Nullable Object element) {
-                return element instanceof DBPDataSourceContainer connection
-                    && getSettings(connection).getScope() == AIDatabaseScope.CUSTOM
-                    ? DBeaverIcons.getImage(UIIcon.CONFIGURATION) : null;
-            }
-
-            @Nullable
-            @Override
-            public String getToolTipText(@Nullable Object element) {
-                return element instanceof DBPDataSourceContainer connection
-                    && getSettings(connection).getScope() == AIDatabaseScope.CUSTOM
-                    ? AIUIMessages.ai_connection_settings_custom_scope_label : null;
-            }
         };
-        Tree tree = viewer.getTree();
-        tree.addListener(SWT.MouseDown, event -> {
-            if (event.button != 1) {
-                return;
-            }
-            TreeItem item = tree.getItem(new Point(event.x, event.y));
-            if (item == null || !(item.getData() instanceof DBPDataSourceContainer connection)
-                || getSettings(connection).getScope() != AIDatabaseScope.CUSTOM) {
-                return;
-            }
-            for (int index = 0; index < tree.getColumnCount(); index++) {
-                if (AIUIMessages.ai_mcp_connections_scope.equals(columnController.getColumnName(index))
-                    && item.getImageBounds(index).contains(event.x, event.y)) {
-                    event.doit = false;
-                    viewer.cancelEditing();
-                    openCustomScope(connection);
-                    return;
-                }
-            }
-        });
         EditingSupport editingSupport = new EditingSupport(viewer) {
             private final ComboBoxCellEditor editor = new ComboBoxCellEditor(viewer.getTree(), titles, SWT.READ_ONLY);
             private DBPDataSourceContainer editingConnection;
@@ -433,15 +396,12 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             {
                 editor.setActivationStyle(ComboBoxCellEditor.DROP_DOWN_ON_MOUSE_ACTIVATION
                     | ComboBoxCellEditor.DROP_DOWN_ON_KEY_ACTIVATION);
-                ((CCombo) editor.getControl()).addSelectionListener(
-                    SelectionListener.widgetSelectedAdapter(event -> {
-                        boolean customSelected = ((CCombo) editor.getControl()).getSelectionIndex() == AIDatabaseScope.CUSTOM.ordinal();
-                        DBPDataSourceContainer connection = editingConnection;
-                        viewer.applyEditorValue();
-                        if (customSelected && connection != null) {
-                            openCustomScope(connection);
-                        }
-                    }));
+                ((CCombo) editor.getControl()).addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> {
+                    if (((CCombo) editor.getControl()).getSelectionIndex() == AIDatabaseScope.CUSTOM.ordinal()
+                        && editingConnection != null) {
+                        openCustomScope(editingConnection);
+                    }
+                }));
             }
 
             @Override
