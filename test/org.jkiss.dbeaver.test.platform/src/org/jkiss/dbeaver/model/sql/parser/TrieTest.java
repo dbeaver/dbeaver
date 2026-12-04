@@ -16,8 +16,6 @@
  */
 package org.jkiss.dbeaver.model.sql.parser;
 
-import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.Trie;
-import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TrieLookupComparator;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
