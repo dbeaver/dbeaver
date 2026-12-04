@@ -36,6 +36,7 @@ class DDMcpDatabaseSessionsTest {
     void usesAnUnregisteredConnectionOnlyForTheClientThatRequestedAuthentication() throws Exception {
         var source = Mockito.mock(DBPDataSourceContainer.class);
         var registry = Mockito.mock(DBPDataSourceRegistry.class);
+        var failed = Mockito.mock(DBPDataSourceContainer.class);
         var isolated = Mockito.mock(DBPDataSourceContainer.class);
         var original = nativeConfiguration();
         Mockito.when(source.getId()).thenReturn("source");
@@ -48,7 +49,7 @@ class DDMcpDatabaseSessionsTest {
         Mockito.when(provider.detectConnectionAuthModel(driver, original)).thenReturn(authModel);
         Mockito.when(source.getDriver()).thenReturn(driver);
         Mockito.when(source.getConnectionConfiguration()).thenReturn(original);
-        Mockito.when(registry.createDataSource(source)).thenReturn(isolated);
+        Mockito.when(registry.createDataSource(source)).thenReturn(failed, failed, isolated);
         Mockito.when(isolated.connectWithCredentials(Mockito.any(), Mockito.any())).thenAnswer(invocation -> {
             DBPAuthInfo submitted = invocation.getArgument(1);
             Assertions.assertEquals("test-user", submitted.getUserName());
@@ -68,8 +69,12 @@ class DDMcpDatabaseSessionsTest {
                 new DDMcpDatabaseAuthentication.Request("other-tool", requestId, "test-user", "${literal-password}"), catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.PENDING, sessions.authenticate(
                 new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
+            var credentials = new DDMcpDatabaseAuthentication.Request("query", requestId, "test-user", "${literal-password}");
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(credentials, catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
-                new DDMcpDatabaseAuthentication.Request("query", requestId, "test-user", "${literal-password}"), catalog).status());
+                new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
 
             Assertions.assertNull(sessions.find("client-b", source));
             Assertions.assertSame(isolated, sessions.find("client-a", source).getConnection());

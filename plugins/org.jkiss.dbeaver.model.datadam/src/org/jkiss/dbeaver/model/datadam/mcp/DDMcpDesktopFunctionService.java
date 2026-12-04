@@ -119,7 +119,8 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
                 }
             }
             boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
-            if (canRequestAuthentication && !source.isConnected() && !source.isConnecting() && !source.isSavePassword()) {
+            // Checking the saved credentials resolves the source's network secrets before it is copied.
+            if (canRequestAuthentication && !source.isConnected() && !source.isConnecting() && !source.isCredentialsSaved()) {
                 return authenticationRequired(binding, call.functionId(), projectId, source);
             }
             AIDatabaseContext context;

@@ -107,7 +107,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             }
         }
         synchronized (session) {
-            if (session.hasExpired() || session.attempts >= MAX_ATTEMPTS) {
+            if (session.hasExpired()) {
                 return expired();
             }
             var source = catalog.getAllowedConnection(session.projectId, session.source.getId()).connection();
@@ -117,6 +117,9 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             }
             if (session.connection != null) {
                 return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
+            }
+            if (session.attempts >= MAX_ATTEMPTS) {
+                return expired();
             }
             if (request.username() == null || request.password() == null) {
                 return response(DDMcpDatabaseAuthentication.Status.PENDING, source);
