@@ -74,7 +74,7 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
             unregister();
             return;
         }
-        if (keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE) {
+        if (keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_SESSION) {
             unregister();
         } else if (subscription == null) {
             subscription = endpoint.register(DDSharedProjectEventsService.SERVICE_ID, DDSharedProjectEventsService.class, service);

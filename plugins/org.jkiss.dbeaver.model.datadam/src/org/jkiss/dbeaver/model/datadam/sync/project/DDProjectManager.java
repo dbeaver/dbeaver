@@ -155,7 +155,7 @@ public class DDProjectManager {
             return BindingStatus.UNBOUND;
         }
         DBDamKeyBundleService.BundleState state = keys.getBundle();
-        DDKeyBundle bundle = state.status().matchesAccount() ? state.bundle() : null;
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null) {
             return BindingStatus.ACCOUNT_UNKNOWN;
         }
@@ -298,7 +298,7 @@ public class DDProjectManager {
     @NotNull
     private UUID requireAccountId() throws DBException {
         DBDamKeyBundleService.BundleState state = keys.getBundle();
-        DDKeyBundle bundle = state.status().matchesAccount() ? state.bundle() : null;
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null) {
             throw new DBException("Import the encryption key for the current DataDam account in Preferences > DataDam > Projects");
         }

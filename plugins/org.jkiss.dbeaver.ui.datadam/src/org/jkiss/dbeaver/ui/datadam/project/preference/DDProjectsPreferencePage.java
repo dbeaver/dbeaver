@@ -391,7 +391,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void updateStreamSyncStatus() {
         var keys = keyBundles.getBundle();
         DDRemoteDamSettings settings = settingsStore.getSettings();
-        if (!keys.status().matchesAccount() || settings == null || !canManageStreamSync) {
+        if (keys.status() != DBDamKeyBundleService.Status.MATCHES_SESSION || settings == null || !canManageStreamSync) {
             showStreamSyncStatus(settings);
             return;
         }
@@ -446,7 +446,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
     private void refreshKeys() {
         var keys = keyBundles.getBundle();
-        boolean present = keys.status().matchesAccount();
+        boolean present = keys.status() == DBDamKeyBundleService.Status.MATCHES_SESSION;
         keysSection.refresh();
         boolean ready = uiManager.isProjectSyncReady();
         projectsDescription.setText(ready
@@ -582,7 +582,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                         }
                         projectRefreshJob = null;
                         if (!monitor.isCanceled() && version == projectRefreshVersion
-                            && keys.status().matchesAccount()
+                            && keys.status() == DBDamKeyBundleService.Status.MATCHES_SESSION
                             && keys.equals(keyBundles.getBundle()) && result != null) {
                             viewer.setInput(result);
                             updateTableHeight();

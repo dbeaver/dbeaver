@@ -153,8 +153,6 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
         }
         tokens.addAccessListener(accountHolder);
-        accountHolder.addListener(keys);
-        keys.accountStateChanged(accountHolder.getAccountState());
         observation = session.getChannel().observeState(this::updateAccount);
         try {
             keys.load();
@@ -175,9 +173,10 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     private void updateAccount(@NotNull DDRemoteDamChannelStatus status) {
         if (!closed && session != null) {
             DDRemoteDamSessionInfo sessionFromStatus = status.session();
-            if (session.getChannel().getStatus().session() == sessionFromStatus) {
+            if (status.isReady() && sessionFromStatus != null && sessionFromStatus.accountId() != null
+                && session.getChannel().getStatus().session() == sessionFromStatus) {
                 try {
-                    accountHolder.accountChanged(status.isReady() ? sessionFromStatus.accountId() : null);
+                    accountHolder.accountChanged(sessionFromStatus.accountId());
                 } catch (DBException e) {
                     log.warn("Cannot save the last DataDam account", e);
                 }
@@ -191,12 +190,6 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         closed = true;
-        try {
-            accountHolder.accountChanged(null);
-        } catch (DBException e) {
-            log.warn("Cannot update DataDam account state on shutdown", e);
-        }
-        accountHolder.removeListener(keys);
         tokens.removeAccessListener(accountHolder);
         tokenLoadRetry.cancel();
         keyBundleLoadRetry.cancel();

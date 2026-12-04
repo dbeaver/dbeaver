@@ -174,6 +174,6 @@ class DDShareClientTest {
 
     @NotNull
     private static DBDamKeyBundleService.BundleState matching(@NotNull DDKeyBundle bundle) {
-        return new DBDamKeyBundleService.BundleState(DBDamKeyBundleService.Status.MATCHES_ACCOUNT_ONLINE, bundle);
+        return new DBDamKeyBundleService.BundleState(DBDamKeyBundleService.Status.MATCHES_SESSION, bundle);
     }
 }

@@ -283,7 +283,6 @@ class DBDamSessionServiceTest {
     @NotNull
     private DBDamDesktopLifecycle lifecycle(@NotNull DBDamTokenManager tokens) {
         DBDamAccountIdHolder accountHolder = Mockito.mock(DBDamAccountIdHolder.class);
-        Mockito.when(accountHolder.getAccountState()).thenReturn(new DBDamAccountIdHolder.AccountState(null, false));
         return new DBDamDesktopLifecycle(tokens,
             new DBDamKeyBundleService(Mockito.mock(DDKeyStore.class)), () -> service,
             URI.create("https://storage.example.invalid"), accountHolder);
