@@ -166,6 +166,13 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
+    static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
+        // Inspect raw text before splitting the script. Quoting rules may depend on the server session.
+        if (dialect.getExecutableCommentPrefixes().stream().anyMatch(sql::contains)) {
+            throw new DBException("AI SQL execution does not support executable comment markers");
+        }
+    }
+
     protected final void verifyQueries(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
@@ -192,6 +199,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         int maxRows
     ) throws DBException {
         DBPDataSource dataSource = executionContext.getDataSource();
+        rejectExecutableCommentMarkers(dataSource.getSQLDialect(), sql);
         List<SQLQuery> queries = SQLScriptParser.parseScript(dataSource, sql).stream()
             .filter(SQLQuery.class::isInstance).map(SQLQuery.class::cast).toList();
         verifyQueries(context, executionContext, queries, processor);

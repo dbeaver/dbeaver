@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.ai.functions;
 import net.sf.jsqlparser.statement.UnsupportedStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
@@ -355,6 +356,32 @@ class SQLExecutionFunctionsTest {
         Mockito.when(fixture.databaseContext.getCustomSchemas()).thenReturn(Set.of(schema));
         Assertions.assertDoesNotThrow(() -> fixture.verify(new ExecuteDDLFunction(), "DROP INDEX public.orders_idx"));
         fixture.assertRestricted(new ExecuteDDLFunction(), "DROP INDEX public.source_idx");
+    }
+
+    @Test
+    void mysqlExecutableCommentMarkersRejectTheWholeScriptBeforeExecution() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
+        ExecuteDMLFunction function = new ExecuteDMLFunction();
+        for (String sql : List.of(
+            "INSERT INTO public.orders VALUES (1 /*! + 1 */)",
+            "INSERT INTO public.orders VALUES (1); INSERT INTO public.orders VALUES (2 /*!99999 + 1 */)",
+            "/*M! INSERT INTO public.orders VALUES (1) */",
+            "INSERT INTO public.orders VALUES (1 /*m!100000 + 1 */)",
+            "INSERT INTO public.orders VALUES ('/*!')"
+        )) {
+            DBException error = Assertions.assertThrows(DBException.class,
+                () -> function.callFunction(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM, sql)), sql);
+            Assertions.assertEquals("AI SQL execution does not support executable comment markers", error.getMessage());
+        }
+        Mockito.verify(fixture.executionContext, Mockito.never()).openSession(Mockito.any(), Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
+    void mysqlOrdinaryCommentsAndHintsPassTheScriptCheck() {
+        Assertions.assertDoesNotThrow(() ->
+            ExecuteSQLFunction.rejectExecutableCommentMarkers(new MySQLDialect(), "SELECT /* comment */ 1; SELECT /*+ hint */ 2"));
+        Assertions.assertDoesNotThrow(() -> ExecuteSQLFunction.rejectExecutableCommentMarkers(BasicSQLDialect.INSTANCE, "SELECT '/*!'"));
     }
 
     @Test

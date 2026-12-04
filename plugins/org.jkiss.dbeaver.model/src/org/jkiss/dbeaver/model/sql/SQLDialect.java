@@ -474,6 +474,12 @@ public interface SQLDialect {
      */
     String[] getSingleLineComments();
 
+    /** Prefixes of block comments whose contents the server may execute. */
+    @NotNull
+    default List<String> getExecutableCommentPrefixes() {
+        return List.of();
+    }
+
     /**
      * True if anonymous SQL blocks must be finished with delimiter
      */
