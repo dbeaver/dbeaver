@@ -23,6 +23,8 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
+import org.jkiss.dbeaver.model.exec.DBCSession;
+import org.jkiss.dbeaver.model.exec.DBCTemporaryTableManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
@@ -34,6 +36,52 @@ public final class SQLMetadataRefreshTargetResolver {
     private static final Log log = Log.getLog(SQLMetadataRefreshTargetResolver.class);
 
     private SQLMetadataRefreshTargetResolver() {
+    }
+
+    @Nullable
+    public static DBCTemporaryTableManager.TemporaryTable resolveTemporaryTable(
+        @NotNull DBCSession session,
+        @NotNull DBCTemporaryTableManager temporaryTables,
+        @NotNull SQLObjectOperation operation,
+        boolean cacheOnly
+    ) {
+        boolean indexOperation = operation.objectKind() == SQLObjectOperation.ObjectKind.INDEX && !operation.tableNameParts().isEmpty();
+        if ((!indexOperation && operation.objectKind() != SQLObjectOperation.ObjectKind.TABLE) ||
+            (!indexOperation && operation.operation() == SQLObjectOperation.Operation.CREATE && !operation.temporary()) ||
+            (operation.operation() == SQLObjectOperation.Operation.RENAME && operation.newName().isEmpty())) {
+            return null;
+        }
+        SQLDialect dialect = session.getDataSource().getSQLDialect();
+        List<String> name = (indexOperation ? operation.tableNameParts() : operation.qualifiedNameParts()).stream()
+            .map(part -> SQLUtils.identifierToCanonicalForm(dialect, part, true, false))
+            .toList();
+        if (cacheOnly) {
+            name = temporaryTables.getCachedQualifiedName(name);
+            if (name.isEmpty()) {
+                return null;
+            }
+        }
+        List<String> newName = operation.newName().stream()
+            .map(part -> SQLUtils.identifierToCanonicalForm(dialect, part, true, false))
+            .toList();
+        if (!newName.isEmpty() && cacheOnly) {
+            newName = temporaryTables.getCachedQualifiedName(newName);
+            if (newName.isEmpty()) {
+                return null;
+            }
+        }
+        boolean removed = !indexOperation && operation.operation() == SQLObjectOperation.Operation.DROP;
+        try {
+            if (operation.standaloneTableRename()) {
+                return temporaryTables.renameTemporaryTable(session, name, newName);
+            }
+            return operation.temporary() ?
+                temporaryTables.registerTemporaryTable(session, name, operation.ifNotExists()) :
+                temporaryTables.temporaryTableChanged(session, name, removed, newName);
+        } catch (DBException e) {
+            log.debug("Error resolving temporary table", e);
+            return null;
+        }
     }
 
     @NotNull
@@ -144,6 +192,9 @@ public final class SQLMetadataRefreshTargetResolver {
      * </ul>
      */
     public sealed interface RefreshTarget {
+        record TemporaryTable(@NotNull DBCTemporaryTableManager.TemporaryTable table) implements RefreshTarget {
+        }
+
         /** Refreshes the entire data source when no narrower container can be identified. */
         record DataSource() implements RefreshTarget {
         }

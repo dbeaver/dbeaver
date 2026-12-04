@@ -78,6 +78,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
 import org.jkiss.dbeaver.model.sql.*;
+import org.jkiss.dbeaver.model.sql.SQLMetadataRefreshTargetResolver.RefreshTarget;
 import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.dbeaver.model.struct.DBSInstance;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -4471,6 +4472,7 @@ public class SQLEditor extends SQLEditorBase implements
         private final boolean closeTabOnError;
         private boolean metadataChanged;
         private SQLMetadataRefreshTransactionCoordinator.Handling metadataRefreshHandling;
+        private final Set<RefreshTarget.TemporaryTable> temporaryTableRefreshTargets = new LinkedHashSet<>();
         private SQLQueryListener extListener;
 
         SQLEditorQueryListener(QueryProcessor queryProcessor, boolean closeTabOnError) {
@@ -4559,12 +4561,32 @@ public class SQLEditor extends SQLEditorBase implements
                     SQLPreferenceConstants.MetadataRefreshBehavior refreshBehavior = SQLPreferenceConstants.MetadataRefreshBehavior.parse(
                         owner.getActivePreferenceStore().getString(SQLPreferenceConstants.SHOW_METADATA_REFRESH_NOTIFICATION)
                     );
-                    if (!result.hasError() && refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER) {
-                        SQLQuery query = result.getStatement();
+                    SQLQuery query = result.getStatement();
+                    if (session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables) {
+                        var invalidated = temporaryTables.handleSessionQuery(
+                            query, !result.hasError(), refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS,
+                            result.hasError() && query.mayBeDDLStatement() ? owner.recognizeObjectOperations(query) : List.of()
+                        );
+                        if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
+                            for (var table : invalidated) {
+                                temporaryTableRefreshTargets.add(new RefreshTarget.TemporaryTable(table));
+                            }
+                        }
+                    }
+                    if (!result.hasError() && (refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER ||
+                        (session.getExecutionContext() instanceof DBCTemporaryTableManager && query.mayBeDDLStatement()))) {
                         List<SQLObjectOperation> objectOperations = query.mayBeDDLStatement()
                             ? owner.recognizeObjectOperations(query)
                             : List.of();
-                        if (query.getType() == SQLQueryType.DDL || !objectOperations.isEmpty()) {
+                        List<SQLObjectOperation> refreshOperations = new ArrayList<>();
+                        for (SQLObjectOperation objectOperation : objectOperations) {
+                            if (!handleTemporaryTableOperation(session, objectOperation, refreshBehavior)) {
+                                refreshOperations.add(objectOperation);
+                            }
+                        }
+                        // Keep the generic refresh for unrecognized DDL, but handle known temporary tables only in their session.
+                        if (refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER &&
+                            ((query.getType() == SQLQueryType.DDL && objectOperations.isEmpty()) || !refreshOperations.isEmpty())) {
                             metadataChanged = true;
                             if (metadataRefreshHandling == null || !metadataRefreshHandling.acceptsTargets()) {
                                 metadataRefreshHandling = SQLMetadataRefreshTransactionCoordinator.begin(
@@ -4573,7 +4595,7 @@ public class SQLEditor extends SQLEditorBase implements
                                     session
                                 );
                             }
-                            for (SQLObjectOperation objectOperation : objectOperations) {
+                            for (SQLObjectOperation objectOperation : refreshOperations) {
                                 rememberMetadataRefreshTarget(
                                     session.getProgressMonitor(),
                                     session.getExecutionContext(),
@@ -4638,6 +4660,37 @@ public class SQLEditor extends SQLEditorBase implements
             }
         }
 
+        private boolean handleTemporaryTableOperation(
+            @NotNull DBCSession session,
+            @NotNull SQLObjectOperation operation,
+            @NotNull SQLPreferenceConstants.MetadataRefreshBehavior refreshBehavior
+        ) {
+            if (!(session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables)) {
+                return false;
+            }
+            DBCTemporaryTableManager.TemporaryTable table = SQLMetadataRefreshTargetResolver.resolveTemporaryTable(
+                session, temporaryTables, operation, refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.NEVER
+            );
+            if (table == null) {
+                return operation.temporary();
+            }
+            try {
+                RefreshTarget.TemporaryTable target = new RefreshTarget.TemporaryTable(table);
+                if (operation.objectKind() == SQLObjectOperation.ObjectKind.TABLE &&
+                    operation.operation() == SQLObjectOperation.Operation.DROP) {
+                    temporaryTableRefreshTargets.remove(target);
+                } else if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
+                    temporaryTableRefreshTargets.add(target);
+                } else if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS) {
+                    return table.refreshTemporaryMetadata(session.getProgressMonitor()) || operation.temporary();
+                }
+            } catch (DBException e) {
+                log.debug("Error refreshing temporary table metadata", e);
+                return operation.temporary();
+            }
+            return true;
+        }
+
         private void rememberMetadataRefreshTarget(
             @NotNull DBRProgressMonitor monitor,
             @NotNull DBCExecutionContext executionContext,
@@ -4646,9 +4699,12 @@ public class SQLEditor extends SQLEditorBase implements
             if (objectOperation == null) {
                 return;
             }
-            SQLMetadataRefreshTargetResolver.RefreshTarget target =
-                SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, objectOperation);
+            RefreshTarget target = SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, objectOperation);
             metadataRefreshHandling.add(target);
+            if (objectOperation.standaloneTableRename()) {
+                var destination = new SQLObjectOperation(objectOperation.operation(), objectOperation.objectKind(), objectOperation.newName());
+                metadataRefreshHandling.add(SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, destination));
+            }
         }
 
         private void processQueryResult(
@@ -4811,6 +4867,13 @@ public class SQLEditor extends SQLEditorBase implements
                 refreshContextDefaults(session);
                 if (metadataChanged && metadataRefreshHandling != null) {
                     metadataRefreshHandling.finish();
+                }
+                temporaryTableRefreshTargets.removeIf(target -> !target.table().isCurrentTemporaryTable());
+                if (!temporaryTableRefreshTargets.isEmpty()) {
+                    SQLMetadataRefreshTransactionCoordinator.requestTemporaryTableRefresh(
+                        session.getExecutionContext(),
+                        temporaryTableRefreshTargets
+                    );
                 }
             }
             if (extListener != null) {
