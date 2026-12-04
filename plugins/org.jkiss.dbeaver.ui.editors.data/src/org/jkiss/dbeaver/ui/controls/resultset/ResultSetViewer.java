@@ -204,6 +204,7 @@ public class ResultSetViewer extends Viewer
     private IResultSetPresentation activePresentation;
     private ResultSetPresentationDescriptor activePresentationDescriptor;
     private List<ResultSetPresentationDescriptor> availablePresentations;
+    private final Set<String> activatedPresentationIds = new LinkedHashSet<>();
     private final List<ResultSetPanelDescriptor> availablePanels = new ArrayList<>();
 
     private final Map<ResultSetPresentationDescriptor, PresentationSettings> presentationSettings = new HashMap<>();
@@ -893,7 +894,7 @@ public class ResultSetViewer extends Viewer
         fireQueryExecuted(sqlText, null, error.getMessage());
     }
 
-    void updatePresentation(final DBCResultSet resultSet, boolean metadataChanged) {
+    void updatePresentation(@NotNull final DBCResultSet resultSet, boolean metadataChanged) {
         if (getControl().isDisposed()) {
             return;
         }
@@ -922,6 +923,12 @@ public class ResultSetViewer extends Viewer
                 String preferredPresentationId = getDecorator().getPreferredPresentation();
                 if (CommonUtils.isEmpty(preferredPresentationId)) {
                     newPresentations = ResultSetPresentationRegistry.getInstance().getAvailablePresentations(resultSet, context);
+                    for (String id : activatedPresentationIds) {
+                        ResultSetPresentationDescriptor descriptor = ResultSetPresentationRegistry.getInstance().getPresentation(id);
+                        if (descriptor != null && descriptor.supportedBy(resultSet, context) && !newPresentations.contains(descriptor)) {
+                            newPresentations.add(descriptor);
+                        }
+                    }
                 } else {
                     ResultSetPresentationDescriptor preferredPresentation = ResultSetPresentationRegistry.getInstance().getPresentation(preferredPresentationId);
                     if (preferredPresentation != null) {
@@ -1223,7 +1230,7 @@ public class ResultSetViewer extends Viewer
         switchPresentation(availablePresentations.get(index));
     }
 
-    public boolean switchPresentation(ResultSetPresentationDescriptor selectedPresentation) {
+    public boolean switchPresentation(@NotNull ResultSetPresentationDescriptor selectedPresentation) {
         if (selectedPresentation == activePresentationDescriptor) {
             return false;
         }
@@ -1236,6 +1243,13 @@ public class ResultSetViewer extends Viewer
             activePresentationDescriptor = selectedPresentation;
             setActivePresentation(instance);
             instance.refreshData(true, false, false);
+
+            if (selectedPresentation.requiresExplicitActivation() && !availablePresentations.contains(selectedPresentation)) {
+                activatedPresentationIds.add(selectedPresentation.getId());
+                availablePresentations = new ArrayList<>(availablePresentations);
+                availablePresentations.add(selectedPresentation);
+                updatePresentationInToolbar();
+            }
 
             if (presentationSwitchFolder != null) {
                 for (VerticalButton item : presentationSwitchFolder.getItems()) {

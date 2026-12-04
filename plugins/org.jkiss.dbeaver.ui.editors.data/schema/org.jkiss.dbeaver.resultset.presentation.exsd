@@ -30,6 +30,7 @@
          <attribute name="supportsNavigation" type="boolean" use="default" value="true"/>
          <attribute name="supportsEdit" type="boolean" use="default" value="true"/>
          <attribute name="supportsHints" type="boolean" use="default" value="false"/>
+         <attribute name="requiresExplicitActivation" type="boolean" use="default" value="false"/>
       </complexType>
    </element>
    <element name="contentType"><complexType><attribute name="type" type="string" use="required"/></complexType></element>

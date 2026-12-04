@@ -50,7 +50,7 @@ import java.util.Map;
 /**
  * ResultSetControl
  */
-public class Spreadsheet extends LightGrid implements Listener {
+public class Spreadsheet extends SpreadsheetBase implements Listener {
     //static final Log log = Log.getLog(Spreadsheet.class);
 
     public enum DoubleClickBehavior {
@@ -148,112 +148,6 @@ public class Spreadsheet extends LightGrid implements Listener {
 
     public Clipboard getClipboard() {
         return clipboard;
-    }
-
-    /**
-     * Returns current cursor position
-     * Note: returned object is not immutable and will be changed if user will change focus cell
-     *
-     * @return cursor position.
-     */
-    public GridPos getCursorPosition() {
-        if (super.isDisposed()) {
-            return new GridPos(-1, -1);
-        }
-        return super.getFocusPos();
-    }
-
-    @Nullable
-    public GridCell getCursorCell() {
-        if (super.isDisposed()) {
-            return null;
-        }
-        return super.getFocusCell();
-    }
-
-    public boolean shiftCursor(int xOffset, int yOffset, boolean keepSelection) {
-        if (xOffset == 0 && yOffset == 0) {
-            return false;
-        }
-        if (getColumnCount() == 0) {
-            setDefaultFocusRow();
-        }
-        GridPos curPos = getCursorPosition();
-        if (curPos == null) {
-            return false;
-        }
-        GridPos newPos = new GridPos(curPos.col, curPos.row);
-        // Move row
-        if (yOffset != 0) {
-            int newRow = curPos.row + yOffset;
-            if (newRow < 0) {
-                newRow = 0;
-            }
-            if (newRow >= getItemCount()) {
-                newRow = getItemCount() - 1;
-            }
-            newPos.row = newRow;
-        }
-        // Move column
-        if (xOffset != 0) {
-            int newCol = curPos.col + xOffset;
-            if (newCol < 0) {
-                newCol = 0;
-            }
-            if (newCol >= getColumnCount()) {
-                newCol = getColumnCount() - 1;
-            }
-            newPos.col = newCol;
-        }
-
-        GridCell newCell = posToCell(newPos);
-        if (newCell != null) {
-            setCursor(newCell, keepSelection, true, true);
-        } else if (getColumnCount() == 0 && newPos.row >= 0) {
-            setRowCursor(newPos.row);
-        }
-        return true;
-    }
-
-    void setRowCursor(int row) {
-        super.setFocusItem(row);
-        super.showItem(row);
-        super.redraw();
-        notifyListeners(SWT.Selection, new Event());
-    }
-
-    void setCursor(@NotNull GridCell cell, boolean keepSelection, boolean showColumn, boolean notify) {
-        Event selectionEvent = new Event();
-        // Move row
-        selectionEvent.data = cell;
-        GridPos pos = cellToPos(cell);
-        if (pos.row >= 0) {
-            super.setFocusItem(pos.row);
-            super.showItem(pos.row);
-        }
-
-        // Move column
-        if (pos.col >= 0) {
-            super.setFocusColumn(pos.col);
-            if (showColumn) {
-                super.showColumn(pos.col);
-            }
-        }
-
-        if (!keepSelection) {
-            super.deselectAll();
-        }
-        super.selectCell(pos);
-
-        if (notify) {
-            // Change selection event
-            selectionEvent.data = cell;
-            notifyListeners(SWT.Selection, selectionEvent);
-        }
-    }
-
-    public void addCursorChangeListener(Listener listener) {
-        super.addListener(SWT.Selection, listener);
     }
 
     @Override
