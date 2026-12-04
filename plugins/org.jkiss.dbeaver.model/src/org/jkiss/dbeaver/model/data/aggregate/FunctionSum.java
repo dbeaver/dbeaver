@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,32 +16,61 @@
  */
 package org.jkiss.dbeaver.model.data.aggregate;
 
+import org.jkiss.code.Nullable;
+
+import java.math.BigDecimal;
+
 /**
  * FunctionSum
  */
 public class FunctionSum extends FunctionNumeric {
 
-    protected double result = Double.NaN;
+    private BigDecimal preciseResult;
+
+    private double specialResult;
+    private boolean hasSpecialValue;
 
     @Override
-    public boolean accumulate(Object value, boolean aggregateAsStrings) {
-        Number num = getNumeric(value);
-        if (num != null) {
-            if (Double.isNaN(result)) {
-                result = 0.0;
-            }
-            result += num.doubleValue();
-            return true;
+    public boolean accumulate(@Nullable Object value, boolean aggregateAsStrings) {
+        Number num = getNumericForAggregation(value);
+        if (num == null) {
+            return false;
         }
-        return false;
+
+        BigDecimal decimal = getBigDecimal(value);
+
+        if (decimal != null) {
+            if (preciseResult == null) {
+                preciseResult = decimal;
+            } else {
+                preciseResult = preciseResult.add(decimal);
+            }
+        } else {
+            specialResult += num.doubleValue();
+            hasSpecialValue = true;
+        }
+        return true;
     }
 
     @Override
+    @Nullable
     public Object getResult(int valueCount) {
-        if (Double.isNaN(result)) {
+        if (!hasSpecialValue) {
+            return preciseResult;
+        }
+
+        if (Double.isNaN(specialResult)) {
             return null;
         }
-        return result;
-    }
 
+        if (Double.isInfinite(specialResult)) {
+            return specialResult;
+        }
+
+        BigDecimal result = preciseResult == null
+            ? BigDecimal.ZERO
+            : preciseResult;
+
+        return result.add(BigDecimal.valueOf(specialResult));
+    }
 }
