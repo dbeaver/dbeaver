@@ -26,10 +26,14 @@ import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Item;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IPropertyListener;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
@@ -41,6 +45,11 @@ import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.lang.reflect.Field;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 public final class DBeaverCTabFolderRenderer extends CTabRendering {
     private static final Log log = Log.getLog(DBeaverCTabFolderRenderer.class);
@@ -51,7 +60,13 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     private static final FieldReflection<CTabRendering, Color[]> selectedTabFillColorsField;
     private static final FieldReflection<CTabItem, Integer> closeImageStateField;
     private static final FieldReflection<CTabItem, Rectangle> closeRectField;
+    private static final FieldReflection<Item, Image> imageField;
+    private static final FieldReflection<CTabItem, Color> selectionForegroundField;
     private static final FieldReflection<CTabFolder, ToolBar> minMaxToolBarField;
+
+    private final Set<IEditorPart> observedEditors = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Map<Image, Image> grayscaleImages = new HashMap<>();
+    private final IPropertyListener editorInputListener;
 
     @Nullable
     private ToolBar minMaxToolBarWithOverriddenBackground;
@@ -63,11 +78,31 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
         selectedTabFillColorsField = FieldReflection.of(CTabRendering.class, "selectedTabFillColors");
         closeImageStateField = FieldReflection.of(CTabItem.class, "closeImageState");
         closeRectField = FieldReflection.of(CTabItem.class, "closeRect");
+        imageField = FieldReflection.of(Item.class, "image");
+        selectionForegroundField = FieldReflection.of(CTabItem.class, "selectionForeground");
         minMaxToolBarField = FieldReflection.of(CTabFolder.class, "minMaxTb");
     }
 
     public DBeaverCTabFolderRenderer(@NotNull CTabFolder parent) {
         super(parent);
+        editorInputListener = (source, property) -> {
+            if (property == IEditorPart.PROP_INPUT && !parent.isDisposed()) {
+                parent.redraw();
+            }
+        };
+    }
+
+    @Override
+    protected void dispose() {
+        for (IEditorPart editor : observedEditors) {
+            editor.removePropertyListener(editorInputListener);
+        }
+        observedEditors.clear();
+        for (Image image : grayscaleImages.values()) {
+            image.dispose();
+        }
+        grayscaleImages.clear();
+        super.dispose();
     }
 
     @Override
@@ -77,9 +112,30 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     }
 
     @Override
-    protected void draw(int part, int state, Rectangle bounds, GC gc) {
+    protected void draw(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
         updateMinMaxToolBarBackground();
+        if (part == PART_HEADER) {
+            grayscaleImages.entrySet().removeIf(entry -> {
+                if (!entry.getKey().isDisposed()) {
+                    return false;
+                }
+                entry.getValue().dispose();
+                return true;
+            });
+        }
+        drawPart(part, state, bounds, gc);
+    }
 
+    private boolean isEditorUninitialized(@NotNull MPart part) {
+        IEditorPart editor = DBeaverEditorPartUtils.getEditorPart(part);
+        if (editor != null && observedEditors.add(editor)) {
+            // The final input may have the same title and icon, so neither of those changes triggers a repaint.
+            editor.addPropertyListener(editorInputListener);
+        }
+        return DBeaverEditorPartUtils.isEditorUninitialized(part);
+    }
+
+    private void drawPart(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
         if (part >= 0 && part < parent.getItemCount()) {
             CTabItem item = parent.getItem(part);
             Color color = getConnectionColor(item);
@@ -116,7 +172,7 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
                     selectedTabFillColorsField.set(this, new Color[]{color});
                     selectedTabHighlightColorField.set(this, highlightColor);
 
-                    super.draw(part, state | SWT.HOT, bounds, gc);
+                    drawTabContent(part, state | SWT.HOT, bounds, gc);
                     drawTabSeparator(state, bounds, gc);
                 } finally {
                     // Restore whatever we have changed back to original values
@@ -140,10 +196,48 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
             }
         }
 
-        super.draw(part, state, bounds, gc);
         if (part >= 0 && part < parent.getItemCount()) {
+            drawTabContent(part, state, bounds, gc);
             drawTabSeparator(state, bounds, gc);
+        } else {
+            super.draw(part, state, bounds, gc);
         }
+    }
+
+    private void drawTabContent(
+        int part,
+        int state,
+        @NotNull Rectangle bounds,
+        @NotNull GC gc
+    ) {
+        CTabItem item = parent.getItem(part);
+        if (!(item.getData(AbstractPartRenderer.OWNING_ME) instanceof MPart model) || !isEditorUninitialized(model)) {
+            super.draw(part, state, bounds, gc);
+            return;
+        }
+
+        Image image = item.getImage();
+        Image oldImage = imageField.get(item);
+        Color oldForeground = selectionForegroundField.get(item);
+        Color oldGCForeground = gc.getForeground();
+        try {
+            // Avoid widget setters during painting: they schedule another repaint.
+            selectionForegroundField.set(item, item.getForeground());
+            // Selection starts activation; show the original icon without waiting for input initialization.
+            if ((state & SWT.SELECTED) == 0 && image != null && !image.isDisposed()) {
+                imageField.set(item, grayscaleImages.computeIfAbsent(image, this::createGrayscaleImage));
+            }
+            super.draw(part, state, bounds, gc);
+        } finally {
+            imageField.set(item, oldImage);
+            selectionForegroundField.set(item, oldForeground);
+            gc.setForeground(oldGCForeground);
+        }
+    }
+
+    @NotNull
+    private Image createGrayscaleImage(@NotNull Image image) {
+        return new Image(parent.getDisplay(), image, SWT.IMAGE_GRAY);
     }
 
     private void drawTabSeparator(int state, @NotNull Rectangle bounds, @NotNull GC gc) {
