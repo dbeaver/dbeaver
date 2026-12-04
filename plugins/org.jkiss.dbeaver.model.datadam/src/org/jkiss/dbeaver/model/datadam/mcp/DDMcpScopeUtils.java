@@ -18,8 +18,10 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AITextUtils;
@@ -28,6 +30,8 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -60,5 +64,39 @@ public class DDMcpScopeUtils {
         Set<String> ids = new LinkedHashSet<>();
         Collections.addAll(ids, customObjectIds);
         return AITextUtils.loadCustomEntities(monitor, dataSource, ids);
+    }
+
+    static void copyScope(
+        @NotNull AIContextSettingsDataSource settings, @NotNull DBPDataSourceContainer source,
+        @NotNull DBPDataSourceContainer target
+    ) {
+        String[] ids = settings.getCustomObjectIds();
+        if (ids != null) {
+            String originalId = source.getId();
+            settings.setCustomObjectIds(Arrays.stream(ids)
+                .filter(id -> id.equals(originalId) || id.startsWith(originalId + "/"))
+                .map(id -> target.getId() + id.substring(originalId.length()))
+                .toArray(String[]::new));
+        }
+        settings.saveSettingsToDataSource(target);
+    }
+
+    @NotNull
+    static List<DBSObject> loadIsolatedCustomEntities(
+        @NotNull AIContextSettingsDataSource settings, @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSourceContainer connection
+    ) throws DBException {
+        String[] ids = settings.getCustomObjectIds();
+        if (ids == null) {
+            return List.of();
+        }
+        List<DBSObject> objects = new ArrayList<>();
+        for (String id : ids) {
+            DBSObject object = DBUtils.findObjectById(monitor, connection, id);
+            if (object != null) {
+                objects.add(object);
+            }
+        }
+        return objects;
     }
 }

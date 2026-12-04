@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.datadam.mcp;
 
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
@@ -62,6 +63,14 @@ public final class DDMcpTrackingFunctionService implements DDMcpFunctionService 
         return track("callFunction: " + call.functionId(), call.arguments(), () -> delegate.callFunction(call));
     }
 
+    @Override
+    @NotNull
+    public DDMcpDatabaseAuthentication.Response authenticateDatabase(
+        @NotNull DDMcpDatabaseAuthentication.Request request
+    ) throws DDMcpFunctionException {
+        return delegate.authenticateDatabase(request);
+    }
+
     @NotNull
     private <T> T track(@NotNull String operation, @Nullable Map<String, Object> arguments, @NotNull McpCall<T> call)
         throws DDMcpFunctionException {
@@ -91,9 +100,12 @@ public final class DDMcpTrackingFunctionService implements DDMcpFunctionService 
             throw e;
         }
         boolean failed = result instanceof DDMcpFunctionResult functionResult && functionResult.error();
-        String body = JSONUtils.PRETTY_GSON.toJson(result);
+        Object history = result instanceof DDMcpFunctionResult functionResult
+            && DDMcpDatabaseAuthentication.requestId(functionResult) != null
+            ? new DDMcpFunctionResult("Database authentication required", true) : result;
+        String body = JSONUtils.PRETTY_GSON.toJson(history);
         target.recordMcpResponse(request, failed ? "ERROR" : DDConnectionMonitor.MCP_RESULT_OK,
-            failed ? JSONUtils.PRETTY_GSON.toJson(((DDMcpFunctionResult) result).value()) : null, body);
+            failed ? JSONUtils.PRETTY_GSON.toJson(((DDMcpFunctionResult) history).value()) : null, body);
         return result;
     }
 

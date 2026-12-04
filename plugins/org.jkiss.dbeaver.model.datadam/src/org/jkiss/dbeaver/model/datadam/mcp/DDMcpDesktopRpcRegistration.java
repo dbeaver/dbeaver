@@ -20,6 +20,7 @@ import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
@@ -49,6 +50,8 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     @Nullable
     private MessagingSubscription subscription;
     private boolean executionEnabled;
+    @Nullable
+    private DDMcpDesktopFunctionService functions;
 
     @NotNull
     @Override
@@ -83,16 +86,27 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
             .serializeNulls()
             .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
             .create());
-        DDMcpFunctionService service = enableExecution
-            ? new DDMcpTrackingFunctionService(new DDMcpDesktopFunctionService())
-            : new CatalogOnly();
-        var registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
+        DDMcpDesktopFunctionService execution = enableExecution ? new DDMcpDesktopFunctionService() : null;
+        DDMcpFunctionService service = execution == null ? new CatalogOnly() : new DDMcpTrackingFunctionService(execution);
+        MessagingSubscription registered;
+        try {
+            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
+        } catch (RuntimeException e) {
+            if (execution != null) {
+                execution.close();
+            }
+            throw e;
+        }
         synchronized (subscriptionLock) {
             if (this.endpoint != endpoint || endpoint.isClosed()) {
                 registered.close();
+                if (execution != null) {
+                    execution.close();
+                }
                 return;
             }
             subscription = registered;
+            functions = execution;
             executionEnabled = enableExecution;
             if (enableExecution) {
                 AIBaseFeatures.MCP_SERVER.use(Map.of("accessPath", "datadam", "action", "start"));
@@ -111,6 +125,10 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     }
 
     private void unregister() {
+        if (functions != null) {
+            functions.close();
+            functions = null;
+        }
         if (subscription != null) {
             subscription.close();
             subscription = null;
@@ -127,6 +145,14 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         @NotNull
         public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
             return new DDMcpAiFunctionCatalog().getFunctions();
+        }
+
+        @Override
+        @NotNull
+        public DDMcpDatabaseAuthentication.Response authenticateDatabase(
+            @NotNull DDMcpDatabaseAuthentication.Request request
+        ) {
+            return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.EXPIRED, null);
         }
 
         @Override

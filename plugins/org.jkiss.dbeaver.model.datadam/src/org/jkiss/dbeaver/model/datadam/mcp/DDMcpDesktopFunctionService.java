@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.datadam.mcp;
 
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
@@ -29,15 +30,18 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPErrorAssistant;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretPromptContext;
+import org.jkiss.dbeaver.model.sql.SQLState;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.LinkedHashMap;
@@ -45,11 +49,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
+public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCloseable {
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
     private final DDMcpAiFunctionCatalog catalog = new DDMcpAiFunctionCatalog();
+    private final DDMcpDatabaseSessions databaseSessions = new DDMcpDatabaseSessions();
 
     @NotNull
     @Override
@@ -63,29 +68,71 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
         log.debug("Calling DataDam MCP function " + call.functionId());
         AIFunctionDescriptor aiFunction = catalog.getFunction(call.functionId());
         if (aiFunction != null) {
-            return callAiFunction(aiFunction, call.arguments());
+            return callAiFunction(aiFunction, call);
         }
         throw new DDMcpFunctionException(DDMcpFunctionErrorCode.FUNCTION_NOT_FOUND, "Function '" + call.functionId() + "' not found");
     }
 
+    @Override
+    @NotNull
+    public DDMcpDatabaseAuthentication.Response authenticateDatabase(
+        @NotNull DDMcpDatabaseAuthentication.Request request
+    ) throws DDMcpFunctionException {
+        return databaseSessions.authenticate(request, connections);
+    }
+
+    @Override
+    public void close() {
+        databaseSessions.close();
+    }
+
     @NotNull
     private DDMcpFunctionResult callAiFunction(
-        @NotNull AIFunctionDescriptor function,
-        @NotNull Map<String, Object> arguments
+        @NotNull AIFunctionDescriptor function, @NotNull DDMcpFunctionCall call
     ) throws DDMcpFunctionException {
-        Map<String, Object> functionArguments = new LinkedHashMap<>(arguments);
+        Map<String, Object> arguments = new LinkedHashMap<>(call.arguments());
         var monitor = new VoidProgressMonitor();
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
-            AIDatabaseContext databaseContext = function.getPurpose() == AIFunctionPurpose.DAM ? null : createDatabaseContext(
-                requiredString(functionArguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER),
-                requiredString(functionArguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER),
-                monitor);
-            if (databaseContext == null) {
-                log.debug("No database context available for DataDam MCP function " + function.getFullId());
+            if (function.getPurpose() == AIFunctionPurpose.DAM) {
+                return invoke(function, arguments, monitor, null);
             }
-            AIFunctionContext context = new AIFunctionContext(monitor, databaseContext, new EmptyPromptGenerator());
-            AIFunctionResult result = function.getInstance().callFunction(context, functionArguments);
-            return new DDMcpFunctionResult(result.getValue(), false);
+            String projectId = requiredString(arguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER);
+            String datasourceId = requiredString(arguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER);
+            var source = connections.getAllowedConnection(projectId, datasourceId).connection();
+            String binding = call.clientBinding();
+            if (binding != null) {
+                var session = databaseSessions.find(binding, source);
+                if (session != null) {
+                    synchronized (session) {
+                        var isolated = session.getConnection();
+                        if (isolated != null && isolated.isConnected()) {
+                            AIDatabaseContext context = createDatabaseContext(isolated, source, monitor, false);
+                            if (context == null) {
+                                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                                    "The authenticated database connection is unavailable");
+                            }
+                            return invoke(function, arguments, monitor, context);
+                        }
+                        databaseSessions.remove(session);
+                    }
+                }
+            }
+            boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
+            if (canRequestAuthentication && !source.isConnected() && !source.isConnecting() && !source.isSavePassword()) {
+                return authenticationRequired(binding, call.functionId(), projectId, source);
+            }
+            AIDatabaseContext context;
+            try {
+                context = createDatabaseContext(source, source, monitor, canRequestAuthentication);
+            } catch (DBException e) {
+                if (canRequestAuthentication && isAuthenticationFailure(source, e)) {
+                    return authenticationRequired(binding, call.functionId(), projectId, source);
+                }
+                throw e;
+            }
+            return invoke(function, arguments, monitor, context);
+        } catch (DDMcpFunctionException e) {
+            throw e;
         } catch (DBException e) {
             if (e.getCause() instanceof DDMcpFunctionException functionError) {
                 throw functionError;
@@ -95,15 +142,43 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
         }
     }
 
+    @NotNull
+    private DDMcpFunctionResult authenticationRequired(
+        @NotNull String binding, @NotNull String functionId, @NotNull String projectId, @NotNull DBPDataSourceContainer source
+    ) throws DDMcpFunctionException {
+        var id = databaseSessions.request(binding, functionId, projectId, source);
+        if (id == null) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR, "Database authentication is temporarily unavailable");
+        }
+        return new DDMcpFunctionResult(new DDMcpDatabaseAuthentication.Challenge(id), true);
+    }
+
+    private static boolean isAuthenticationFailure(@NotNull DBPDataSourceContainer source, @NotNull DBException error) {
+        String state = SQLState.getStateFromException(error);
+        return DBExecUtils.discoverErrorType(source.getDataSource(), error) == DBPErrorAssistant.ErrorType.AUTHENTICATION_FAILED
+            || state != null && (state.startsWith("28") || SQLState.SQL_08004.getCode().equals(state));
+    }
+
+    @NotNull
+    private DDMcpFunctionResult invoke(
+        @NotNull AIFunctionDescriptor function, @NotNull Map<String, Object> arguments,
+        @NotNull DBRProgressMonitor monitor, @Nullable AIDatabaseContext databaseContext
+    ) throws DBException {
+        AIFunctionContext context = new AIFunctionContext(monitor, databaseContext, new EmptyPromptGenerator());
+        AIFunctionResult result = function.getInstance().callFunction(context, arguments);
+        return new DDMcpFunctionResult(result.getValue(), false);
+    }
+
     @Nullable
     private AIDatabaseContext createDatabaseContext(
-        @NotNull String projectId,
-        @NotNull String datasourceId,
-        @NotNull DBRProgressMonitor monitor
-    ) throws DDMcpFunctionException {
-        DBPDataSourceContainer connection = connections.getAllowedConnection(projectId, datasourceId).connection();
+        @NotNull DBPDataSourceContainer connection,
+        @NotNull DBPDataSourceContainer source,
+        @NotNull DBRProgressMonitor monitor,
+        boolean detectAuthenticationFailure
+    ) throws DBException {
         try {
-            if (!connectOrWait(connection, monitor)) {
+            boolean connected = connection == source ? connectOrWait(connection, monitor) : connection.isConnected();
+            if (!connected) {
                 log.debug("Could not connect DataDam MCP datasource " + connection.getId());
                 return null;
             }
@@ -113,15 +188,23 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
                 return null;
             }
             DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
-            AIContextSettingsDataSource settings = new AIContextSettingsDataSource(connection);
-            AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, connection, executionContext);
+            AIContextSettingsDataSource settings = new AIContextSettingsDataSource(source);
+            AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, source, executionContext);
+            if (connection != source) {
+                DDMcpScopeUtils.copyScope(settings, source, connection);
+            }
             AIDatabaseContext.Builder builder = new AIDatabaseContext.Builder(new DBSLogicalDataSource(connection))
                 .setExecutionContext(executionContext);
+            if (connection != source) {
+                builder.setReportedDataSourceId(source.getId());
+            }
             if (scope != null) {
                 builder.setScope(scope);
             }
             if (scope == AIDatabaseScope.CUSTOM) {
-                builder.setCustomEntities(DDMcpScopeUtils.loadCustomEntities(settings, monitor, dataSource));
+                builder.setCustomEntities(connection == source
+                    ? DDMcpScopeUtils.loadCustomEntities(settings, monitor, dataSource)
+                    : DDMcpScopeUtils.loadIsolatedCustomEntities(settings, monitor, connection));
             }
             try {
                 return builder.build();
@@ -133,6 +216,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
         } catch (DBException e) {
             if (isMasterPasswordRequired(e)) {
                 throw masterPasswordRequired();
+            }
+            if (detectAuthenticationFailure && isAuthenticationFailure(source, e)) {
+                throw e;
             }
             log.debug("Cannot create DataDam MCP database context", e);
             return null;

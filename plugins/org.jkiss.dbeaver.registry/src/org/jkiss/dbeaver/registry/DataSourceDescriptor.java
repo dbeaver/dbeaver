@@ -1070,6 +1070,20 @@ public class DataSourceDescriptor
     }
 
     public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
+        return connect(monitor, initialize, reflect, null);
+    }
+
+    @Override
+    public boolean connectWithCredentials(@NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials) throws DBException {
+        if (!isTemporary() || isSharedCredentials()) {
+            throw new DBException("Explicit credentials require a temporary database connection");
+        }
+        return connect(monitor, true, false, credentials);
+    }
+
+    private boolean connect(
+        @NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect, @Nullable DBPAuthInfo credentials
+    ) throws DBException {
         if (connecting) {
             log.debug("Can't connect - connect/disconnect is in progress");
             return false;
@@ -1088,7 +1102,13 @@ public class DataSourceDescriptor
                 return false;
             }
 
-            this.dataSource = openConnectionDetached(monitor, detachedProcess);
+            if (credentials == null) {
+                this.dataSource = openConnectionDetached(monitor, detachedProcess);
+            } else {
+                connectionInfo = DBPConnectionConfiguration.copyWithIndependentRuntimeAttributes(connectionInfo);
+                connectionInfo.getRuntimeAttribute().clear();
+                connectionInfo.setUserPassword(null);
+            }
             succeeded = this.dataSource != null;
             if (!succeeded) {
                 if (!detachedProcess) {
@@ -1097,7 +1117,7 @@ public class DataSourceDescriptor
 
                 try {
                     // Open local connection
-                    succeeded = connect0(monitor, initialize, reflect);
+                    succeeded = connect0(monitor, initialize, reflect, credentials);
                 } finally {
                     if (!detachedProcess) {
                         updateDataSourceObject(succeeded, DBPEvent.Action.AFTER_CONNECT);
@@ -1121,7 +1141,9 @@ public class DataSourceDescriptor
         return null;
     }
 
-    private boolean connect0(DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
+    private boolean connect0(
+        @NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect, @Nullable DBPAuthInfo credentials
+    ) throws DBException {
         log.debug("Connect with '" + getName() + "' (" + getId() + ")");
 
         resolveSecretsIfNeeded();
@@ -1160,7 +1182,7 @@ public class DataSourceDescriptor
             // 1. Get credentials from origin
             boolean authProvidedFromOrigin = false;
             DBPDataSourceOrigin dsOrigin = getOrigin();
-            if (dsOrigin instanceof DBACredentialsProvider cp) {
+            if (credentials == null && dsOrigin instanceof DBACredentialsProvider cp) {
                 String originID = dsOrigin.getType() +
                     (dsOrigin.getSubType() == null ? "" : ("/" + dsOrigin.getSubType()));
                 monitor.beginTask("Read auth parameters from " + originID, 1);
@@ -1175,8 +1197,11 @@ public class DataSourceDescriptor
             }
             resolvePropertiesFromProfile();
 
-            // 2. Get credentials from global provider
-            if (!authProvidedFromOrigin) {
+            if (credentials != null) {
+                resolvedConnectionInfo.setUserName(credentials.getUserName());
+                resolvedConnectionInfo.setUserPassword(credentials.getUserPassword());
+            } else if (!authProvidedFromOrigin) {
+                // 2. Get credentials from global provider
                 boolean authProvidedFromCredProvider = true;
                 DBACredentialsProvider authProvider = registry.getAuthCredentialsProvider();
                 if (authProvider != null) {
@@ -1233,7 +1258,9 @@ public class DataSourceDescriptor
 
                 if (tunnelConfiguration != null) {
                     monitor.subTask("Initialize tunnel");
-                    resolvedConnectionInfo = initTunnelHandler(monitor, tunnelConfiguration, resolvedConnectionInfo);
+                    resolvedConnectionInfo = credentials == null
+                        ? initTunnelHandler(monitor, tunnelConfiguration, resolvedConnectionInfo)
+                        : initTunnelHandler(monitor, tunnelConfiguration, resolvedConnectionInfo, false);
                     if (resolvedConnectionInfo == null) {
                         return false;
                     }
@@ -1313,6 +1340,16 @@ public class DataSourceDescriptor
         @NotNull DBWHandlerConfiguration tunnelConfiguration,
         @NotNull DBPConnectionConfiguration connectionInfo
     ) throws DBException {
+        return initTunnelHandler(monitor, tunnelConfiguration, connectionInfo, true);
+    }
+
+    @Nullable
+    private DBPConnectionConfiguration initTunnelHandler(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBWHandlerConfiguration tunnelConfiguration,
+        @NotNull DBPConnectionConfiguration connectionInfo,
+        boolean allowPasswordPrompt
+    ) throws DBException {
         // SSH tunneling can be disabled in multi-user apps
         DBPWorkspace workspace = getProject().getWorkspace();
         if (!workspace.supportsRealmFeature(DBAPermissionRealm.FEATURE_SSH_TUNNELING)) {
@@ -1325,6 +1362,9 @@ public class DataSourceDescriptor
             if (!tunnelConfiguration.isSavePassword()) {
                 DBWTunnel.AuthCredentials rc = tunnelHandler.getRequiredCredentials(tunnelConfiguration);
                 if (rc != DBWTunnel.AuthCredentials.NONE) {
+                    if (!allowPasswordPrompt) {
+                        throw new DBException("The connection requires separate network credentials");
+                    }
                     if (!askForPassword(this, tunnelConfiguration, rc)) {
                         tunnelHandler = null;
                         return null;
