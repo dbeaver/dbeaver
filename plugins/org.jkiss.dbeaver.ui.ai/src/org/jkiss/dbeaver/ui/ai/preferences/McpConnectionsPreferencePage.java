@@ -394,8 +394,6 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             private DBPDataSourceContainer editingConnection;
 
             {
-                editor.setActivationStyle(ComboBoxCellEditor.DROP_DOWN_ON_MOUSE_ACTIVATION
-                    | ComboBoxCellEditor.DROP_DOWN_ON_KEY_ACTIVATION);
                 ((CCombo) editor.getControl()).addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> {
                     if (((CCombo) editor.getControl()).getSelectionIndex() == AIDatabaseScope.CUSTOM.ordinal()
                         && editingConnection != null) {
