@@ -98,6 +98,7 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
 
     private synchronized void sessionChanged(@NotNull DDRemoteDamChannelStatus status) {
         if (status.isReady()) {
+            streamSyncEnabled = status.session().settings().isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
             updateRegistration();
             if (subscription != null) {
                 service.start();
