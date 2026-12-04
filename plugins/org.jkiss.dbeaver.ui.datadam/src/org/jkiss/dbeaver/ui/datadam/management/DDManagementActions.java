@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectSyncPropertyTester;
+import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.lang.reflect.InvocationTargetException;
 
@@ -51,6 +52,7 @@ public final class DDManagementActions {
 
     public static void setIntegrationEnabled(boolean enabled) {
         DDProductConfig.setIntegrationEnabled(enabled);
+        PrefUtils.savePreferenceStore(DBWorkbench.getPlatform().getPreferenceStore());
         ActionUtils.evaluatePropertyState(GlobalPropertyTester.NAMESPACE + "." + GlobalPropertyTester.PROP_HAS_PREFERENCE);
         DDProjectSyncPropertyTester.firePropertyChange();
         AbstractJob job = new AbstractJob(DDTrackingUIMessages.integration_enabled) {
