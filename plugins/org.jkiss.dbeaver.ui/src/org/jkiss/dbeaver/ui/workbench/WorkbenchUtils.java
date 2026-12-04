@@ -16,11 +16,15 @@
  */
 package org.jkiss.dbeaver.ui.workbench;
 
+import org.eclipse.e4.ui.model.application.ui.basic.MTrimElement;
 import org.eclipse.jface.preference.IPreferenceNode;
 import org.eclipse.jface.preference.IPreferencePage;
 import org.eclipse.jface.preference.PreferenceManager;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.internal.WorkbenchWindow;
 import org.eclipse.ui.internal.dialogs.PropertyPageContributorManager;
 import org.eclipse.ui.internal.dialogs.RegistryPageContributor;
 import org.eclipse.ui.internal.dialogs.WorkbenchPreferenceNode;
@@ -29,6 +33,24 @@ import org.jkiss.code.NotNull;
 import java.util.*;
 
 public class WorkbenchUtils {
+    private static final String PERSPECTIVE_SPACER_ID = "PerspectiveSpacer";
+
+    public static void positionNotificationToolbar(@NotNull IWorkbenchWindow window, @NotNull String toolbarId) {
+        if (!(window instanceof WorkbenchWindow workbenchWindow)) {
+            return;
+        }
+        var topTrim = workbenchWindow.getTopTrim();
+        if (topTrim.getChildren().stream().noneMatch(element -> PERSPECTIVE_SPACER_ID.equals(element.getElementId()))) {
+            return;
+        }
+        // TrimBarLayout uses SWT child order; moving only the model does not fix first-launch positioning.
+        for (MTrimElement element : topTrim.getChildren()) {
+            if (toolbarId.equals(element.getElementId()) && element.getWidget() instanceof Control control) {
+                control.moveBelow(null);
+                control.getParent().layout(true, true);
+            }
+        }
+    }
 
     public static boolean isPreferencePageExists(@NotNull String pageId) {
         return PlatformUI.getWorkbench().getPreferenceManager().find(pageId) != null;

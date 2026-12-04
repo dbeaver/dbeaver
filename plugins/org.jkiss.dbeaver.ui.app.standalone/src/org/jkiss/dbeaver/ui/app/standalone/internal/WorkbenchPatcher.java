@@ -21,18 +21,14 @@ import org.eclipse.e4.ui.model.application.MApplicationElement;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
 import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
-import org.eclipse.e4.ui.model.application.ui.basic.MTrimElement;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.osgi.service.datalocation.Location;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbenchPage;
-import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.internal.Workbench;
-import org.eclipse.ui.internal.WorkbenchWindow;
 import org.eclipse.ui.internal.e4.compatibility.CompatibilityEditor;
 import org.eclipse.ui.internal.e4.compatibility.CompatibilityPart;
 import org.eclipse.ui.internal.menus.MenuHelper;
@@ -42,7 +38,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.ui.IActionConstants;
-import org.jkiss.dbeaver.ui.navigator.database.DatabaseBrowserView;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.xml.XMLException;
 import org.jkiss.utils.xml.XMLUtils;
@@ -76,30 +71,11 @@ public final class WorkbenchPatcher {
     private static final Log log = Log.getLog(WorkbenchPatcher.class);
     private static final String NL_STATE_FILENAME = "last_nl.properties";
     private static final String NL_STATE_KEY = "eclipse.last.nl";
-    private static final String DASHBOARD_VIEW_ID = "org.jkiss.dbeaver.ui.dashboardView";
-    private static final String PERSPECTIVE_SPACER_ID = "PerspectiveSpacer";
     private static final String ERROR_LOG_ICON_URI = DBIcon.SMALL_ERROR.getLocation();
     private static final String DEBUG_VIEW_ICON_URI = RuntimeUtils.makePlatformResourceUrl(
         IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.svg");
 
     private WorkbenchPatcher() {
-    }
-
-    public static void positionNotificationToolbar(@NotNull IWorkbenchWindow window, @NotNull String toolbarId) {
-        if (!(window instanceof WorkbenchWindow workbenchWindow)) {
-            return;
-        }
-        var topTrim = workbenchWindow.getTopTrim();
-        if (topTrim.getChildren().stream().noneMatch(element -> PERSPECTIVE_SPACER_ID.equals(element.getElementId()))) {
-            return;
-        }
-        // TrimBarLayout uses SWT child order; moving only the model does not fix first-launch positioning.
-        for (MTrimElement element : topTrim.getChildren()) {
-            if (toolbarId.equals(element.getElementId()) && element.getWidget() instanceof Control control) {
-                control.moveBelow(null);
-                control.getParent().layout(true, true);
-            }
-        }
     }
 
     public static void patchViewIcons(@NotNull Workbench workbench) {
@@ -397,10 +373,9 @@ public final class WorkbenchPatcher {
                 String label = labels.get(viewId);
                 String oldLabel = child.getAttribute("label");
                 String previousLabel = previousLabels.get(viewId);
-                // secondary browsers and dashboards use object names even when they match the default view title
-                boolean objectTitle = viewIds.length > 1 &&
-                    (DatabaseBrowserView.VIEW_ID.equals(viewId) || DASHBOARD_VIEW_ID.equals(viewId));
-                boolean defaultLabel = !objectTitle &&
+                // Secondary instances own their titles, even when they match the default view title.
+                boolean secondaryView = viewIds.length > 1;
+                boolean defaultLabel = !secondaryView &&
                     (child.getTagName().equals("descriptors") || previousLabel == null || previousLabel.equals(oldLabel));
                 if (label != null && defaultLabel && !label.equals(oldLabel)) {
                     child.setAttribute("label", label);

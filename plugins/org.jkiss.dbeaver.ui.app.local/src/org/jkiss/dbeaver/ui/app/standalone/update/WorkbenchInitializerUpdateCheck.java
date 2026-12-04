@@ -22,16 +22,16 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.app.DBPApplication;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.IWorkbenchWindowInitializer;
-import org.jkiss.dbeaver.ui.app.standalone.internal.WorkbenchPatcher;
 import org.jkiss.dbeaver.ui.services.ApplicationPolicyService;
 import org.jkiss.dbeaver.ui.services.UIServiceApplicationVersionUpdater;
+import org.jkiss.dbeaver.ui.workbench.WorkbenchUtils;
 
 public class WorkbenchInitializerUpdateCheck implements IWorkbenchWindowInitializer {
     private static final String UPDATE_TOOLBAR_ID = "dbeaver-version-update";
 
     @Override
     public void initializeWorkbenchWindow(@NotNull IWorkbenchWindowConfigurer configurer) {
-        WorkbenchPatcher.positionNotificationToolbar(configurer.getWindow(), UPDATE_TOOLBAR_ID);
+        WorkbenchUtils.positionNotificationToolbar(configurer.getWindow(), UPDATE_TOOLBAR_ID);
         SoftwareMenuPatcher.patchSoftwareMenuIcons(configurer.getWindow());
         CheckForUpdateAction.deactivateStandardHandler(configurer.getWindow());
         // The local handler is installed after the shared action-bar advisor applies product policies.

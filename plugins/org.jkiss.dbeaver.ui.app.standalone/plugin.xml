@@ -511,7 +511,6 @@
 
     <extension point="org.jkiss.dbeaver.workbenchHandler">
         <workbenchWindowInitializer class="org.jkiss.dbeaver.ui.app.standalone.tipoftheday.TipOfTheDayInitializer" order="4"/>
-        <workbenchWindowInitializer class="org.jkiss.dbeaver.ui.app.standalone.internal.WorkbenchInitializerNotificationToolbars" order="5"/>
     </extension>
 
     <extension point="org.eclipse.core.runtime.preferences">
