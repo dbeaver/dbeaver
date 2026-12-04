@@ -16,10 +16,7 @@
  */
 package org.jkiss.dbeaver.core;
 
-import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.NullProgressMonitor;
-import org.eclipse.core.runtime.Status;
+import org.eclipse.core.runtime.*;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.ProgressMonitorDialog;
@@ -48,6 +45,7 @@ import org.jkiss.dbeaver.model.access.DBAPasswordChangeInfo;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.exec.DBCDriverLicenseException;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.navigator.fs.DBNPathBase;
 import org.jkiss.dbeaver.model.runtime.*;
@@ -73,12 +71,7 @@ import org.jkiss.dbeaver.ui.views.process.ShellProcessView;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.function.Function;
@@ -173,7 +166,7 @@ public class DesktopUI extends ConsoleUserInterface {
             // Display the dialog
             StandardErrorDialog dialog = new StandardErrorDialog(
                 UIUtils.getActiveWorkbenchShell(),
-                CommonUtils.notNull(title, "Error"),
+                CommonUtils.notNull(title, CoreMessages.dialog_error_title),
                 message,
                 status,
                 IStatus.ERROR);
@@ -580,7 +573,7 @@ public class DesktopUI extends ConsoleUserInterface {
         try {
             processDescriptor.execute();
         } catch (DBException e) {
-            showError("Execute process", processDescriptor.getName(), e);
+            showError(ModelMessages.process_execute_error_title, processDescriptor.getName(), e);
         }
         if (processDescriptor.getCommand().isShowProcessPanel()) {
             UIUtils.asyncExec(() -> {
@@ -709,7 +702,8 @@ public class DesktopUI extends ConsoleUserInterface {
         if (result.isOK()) {
             return runnable.getResult();
         }
-        return CompletableFuture.failedFuture(result.getException());
+        Throwable failure = result.getException();
+        return CompletableFuture.failedFuture(failure != null ? failure : new CoreException(result));
     }
 
     @Override
@@ -769,7 +763,8 @@ public class DesktopUI extends ConsoleUserInterface {
         String[] filterExt,
         String defaultValue
     ) {
-        showMessageBox("Not supported", "External file system are not supported", true);
+            showMessageBox(CoreMessages.external_file_system_not_supported_title,
+                CoreMessages.external_file_system_not_supported_message, true);
         return null;
     }
 

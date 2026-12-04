@@ -54,7 +54,6 @@ import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.*;
 import org.eclipse.swt.graphics.*;
-import org.eclipse.swt.internal.DPIUtil;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.layout.RowData;
@@ -773,8 +772,13 @@ public class UIUtils {
     }
 
     @NotNull
-    public static Label createLabel(@NotNull Composite parent, String label) {
-        Label textLabel = new Label(parent, SWT.NONE);
+    public static Label createLabel(@NotNull Composite parent, @NotNull String label) {
+        return createLabel(parent, label, SWT.NONE);
+    }
+
+    @NotNull
+    public static Label createLabel(@NotNull Composite parent, @NotNull String label, int style) {
+        Label textLabel = new Label(parent, style);
         textLabel.setText(label);
         return textLabel;
     }
@@ -918,16 +922,21 @@ public class UIUtils {
     ) {
         createControlLabel(parent, label);
 
+        Text text = createText(parent, value, style);
+        if (layoutData != null) {
+            text.setLayoutData(layoutData);
+        }
+
+        return text;
+    }
+
+    @NotNull
+    public static Text createText(@NotNull Composite parent, @Nullable String value, int style) {
         Text text = new Text(parent, style);
         fixReadonlyTextBackground(text);
         if (value != null) {
             text.setText(value);
         }
-
-        if (layoutData != null) {
-            text.setLayoutData(layoutData);
-        }
-
         return text;
     }
 
@@ -1401,28 +1410,6 @@ public class UIUtils {
     @NotNull
     public static CustomSashForm createPartDivider(@Nullable IWorkbenchPart workbenchPart, @NotNull Composite parent, int style) {
         return new CustomSashForm(parent, style);
-    }
-
-    /**
-     * Checks the style of the sash.
-     * <p>
-     * This method removes the {@link SWT#SMOOTH} style if the device zoom is not 100%,
-     * addressing the bug in the SWT implementation for Windows that causes the sash to
-     * operate on its bounds in pixels rather than points.
-     * <p>
-     * This method can later be removed when migrated to a newer version of Eclipse that includes a fix for this issue.
-     *
-     * @param style the style of the sash
-     * @return the modified style if necessary
-     * @see <a href="https://github.com/eclipse-platform/eclipse.platform.swt/issues/2329">https://github.com/eclipse-platform/eclipse.platform.swt/issues/2329</a>
-     */
-    public static int checkSashStyle(int style) {
-        // https://github.com/eclipse-platform/eclipse.platform.swt/issues/2329
-        if (DPIUtil.getDeviceZoom() != 100) {
-            return style & ~SWT.SMOOTH;
-        }
-
-        return style;
     }
 
     @NotNull
@@ -1907,6 +1894,22 @@ public class UIUtils {
 
     public static boolean isInDialog(@NotNull Control control) {
         return control.getShell().getData() instanceof Dialog;
+    }
+
+    public static boolean isShellBlocked(@NotNull Shell shell) {
+        for (Shell other : shell.getDisplay().getShells()) {
+            if (!other.isVisible() || isParent(other, shell)) {
+                continue;
+            }
+            if ((other.getStyle() & (SWT.APPLICATION_MODAL | SWT.SYSTEM_MODAL)) != 0) {
+                return true;
+            }
+            Composite parent = other.getParent();
+            if ((other.getStyle() & SWT.PRIMARY_MODAL) != 0 && parent != null && isParent(parent, shell)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean isInWizard(@NotNull Control control) {
@@ -2890,11 +2893,23 @@ public class UIUtils {
     }
 
     /**
-     * Creates an {@link ExpandableComposite} that paints a separator on top.
+     * Creates an {@link ExpandableCompositeEx} with the supplied control and expansion styles.
      *
      * @param parent         the parent
      * @param style          the control style (as expected by SWT subclass)
      * @param expansionStyle the style of the expansion widget (see {@link ExpandableComposite})
+     */
+    @NotNull
+    public static ExpandableCompositeEx createExpandableComposite(
+        @NotNull Composite parent,
+        int style,
+        int expansionStyle
+    ) {
+        return new ExpandableCompositeEx(parent, style, expansionStyle);
+    }
+
+    /**
+     * Creates an expandable composite with a separator beside its heading.
      */
     @NotNull
     public static ExpandableCompositeEx createExpandableCompositeWithSeparator(
@@ -2902,7 +2917,7 @@ public class UIUtils {
         int style,
         int expansionStyle
     ) {
-        return new ExpandableCompositeEx(parent, style | SWT.SEPARATOR, expansionStyle);
+        return createExpandableComposite(parent, style | SWT.SEPARATOR, expansionStyle);
     }
 
     /**

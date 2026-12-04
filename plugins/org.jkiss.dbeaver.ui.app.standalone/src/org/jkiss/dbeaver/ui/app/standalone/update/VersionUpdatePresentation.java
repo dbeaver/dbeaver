@@ -17,11 +17,13 @@
 package org.jkiss.dbeaver.ui.app.standalone.update;
 
 import org.eclipse.osgi.util.NLS;
+import org.eclipse.swt.graphics.Color;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.registry.updater.VersionDescriptor;
 import org.jkiss.dbeaver.registry.updater.VersionDescriptor.PatchSeverity;
+import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationMessages;
 import org.jkiss.utils.CommonUtils;
@@ -31,10 +33,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Shared patch presentation for the update dialog and toolbar contribution.
+ * Shared update presentation for the update dialog and toolbar contribution.
  */
 final class VersionUpdatePresentation {
     private VersionUpdatePresentation() {
+    }
+
+    @NotNull
+    static Color getUpdateBackground(boolean majorUpdate) {
+        var settings = BaseThemeSettings.instance;
+        return majorUpdate ? settings.colorBackgroundGreen : settings.colorBackgroundBlue;
     }
 
     @NotNull
@@ -44,16 +52,6 @@ final class VersionUpdatePresentation {
             case MEDIUM -> DBIcon.SMALL_INFO;
             case HIGH -> DBIcon.SMALL_WARNING;
             case CRITICAL -> DBIcon.SMALL_ERROR;
-        };
-    }
-
-    @NotNull
-    static String getSeverityLabel(@NotNull PatchSeverity severity) {
-        return switch (severity) {
-            case NONE -> "";
-            case MEDIUM -> CoreApplicationMessages.dialog_version_update_severity_medium;
-            case HIGH -> CoreApplicationMessages.dialog_version_update_severity_high;
-            case CRITICAL -> CoreApplicationMessages.dialog_version_update_severity_critical;
         };
     }
 
@@ -71,12 +69,21 @@ final class VersionUpdatePresentation {
         }
         for (var patch : patches) {
             String heading = NLS.bind(CoreApplicationMessages.dialog_version_update_patch_notes, patch.number(), patch.date());
-            if (patch.severity() != PatchSeverity.NONE) {
-                heading += " - " + getSeverityLabel(patch.severity());
-            }
             sections.add(heading + "\n" + formatNotes(patch.releaseNotes()));
         }
         return String.join("\n\n", sections);
+    }
+
+    @NotNull
+    static String getCriticalUpdateDetails(@NotNull VersionDescriptor descriptor, @NotNull Version currentVersion, int currentPatch) {
+        List<String> descriptions = new ArrayList<>();
+        for (var update : descriptor.getApplicableCriticalUpdates(currentVersion, currentPatch)) {
+            String description = update.description().strip();
+            if (!description.isEmpty()) {
+                descriptions.add("\u2022 " + description);
+            }
+        }
+        return String.join("\n", descriptions);
     }
 
     @NotNull

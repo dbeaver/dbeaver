@@ -43,6 +43,7 @@ public class CompareUIMessages extends NLS {
 
     public static String compare_objects_wizard_title;
     public static String compare_objects_wizard_error_title;
+    public static String compare_objects_wizard_interrupted_message;
     public static String compare_objects_wizard_finish_report_title;
     public static String compare_objects_wizard_finish_report_info;
 
