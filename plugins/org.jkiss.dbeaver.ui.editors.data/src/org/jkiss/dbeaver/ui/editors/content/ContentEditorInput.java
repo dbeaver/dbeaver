@@ -446,6 +446,7 @@ public class ContentEditorInput implements IPathEditorInput, IStatefulEditorInpu
 
     public void setEncoding(@NotNull String fileCharset) {
         this.fileCharset = fileCharset;
+        this.encodingSetExplicitly = true;
         for (IEditorPart part : editorParts) {
             try {
                 if (part instanceof IReusableEditor reusableEditor) {
