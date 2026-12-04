@@ -418,7 +418,8 @@ public final class WorkbenchPatcher {
 
                 PartDescriptor part = parts.get(elementId);
                 if (part != null && part.needsIconPatch(iconURI.getNodeValue(), preserveInputIcon)) {
-                    log.debug("Replacing icon for part '" + part.id() + "' with '" + part.icon() + "'");
+                    log.debug("Replacing unavailable or outdated icon '" + iconURI.getNodeValue() +
+                        "' for part '" + part.id() + "' with '" + part.icon() + "'");
                     iconURI.setNodeValue(part.icon());
                     modified = true;
                 }

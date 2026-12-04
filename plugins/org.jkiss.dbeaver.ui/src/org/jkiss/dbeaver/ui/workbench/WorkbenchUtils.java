@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.workbench;
 
+import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.jface.preference.IPreferenceNode;
@@ -31,13 +32,18 @@ import org.eclipse.ui.internal.dialogs.RegistryPageContributor;
 import org.eclipse.ui.internal.dialogs.WorkbenchPreferenceNode;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBIconComposite;
+import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIUtils;
 
+import java.io.IOException;
 import java.net.URL;
 import java.util.*;
 
 public class WorkbenchUtils {
+    private static final Log log = Log.getLog(WorkbenchUtils.class);
 
     @Nullable
     public static String getEditorIconLocation(@NotNull IWorkbenchPartSite site) {
@@ -54,7 +60,26 @@ public class WorkbenchUtils {
     public static void persistEditorIcon(@Nullable IWorkbenchPartSite site, @NotNull ImageDescriptor descriptor) {
         if (site instanceof PartSite partSite && descriptor instanceof IAdaptable adaptable) {
             URL url = adaptable.getAdapter(URL.class);
+            if (url == null && adaptable.getAdapter(DBPImage.class) instanceof DBIconComposite composite) {
+                // Persist the base icon, not transient connection-state overlays, without changing the live title image.
+                DBPImage base = composite.getMain();
+                while (base instanceof DBIconComposite nested) {
+                    base = nested.getMain();
+                }
+                if (DBeaverIcons.getImageDescriptor(base) instanceof IAdaptable baseDescriptor) {
+                    url = baseDescriptor.getAdapter(URL.class);
+                }
+            }
             if (url != null) {
+                if ("bundleentry".equals(url.getProtocol()) || "bundleresource".equals(url.getProtocol())) {
+                    try {
+                        // Bundle IDs and framework identifiers in these URLs can change on restart.
+                        url = FileLocator.resolve(url);
+                    } catch (IOException e) {
+                        log.debug("Error resolving editor icon location", e);
+                        return;
+                    }
+                }
                 // Eclipse persists iconURI, but its dynamic title-image override is transient.
                 MPart part = partSite.getModel();
                 String location = url.toExternalForm();

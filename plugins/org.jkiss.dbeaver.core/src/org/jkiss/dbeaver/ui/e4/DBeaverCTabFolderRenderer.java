@@ -61,7 +61,6 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     private static final FieldReflection<CTabItem, Integer> closeImageStateField;
     private static final FieldReflection<CTabItem, Rectangle> closeRectField;
     private static final FieldReflection<Item, Image> imageField;
-    private static final FieldReflection<CTabItem, Color> foregroundField;
     private static final FieldReflection<CTabItem, Color> selectionForegroundField;
     private static final FieldReflection<CTabFolder, ToolBar> minMaxToolBarField;
 
@@ -80,7 +79,6 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
         closeImageStateField = FieldReflection.of(CTabItem.class, "closeImageState");
         closeRectField = FieldReflection.of(CTabItem.class, "closeRect");
         imageField = FieldReflection.of(Item.class, "image");
-        foregroundField = FieldReflection.of(CTabItem.class, "foreground");
         selectionForegroundField = FieldReflection.of(CTabItem.class, "selectionForeground");
         minMaxToolBarField = FieldReflection.of(CTabFolder.class, "minMaxTb");
     }
@@ -220,19 +218,19 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
         Image image = item.getImage();
         Image oldImage = imageField.get(item);
-        var textColorField = (state & SWT.SELECTED) != 0 ? selectionForegroundField : foregroundField;
-        Color oldForeground = textColorField.get(item);
+        Color oldForeground = selectionForegroundField.get(item);
         Color oldGCForeground = gc.getForeground();
         try {
             // Avoid widget setters during painting: they schedule another repaint.
-            textColorField.set(item, parent.getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-            if (image != null && !image.isDisposed()) {
+            selectionForegroundField.set(item, item.getForeground());
+            // Selection starts activation; show the original icon without waiting for input initialization.
+            if ((state & SWT.SELECTED) == 0 && image != null && !image.isDisposed()) {
                 imageField.set(item, grayscaleImages.computeIfAbsent(image, this::createGrayscaleImage));
             }
             super.draw(part, state, bounds, gc);
         } finally {
             imageField.set(item, oldImage);
-            textColorField.set(item, oldForeground);
+            selectionForegroundField.set(item, oldForeground);
             gc.setForeground(oldGCForeground);
         }
     }

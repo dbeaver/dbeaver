@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.model.DBIconComposite;
 import org.jkiss.dbeaver.model.DBPImage;
 
 import java.io.IOException;
+import java.net.JarURLConnection;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -119,8 +120,21 @@ public class DBeaverIcons {
         try {
             // Validate saved paths without rasterizing images or making network requests during startup.
             URI uri = URI.create(location);
-            return "platform".equals(uri.getScheme()) && FileLocator.find(uri.toURL()) != null ||
-                "file".equals(uri.getScheme()) && Files.isRegularFile(Path.of(uri));
+            if ("file".equals(uri.getScheme())) {
+                return Files.isRegularFile(Path.of(uri));
+            }
+            if (!"platform".equals(uri.getScheme()) && !"bundleentry".equals(uri.getScheme()) &&
+                !"bundleresource".equals(uri.getScheme()) && !"jar".equals(uri.getScheme())) {
+                return false;
+            }
+            var connection = FileLocator.resolve(uri.toURL()).openConnection();
+            if (connection instanceof JarURLConnection jar && !"file".equals(jar.getJarFileURL().getProtocol())) {
+                return false;
+            }
+            connection.setUseCaches(false);
+            try (var stream = connection.getInputStream()) {
+                return true;
+            }
         } catch (IOException | IllegalArgumentException e) {
             log.debug("Cached icon is unavailable: " + location, e);
             return false;
@@ -241,6 +255,9 @@ public class DBeaverIcons {
             @Nullable
             @Override
             public <T> T getAdapter(@NotNull Class<T> adapter) {
+                if (adapter == DBPImage.class) {
+                    return adapter.cast(icon);
+                }
                 // Eclipse command renderers recover the icon URI from its image descriptor.
                 // Only plain icons have a source URI; adapting composites would discard their overlays.
                 if (icon instanceof DBIcon) {
