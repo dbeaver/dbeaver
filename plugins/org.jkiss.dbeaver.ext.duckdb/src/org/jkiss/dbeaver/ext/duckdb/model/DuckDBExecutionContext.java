@@ -162,7 +162,9 @@ public class DuckDBExecutionContext extends GenericExecutionContext {
             // Apply the database too, because a USE in the SQL editor may have changed both without refreshing
             // the defaults. A single USE leaves the session as it was if the schema no longer exists.
             GenericCatalog catalog = schema.getCatalog();
-            String catalogPrefix = catalog == null ? "" : quoteIdentifier(catalog.getName()) + ".";
+            // With omit-catalog enabled, the model has no catalog object even though DuckDB has an active catalog.
+            String catalogName = catalog == null ? activeCatalogName : catalog.getName();
+            String catalogPrefix = CommonUtils.isEmpty(catalogName) ? "" : quoteIdentifier(catalogName) + ".";
             JDBCUtils.executeSQL(session, "USE " + catalogPrefix + quoteIdentifier(schema.getName()));
         } catch (SQLException e) {
             throw new DBCException(e, this);
