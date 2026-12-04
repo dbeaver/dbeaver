@@ -45,6 +45,8 @@ import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryColumnConstraintS
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableAlterModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableCreateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueConstantExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFunctionExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTargetReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.*;
@@ -599,6 +601,21 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void distinctModelCoversTheFullClause() {
+        for (String clause : List.of("DISTINCT", "DISTINCT ON", "DISTINCT ON (", "DISTINCT ON (1)")) {
+            String sql = "SELECT " + clause + (clause.equals("DISTINCT") || clause.endsWith(")") ? " 1 AS id" : "");
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+            Assertions.assertNotNull(model, sql);
+            var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel(), sql);
+            var distinct = projection.getDistinctOnClause();
+            Assertions.assertNotNull(distinct, sql);
+            Assertions.assertEquals(clause, distinct.getSyntaxNode().getTextContent(), sql);
+            Assertions.assertSame(distinct, model.findNodeContaining(sql.indexOf("DISTINCT")), sql);
+            Assertions.assertEquals(clause.endsWith(")") ? 1 : 0, distinct.getKeyExpressions().size(), sql);
+        }
+    }
+
+    @Test
     public void resolvesDistinctOnKeysInTheirOwnScope() {
         String sql = "SELECT DISTINCT ON (  output_key, t.source_key > 0) 1 AS output_key FROM (SELECT 2 AS source_key) t";
         SQLQueryRecognitionContext context = createContext(new VoidProgressMonitor());
@@ -615,7 +632,9 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
         }
 
         int distinctOnStart = sql.indexOf('(') + 1;
-        Assertions.assertInstanceOf(SQLQueryRowsProjectionDistinctModel.class, model.findNodeContaining(distinctOnStart));
+        var distinct = Assertions.assertInstanceOf(SQLQueryRowsProjectionDistinctModel.class, model.findNodeContaining(distinctOnStart));
+        Assertions.assertSame(distinct, Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, projection).getDistinctOnClause());
+        Assertions.assertEquals(2, distinct.getKeyExpressions().size());
         var distinctOnScope = Assertions.assertInstanceOf(
             SQLQuerySymbolOrigin.RowsDataRef.class, model.findLexicalContext(distinctOnStart).symbolsOrigin());
         var selectListScope = Assertions.assertInstanceOf(
@@ -687,9 +706,13 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
             SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
             Assertions.assertNotNull(model);
             Assertions.assertNotNull(model.findLexicalContext(select.indexOf("t.source_key =") + 2).symbolsOrigin(), sql);
+            var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+            var rowLimit = projection.getRowLimitClause();
+            Assertions.assertNotNull(rowLimit, sql);
             Assertions.assertEquals(
                 suffix.startsWith("LIMIT") ? STMKnownRuleNames.limitClause : STMKnownRuleNames.fetchClause,
-                model.findNodeContaining(select.length()).getSyntaxNode().getNodeName(), sql);
+                rowLimit.getSyntaxNode().getNodeName(), sql);
+            Assertions.assertSame(rowLimit, model.findNodeContaining(select.length()), sql);
             Assertions.assertNull(model.findLexicalContext(select.length()).symbolsOrigin(), sql);
             Assertions.assertNull(model.findLexicalContext(select.length() + 1).symbolsOrigin());
             SQLQuerySymbolOrigin.RowsDataRef sharedOrigin = null;
@@ -716,6 +739,26 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
             Assertions.assertEquals(
                 STMKnownRuleNames.fetchClause, model.findNodeContaining(sql.indexOf("FIRST")).getSyntaxNode().getNodeName(), sql);
             Assertions.assertNull(model.findLexicalContext(sql.length() + 1).symbolsOrigin(), sql);
+        }
+    }
+
+    @Test
+    public void recognizesExtractAsFunctionWithDatePartConstant() {
+        for (String field : List.of("year", "'year'")) {
+            String sql = "SELECT EXTRACT(" + field + " FROM t.created) AS yr "
+                + "FROM (SELECT DATE '2000-01-01' AS created) t";
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+            Assertions.assertNotNull(model, sql);
+            var function = Assertions.assertInstanceOf(
+                SQLQueryValueFunctionExpression.class, model.findNodeContaining(sql.indexOf("EXTRACT") + 1), sql);
+            Assertions.assertNotNull(function.getProcName(), sql);
+            Assertions.assertEquals("EXTRACT", function.getProcName().parts.getFirst().getRawName(), sql);
+            Assertions.assertEquals(2, function.getOperands().size(), sql);
+            var datePart = Assertions.assertInstanceOf(SQLQueryValueConstantExpression.class, function.getOperands().getFirst(), sql);
+            Assertions.assertEquals(SQLQueryExprType.STRING, datePart.getValueType(), sql);
+            var column = Assertions.assertInstanceOf(
+                SQLQueryValueReferenceExpression.class, model.findNodeContaining(sql.indexOf("t.created") + 3), sql);
+            Assertions.assertNotNull(column.getColumnIfTrivialExpression(), sql);
         }
     }
 

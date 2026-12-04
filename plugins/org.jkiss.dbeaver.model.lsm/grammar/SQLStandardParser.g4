@@ -368,8 +368,8 @@ nonJoinQueryPrimary: (simpleTable|LeftParen nonJoinQueryExpression RightParen);
 simpleTable: (querySpecification|tableValueConstructor|explicitTable);
 // Try FETCH before a plain select list, where the nonreserved FETCH token could become an alias.
 querySpecification: SELECT (setQuantifier)? (topExpression)? (selectList fetchClause | selectList tableExpression?);
-setQuantifier: DISTINCT distinctOnClause? | ALL | UNIQUE;
-distinctOnClause: ON LeftParen distinctOnExpression (Comma distinctOnExpression)* RightParen;
+setQuantifier: distinctOnClause | ALL | UNIQUE;
+distinctOnClause: DISTINCT (ON (LeftParen (distinctOnExpression (Comma distinctOnExpression)*)? RightParen?)?)?;
 distinctOnExpression: valueExpression | searchCondition;
 selectList: selectSublist (Comma selectSublist)*; // (Comma selectSublist)* contains any quantifier for error recovery;
 selectSublist: (Asterisk|derivedColumn)? anyUnexpected??;

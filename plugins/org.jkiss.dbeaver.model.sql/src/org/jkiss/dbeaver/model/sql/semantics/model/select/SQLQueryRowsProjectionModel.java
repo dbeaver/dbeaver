@@ -52,8 +52,10 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
 
     public static class FiltersData<T> {
 
+        @NotNull
         private static final FiltersData<?> EMPTY = new FiltersData<>(null, null, null, null, null);
 
+        @NotNull
         @SuppressWarnings("unchecked")
         public static <T> FiltersData<T> empty() {
             return (FiltersData<T>) EMPTY;
@@ -188,6 +190,16 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         return this.filterExprs.orderByClause;
     }
 
+    @Nullable
+    public SQLQueryRowsProjectionDistinctModel getDistinctOnClause() {
+        return this.distinctOn;
+    }
+
+    @Nullable
+    public SQLQueryValueExpression getRowLimitClause() {
+        return this.filterExprs.rowLimitClause;
+    }
+
     @Override
     protected SQLQueryRowsSourceContext resolveRowSourcesImpl(
         @NotNull SQLQueryRowsSourceContext context,
@@ -311,6 +323,7 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
 
     @FunctionalInterface
     public interface ProjectionModelCtor {
+        @NotNull
         SQLQueryRowsProjectionModel apply(
             @NotNull STMTreeNode syntaxNode,
             @NotNull SQLQueryLexicalScope selectListScope,

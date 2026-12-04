@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.sql.semantics.model.select;
 
 import org.antlr.v4.runtime.misc.Interval;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
@@ -36,42 +37,54 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class SQLQueryRowsProjectionDistinctModel extends SQLQueryNodeModel {
-    private record Key(@NotNull SQLQueryValueExpression expression, boolean bareColumn) {
+
+    private record KeyEntry(@NotNull SQLQueryValueExpression expression, boolean bareColumn) {
     }
 
-    private final List<Key> keys;
+    @NotNull
+    private final List<KeyEntry> keys;
+    @NotNull
+    private final List<SQLQueryValueExpression> keyExpressions;
+    @NotNull
     private final SQLQueryLexicalScope scope;
 
     private SQLQueryRowsProjectionDistinctModel(
         @NotNull STMTreeNode syntaxNode,
-        @NotNull List<Key> keys,
+        @NotNull List<KeyEntry> keys,
         @NotNull List<SQLQueryValueExpression> keyExpressions,
         @NotNull SQLQueryLexicalScope scope
     ) {
         super(syntaxNode.getRealInterval(), syntaxNode, keyExpressions.toArray(SQLQueryValueExpression[]::new));
         this.keys = List.copyOf(keys);
+        this.keyExpressions = List.copyOf(keyExpressions);
         this.scope = scope;
         this.registerLexicalScope(scope);
     }
 
     @NotNull
+    public List<SQLQueryValueExpression> getKeyExpressions() {
+        return this.keyExpressions;
+    }
+
+    @NotNull
     static SQLQueryRowsProjectionDistinctModel recognize(@NotNull STMTreeNode syntaxNode, @NotNull SQLQueryModelRecognizer recognizer) {
         try (SQLQueryModelRecognizer.LexicalScopeHolder holder = recognizer.openScope()) {
-            List<Key> keys = new ArrayList<>();
+            List<KeyEntry> keys = new ArrayList<>();
             List<SQLQueryValueExpression> keyExpressions = new ArrayList<>();
             for (STMTreeNode keyNode : syntaxNode.findNonErrorChildren()) {
                 if (keyNode.getNodeKindId() == SQLStandardParser.RULE_distinctOnExpression) {
                     STMTreeNode expressionNode = keyNode.findFirstNonErrorChild();
                     if (expressionNode != null) {
                         SQLQueryValueExpression expression = recognizer.collectValueExpression(expressionNode, holder.lexicalScope);
-                        keys.add(new Key(expression, isBareColumn(keyNode, expression)));
+                        keys.add(new KeyEntry(expression, isBareColumn(keyNode, expression)));
                         keyExpressions.add(expression);
                     }
                 }
             }
             STMTreeNode leftParen = syntaxNode.findFirstChildOfName(STMKnownRuleNames.LEFT_PAREN_TERM);
-            int start = leftParen == null ? syntaxNode.getRealInterval().a : leftParen.getRealInterval().b + 1;
-            holder.lexicalScope.setInterval(Interval.of(start, syntaxNode.getRealInterval().b));
+            int end = syntaxNode.getRealInterval().b;
+            int start = leftParen == null ? end + 1 : leftParen.getRealInterval().b + 1;
+            holder.lexicalScope.setInterval(Interval.of(start, end));
             return new SQLQueryRowsProjectionDistinctModel(syntaxNode, keys, keyExpressions, holder.lexicalScope);
         }
     }
@@ -87,7 +100,7 @@ public final class SQLQueryRowsProjectionDistinctModel extends SQLQueryNodeModel
     }
 
     void resolveRowSources(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
-        for (Key key : this.keys) {
+        for (KeyEntry key : this.keys) {
             key.expression().resolveRowSources(context, statistics);
         }
     }
@@ -99,7 +112,7 @@ public final class SQLQueryRowsProjectionDistinctModel extends SQLQueryNodeModel
         @NotNull SQLQueryRecognitionContext statistics
     ) {
         SQLQueryRowsDataContext bareKeyContext = aliasesVisible ? projected.combine(input) : input;
-        for (Key key : this.keys) {
+        for (KeyEntry key : this.keys) {
             if (!key.expression().tryResolveValueRelations(key.bareColumn() ? bareKeyContext : input, statistics)) {
                 return false;
             }
@@ -109,8 +122,9 @@ public final class SQLQueryRowsProjectionDistinctModel extends SQLQueryNodeModel
         return true;
     }
 
+    @Nullable
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
         return visitor.visitRowsProjectionDistinct(this, arg);
     }
 }
