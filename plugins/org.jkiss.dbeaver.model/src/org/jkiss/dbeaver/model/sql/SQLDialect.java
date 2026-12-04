@@ -463,19 +463,10 @@ public interface SQLDialect {
      */
     String[] getSingleLineComments();
 
+    /** Prefixes of block comments whose contents the server may execute. */
     @NotNull
     default List<String> getExecutableCommentPrefixes() {
         return List.of();
-    }
-
-    @Nullable
-    default Boolean isExecutableCommentActive(@NotNull String prefix, int version) {
-        // null means the server's applicability cannot be determined
-        return null;
-    }
-
-    default int getExecutableCommentVersionLength(int digits, char following) {
-        return digits;
     }
 
     /**
