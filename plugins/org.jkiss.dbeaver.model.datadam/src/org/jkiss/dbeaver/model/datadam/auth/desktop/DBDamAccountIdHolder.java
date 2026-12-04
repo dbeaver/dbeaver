@@ -19,18 +19,14 @@ package org.jkiss.dbeaver.model.datadam.auth.desktop;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.auth.DDSecretStorage;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 
 import java.util.Objects;
 import java.util.UUID;
 
 /** Remembers the last account confirmed by a desktop session, independently of connection availability. */
-public final class DBDamAccountIdHolder implements DBDamAccessListener {
-    private static final Log log = Log.getLog(DBDamAccountIdHolder.class);
+public final class DBDamAccountIdHolder {
     private static final String SECRET_ID = "datadam.desktop.last-account-id";
-    private static final DBDamAccountIdHolder INSTANCE = new DBDamAccountIdHolder(DDSecretStorage.getInstance());
 
     private final DBSSecretController secrets;
     @Nullable
@@ -40,11 +36,6 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
 
     DBDamAccountIdHolder(@NotNull DBSSecretController secrets) {
         this.secrets = secrets;
-    }
-
-    @NotNull
-    public static DBDamAccountIdHolder getInstance() {
-        return INSTANCE;
     }
 
     @Nullable
@@ -70,26 +61,7 @@ public final class DBDamAccountIdHolder implements DBDamAccessListener {
         loaded = true;
     }
 
-    public void accountChanged(@NotNull UUID confirmed) throws DBException {
-        updateAccountId(confirmed);
-    }
-
-    @Override
-    public void accessChanging() {
-    }
-
-    @Override
-    public void accessChanged(@NotNull DBDamTokenManager.Status status) {
-        if (status == DBDamTokenManager.Status.SIGNED_OUT) {
-            try {
-                updateAccountId(null);
-            } catch (DBException e) {
-                log.warn("Cannot clear the last DataDam account after sign-out", e);
-            }
-        }
-    }
-
-    private synchronized void updateAccountId(@Nullable UUID updated) throws DBException {
+    public synchronized void setAccountId(@Nullable UUID updated) throws DBException {
         boolean changed = !Objects.equals(accountId, updated);
         accountId = updated;
         if (!changed && persisted) {

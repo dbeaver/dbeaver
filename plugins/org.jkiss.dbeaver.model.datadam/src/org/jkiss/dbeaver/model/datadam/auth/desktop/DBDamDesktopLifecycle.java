@@ -41,7 +41,6 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
 
     private final DBDamTokenManager tokens;
     private final DBDamKeyBundleService keys;
-    private final DBDamAccountIdHolder accountHolder;
     private final SessionFactory sessions;
     private final URI storageUrl;
     private final Job tokenLoadRetry;
@@ -61,17 +60,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         @NotNull SessionFactory sessions,
         @NotNull URI storageUrl
     ) {
-        this(tokens, keys, sessions, storageUrl, TOKEN_LOAD_RETRY_DELAY, DBDamAccountIdHolder.getInstance());
-    }
-
-    public DBDamDesktopLifecycle(
-        @NotNull DBDamTokenManager tokens,
-        @NotNull DBDamKeyBundleService keys,
-        @NotNull SessionFactory sessions,
-        @NotNull URI storageUrl,
-        @NotNull DBDamAccountIdHolder accountHolder
-    ) {
-        this(tokens, keys, sessions, storageUrl, TOKEN_LOAD_RETRY_DELAY, accountHolder);
+        this(tokens, keys, sessions, storageUrl, TOKEN_LOAD_RETRY_DELAY);
     }
 
     DBDamDesktopLifecycle(
@@ -79,12 +68,10 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         @NotNull DBDamKeyBundleService keys,
         @NotNull SessionFactory sessions,
         @NotNull URI storageUrl,
-        long keyBundleLoadRetryDelay,
-        @NotNull DBDamAccountIdHolder accountHolder
+        long keyBundleLoadRetryDelay
     ) {
         this.tokens = tokens;
         this.keys = keys;
-        this.accountHolder = accountHolder;
         this.sessions = sessions;
         this.storageUrl = storageUrl;
         this.keyBundleLoadRetryDelay = keyBundleLoadRetryDelay;
@@ -126,15 +113,15 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     }
 
     private void retryAccountLoad(@NotNull IProgressMonitor monitor) {
-        if (monitor.isCanceled() || closed || accountHolder.isLoaded()) {
+        if (monitor.isCanceled() || closed || keys.isAccountLoaded()) {
             return;
         }
         try {
-            accountHolder.load();
+            keys.loadAccount();
         } catch (DBException e) {
             log.debug("DataDam account loading will be retried", e);
             synchronized (this) {
-                if (!closed && !monitor.isCanceled() && !accountHolder.isLoaded()) {
+                if (!closed && !monitor.isCanceled() && !keys.isAccountLoaded()) {
                     accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
                 }
             }
@@ -147,12 +134,12 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         }
         session = sessions.create();
         try {
-            accountHolder.load();
+            keys.loadAccount();
         } catch (DBException e) {
             log.warn("Cannot load the last DataDam account", e);
             accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
         }
-        tokens.addAccessListener(accountHolder);
+        tokens.addAccessListener(keys);
         observation = session.getChannel().observeState(this::updateAccount);
         try {
             keys.load();
@@ -176,7 +163,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             if (status.isReady() && sessionFromStatus != null && sessionFromStatus.accountId() != null
                 && session.getChannel().getStatus().session() == sessionFromStatus) {
                 try {
-                    accountHolder.accountChanged(sessionFromStatus.accountId());
+                    keys.accountChanged(sessionFromStatus.accountId());
                 } catch (DBException e) {
                     log.warn("Cannot save the last DataDam account", e);
                 }
@@ -190,7 +177,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         closed = true;
-        tokens.removeAccessListener(accountHolder);
+        tokens.removeAccessListener(keys);
         tokenLoadRetry.cancel();
         keyBundleLoadRetry.cancel();
         accountLoadRetry.cancel();

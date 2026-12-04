@@ -34,7 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-public final class DBDamKeyBundleService {
+public final class DBDamKeyBundleService implements DBDamAccessListener {
     public enum Status { UNLOADED, NO_BUNDLE, ACCOUNT_UNKNOWN, MATCHES_SESSION, OTHER_ACCOUNT }
 
     public record BundleState(@NotNull Status status, @Nullable DDKeyBundle bundle) {
@@ -52,12 +52,59 @@ public final class DBDamKeyBundleService {
     private boolean loaded;
 
     public DBDamKeyBundleService(@NotNull DDKeyStore store) {
-        this(store, DBDamAccountIdHolder.getInstance());
+        this(store, new DBDamAccountIdHolder(DDSecretStorage.getInstance()));
     }
 
-    DBDamKeyBundleService(@NotNull DDKeyStore store, @NotNull DBDamAccountIdHolder accountHolder) {
+    public DBDamKeyBundleService(@NotNull DDKeyStore store, @NotNull DBDamAccountIdHolder accountHolder) {
         this.store = store;
         this.accountHolder = accountHolder;
+    }
+
+    public boolean isAccountLoaded() {
+        return accountHolder.isLoaded();
+    }
+
+    public void loadAccount() throws DBException {
+        UUID previous = accountHolder.getAccountId();
+        try {
+            accountHolder.load();
+        } finally {
+            notifyIfAccountChanged(previous);
+        }
+    }
+
+    public void accountChanged(@NotNull UUID accountId) throws DBException {
+        updateAccountId(accountId);
+    }
+
+    @Override
+    public void accessChanging() {
+    }
+
+    @Override
+    public void accessChanged(@NotNull DBDamTokenManager.Status status) {
+        if (status == DBDamTokenManager.Status.SIGNED_OUT) {
+            try {
+                updateAccountId(null);
+            } catch (DBException e) {
+                log.warn("Cannot clear the last DataDam account after sign-out", e);
+            }
+        }
+    }
+
+    private void updateAccountId(@Nullable UUID updated) throws DBException {
+        UUID previous = accountHolder.getAccountId();
+        try {
+            accountHolder.setAccountId(updated);
+        } finally {
+            notifyIfAccountChanged(previous);
+        }
+    }
+
+    private void notifyIfAccountChanged(@Nullable UUID previous) {
+        if (!Objects.equals(previous, accountHolder.getAccountId())) {
+            notifyListeners();
+        }
     }
 
     @NotNull

@@ -21,10 +21,13 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyStore;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
+import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +36,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DBDamDesktopLifecycleTest {
+    @Test
+    void accountChangesNotifyKeyBundleListeners() throws Exception {
+        UUID accountId = UUID.randomUUID();
+        DBSSecretController secrets = Mockito.mock(DBSSecretController.class);
+        Mockito.when(secrets.getPrivateSecretValue(Mockito.anyString())).thenReturn(accountId.toString());
+        DDKeyStore store = Mockito.mock(DDKeyStore.class);
+        Mockito.when(store.loadBundle()).thenReturn(new DDKeyBundle(accountId, "signing", "data", 1, UUID.randomUUID()));
+        DBDamKeyBundleService keys = new DBDamKeyBundleService(store, new DBDamAccountIdHolder(secrets));
+        List<DBDamKeyBundleService.Status> changes = new ArrayList<>();
+        keys.addListener(changes::add);
+
+        keys.load();
+        keys.loadAccount();
+        keys.accountChanged(UUID.randomUUID());
+        keys.accessChanged(DBDamTokenManager.Status.SIGNED_OUT);
+
+        assertEquals(List.of(DBDamKeyBundleService.Status.ACCOUNT_UNKNOWN,
+            DBDamKeyBundleService.Status.MATCHES_SESSION, DBDamKeyBundleService.Status.OTHER_ACCOUNT,
+            DBDamKeyBundleService.Status.ACCOUNT_UNKNOWN), changes);
+    }
+
     @Test
     void retriesLoadingLocalKeysAfterStartupFailure() throws Exception {
         DDKeyStore store = Mockito.mock(DDKeyStore.class);
@@ -53,8 +77,7 @@ class DBDamDesktopLifecycleTest {
         Mockito.when(channel.observeState(Mockito.any())).thenReturn(() -> {});
 
         try (var lifecycle = new DBDamDesktopLifecycle(Mockito.mock(DBDamTokenManager.class), keys,
-            () -> session, URI.create("https://storage.example.invalid"), 10,
-            accountHolder)) {
+            () -> session, URI.create("https://storage.example.invalid"), 10)) {
             lifecycle.start();
             assertTrue(loaded.await(3, TimeUnit.SECONDS));
             assertEquals(bundle, keys.getBundle().bundle());
