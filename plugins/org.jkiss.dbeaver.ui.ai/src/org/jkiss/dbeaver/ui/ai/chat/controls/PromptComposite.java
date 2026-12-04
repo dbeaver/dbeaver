@@ -109,7 +109,7 @@ public class PromptComposite extends Composite {
                     attachButton.setEnabled(!busy);
 
                     if (!busy) {
-                        sendButton.setToolTipText(AIChatMessagesUI.ai_chat_send_button_tip);
+                        sendButton.setToolTipText(getSendButtonToolTip());
                         sendButton.setImage(DBeaverIcons.getImage(AIChatIcons.SEND));
                         if (getShell() == getDisplay().getActiveShell() && site.getPage().getActivePart() == site.getPart()) {
                             setFocusOnPrompt();
@@ -203,18 +203,27 @@ public class PromptComposite extends Composite {
             // Toolbar
             Composite buttonsBar = UIUtils.createComposite(rightControls, 1);
             buttonsBar.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_CENTER));
-            String shortcut = ActionUtils.findCommandDescription(AIChatController.CMD_SEND_PROMPT, site, true);
             sendButton = UIUtils.createPushButton(
                 buttonsBar,
                 null,
-                CommonUtils.isEmpty(shortcut) ? AIChatMessagesUI.ai_chat_send_button_tip
-                    : AIChatMessagesUI.ai_chat_send_button_tip + " (" + shortcut + ")",
+                getSendButtonToolTip(),
                 AIChatIcons.SEND,
                 SelectionListener.widgetSelectedAdapter(e -> submitPrompt())
             );
         }
 
         setTabList(new Control[]{promptBorder, leftControls, rightControls, imageAttachments});
+    }
+
+    @NotNull
+    private String getSendButtonToolTip() {
+        String shortcut = ActionUtils.findCommandDescription(
+            AIChatController.CMD_SEND_PROMPT,
+            chat.getController().getSite(),
+            true
+        );
+        return CommonUtils.isEmpty(shortcut) ? AIChatMessagesUI.ai_chat_send_button_tip
+            : AIChatMessagesUI.ai_chat_send_button_tip + " (" + shortcut + ")";
     }
 
     @NotNull
