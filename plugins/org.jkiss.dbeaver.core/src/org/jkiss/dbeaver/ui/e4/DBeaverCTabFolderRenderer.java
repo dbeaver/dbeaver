@@ -27,8 +27,6 @@ import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
-import org.eclipse.swt.graphics.ImageData;
-import org.eclipse.swt.graphics.ImageDataProvider;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Item;
@@ -57,17 +55,18 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     private static final Log log = Log.getLog(DBeaverCTabFolderRenderer.class);
 
     private static final Rectangle EMPTY_CLOSE_RECT = new Rectangle(0, 0, 0, 0);
-    private static final float UNINITIALIZED_ICON_OPACITY = 0.5f;
 
     private static final FieldReflection<CTabRendering, Color> selectedTabHighlightColorField;
     private static final FieldReflection<CTabRendering, Color[]> selectedTabFillColorsField;
     private static final FieldReflection<CTabItem, Integer> closeImageStateField;
     private static final FieldReflection<CTabItem, Rectangle> closeRectField;
     private static final FieldReflection<Item, Image> imageField;
+    private static final FieldReflection<CTabItem, Color> foregroundField;
+    private static final FieldReflection<CTabItem, Color> selectionForegroundField;
     private static final FieldReflection<CTabFolder, ToolBar> minMaxToolBarField;
 
     private final Set<IEditorPart> observedEditors = Collections.newSetFromMap(new WeakHashMap<>());
-    private final Map<Image, Image> fadedImages = new HashMap<>();
+    private final Map<Image, Image> grayscaleImages = new HashMap<>();
     private final IPropertyListener editorInputListener;
 
     @Nullable
@@ -81,6 +80,8 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
         closeImageStateField = FieldReflection.of(CTabItem.class, "closeImageState");
         closeRectField = FieldReflection.of(CTabItem.class, "closeRect");
         imageField = FieldReflection.of(Item.class, "image");
+        foregroundField = FieldReflection.of(CTabItem.class, "foreground");
+        selectionForegroundField = FieldReflection.of(CTabItem.class, "selectionForeground");
         minMaxToolBarField = FieldReflection.of(CTabFolder.class, "minMaxTb");
     }
 
@@ -99,10 +100,10 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
             editor.removePropertyListener(editorInputListener);
         }
         observedEditors.clear();
-        for (Image image : fadedImages.values()) {
+        for (Image image : grayscaleImages.values()) {
             image.dispose();
         }
-        fadedImages.clear();
+        grayscaleImages.clear();
         super.dispose();
     }
 
@@ -116,7 +117,7 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     protected void draw(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
         updateMinMaxToolBarBackground();
         if (part == PART_HEADER) {
-            fadedImages.entrySet().removeIf(entry -> {
+            grayscaleImages.entrySet().removeIf(entry -> {
                 if (!entry.getKey().isDisposed()) {
                     return false;
                 }
@@ -212,45 +213,33 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
         @NotNull GC gc
     ) {
         CTabItem item = parent.getItem(part);
-        Image image = item.getImage();
-        if (!(item.getData(AbstractPartRenderer.OWNING_ME) instanceof MPart model) || !isEditorUninitialized(model) ||
-            image == null || image.isDisposed()) {
+        if (!(item.getData(AbstractPartRenderer.OWNING_ME) instanceof MPart model) || !isEditorUninitialized(model)) {
             super.draw(part, state, bounds, gc);
             return;
         }
 
+        Image image = item.getImage();
+        Image oldImage = imageField.get(item);
+        var textColorField = (state & SWT.SELECTED) != 0 ? selectionForegroundField : foregroundField;
+        Color oldForeground = textColorField.get(item);
+        Color oldGCForeground = gc.getForeground();
         try {
             // Avoid widget setters during painting: they schedule another repaint.
-            imageField.set(item, fadedImages.computeIfAbsent(image, this::createFadedImage));
+            textColorField.set(item, parent.getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
+            if (image != null && !image.isDisposed()) {
+                imageField.set(item, grayscaleImages.computeIfAbsent(image, this::createGrayscaleImage));
+            }
             super.draw(part, state, bounds, gc);
         } finally {
-            imageField.set(item, image);
+            imageField.set(item, oldImage);
+            textColorField.set(item, oldForeground);
+            gc.setForeground(oldGCForeground);
         }
     }
 
     @NotNull
-    private Image createFadedImage(@NotNull Image image) {
-        return new Image(parent.getDisplay(), (ImageDataProvider) zoom -> {
-            ImageData data = image.getImageData(zoom);
-            ImageData mask = data.getTransparencyMask();
-            int alpha = data.alpha;
-            byte[] alphaData = data.alphaData;
-            // Normalize all SWT transparency formats before reducing opacity, preserving transparent pixels.
-            for (int y = 0; y < data.height; y++) {
-                for (int x = 0; x < data.width; x++) {
-                    int pixelAlpha = alpha >= 0 ? alpha
-                        : alphaData == null ? 0xff : Byte.toUnsignedInt(alphaData[y * data.width + x]);
-                    if (mask.getPixel(x, y) == 0) {
-                        pixelAlpha = 0;
-                    }
-                    data.setAlpha(x, y, Math.round(pixelAlpha * UNINITIALIZED_ICON_OPACITY));
-                }
-            }
-            data.alpha = -1;
-            data.transparentPixel = -1;
-            data.maskData = null;
-            return data;
-        });
+    private Image createGrayscaleImage(@NotNull Image image) {
+        return new Image(parent.getDisplay(), image, SWT.IMAGE_GRAY);
     }
 
     private void drawTabSeparator(int state, @NotNull Rectangle bounds, @NotNull GC gc) {
