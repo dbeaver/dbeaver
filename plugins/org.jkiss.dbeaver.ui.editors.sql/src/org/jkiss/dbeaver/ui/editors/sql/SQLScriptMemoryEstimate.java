@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ui.editors.sql;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
-import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorInput;
 import org.jkiss.code.NotNull;
@@ -97,16 +96,11 @@ public final class SQLScriptMemoryEstimate {
             return true;
         }
 
-        long availableBytes = SQLScriptMemoryEstimate.availableBytes(maxHeap, allocatedHeap, freeHeap);
         Reply openInDBeaver = new Reply(SQLEditorMessages.sql_editor_large_file_open_anyway);
         Reply openExternally = new Reply(SQLEditorMessages.sql_editor_large_file_open_externally);
         Reply choice = MessageBoxBuilder.builder(shell)
             .setTitle(SQLEditorMessages.sql_editor_large_file_title)
-            .setMessage(NLS.bind(
-                SQLEditorMessages.sql_editor_large_file_message,
-                file.getName(), SQLScriptMemoryEstimate.toMiB(fileBytes), SQLScriptMemoryEstimate.toMiB(peakBytes),
-                SQLScriptMemoryEstimate.toMiB(availableBytes)
-            ))
+            .setMessage(SQLEditorMessages.sql_editor_large_file_message)
             .setPrimaryImage(DBIcon.STATUS_WARNING)
             .setReplies(openInDBeaver, openExternally, Reply.CANCEL)
             .setDefaultReply(Reply.CANCEL)
@@ -139,19 +133,6 @@ public final class SQLScriptMemoryEstimate {
             }
         }
         return false;
-    }
-
-    /**
-     * Converts a nonnegative byte count to whole MiB for the warning dialog.
-     * 1. Round any partial MiB up so a nonempty file or nonzero heap estimate is not displayed as zero
-     *    or understated.
-     * 2. Use the rounded value only for display: rounding also raises the shown available heap by less
-     *    than 1 MiB, while the warning decision compares the exact byte counts.
-     * @param bytes the nonnegative size in bytes
-     * @return the size in whole MiB, rounded up
-     */
-    private static long toMiB(long bytes) {
-        return bytes / MIB + (bytes % MIB == 0 ? 0 : 1);
     }
 
     /**
