@@ -748,7 +748,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
     }
 
     @NotNull
-    private static List<Map<String, String>> getArgumentPreviews(
+    private List<Map<String, String>> getArgumentPreviews(
         @NotNull AIFunctionDescriptor descriptor,
         @NotNull Map<String, Object> arguments
     ) {
@@ -758,7 +758,10 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             Object value = arguments.get(parameter.getName());
             if (kind != null && value != null) {
                 String label = kind.equals("text") ? parameter.getName() : kind.toUpperCase(Locale.ENGLISH);
-                previews.add(Map.of("label", label, "value", value.toString()));
+                String text = value.toString();
+                previews.add("sql".equals(kind)
+                    ? Map.of("label", label, "value", text, "sqlHtml", renderer.convertSQLToHTML(text))
+                    : Map.of("label", label, "value", text));
             }
         }
         return previews;

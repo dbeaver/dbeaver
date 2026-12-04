@@ -71,9 +71,16 @@ function addFunctionConfirmation(args) {
         previewLabel.className = 'fn-detail-label';
         previewLabel.textContent = preview.label;
         previewDiv.appendChild(previewLabel);
-        const previewValue = document.createElement('pre');
+        const highlighted = preview.sqlHtml && DOMPurify.sanitize(preview.sqlHtml, {
+            ALLOWED_TAGS: ['pre', 'code', 'span', 'br'],
+            ALLOWED_ATTR: ['class', 'style'],
+            RETURN_DOM_FRAGMENT: true
+        }).firstElementChild;
+        const previewValue = highlighted || document.createElement('pre');
         previewValue.className = 'fn-detail-value confirmation-preview';
-        previewValue.textContent = preview.value;
+        if (!highlighted) {
+            previewValue.textContent = preview.value;
+        }
         previewDiv.appendChild(previewValue);
         card.appendChild(previewDiv);
     }
