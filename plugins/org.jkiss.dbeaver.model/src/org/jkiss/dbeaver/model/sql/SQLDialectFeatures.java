@@ -60,7 +60,8 @@ public abstract class SQLDialectFeatures {
             ProjectionAliasVisibilityScope.WHERE,
             ProjectionAliasVisibilityScope.GROUP_BY,
             ProjectionAliasVisibilityScope.HAVING,
-            ProjectionAliasVisibilityScope.ORDER_BY
+            ProjectionAliasVisibilityScope.ORDER_BY,
+            ProjectionAliasVisibilityScope.DISTINCT_ON
         );
     }
 
@@ -226,7 +227,9 @@ public abstract class SQLDialectFeatures {
         WHERE,
         HAVING,
         GROUP_BY,
-        ORDER_BY
+        ORDER_BY,
+        /** Projection aliases are visible to bare, unqualified DISTINCT ON keys. */
+        DISTINCT_ON
     }
 
     public enum ProceduralVariableConflictPolicy {

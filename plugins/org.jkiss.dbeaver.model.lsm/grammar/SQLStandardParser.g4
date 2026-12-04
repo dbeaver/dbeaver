@@ -366,16 +366,21 @@ nonJoinQueryTerm: queryPrimary intersectTerm*;
 intersectTerm: (INTERSECT (ALL)? (correspondingSpec)? queryPrimary);
 nonJoinQueryPrimary: (simpleTable|LeftParen nonJoinQueryExpression RightParen);
 simpleTable: (querySpecification|tableValueConstructor|explicitTable);
-querySpecification: SELECT (setQuantifier)? (topExpression)? selectList tableExpression?;
-setQuantifier: DISTINCT | ALL | UNIQUE;
+// Try FETCH before a plain select list, where the nonreserved FETCH token could become an alias.
+querySpecification: SELECT (setQuantifier)? (topExpression)? (selectList fetchClause | selectList tableExpression?);
+setQuantifier: distinctOnClause | ALL | UNIQUE;
+distinctOnClause: DISTINCT (ON (LeftParen (distinctOnExpression (Comma distinctOnExpression)*)? RightParen?)?)?;
+distinctOnExpression: valueExpression | searchCondition;
 selectList: selectSublist (Comma selectSublist)*; // (Comma selectSublist)* contains any quantifier for error recovery;
 selectSublist: (Asterisk|derivedColumn)? anyUnexpected??;
 derivedColumn: valueExpression (asClause)?;
 asClause: (AS)? columnName;
-tableExpression: fromClause whereClause? groupByClause? havingClause? orderByClause? limitClause?;
+tableExpression: fromClause whereClause? groupByClause? havingClause? orderByClause? (limitClause | fetchClause)?;
 queryPrimary: (nonJoinQueryPrimary|joinedTable);
 queryTerm: (nonJoinQueryTerm|joinedTable);
 queryExpression: (joinedTable|nonJoinQueryTerm) (unionTerm|exceptTerm)*;
+fetchClause: FETCH (FIRST | NEXT) fetchCount?? ((ROW | ROWS) (ONLY | WITH TIES?)?)?;
+fetchCount: valueExpressionPrimary | signedNumericLiteral;
 
 // from
 fromClause: FROM tableReference (Comma fromClauseTerm)*;
@@ -427,7 +432,7 @@ overClause: OVER LeftParen (PARTITION BY valueExpression (Comma valueExpression)
 
 valueExpression: valueExpressionPrimaryBased|extractExpressionBased|anyWordsWithPropertyBased
                   |valueExpressionPrimarySignedBased|extractExpressionSignedBased|anyWordsWithPropertySignedBased
-                  |intervalExpressionBased|(sign? valueExpressionPrimary);
+                  |intervalExpressionBased|(sign? extractExpression)|(sign? valueExpressionPrimary);
 
 valueExpressionPrimarySignedBased: sign valueExpressionPrimary (                       numericOperation|intervalOperation|intervalOperation2);
       valueExpressionPrimaryBased:      valueExpressionPrimary (concatenationOperation|numericOperation|intervalOperation|intervalOperation2);
@@ -472,7 +477,7 @@ extractSource: (datetimeValueExpression|intervalValueExpression); // L
 
 countAllExpression: COUNT LeftParen Asterisk RightParen;
 extractExpression: EXTRACT LeftParen extractField FROM extractSource RightParen;
-extractField: (datetimeField|timeZoneField);
+extractField: datetimeField|timeZoneField|StringLiteralContent;
 datetimeField: (nonSecondDatetimeField|SECOND);
 timeZoneField: (TIMEZONE_HOUR|TIMEZONE_MINUTE);
 
