@@ -15,7 +15,7 @@ The commercial products share the same model layer as DBeaver CE + browser-based
 
 ## Codebase
 
-- Language: Java (21)
+- Language: Java (25)
 - Platform: OSGi / Eclipse Equinox
 - UI: Eclipse RCP (SWT + JFace)
 - DB connectivity: JDBC or custom implementation (e.g. WMI)
@@ -107,7 +107,7 @@ The commercial products share the same model layer as DBeaver CE + browser-based
 ## Common Pitfalls / Known Issues
 
 - UI thread safety: All SWT/UI updates must run on the display thread. Use functions like `UIUtils.asyncExec(Runnable)` if needed.
-- Java 21 required: The target platform requires `JavaSE-21`. Do not use preview features.
+- Java 25 required: the build and the product run on Java 25 (`java.version` in `dbeaver-common/root/pom.xml`), and the product does not start on an older JVM. Bundle manifests keep `Bundle-RequiredExecutionEnvironment: JavaSE-21`, and JDBC drivers and other public artifacts target Java 17. Do not use preview features.
 
 ## Creating unit tests
 
