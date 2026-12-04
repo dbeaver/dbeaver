@@ -38,7 +38,7 @@ class DriverLibraryDirectoryTest {
         Path folder = Files.createDirectories(storage.resolve("drivers/waffle"));
         Path jar = Files.write(folder.resolve("waffle-jna.jar"), new byte[]{1, 2, 3});
         Path nested = Files.createDirectory(folder.resolve("lib"));
-        Path dependency = Files.write(nested.resolve("dependency.jar"), new byte[]{4, 5, 6});
+        final Path dependency = Files.write(nested.resolve("dependency.jar"), new byte[]{4, 5, 6});
         Files.writeString(folder.resolve("readme.txt"), "Not a library");
         DriverDescriptor driver = Mockito.mock(DriverDescriptor.class);
         DriverLibraryLocal library = new DriverLibraryLocal(driver, DBPDriverLibrary.FileType.jar, "drivers/waffle");
