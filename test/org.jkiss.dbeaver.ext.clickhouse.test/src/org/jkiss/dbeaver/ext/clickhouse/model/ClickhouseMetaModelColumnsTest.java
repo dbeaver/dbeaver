@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.clickhouse.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.generic.model.GenericDataType;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -26,12 +27,17 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCConstants;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.osgi.framework.Version;
+
+import java.sql.DatabaseMetaData;
+import java.sql.Types;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -60,6 +66,10 @@ public class ClickhouseMetaModelColumnsTest extends DBeaverUnitTest {
         assertTrue(sql.getValue().contains("AND table = ?"));
         assertTrue(sql.getValue().contains("type AS TYPE_NAME"));
         assertTrue(sql.getValue().contains("numeric_precision_radix AS NUM_PREC_RADIX"));
+        assertTrue(sql.getValue().contains(
+            "WITH startsWith(type, 'Nullable(') OR startsWith(type, 'LowCardinality(Nullable(') AS column_is_nullable"));
+        assertTrue(sql.getValue().contains("if(column_is_nullable, 1, 0) AS NULLABLE"));
+        assertTrue(sql.getValue().contains("if(column_is_nullable, 'YES', 'NO') AS IS_NULLABLE"));
         assertTrue(sql.getValue().contains("ORDER BY TABLE_SCHEM, TABLE_NAME, ORDINAL_POSITION"));
         assertFalse(sql.getValue().contains(owner.getName()));
         assertFalse(sql.getValue().contains(table.getName()));
@@ -109,6 +119,35 @@ public class ClickhouseMetaModelColumnsTest extends DBeaverUnitTest {
         verify(session, never()).prepareStatement(anyString());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Decimal(18, 4)", "Nullable(Decimal(18, 4))", "LowCardinality(Nullable(Decimal(18, 4)))"})
+    public void preservesPrecisionAfterResolvingNumericJdbcType(@NotNull String typeName) throws Exception {
+        var dataSource = dataSource("22.1.3.7");
+        var owner = mock(GenericStructContainer.class);
+        when(owner.getDataSource()).thenReturn(dataSource);
+        var table = mock(GenericTableBase.class);
+        when(table.getDataSource()).thenReturn(dataSource);
+        var session = mock(JDBCSession.class);
+        when(session.getDataSource()).thenReturn(dataSource);
+        when(session.getProgressMonitor()).thenReturn(monitor);
+        var resultSet = mock(JDBCResultSet.class);
+        when(resultSet.getString(JDBCConstants.COLUMN_NAME)).thenReturn("amount");
+        when(resultSet.getString(JDBCConstants.TYPE_NAME)).thenReturn(typeName);
+        when(resultSet.getInt(JDBCConstants.DATA_TYPE)).thenReturn(Types.OTHER);
+        when(resultSet.getLong(JDBCConstants.COLUMN_SIZE)).thenReturn(18L);
+        when(resultSet.getInt(JDBCConstants.DECIMAL_DIGITS)).thenReturn(4);
+        when(resultSet.getInt(JDBCConstants.NULLABLE)).thenReturn(
+            typeName.startsWith("Decimal(") ? DatabaseMetaData.columnNoNulls : DatabaseMetaData.columnNullable);
+
+        var column = new ClickhouseMetaModel().fetchTableColumn(session, owner, table, resultSet);
+
+        assertEquals(Types.DECIMAL, column.getTypeID());
+        assertEquals(18, column.getPrecision());
+        assertEquals(4, column.getScale());
+        assertEquals(typeName, column.getFullTypeName());
+        assertEquals(typeName.startsWith("Decimal("), column.isRequired());
+    }
+
     @NotNull
     private TestDataSource dataSource(@NotNull String version) throws DBException {
         when(monitor.isForceCacheUsage()).thenReturn(true);
@@ -123,6 +162,8 @@ public class ClickhouseMetaModelColumnsTest extends DBeaverUnitTest {
         ) throws DBException {
             super(monitor, container, new ClickhouseMetaModel());
             databaseVersion = new Version(version);
+            ((ClickhouseDataTypeCache) getDataTypeCache()).setCache(List.of(
+                new GenericDataType(this, Types.DECIMAL, "Decimal", null, false, false, 38, 0, 38)));
         }
 
         @Override
