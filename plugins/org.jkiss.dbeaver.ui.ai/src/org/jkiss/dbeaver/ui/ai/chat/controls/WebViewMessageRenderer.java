@@ -421,7 +421,7 @@ final class WebViewMessageRenderer {
     }
 
     @NotNull
-    private String convertSQLToHTML(@NotNull String sql) {
+    String convertSQLToHTML(@NotNull String sql) {
         if (ruleScanner == null || syntaxManager == null) {
             // They should be initialized by now.
             // But in some odd case it fails (#7956)

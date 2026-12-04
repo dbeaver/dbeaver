@@ -35,6 +35,7 @@ import net.sf.jsqlparser.statement.merge.Merge;
 import net.sf.jsqlparser.statement.select.ParenthesedSelect;
 import net.sf.jsqlparser.statement.select.PlainSelect;
 import net.sf.jsqlparser.statement.select.Select;
+import net.sf.jsqlparser.statement.select.TableFunction;
 import net.sf.jsqlparser.statement.select.TableStatement;
 import net.sf.jsqlparser.statement.select.WithItem;
 import net.sf.jsqlparser.statement.update.Update;
@@ -91,6 +92,7 @@ import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.function.ThrowableConsumer;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -256,7 +258,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         return databaseContext;
     }
 
-    protected final void checkObjectScope(
+    protected void checkObjectScope(
         @NotNull AIFunctionContext context,
         @NotNull DBSObject object
     ) throws DBException {
@@ -271,14 +273,14 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
-    protected final void verifyDatasourceScope(@NotNull AIFunctionContext context) throws DBException {
+    protected void verifyDatasourceScope(@NotNull AIFunctionContext context) throws DBException {
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
         if (databaseContext.getScope() != AIDatabaseScope.CURRENT_DATASOURCE || databaseContext.hasDataSourceCustomScope()) {
             throw new DBException("This statement requires datasource-wide scope");
         }
     }
 
-    protected final void verifyObject(
+    protected void verifyObject(
         @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
     ) throws DBException {
         DBSObject object = findObject(context, executionContext, name);
@@ -473,7 +475,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     }
 
     @Nullable
-    private DBSObject findObject(
+    protected final DBSObject findObject(
         @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
     ) throws DBException {
         String[] parts = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect()).splitIdentifier(name);
@@ -542,7 +544,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
-    private void verifyFunctionReference(
+    protected void verifyFunctionReference(
         @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
     ) throws DBException {
         SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
@@ -643,6 +645,11 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         verifyStatementObjects(context, executionContext, statement, Set.of());
     }
 
+    protected void verifySelectExpression(
+        @NotNull DBCExecutionContext executionContext, @NotNull Expression expression
+    ) throws DBException {
+    }
+
     private void verifyStatementObjects(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
@@ -653,7 +660,8 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         Set<String> routines = new LinkedHashSet<>();
         try {
             if (statement instanceof Select select && select.getASTNode() != null) {
-                collectSelectObjects(select, names, routines, inheritedCtes);
+                collectSelectObjects(select, names, routines, inheritedCtes,
+                    expression -> verifySelectExpression(executionContext, expression));
             } else {
                 Set<String> ctes = new HashSet<>(inheritedCtes);
                 List<WithItem<?>> definitions = statement instanceof Insert insert ? insert.getWithItemsList()
@@ -722,20 +730,18 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
             @Override
             public <S> Void visit(@NotNull Select select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes);
+                collectSelectObjects(select, names, routines, ctes, ignored -> {});
                 return null;
             }
 
             @Override
             public <S> Void visit(@NotNull PlainSelect select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes);
-                return null;
+                return visit((Select) select, unused);
             }
 
             @Override
             public <S> Void visit(@NotNull ParenthesedSelect select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes);
-                return null;
+                return visit((Select) select, unused);
             }
 
             @Override
@@ -754,9 +760,10 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     private record SelectScope(@NotNull Node node, @NotNull Set<String> aliases) {
     }
 
-    private static void collectSelectObjects(
-        @NotNull Select select, @NotNull Set<String> names, @NotNull Set<String> routines, @NotNull Set<String> inheritedCtes
-    ) {
+    private static <E extends Exception> void collectSelectObjects(
+        @NotNull Select select, @NotNull Set<String> names, @NotNull Set<String> routines, @NotNull Set<String> inheritedCtes,
+        @NotNull ThrowableConsumer<Expression, E> expressionVerifier
+    ) throws E {
         if (select.getASTNode() == null) {
             if (select instanceof TableStatement table) {
                 names.add(table.getTable().getFullyQualifiedName());
@@ -772,6 +779,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             Node node = scope.node();
             Set<String> aliases = scope.aliases();
             Object value = node instanceof SimpleNode simple ? simple.jjtGetValue() : null;
+            if (value instanceof Expression expression) {
+                expressionVerifier.accept(expression);
+            }
             if (value instanceof Select nested && visited.add(nested)) {
                 Set<String> visible = new HashSet<>(aliases);
                 for (WithItem<?> item : CommonUtils.safeCollection(nested.getWithItemsList())) {
@@ -794,7 +804,8 @@ public abstract class ExecuteSQLFunction implements AIFunction {
                 || !aliases.contains(identifierKey(table.getName())))) {
                 names.add(table.getFullyQualifiedName());
             }
-            if (value instanceof Function function) {
+            // a table function in FROM is a nameless wrapper, the function itself is its child node
+            if (value instanceof Function function && !(function instanceof TableFunction)) {
                 routines.add(function.getName());
             }
             for (int i = node.jjtGetNumChildren() - 1; i >= 0; i--) {
