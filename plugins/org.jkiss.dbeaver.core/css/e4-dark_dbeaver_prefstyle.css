@@ -112,12 +112,6 @@ IEclipsePreferences#org-eclipse-ui-editors:org-eclipse-ui-themes {
     swt-draw-custom-tab-content-background: false;
 }
 
-.MPartStack > CTabItem,
-.MPartStack.active > CTabItem {
-    /* Eclipse applies a tab item's background to its folder as well. */
-    background-color: '#org-eclipse-ui-workbench-DARK_BACKGROUND';
-}
-
 #org-eclipse-ui-editorss CTabFolder.coloredByConnectionType {
     swt-tab-renderer: url('bundleclass://org.jkiss.dbeaver.core/org.jkiss.dbeaver.ui.e4.DBeaverCTabFolderRenderer');
 
