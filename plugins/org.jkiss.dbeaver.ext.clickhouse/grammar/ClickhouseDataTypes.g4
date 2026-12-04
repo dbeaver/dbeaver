@@ -41,7 +41,7 @@ Map: 'Map';
 Array: 'Array';
 Tuple: 'Tuple';
 Int: 'U'? 'Int' ('8'|'16'|'32'|'64'|'128'|'256');
-Float: 'Float' ('32'|'64');
+Float: 'Float32' | 'Float64' | 'BFloat16';
 Decimal: 'Decimal' ('32'|'64'|'128'|'256')?;
 Date: 'Date' '32'?;
 DateTime: 'DateTime' '64'?;

@@ -60,9 +60,10 @@ public final class SVGUtils {
         if (!bundleName.startsWith("org.jkiss.dbeaver.") && !bundleName.startsWith("com.dbeaver.")) {
             return false;
         }
-        // Brand artwork is not part of the semantic icon palette.
+        // Exclude brand artwork only when it is directly under icons/.
         String name = location.substring(location.lastIndexOf('/') + 1);
-        return !name.contains("_icon") && !name.contains("logo");
+        return location.indexOf('/', bundleEnd + "/icons/".length()) >= 0
+            || !name.contains("logo") && !name.contains("icon");
     }
 
     @NotNull

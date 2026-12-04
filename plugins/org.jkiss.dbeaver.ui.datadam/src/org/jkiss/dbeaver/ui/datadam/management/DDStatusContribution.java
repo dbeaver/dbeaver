@@ -24,6 +24,7 @@ import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.MenuDetectListener;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.menus.ExtensionContributionFactory;
@@ -32,7 +33,7 @@ import org.eclipse.ui.services.IServiceLocator;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.impl.GlobalPropertyTester;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
@@ -76,7 +77,14 @@ public class DDStatusContribution extends ContributionItem {
         menu.setRemoveAllWhenShown(true);
         menu.addMenuListener(manager -> manager.add(new DDManagementMenu()));
         var contextMenu = menu.createContextMenu(parent);
-        parent.setMenu(contextMenu);
+        MenuDetectListener detectMenu = event -> {
+            if (parent.getItem(parent.toControl(event.x, event.y)) == item) {
+                event.doit = false;
+                contextMenu.setLocation(event.x, event.y);
+                contextMenu.setVisible(true);
+            }
+        };
+        parent.addMenuDetectListener(detectMenu);
         item.addListener(SWT.Selection, event -> {
             var bounds = item.getBounds();
             contextMenu.setLocation(parent.toDisplay(bounds.x, bounds.y + bounds.height));
@@ -94,6 +102,9 @@ public class DDStatusContribution extends ContributionItem {
         };
         item.addDisposeListener(event -> {
             display.timerExec(-1, refreshTask);
+            if (!parent.isDisposed()) {
+                parent.removeMenuDetectListener(detectMenu);
+            }
             menu.dispose();
         });
         refreshTask.run();
@@ -108,7 +119,7 @@ public class DDStatusContribution extends ContributionItem {
         String details = "";
         if (!DDProductConfig.isIntegrationEnabled()) {
             status = DDTrackingUIMessages.status_disabled;
-        } else if (DBDamAccessService.getInstance().getStatus() != DBDamAccessService.Status.SIGNED_IN) {
+        } else if (DBDamTokenManager.getInstance().getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
             status = DDTrackingUIMessages.status_not_logged_in;
         } else {
             var monitor = DDManagementActions.getMonitor();

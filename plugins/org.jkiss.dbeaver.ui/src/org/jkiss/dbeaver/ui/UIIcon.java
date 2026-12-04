@@ -29,8 +29,8 @@ public class UIIcon {
     public static final DBIcon DBEAVER_LOGO = new DBIcon("dbeaver_logo", "dbeaver_logo_medium.png"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon DBEAVER_LOGO_SMALL = new DBIcon("dbeaver_logo_small", "dbeaver_logo_small.png"); //$NON-NLS-1$ //$NON-NLS-2$
 
-    public static final DBIcon SEPARATOR_V = new DBIcon("separator_v", "misc/separator_v.png"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon SEPARATOR_H = new DBIcon("separator_h", "misc/separator_h.png"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon SEPARATOR_V = new DBIcon("separator_v", "misc/separator_v.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon SEPARATOR_H = new DBIcon("separator_h", "misc/separator_h.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon DOTS_BUTTON = new DBIcon("dots_button", "misc/dots_button.svg"); //$NON-NLS-1$ //$NON-NLS-2$
 
     public static final DBIcon LOADING0 = new DBIcon("loading0", "animation/loading00.svg"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -43,16 +43,16 @@ public class UIIcon {
     public static final DBIcon LOADING7 = new DBIcon("loading7", "animation/loading07.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final List<DBIcon> LOADING = List.of(LOADING0, LOADING1, LOADING2, LOADING3, LOADING4, LOADING5, LOADING6, LOADING7);
 
-    public static final DBIcon PROGRESS0 = new DBIcon("progress0", "animation/progress_0.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS1 = new DBIcon("progress1", "animation/progress_1.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS2 = new DBIcon("progress2", "animation/progress_2.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS3 = new DBIcon("progress3", "animation/progress_3.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS4 = new DBIcon("progress4", "animation/progress_4.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS5 = new DBIcon("progress5", "animation/progress_5.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS6 = new DBIcon("progress6", "animation/progress_6.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS7 = new DBIcon("progress7", "animation/progress_7.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS8 = new DBIcon("progress8", "animation/progress_8.gif"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon PROGRESS9 = new DBIcon("progress9", "animation/progress_9.gif"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS0 = new DBIcon("progress0", "animation/progress_0.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS1 = new DBIcon("progress1", "animation/progress_1.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS2 = new DBIcon("progress2", "animation/progress_2.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS3 = new DBIcon("progress3", "animation/progress_3.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS4 = new DBIcon("progress4", "animation/progress_4.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS5 = new DBIcon("progress5", "animation/progress_5.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS6 = new DBIcon("progress6", "animation/progress_6.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS7 = new DBIcon("progress7", "animation/progress_7.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS8 = new DBIcon("progress8", "animation/progress_8.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon PROGRESS9 = new DBIcon("progress9", "animation/progress_9.svg"); //$NON-NLS-1$ //$NON-NLS-2$
 
     public static final DBIcon RS_REFRESH = new DBIcon("rs_refresh", "sql/resultset_refresh.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon RS_GRID = new DBIcon("rs_mode_grid", "sql/grid.svg"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -151,8 +151,8 @@ public class UIIcon {
     public static final DBIcon SAVE = new DBIcon("save", "file/save.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SAVE_AS = new DBIcon("save_as", "file/save_as.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SAVE_ALL = new DBIcon("saveall", "file/saveall.svg"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon LOAD = new DBIcon("load", "file/load.png"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon RESET = new DBIcon("reset", "file/reset.png"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon LOAD = new DBIcon("load", "file/load.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon RESET = new DBIcon("reset", "file/reset.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon COMPARE = new DBIcon("compare", "file/compare.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon MOVE = new DBIcon("sql_move", "sql/sql_move.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon COPY = new DBIcon("sql_copy", "sql/sql_copy.svg"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -165,14 +165,14 @@ public class UIIcon {
     public static final DBIcon CONFIRM = new DBIcon("confirm", "misc/confirm.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon OK_MARK = new DBIcon("ok_mark", "misc/ok_mark.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon CLOSE = new DBIcon("close", "misc/close.svg"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon SOURCES = new DBIcon("sources", "misc/sources.png"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon SOURCES = new DBIcon("sources", "misc/sources.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon CANCEL = new DBIcon("cancel", "misc/cancel.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon PRINT = new DBIcon("print", "misc/print.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon BROWSER = new DBIcon("browser", "misc/browser.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon EXPAND = new DBIcon("expand", "expand.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon EDIT = new DBIcon("edit", "edit.svg"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon ERASE = new DBIcon("erase", "erase.png"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon ADD = new DBIcon("add", "add.png"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon ERASE = new DBIcon("erase", "erase.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon ADD = new DBIcon("add", "add.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon DELETE = new DBIcon("delete", "delete.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon REMOVE = new DBIcon("remove", "remove.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon RENAME = new DBIcon("rename", "rename.svg"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -213,11 +213,11 @@ public class UIIcon {
     public static final DBIcon PROPERTIES = new DBIcon("properties", "properties.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon CONFIGURATION = new DBIcon("configuration", "configuration.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon LINK_TO_EDITOR = new DBIcon("link_to_editor", "link_to_editor.svg"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon LINK = new DBIcon("link", "misc/link.png"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon LINK2 = new DBIcon("link2", "misc/link2.png"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon LINK = new DBIcon("link", "misc/link.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon LINK2 = new DBIcon("link2", "misc/link2.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon CURSOR = new DBIcon("cursor", "misc/cursor.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon SECURITY = new DBIcon("security", "security.svg"); //$NON-NLS-1$ //$NON-NLS-2$
-    public static final DBIcon READONLY_RESOURCES = new DBIcon("readonly", "readonly_resources.png"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon READONLY_RESOURCES = new DBIcon("readonly", "readonly_resources.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon PERCENT = new DBIcon("percent", "misc/percent.svg"); //$NON-NLS-1$ //$NON-NLS-2$
 
     public static final DBIcon SQL_NEW_CONNECTION = new DBIcon("sql_new_connection", "database_connect.svg"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -271,8 +271,8 @@ public class UIIcon {
     public static final DBIcon CHART_LINE = new DBIcon("chart_line", "chart/chart_line.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon CHART_PIE = new DBIcon("chart_pie", "chart/chart_pie.svg"); //$NON-NLS-1$ //$NON-NLS-2$
 
-    public static final DBIcon NOTIFICATION_CLOSE = new DBIcon("misc/notifications/notification-close.gif"); //$NON-NLS-1$
-    public static final DBIcon NOTIFICATION_CLOSE_HOVER = new DBIcon("misc/notifications/notification-close-active.gif"); //$NON-NLS-1$
+    public static final DBIcon NOTIFICATION_CLOSE = new DBIcon("misc/notifications/notification-close.svg"); //$NON-NLS-1$
+    public static final DBIcon NOTIFICATION_CLOSE_HOVER = new DBIcon("misc/notifications/notification-close-active.svg"); //$NON-NLS-1$
     
     public static final DBIcon SHOW_ALL_DETAILS = new DBIcon("misc/show_all_details.svg"); //$NON-NLS-1$
     public static final DBIcon SHOW_MAIN_DETAILS = new DBIcon("misc/show_main_details.svg"); //$NON-NLS-1$
@@ -280,12 +280,12 @@ public class UIIcon {
 
     public static final DBIcon RUN = new DBIcon("run.svg"); //$NON-NLS-1$
 
-    public static final DBIcon BUTTON_READ_ONLY = new DBIcon("buttons/lock.png"); //$NON-NLS-1$
-    public static final DBIcon BUTTON_TUNNEL = new DBIcon("buttons/tunnel.png"); //$NON-NLS-1$
-    public static final DBIcon BUTTON_CLOUD = new DBIcon("buttons/cloud.png"); //$NON-NLS-1$
+    public static final DBIcon BUTTON_READ_ONLY = new DBIcon("buttons/lock.svg"); //$NON-NLS-1$
+    public static final DBIcon BUTTON_TUNNEL = new DBIcon("buttons/tunnel.svg"); //$NON-NLS-1$
+    public static final DBIcon BUTTON_CLOUD = new DBIcon("buttons/cloud.svg"); //$NON-NLS-1$
 
     public static final DBIcon FILE = new DBIcon("file/file.svg"); //$NON-NLS-1$
-    public static final DBIcon OPEN = new DBIcon("file/open.png"); //$NON-NLS-1$
+    public static final DBIcon OPEN = new DBIcon("file/open.svg"); //$NON-NLS-1$
     public static final DBIcon OPEN_EXTERNAL = new DBIcon("file/open_external.svg"); //$NON-NLS-1$
     public static final DBIcon SAVE_EXTERNAL = new DBIcon("file/save_external.svg"); //$NON-NLS-1$
 

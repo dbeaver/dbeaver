@@ -10,11 +10,16 @@ Imported project encryption keys are not prerequisites for the remote DAM sessio
 - Open the channel only while the existing authorization service reports `SIGNED_IN`, after login or session restoration.
   Initialization while signed out only registers observers; it does not open a socket or restore credentials.
 - Request the current access token before every socket attempt.
-- Send `hello` and wait for `ready` before accepting application messages or reporting a session.
-- Keep `clientDamId`, `appDeploymentId`, and `appInstanceId` across reconnects; use the new server-assigned `damSessionId` for each socket.
+- Keep one persistent Dam secret per `clientDamId` in secure storage. Do not replace an unreadable secret.
+- Send `hello` with the stored secret to start a new session. The server sends `ready` with a new `damSessionId` and
+  the authenticated `accountId`, not a secret.
+- After a transport interruption, open a new WebSocket and send `resume` with the existing `damSessionId` and the same
+  stored secret. Wait for `ready` with the same session ID before accepting application messages.
+- Retry the same `resume` after a temporary server failure or a lost `ready`. If the server confirms that the session
+  has expired, start a new session with `hello`. If it rejects recovery, stop instead of falling back to `hello`.
 - Retry transport failures with bounded backoff. Pause when authorization is unavailable or the upgrade is rejected with HTTP 401/403.
 - Close cached RPC endpoints and pause the current channel before changing the Desktop identity or signing out.
-  Resume only if authorization remains available.
+  Pausing forgets the session ID but keeps the stored Dam secret. The next authorized start sends `hello`.
 - The access service schedules token expiry using the same 30-second safety margin as its status checks. Expiry
   invalidates cached RPC endpoints and pauses the channel without starting login or clearing saved tokens and keys.
   A new access operation replaces the scheduled task, and stale tasks cannot invalidate a newer session.
@@ -27,7 +32,7 @@ restores saved authorization and initializes project synchronization; the sessio
 Messages use the shared contracts from the `com.dbeaver.datadam.dam.remote.api` bundle. Topic subscriptions survive reconnects,
 but outgoing messages are rejected while disconnected rather than buffered for later delivery.
 Service consumers obtain the channel from `DBDamSessionService` and release their subscriptions when no longer needed.
-The shared WebSocket client's 90-second idle timeout detects missing server traffic; Remote DAM must send its
+The channel's 90-second idle timeout detects missing server traffic; Remote Dam must send its
 heartbeat more frequently than this timeout (the server default is 30 seconds). Desktop does not add another heartbeat protocol.
 
 ## Dam identity
@@ -42,24 +47,23 @@ interface name, without relying on the active route or the operating system's en
 
 Desktop reuses `clientDamId` across reconnects. Across restarts it stays the same as long as the workspace ID and MAC-derived
 value stay the same. If the new selector picks a different MAC after an upgrade, the server may register a new Dam.
-`appInstanceId` identifies the current Desktop process, and the server assigns a new `damSessionId` to each WebSocket connection.
-Neither replaces the Dam identity.
+`appInstanceId` identifies the current Desktop process. `damSessionId` identifies one authorized Dam session and stays
+the same when `resume` replaces its WebSocket. A new session after sign-out or a Desktop restart gets a new ID.
+Neither ID replaces `clientDamId`.
 
 ## Channel state
 
 `channel.getStatus()` returns the current immutable state: `DISCONNECTED`, `CONNECTING`, `CONNECTED`, or `CLOSED`.
 The connected snapshot contains its `DDRemoteDamSessionInfo` through `status.session()`; `status.isReady()` reports readiness
-for application messages. Session metadata exposes `appDeploymentId()`, `appInstanceId()`, and `damSessionId()`.
+for application messages. Session metadata exposes `appDeploymentId()`, `appInstanceId()`, `damSessionId()`, and `accountId()`.
 Readiness is a local observation, so every send must still handle failure.
 
 `channel.observeState(observer)` delivers the current state and then subsequent changes in order, without a
-check-then-subscribe gap. Its returned `DDRemoteDamSubscription` unregisters only that observer. Existing
-`addSessionListener` callbacks remain transition-only and do not replay an earlier session.
+check-then-subscribe gap. Its returned `DDRemoteDamSubscription` unregisters only that observer.
 State observers may run on the subscribing or state-changing thread; keep them short and dispatch UI work to the UI thread.
-Session-listener callbacks and incoming messages share one channel-wide delivery job, outside the channel lock and
-WebSocket I/O callbacks. An old session's disconnect callbacks finish before a replacement session is announced,
-including across pause/resume. Keep listeners short: a blocked listener delays subsequent delivery rather than allowing
-callbacks from a replacement session to overtake it. Incoming queues remain bounded during that delay.
+Incoming messages use one channel-wide delivery job, outside the channel lock and WebSocket I/O callbacks.
+A blocked message listener delays subsequent message delivery, including replacement-session messages.
+Incoming queues remain bounded during that delay; queued frames from a disconnected session are discarded.
 
 ## RPC services
 

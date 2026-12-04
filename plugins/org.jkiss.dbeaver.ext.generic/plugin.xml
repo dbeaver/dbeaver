@@ -302,8 +302,9 @@
             label="CSV"
             description="CSV files"
             dataSourceInformation="Tabular data stored in comma-separated text files"
-            icon="icons/csv_icon.png"
-            iconBig="icons/csv_icon_big.png"/>
+            icon="icons/csv_icon.svg"
+            iconBig="icons/csv_icon_big.svg"
+            logoImage="icons/csv_logo.svg"/>
         <dataSourceType
             id="teradata"
             label="Teradata"
@@ -1003,6 +1004,7 @@
                     <file type="jar" path="maven:/org.apache.kyuubi:kyuubi-hive-jdbc-shaded:RELEASE" bundle="!drivers.kyuubi"/>
                     <file type="jar" path="drivers/kyuubi" bundle="drivers.kyuubi"/>
 
+                    <parameter name="connection-validator" value="kyuubi"/>
                     <parameter name="supports-truncate" value="false"/>
                     <parameter name="supports-references" value="false"/>
                 </driver>
@@ -1542,6 +1544,7 @@
                         description="%driver.db2_luw_old.description">
                     <replace provider="generic" driver="db2"/>
 
+                    <parameter name="connection-validator" value="db2-jcc"/>
                     <property name="loginTimeout" value="20"/>
                     <property name="connectionTimeout" value="20"/>
                     <property name="fullyMaterializeLobData" value="true"/>
@@ -1585,7 +1588,7 @@
                         webURL="https://jdbc.postgresql.org/"
                         description="%driver.postgresql_generic.description">
 
-                    <file type="jar" path="maven:/org.postgresql:postgresql:RELEASE[42.7.14]" bundle="!drivers.postgresql"/>
+                    <file type="jar" path="maven:/org.postgresql:postgresql:RELEASE[42.7.15]" bundle="!drivers.postgresql"/>
                     <file type="license" path="drivers/postgresql/LICENSE.txt" bundle="drivers.postgresql"/>
                     <file type="jar" path="drivers/postgresql" bundle="drivers.postgresql"/>
 
@@ -2073,6 +2076,11 @@
     <extension point="org.jkiss.dbeaver.sqlDialect">
         <dialect id="generic" parent="basic" class="org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect" label="Generic" description="Dialect based on JDBC API information." icon="#database_icon_default" hidden="true">
         </dialect>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.connectionValidator">
+        <validator id="db2-jcc" class="org.jkiss.dbeaver.ext.generic.model.DB2JccConnectionValidator"/>
+        <validator id="kyuubi" class="org.jkiss.dbeaver.ext.generic.model.KyuubiConnectionValidator"/>
     </extension>
 
 </plugin>

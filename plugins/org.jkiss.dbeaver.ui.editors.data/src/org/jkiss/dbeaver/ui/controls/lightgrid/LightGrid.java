@@ -3041,7 +3041,7 @@ public abstract class LightGrid extends Canvas {
      *
      * @param e event
      */
-    private void onMouseDown(MouseEvent e)
+    private void onMouseDown(@NotNull MouseEvent e)
     {
         // for some reason, SWT prefers the children to get focus if
         // there are any children
@@ -3113,11 +3113,13 @@ public abstract class LightGrid extends Canvas {
                     cellSelectionDragStarted = false;
                     return;
                 }
-            } else if (row >= 0 && e.button == 1) {
+            } else if (row >= 0 && e.button == 1 && CommonUtils.isBitSet(e.stateMask, SWT.MOD3)) {
+                // Reserve cell export for Alt+drag so plain drags can start a new range selection.
                 GridColumn cellColumn = getColumn(point);
                 if (cellColumn != null
                     && !getContentProvider().isVoidCell(cellColumn, gridRows[row])
                     && selectedCells.contains(new GridPos(cellColumn.getIndex(), row))
+                    && getContentProvider().canStartCellSelectionDrag(getCellSelection())
                     && dragDetect(e)
                 ) {
                     cellSelectionDragStarted = true;
@@ -4765,6 +4767,7 @@ public abstract class LightGrid extends Canvas {
 
             private Image dragImage;
             private long lastDragEndTime;
+            private String rowDragText;
 
             @Override
             public void dragStart(DragSourceEvent event) {
@@ -4778,6 +4781,13 @@ public abstract class LightGrid extends Canvas {
                         columnBounds = hoveringColumn.getBounds();
                     } else if (rowHeaderDragStarted && hoveringRow != null) {
                         draggingRow = hoveringRow;
+                        rowDragText = getRowDragText();
+                        if (rowDragText.isEmpty()) {
+                            draggingRow = null;
+                            rowDragText = null;
+                            event.doit = false;
+                            return;
+                        }
                         int rowFromTop = hoveringRow - getTopIndex();
                         columnBounds = new Rectangle(0, rowFromTop * getItemHeight(), getRowHeaderWidth(), getItemHeight());
                     } else if (cellSelectionDragStarted) {
@@ -4851,28 +4861,7 @@ public abstract class LightGrid extends Canvas {
                         }
                         event.data = elements;
                     } else if (TextTransfer.getInstance().isSupportedType(event.dataType)) {
-                        List<GridColumn> columns = selectedColumns;
-                        if (columns.isEmpty()) {
-                            columns = LightGrid.this.columns;
-                        }
-                        Set<Integer> rows = new TreeSet<>(selectedRows.keySet());
-                        if (rows.isEmpty()) {
-                            rows.add(draggingRow);
-                        }
-                       
-                        StringBuilder text = new StringBuilder();
-                        for (Integer row : rows) {
-                            if (!text.isEmpty()) text.append("\n");
-                            for (int i = 0; i < columns.size(); i++) {
-                                GridColumn column = columns.get(i);
-                                Object cellText = getContentProvider().
-                                    getCellValue(column, gridRows[row], true);
-
-                                if (i > 0) text.append(", ");
-                                text.append(cellText);
-                            }
-                        }
-                        event.data = text.toString();
+                        event.data = rowDragText;
                     }
                 } else if (cellSelectionDragStarted) {
                     if (TextTransfer.getInstance().isSupportedType(event.dataType)) {
@@ -4892,6 +4881,7 @@ public abstract class LightGrid extends Canvas {
             public void dragFinished(DragSourceEvent event) {
                 draggingColumn = null;
                 draggingRow = null;
+                rowDragText = null;
                 headerColumnDragStarted = false;
                 rowHeaderDragStarted = false;
                 cellSelectionDragStarted = false;
@@ -4984,6 +4974,32 @@ public abstract class LightGrid extends Canvas {
                 draggingColumn = null;
             }
         });
+    }
+
+    @NotNull
+    private String getRowDragText() {
+        List<GridColumn> columns = selectedColumns;
+        if (columns.isEmpty()) {
+            columns = this.columns;
+        }
+        Set<Integer> rows = new TreeSet<>(selectedRows.keySet());
+        if (rows.isEmpty()) {
+            rows.add(draggingRow);
+        }
+
+        StringBuilder text = new StringBuilder();
+        for (Integer row : rows) {
+            if (!text.isEmpty()) text.append("\n");
+            for (int i = 0; i < columns.size(); i++) {
+                GridColumn column = columns.get(i);
+                Object cellText = getContentProvider().
+                    getCellValue(column, gridRows[row], true);
+
+                if (i > 0) text.append(", ");
+                text.append(cellText);
+            }
+        }
+        return text.toString();
     }
 
     private boolean isDragSingleColumn() {
