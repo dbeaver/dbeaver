@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,12 @@ package org.jkiss.dbeaver.debug.ui.internal;
 import org.eclipse.osgi.util.NLS;
 
 public class DebugUIMessages extends NLS {
-
     private static final String BUNDLE_NAME = "org.jkiss.dbeaver.debug.ui.internal.DebugUIMessages"; //$NON-NLS-1$
+
+    public static String debug_panel_error_title;
+    public static String debug_panel_error_message;
+    public static String debug_launch_error_message;
+
 
     public static String DatabaseStandardBreakpointPane_description;
     public static String DatabaseStandardBreakpointPane_name;
@@ -31,7 +35,6 @@ public class DebugUIMessages extends NLS {
     public static String DatabaseTab_datasource_label_text;
 
     public static String DatabaseTab_debug_type_group_text;
-    public static String DatabaseTab_configuration_group_text;
 
     public static String DatabaseTab_name;
 

@@ -25,6 +25,7 @@ import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
+import org.eclipse.ui.internal.WorkbenchMessages;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -50,7 +51,6 @@ import org.jkiss.dbeaver.tools.transfer.DataTransferPipe;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseMappingContainer;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferUtils;
-import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages;
 import org.jkiss.dbeaver.tools.transfer.ui.wizard.DataTransferWizard;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -133,7 +133,7 @@ public class ConfigureMetadataStructureDialog extends BaseDialog {
         }
 
         showDDLTab = new CTabItem(configTabs, SWT.NONE);
-        showDDLTab.setText(DTMessages.data_transfer_wizard_page_ddl_name);
+        showDDLTab.setText(DTUIMessages.data_transfer_wizard_page_ddl_name);
         showDDL(showDDLTab);
 
         fullDDLTab = new CTabItem(configTabs, SWT.NONE);
@@ -357,7 +357,7 @@ public class ConfigureMetadataStructureDialog extends BaseDialog {
             persistButton.setLayoutData(gridData);
             persistButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> executeAction.run()));
         }
-        final Button copyButton = UIUtils.createPushButton(buttonsBar, DTUIMessages.page_configure_table_DDL_button_copy, null);
+        final Button copyButton = UIUtils.createPushButton(buttonsBar, WorkbenchMessages.Workbench_copy, null);
         copyButton.setLayoutData(gridData);
         copyButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> UIUtils.setClipboardContents(
             Display.getCurrent(),
@@ -383,8 +383,8 @@ public class ConfigureMetadataStructureDialog extends BaseDialog {
             return panelObject;
         } catch (DBException e) {
             DBWorkbench.getPlatformUI().showError(
-                "Can't create SQL panel",
-                "Error creating SQL panel",
+                DTUIMessages.database_sql_panel_create_error_title,
+                DTUIMessages.database_sql_panel_create_error_message,
                 e);
             return null;
         }

@@ -58,9 +58,11 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
     private static final String PROP_HEADER = "header";
     private static final String PROP_HEADER_FORMAT = "headerFormat";
     private static final String PROP_HEADER_CASE = "headerCase";
+    private static final String PROP_HEADER_QUOTING = "headerQuoting";
     public static final String PROP_QUOTE_CHAR = "quoteChar";
     private static final String PROP_QUOTE_ALWAYS = "quoteAlways";
     public static final String PROP_QUOTE_NEVER = "quoteNever";
+    public static final String PROP_ESCAPE_FORMULAS = "escapeFormulas";
     private static final String PROP_NULL_STRING = "nullString";
     private static final String PROP_FORMAT_NUMBERS = "formatNumbers";
     public static final String PROP_LINE_FEED_ESCAPE_STRING = "lineFeedEscapeString";
@@ -84,17 +86,25 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
         both
     }
 
+    private enum HeaderQuoting {
+        ALWAYS,
+        WHEN_NECESSARY,
+        NEVER
+    }
+
     private static final String ROW_DELIMITER_DEFAULT = "default";
 
     private String delimiter;
     private String quoteChar = "\"";
     private boolean useQuotes = true;
+    private boolean escapeFormulas = true;
     private QuoteStrategy quoteStrategy = QuoteStrategy.DISABLED;
     private String rowDelimiter;
     private String nullString;
     private HeaderPosition headerPosition;
     private HeaderFormat headerFormat;
     private DBPIdentifierCase headerCase;
+    private HeaderQuoting headerQuoting = HeaderQuoting.ALWAYS;
     private String lineFeedEscapeString;
     private DBDAttributeBinding[] columns;
     private DataExporterArrayFormat dataExporterArrayFormat;
@@ -132,12 +142,18 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
             throw new DBException("Separator cant start with Quote. Separator: [%s] Quote [%s]".formatted(delimiter, quoteChar));
         }
         quoteStrategy = QuoteStrategy.fromValue(CommonUtils.toString(properties.get(PROP_QUOTE_ALWAYS)));
+        escapeFormulas = CommonUtils.getBoolean(properties.get(PROP_ESCAPE_FORMULAS), true);
 
         if (headerPosition == null) {
             headerPosition = CommonUtils.valueOf(HeaderPosition.class, CommonUtils.toString(properties.get(PROP_HEADER)), HeaderPosition.top);
         }
 
         headerFormat = CommonUtils.valueOf(HeaderFormat.class, CommonUtils.toString(properties.get(PROP_HEADER_FORMAT)), HeaderFormat.label);
+        headerQuoting = switch (CommonUtils.toString(properties.get(PROP_HEADER_QUOTING))) {
+            case "when necessary" -> HeaderQuoting.WHEN_NECESSARY;
+            case "never" -> HeaderQuoting.NEVER;
+            default -> HeaderQuoting.ALWAYS;
+        };
         formatNumbers = CommonUtils.toBoolean(getSite().getProperties().get(PROP_FORMAT_NUMBERS));
         headerCase = switch (CommonUtils.toString(properties.get(PROP_HEADER_CASE))) {
             case "as is" -> DBPIdentifierCase.MIXED;
@@ -200,7 +216,13 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
                     }
                 }
             }
-            writeCellValue(headerCase.transform(colName), true);
+            String header = sanitizeFormula(headerCase.transform(colName));
+            switch (headerQuoting) {
+                case ALWAYS -> writeCellValue(header, true);
+                case WHEN_NECESSARY -> writeCellValue(header, false, false, true);
+                case NEVER -> writeCellValue(header, false, false, false);
+                default -> throw new IllegalStateException("Unexpected HeaderQuoting value: " + headerQuoting);
+            }
             if (i < columnsSize - 1) {
                 writeDelimiter();
             }
@@ -222,7 +244,7 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
                         writeCellValue(DBConstants.NULL_VALUE_LABEL, false);
                     } else if (ContentUtils.isTextContent(content)) {
                         try (Reader reader = cs.getContentReader()) {
-                            writeCellValue(IOUtils.readToString(reader), false);
+                            writeCellValue(sanitizeFormula(IOUtils.readToString(reader)), false);
                         }
                     } else {
                         getSite().writeBinaryData(cs);
@@ -260,7 +282,11 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
                         writeCellValue("", true);
                     }
                 } else {
-                    writeCellValue(stringValue, quote);
+                    if (row[i] instanceof Number) {
+                        writeCellValue(stringValue, quote);
+                    } else {
+                        writeCellValue(sanitizeFormula(stringValue), quote);
+                    }
                 }
             }
             if (i < row.length - 1) {
@@ -324,22 +350,39 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
         return false;
     }
 
+    @NotNull
+    private String sanitizeFormula(@NotNull String value) {
+        if (!escapeFormulas || value.isEmpty()) {
+            return value;
+        }
+        // see https://owasp.org/www-community/attacks/CSV_Injection
+        boolean startsWithFormulaInitiator = switch (value.charAt(0)) {
+            case '=', '+', '-', '@', '\t', '\r', '\n', '\uFF1D', '\uFF0B', '\uFF0D', '\uFF20' -> true;
+            default -> false;
+        };
+        return startsWithFormulaInitiator ? "'" + value : value;
+    }
+
     private void writeCellValue(@NotNull String value, boolean isQuote) {
+        writeCellValue(value, isQuote, true, true);
+    }
+
+    private void writeCellValue(@NotNull String value, boolean isQuote, boolean useQuoteStrategy, boolean allowQuotes) {
         boolean isNeedQuote = isQuote;
         String preparedValue = value;
         if (CommonUtils.isNotEmpty(lineFeedEscapeString) && LINE_BREAK_REGEX.matcher(value).find()) {
-                preparedValue = LINE_BREAK_REGEX.matcher(value).replaceAll(lineFeedEscapeString);
-                isNeedQuote = true;
+            preparedValue = LINE_BREAK_REGEX.matcher(value).replaceAll(lineFeedEscapeString);
+            isNeedQuote = true;
         }
 
         // we decided to escape only one char quotes. Multichar quotes will NOT be escaped
-        if (useQuotes && quoteChar.length() == 1 && preparedValue.indexOf(quoteChar.charAt(0)) != -1) {
+        if (useQuotes && allowQuotes && quoteChar.length() == 1 && preparedValue.indexOf(quoteChar.charAt(0)) != -1) {
             // escape quotes with double quotes
             char singleQuoteChar = quoteChar.charAt(0);
             isNeedQuote = true;
             buffer.setLength(0);
-            for (int i = 0; i < value.length(); i++) {
-                char c = value.charAt(i);
+            for (int i = 0; i < preparedValue.length(); i++) {
+                char c = preparedValue.charAt(i);
                 if (c == singleQuoteChar) {
                     buffer.append(singleQuoteChar);
                 }
@@ -347,7 +390,7 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
             }
             preparedValue = buffer.toString();
         }
-        isNeedQuote = useQuotes && (isNeedQuote || cellValueNeedsQuotation(preparedValue));
+        isNeedQuote = useQuotes && allowQuotes && (isNeedQuote || cellValueNeedsQuotation(preparedValue, useQuoteStrategy));
 
         PrintWriter out = getWriter();
         if (isNeedQuote) {
@@ -359,11 +402,9 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
         }
     }
 
-    private boolean cellValueNeedsQuotation(@NotNull String line) {
-        if (quoteStrategy == QuoteStrategy.ALL ||
-            quoteStrategy == QuoteStrategy.ALL_INCLUDING_NULLS ||
-            line.isEmpty()
-        ) {
+    private boolean cellValueNeedsQuotation(@NotNull String line, boolean useQuoteStrategy) {
+        if (useQuoteStrategy && (quoteStrategy == QuoteStrategy.ALL ||
+            quoteStrategy == QuoteStrategy.ALL_INCLUDING_NULLS || line.isEmpty())) {
             return true;
         } else {
             return line.contains(delimiter)

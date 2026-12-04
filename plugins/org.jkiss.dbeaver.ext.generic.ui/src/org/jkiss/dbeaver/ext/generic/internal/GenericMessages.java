@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,6 +22,10 @@ import org.eclipse.osgi.util.NLS;
 public class GenericMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.generic.internal.GenericResources"; //$NON-NLS-1$
 
+    public static String create_database_error;
+    public static String create_database_confirm_title;
+    public static String create_database_confirm_message;
+
     public static String dialog_connection_advanced_tab;
     public static String dialog_connection_advanced_tab_tooltip;
     public static String dialog_connection_browse_button;
@@ -40,7 +44,6 @@ public class GenericMessages extends NLS {
     public static String dialog_connection_path_label;
     public static String dialog_connection_port_label;
     public static String dialog_connection_server_label;
-    public static String dialog_connection_test_connection_button;
     public static String dialog_connection_user_name_label;
 
     static {

@@ -33,11 +33,11 @@ import org.jkiss.dbeaver.model.sql.parser.SQLRuleManager;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatUtils;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
+import org.jkiss.dbeaver.ui.browser.LocalResourceHttpServer;
 import org.jkiss.dbeaver.ui.editors.sql.convert.impl.HTMLSQLConverter;
 import org.jkiss.dbeaver.ui.editors.sql.syntax.SQLRuleScanner;
 import org.jkiss.dbeaver.utils.DurationFormat;
 import org.jkiss.dbeaver.utils.DurationFormatter;
-import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.IOException;
@@ -53,15 +53,20 @@ final class WebViewMessageRenderer {
 
     private final Browser browser;
     private final Supplier<DBPDataSource> dataSourceSupplier;
+    private final WebCSSInitializer cssInitializer;
+    private final Map<Integer, LocalResourceHttpServer.Handle> imageResources = new HashMap<>();
     private SQLSyntaxManager syntaxManager;
     private SQLRuleScanner ruleScanner;
 
     WebViewMessageRenderer(
         @NotNull Browser browser,
-        @NotNull Supplier<DBPDataSource> dataSourceSupplier
+        @NotNull Supplier<DBPDataSource> dataSourceSupplier,
+        @NotNull WebCSSInitializer cssInitializer
     ) {
         this.browser = browser;
         this.dataSourceSupplier = dataSourceSupplier;
+        this.cssInitializer = cssInitializer;
+        browser.addDisposeListener(event -> clearImageResources());
     }
 
     @Nullable
@@ -117,7 +122,7 @@ final class WebViewMessageRenderer {
         DBPImage icon = AIChatUtils.getRoleIcon(message.message());
         String iconPath = "";
         try {
-            iconPath = RuntimeUtils.getPlatformFile(icon.getLocation()).toAbsolutePath().toString();
+            iconPath = cssInitializer.getResourceUrl(icon);
         } catch (IOException e) {
             log.error("Error getting icon path for " + icon, e);
         }
@@ -140,6 +145,7 @@ final class WebViewMessageRenderer {
             default -> addUsualMessage(args, message);
         }
 
+        args.put("images", registerMessageImages(message));
         args.put("id", message.id());
         args.put("role", message.message().getRole().name().toLowerCase(Locale.ROOT));
         args.put("icon", iconPath);
@@ -149,11 +155,41 @@ final class WebViewMessageRenderer {
         return true;
     }
 
+    @NotNull
+    private List<Map<String, String>> registerMessageImages(@NotNull AIChatMessage message) {
+        LocalResourceHttpServer.Handle resources = imageResources.get(message.id());
+        List<Map<String, String>> previews = new ArrayList<>();
+        for (AIImageAttachment image : message.message().getImages()) {
+            Map<String, String> preview = new HashMap<>();
+            preview.put("name", image.name());
+            try {
+                if (resources == null) {
+                    resources = LocalResourceHttpServer.acquire();
+                    imageResources.put(message.id(), resources);
+                }
+                preview.put("src", AIImageAttachmentViewer.registerImage(resources, Integer.toString(previews.size()), image,
+                    exception -> log.debug("Cannot display message image", exception)));
+            } catch (IOException exception) {
+                log.debug("Cannot register message image", exception);
+            }
+            previews.add(preview);
+        }
+        return previews;
+    }
+
+    private void clearImageResources() {
+        imageResources.values().forEach(LocalResourceHttpServer.Handle::close);
+        imageResources.clear();
+    }
+
     @Nullable
     private static Map<String, String> buildMessageMeta(@NotNull AIChatMessage message) {
         var meta = message.message().getMeta();
-        if (meta == null) {
-            return null;
+        if (CommonUtils.isEmpty(meta)) {
+            return message.message().getRole() == AIMessageType.ASSISTANT ? Map.of(
+                "time", AIChatUtils.formatMessageTime(message.message()),
+                "usage", AIChatMessagesUI.ai_chat_message_meta_tokens_unavailable
+            ) : null;
         }
 
         AIExtendedUsage extendedUsage = AIExtendedUsage.from(meta);
@@ -161,12 +197,15 @@ final class WebViewMessageRenderer {
         return Map.of(
             "time", AIChatUtils.formatMessageTime(message.message()),
             "duration", DurationFormatter.format(extendedUsage.totalTime(), DurationFormat.SHORT),
-            "usage", formatUsage(AIExtendedUsage.from(meta))
+            "usage", formatUsage(extendedUsage)
         );
     }
 
     @NotNull
     static String formatUsage(@NotNull AIExtendedUsage usage) {
+        if (!usage.hasUsage()) {
+            return AIChatMessagesUI.ai_chat_message_meta_tokens_unavailable;
+        }
         return NLS.bind(
             AIChatMessagesUI.ai_chat_message_meta_tokens,
             usage.totalInputTokens(),
@@ -226,6 +265,7 @@ final class WebViewMessageRenderer {
             Map<String, Object> resultArgs = new HashMap<>();
             resultArgs.put("messageId", message.id());
             resultArgs.put("functionName", functionCall.getFunctionName());
+            resultArgs.put("functionCallId", functionCall.getId().toString());
             resultArgs.put("result", result);
             resultArgs.put("resultLabel", AIChatMessagesUI.ai_chat_confirm_result);
             AIFunctionResult functionResult = message.message().getFunctionResult();
@@ -258,6 +298,7 @@ final class WebViewMessageRenderer {
                 : NLS.bind(AIChatMessagesUI.ai_chat_confirm_auto_approved, toolName)
         );
         args.put("functionName", functionCall.getFunctionName());
+        args.put("functionCallId", functionCall.getId().toString());
         args.put("confirmed", confirmed);
         args.put("paramsLabel", AIChatMessagesUI.ai_chat_confirm_params);
         args.put("resultLabel", AIChatMessagesUI.ai_chat_confirm_result);
@@ -283,7 +324,7 @@ final class WebViewMessageRenderer {
                 attachmentData.put("name", file.getFileName().toString());
                 String fileIconPath = null;
                 try {
-                    fileIconPath = RuntimeUtils.getPlatformFile(attachment.getIcon(file).getLocation()).toAbsolutePath().toString();
+                    fileIconPath = cssInitializer.getResourceUrl(attachment.getIcon(file));
                 } catch (IOException e) {
                     log.error("Error getting icon path for " + file.getFileName(), e);
                 }
@@ -303,17 +344,17 @@ final class WebViewMessageRenderer {
     void initChat() {
         Map<String, Object> icons = Map.of(
             "copy",
-            getActionData(UIIcon.COPY, AIChatMessagesUI.ai_chat_message_copy_to_clipboard_tip),
+            getActionData(UIIcon.COPY),
             "execute",
-            getActionData(UIIcon.SQL_EXECUTE, AIChatMessagesUI.ai_chat_message_execute_query_tip),
+            getActionData(UIIcon.SQL_EXECUTE),
             "editor",
-            getActionData(UIIcon.MOVE, AIChatMessagesUI.ai_chat_message_copy_to_editor_tip),
+            getActionData(UIIcon.MOVE),
             "info",
-            getActionData(DBIcon.SMALL_INFO, ""),
+            getActionData(DBIcon.SMALL_INFO),
             "clean",
-            getActionData(UIIcon.CLEAN, AIChatMessagesUI.ai_chat_message_clear_up_to_here_tip),
+            getActionData(UIIcon.CLEAN),
             "close",
-            getActionData(UIIcon.CLOSE, AIChatMessagesUI.ai_chat_message_delete_message_tip),
+            getActionData(UIIcon.CLOSE),
             "settings",
             Map.of(
                 "showMessageTime", AIConstants.AI_CHAT_SHOW_MESSAGE_TIME,
@@ -323,18 +364,7 @@ final class WebViewMessageRenderer {
             ),
             "a11y",
             Map.of(
-                "transcriptLabel", AIChatMessagesUI.ai_chat_a11y_transcript_label,
-                "waitingForResponse", AIChatMessagesUI.ai_chat_a11y_waiting_for_response,
-                "roles", Map.of(
-                    "user", AIChatMessagesUI.ai_chat_message_role_user_label,
-                    "assistant", AIChatMessagesUI.ai_chat_message_role_assistant_label,
-                    "function", AIChatMessagesUI.ai_chat_message_role_function_label,
-                    "system", AIChatMessagesUI.ai_chat_message_role_system_label,
-                    "generated", AIChatMessagesUI.ai_chat_message_role_generated_label,
-                    "warning", AIChatMessagesUI.ai_chat_message_role_warning_label,
-                    "error", AIChatMessagesUI.ai_chat_message_role_error_label,
-                    "attachment", AIChatMessagesUI.ai_chat_message_role_attachment_label
-                )
+                "notifyOutsideWebView", "edge".equals(browser.getBrowserType())
             )
         );
 
@@ -352,22 +382,27 @@ final class WebViewMessageRenderer {
     }
 
     @NotNull
-    private Map<String, String> getActionData(@NotNull DBIcon icon, @NotNull String tooltipMessage) {
+    private Map<String, String> getActionData(@NotNull DBIcon icon) {
         Map<String, String> iconData;
         try {
-            iconData = Map.of("icon", RuntimeUtils.getPlatformFile(icon.getLocation()).toString(), "tooltip", tooltipMessage);
+            iconData = Map.of("icon", cssInitializer.getResourceUrl(icon));
         } catch (IOException e) {
             log.error("Error getting icon path for " + icon, e);
-            iconData = Map.of("icon", "", "tooltip", tooltipMessage);
+            iconData = Map.of("icon", "");
         }
         return iconData;
     }
 
     void removeMessage(@NotNull AIChatMessage message) {
+        LocalResourceHttpServer.Handle resources = imageResources.remove(message.id());
+        if (resources != null) {
+            resources.close();
+        }
         execute("removeMessage", Map.of("id", message.id()));
     }
 
     void clearChat() {
+        clearImageResources();
         execute("clearChat", Map.of());
     }
 

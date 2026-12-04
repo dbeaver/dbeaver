@@ -4,15 +4,24 @@
 
     <extension
         point="org.jkiss.dbeaver.dataSourceProvider">
+        <dataSourceType
+            id="db2"
+            label="IBM Db2"
+            description="IBM Db2 database"
+            dataSourceInformation="Enterprise relational database from IBM"
+            icon="icons/db2_icon.svg"
+            iconBig="icons/db2_icon_big.svg"
+            logoImage="icons/db2_logo.svg"/>
         <datasource
                 class="org.jkiss.dbeaver.ext.db2.DB2DataSourceProvider"
                 description="Db2 connector"
-                icon="icons/db2_icon.png"
+                icon="icons/db2_icon.svg"
                 id="db2"
+                dataSourceType="db2"
                 label="Db2"
                 dialect="db2_luw">
             <tree
-                  icon="icons/db2_icon.png"
+                  icon="icons/db2_icon.svg"
                   label="Db2 data source"
                   path="db2">
                 <folder type="org.jkiss.dbeaver.ext.db2.model.DB2Schema" label="%tree.schemas.node.name" icon="#folder_schema" description="Database schemas">
@@ -131,7 +140,7 @@
                        </folder>
                         <folder label="%tree.appobjects.node.name" icon="#appobjects" id="applicationObjects"
                                 description="Application Objects">
-                          <folder id="functions" type="org.jkiss.dbeaver.ext.db2.model.DB2Routine" label="%tree.functions.node.name" icon="icons/udf.gif" description="Functions">
+                          <folder id="functions" type="org.jkiss.dbeaver.ext.db2.model.DB2Routine" label="%tree.functions.node.name" icon="icons/udf.svg" description="Functions">
                              <items label="%tree.function.node.name" path="UDF" property="UDFs" icon="#procedure">
                                 <items label="%tree.arguments.node.name" itemLabel="%tree.argument.node.name" path="parameter" property="parameters" icon="#argument" navigable="true" inline="false"/>
                              </items>
@@ -143,7 +152,7 @@
                                   visibleIf="connected &amp;&amp; dataSource.atLeastV9_7" >
                              <items label="%tree.module.node.name" path="module" property="modules" icon="#module">
                                 <items label="%tree.conditions.node.name" path="condition" property="conditions" icon="#condition" navigable="false"/>
-                                <folder id="functions" type="org.jkiss.dbeaver.ext.db2.model.DB2Routine" label="%tree.functions.node.name" icon="icons/udf.gif" description="Functions">
+                                <folder id="functions" type="org.jkiss.dbeaver.ext.db2.model.DB2Routine" label="%tree.functions.node.name" icon="icons/udf.svg" description="Functions">
                                    <items label="%tree.functions.node.name" path="function" property="functions" icon="#procedure" navigable="true">
                                       <items label="%tree.arguments.node.name" itemLabel="%tree.argument.node.name" path="parameter" property="parameters" icon="#argument" navigable="true" inline="false"/>
                                    </items>
@@ -154,7 +163,7 @@
                                    </items>
                                 </folder>                                   
                                 <items label="%tree.types.node.name" path="type" property="types" icon="#data_type" navigable="false"/>
-                                <items label="%tree.variables.node.name" path="variable" property="variables" icon="icons/variable.gif" navigable="false"/>
+                                <items label="%tree.variables.node.name" path="variable" property="variables" icon="icons/variable.svg" navigable="false"/>
                              </items>
                           </folder>
                           <folder type="org.jkiss.dbeaver.ext.db2.model.DB2Package" label="%tree.packages.node.name" icon="#packages" description="Packages">
@@ -172,7 +181,7 @@
                                 <items label="%tree.arguments.node.name" itemLabel="%tree.argument.node.name" path="parameter" property="parameters" icon="#argument" navigable="true" inline="false"/>
                              </items>
                           </folder>
-                          <folder type="org.jkiss.dbeaver.ext.db2.model.DB2DataType" label="%tree.udts.node.name" icon="icons/udt.gif" description="User Defined Types">
+                          <folder type="org.jkiss.dbeaver.ext.db2.model.DB2DataType" label="%tree.udts.node.name" icon="icons/udt.svg" description="User Defined Types">
                              <items label="%tree.udt.node.name" path="UDT" property="UDTs" icon="#data_type" />
                           </folder>
                        </folder>
@@ -180,7 +189,7 @@
                 </folder>
                 <folder label="%tree.federation.node.name" icon="#federation" id="federation" description="Federation">
                     <folder type="org.jkiss.dbeaver.ext.db2.model.fed.DB2Wrapper" label="%tree.wrappers.node.name" icon="#folder_wrapper" description="Wrappers">
-                        <items label="%tree.wrapper.node.name" path="wrapper" property="wrappers" icon="icons/wrapper.gif" >
+                        <items label="%tree.wrapper.node.name" path="wrapper" property="wrappers" icon="icons/wrapper.svg" >
                            <folder type="org.jkiss.dbeaver.ext.db2.model.fed.DB2WrapperOption" label="%tree.options.node.name" icon="#options" description="Wrapper Options">
                                 <items label="%tree.option.node.name" path="option" property="options" icon="#option"/>
                            </folder>
@@ -212,7 +221,7 @@
                             icon="#data_types" 
                             description="Global Variables"
                             visibleIf="connected &amp;&amp; dataSource.atLeastV9_5">
-                        <items label="%tree.variable.node.name" path="variable" property="variables" icon="icons/variable.gif"/>
+                        <items label="%tree.variable.node.name" path="variable" property="variables" icon="icons/variable.svg"/>
                     </folder>
                     <folder type="org.jkiss.dbeaver.ext.db2.info.DB2XMLString" 
                             label="%tree.xmlstrings.node.name" 
@@ -224,7 +233,7 @@
                 </folder>
                 <folder label="%tree.storage.node.name" icon="#storage" id="storageManagement" description="Storage management">
                     <folder type="org.jkiss.dbeaver.ext.db2.model.DB2Bufferpool" label="%tree.bufferpools.node.name" icon="#bufferpools" description="Bufferpools">
-                        <items label="%tree.bufferpool.node.name" path="bufferpool" property="bufferpools" icon="icons/bufferpool.gif">
+                        <items label="%tree.bufferpool.node.name" path="bufferpool" property="bufferpools" icon="icons/bufferpool.svg">
                         </items>
                     </folder>
                     <folder type="org.jkiss.dbeaver.ext.db2.model.DB2Tablespace" label="%tree.tablespaces.node.name" icon="#folder_tablespace" description="Tablespaces">
@@ -243,7 +252,7 @@
                             icon="#folder_storagegroup" 
                             description="Storage Groups"
                             visibleIf="connected &amp;&amp; dataSource.atLeastV10_1">
-                        <items label="%tree.storagegroup.node.name" path="storageGroup" property="storageGroups" icon="icons/storage_group.gif"/>
+                        <items label="%tree.storagegroup.node.name" path="storageGroup" property="storageGroups" icon="icons/storage_group.svg"/>
                     </folder>
                 </folder>
                 <folder type="" label="%tree.administer.node.name" icon="#folder_admin" id="maintenanceSettings"
@@ -252,17 +261,17 @@
                 </folder>
                     <folder type="org.jkiss.dbeaver.ext.db2.info.DB2Parameter" 
                             label="%tree.dbparameters.node.name" 
-                            icon="icons/parameter_db.gif" 
+                            icon="icons/parameter_db.svg"
                             description="Database Configuration"
                             visibleIf="connected &amp;&amp; dataSource.authorisedForDBCFG">
-                        <items label="%tree.parameter.node.name" path="parameter" property="dbParameters" icon="icons/parameter_db.gif" navigable="false" virtual="true"/>
+                        <items label="%tree.parameter.node.name" path="parameter" property="dbParameters" icon="icons/parameter_db.svg" navigable="false" virtual="true"/>
                     </folder>
                     <folder type="org.jkiss.dbeaver.ext.db2.info.DB2Parameter" 
                             label="%tree.dbmparameters.node.name" 
-                            icon="icons/parameter_db.gif" 
+                            icon="icons/parameter_db.svg"
                             description="Database Manager Configuration"
                             visibleIf="connected &amp;&amp; dataSource.authorisedForDBCFG">
-                        <items label="%tree.parameter.node.name" path="parameter" property="dbmParameters" icon="icons/parameter_db.gif" navigable="false" virtual="true"/>
+                        <items label="%tree.parameter.node.name" path="parameter" property="dbmParameters" icon="icons/parameter_db.svg" navigable="false" virtual="true"/>
                     </folder>               
                 
                 <!-- 
@@ -276,7 +285,7 @@
                         description="Security management" 
                         visibleIf="connected &amp;&amp; dataSource.atLeastV9_5">
                     <folder type="org.jkiss.dbeaver.ext.db2.model.security.DB2Role" label="%tree.roles.node.name" icon="#folder_role" description="Roles">
-                        <items label="%tree.roles.node.name" path="role" property="roles" icon="icons/role.gif">
+                        <items label="%tree.roles.node.name" path="role" property="roles" icon="icons/role.svg">
                             <folder type="org.jkiss.dbeaver.ext.db2.model.security.DB2RoleDep" label="%tree.users.node.name">
                                 <items label="%tree.users.node.name" path="role" property="roleDeps" icon="#user" navigable="false"/>
                             </folder>
@@ -324,8 +333,8 @@
                             </folder>
                         </items>
                     </folder>
-                    <folder type="org.jkiss.dbeaver.ext.db2.model.security.DB2Group" label="%tree.groups.node.name" icon="icons/folder_group.gif" description="Groups">
-                        <items label="%tree.group.node.name" path="group" property="groups" icon="icons/group.gif">
+                    <folder type="org.jkiss.dbeaver.ext.db2.model.security.DB2Group" label="%tree.groups.node.name" icon="icons/folder_group.svg" description="Groups">
+                        <items label="%tree.group.node.name" path="group" property="groups" icon="icons/group.svg">
                             <folder type="org.jkiss.dbeaver.ext.db2.model.security.DB2RoleDep" label="%tree.users.node.name">
                                 <items label="%tree.users.node.name" path="role" property="roleDeps" icon="#user" navigable="false"/>
                             </folder>
@@ -434,16 +443,15 @@
                     sampleURL="jdbc:db2://{host}[:{port}]/{database}"
                     supportedConfigurationTypes="MANUAL,URL"
                     useURL="false"
-                    icon="icons/db2_icon.png"
-                    iconBig="icons/db2_icon_big.png"
                     defaultPort="50000"
                     webURL="https://www-01.ibm.com/support/docview.wss?uid=swg21363866"
                     propertiesURL="https://www.ibm.com/docs/en/db2/latest?topic=pdsdjs-common-data-server-driver-jdbc-sqlj-properties-all-database-products"
                     databaseDocumentationSuffixURL="Database-driver-IBM-Db2"
-                    description="IBM Db2 for Linux/Unix/Windows driver"
+                    description="%driver.db2.description"
                     promoted="1"
                     categories="sql">
 
+                    <parameter name="connection-validator" value="db2-jcc"/>
                     <property name="loginTimeout" value="20"/>
                     <property name="connectionTimeout" value="20"/>
                     <property name="maxStatements" value="50"/>
@@ -509,13 +517,13 @@
     </extension>
 
     <extension point="org.jkiss.dbeaver.sqlDialect">
-        <dialect id="db2_luw" parent="basic" class="org.jkiss.dbeaver.ext.db2.DB2SQLDialect" label="Db2 for LUW" description="IBM Db2 LUW SQL dialect." icon="icons/db2_icon.png">
+        <dialect id="db2_luw" parent="basic" class="org.jkiss.dbeaver.ext.db2.DB2SQLDialect" label="Db2 for LUW" description="IBM Db2 LUW SQL dialect." icon="icons/db2_icon.svg">
         </dialect>
     </extension>
 
     <extension point="org.jkiss.dbeaver.task">
-        <category id="db2" name="DB2" description="DB2 database tasks" icon="icons/db2_icon.png"/>
-        <category id="db2Tool" parent="db2" name="Tools" description="DB2 database tools" icon="icons/db2_icon.png"/>
+        <category id="db2" name="DB2" description="DB2 database tasks" icon="icons/db2_icon.svg"/>
+        <category id="db2Tool" parent="db2" name="Tools" description="DB2 database tools" icon="icons/db2_icon.svg"/>
 
         <!-- SQL tools -->
         <task id="db2ToolTableTruncate" name="%tasks.truncate.node.name" description="%tasks.truncate.node.description" icon="platform:/plugin/org.jkiss.dbeaver.model/icons/tree/admin.svg" type="db2Tool" handler="org.jkiss.dbeaver.ext.db2.tasks.DB2ToolTableTruncate">

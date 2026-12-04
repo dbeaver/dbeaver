@@ -1,0 +1,42 @@
+Label.dbeaverFormHint,
+.dbeaverFormHint Label,
+.dbeaverFormHint CLabel,
+.dbeaverFormHint StyledText {
+    color: #666666;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-default {
+    color: #71717A;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-secondary {
+    color: #B7B1AD;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-accent {
+    color: #3387C5;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-tip {
+    color: #14B8A6;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-attention {
+    color: #ED8000;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-positive {
+    color: #4FA143;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-important {
+    color: #B778F4;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-danger {
+    color: #F44D20;
+}
+
+ColorDefinition#org-jkiss-dbeaver-ui-icons-background {
+    color: #FFFFFF;
+}

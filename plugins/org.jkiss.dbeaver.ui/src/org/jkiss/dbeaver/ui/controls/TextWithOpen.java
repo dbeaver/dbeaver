@@ -19,15 +19,14 @@ package org.jkiss.dbeaver.ui.controls;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
-import org.eclipse.swt.layout.RowLayout;
-import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.ide.IDE;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
@@ -50,7 +49,7 @@ public class TextWithOpen {
 
     protected final Composite panel;
     private final Text text;
-    private final Composite toolbar;
+    private final ToolBar toolbar;
     private final boolean multiFS;
     private final boolean binary;
 
@@ -86,78 +85,54 @@ public class TextWithOpen {
         }
         text.setLayoutData(gd);
 
-        toolbar = new Composite(panel, SWT.NONE);
-        RowLayout layout = new RowLayout();
-        layout.marginTop = 0;
-        layout.marginBottom = 0;
-        toolbar.setLayout(layout);
+        toolbar = new ToolBar(panel, SWT.FLAT | SWT.HORIZONTAL);
         if (useTextEditor) {
-            UIUtils.createPushButton(
+            UIUtils.createToolItem(
                 toolbar,
-                null,
                 secured ? UIMessages.text_with_open_dialog_set_text : UIMessages.text_with_open_dialog_edit_text,
                 UIIcon.TEXTFIELD,
-            new SelectionAdapter() {
-                @Override
-                public void widgetSelected(SelectionEvent e) {
+                SelectionListener.widgetSelectedAdapter(e -> {
                     String newText = getNewTextFromUser(secured);
                     if (newText != null) {
                         setText(newText);
                     }
-                }
-            });
+                }));
         }
         {
             {
                 // Local FS works only on local machine. Will not work for TE remote tasks.
                 // Do we need to do anything about it in UI?
-                UIUtils.createPushButton(
+                UIUtils.createToolItem(
                     toolbar,
-                    null,
                     UIMessages.text_with_open_dialog_browse,
                     UIIcon.OPEN,
-                    new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
-                        openBrowser(false);
-                    }
-                });
+                    SelectionListener.widgetSelectedAdapter(e -> openBrowser(false)));
             }
             if (isMultiFileSystem()) {
-                UIUtils.createPushButton(
+                UIUtils.createToolItem(
                     toolbar,
-                    null,
                     UIMessages.text_with_open_dialog_browse_remote,
                     (getPanelStyle() & SWT.OPEN) != 0 ? UIIcon.OPEN_EXTERNAL : UIIcon.SAVE_EXTERNAL,
-                    new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
-                        openBrowser(true);
-                    }
-                });
+                    SelectionListener.widgetSelectedAdapter(e -> openBrowser(true)));
             }
         }
 
         if (!useTextEditor && !isBinaryContents() && !isFolderContents()) {
             // Open file text in embedded editor
-            Button editItem = UIUtils.createPushButton(
+            ToolItem editItem = UIUtils.createToolItem(
                 toolbar,
-                null,
                 UIMessages.text_with_open_dialog_edit_file,
                 UIIcon.EDIT,
-                new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
+                SelectionListener.widgetSelectedAdapter(e -> {
                         String filePath = TextWithOpen.this.text.getText();
 
                         IFileStore store = EFS.getLocalFileSystem().getStore(Path.of(filePath).toUri());
                         try {
                             IDE.openEditorOnFileStore(UIUtils.getActiveWorkbenchWindow().getActivePage(), store);
                         } catch (Exception ex) {
-                            DBWorkbench.getPlatformUI().showError("File open error", null, ex);
+                            DBWorkbench.getPlatformUI().showError(UIMessages.file_open_error_title, null, ex);
                         }
-                    }
-                }
+                    })
             );
             TextWithOpen.this.text.addModifyListener(e -> {
                 String fileName = TextWithOpen.this.text.getText().trim();

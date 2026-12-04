@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.runtime.DBServiceConnections;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
+import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.connection.EditConnectionDialog;
 import org.osgi.framework.BundleContext;
@@ -66,7 +67,8 @@ public class UIServiceConnectionsImpl implements DBServiceConnections, UIService
                     DBSSecretController secretController = DBSSecretController.getProjectSecretController(dataSourceContainer.getProject());
                     dataSourceContainer.resolveSecrets(secretController);
                 } catch (DBException e) {
-                    DBWorkbench.getPlatformUI().showError("Secret resolve", "Error loading connection secrets", e);
+                    DBWorkbench.getPlatformUI().showError(
+                        CoreMessages.connection_secrets_error_title, CoreMessages.connection_secrets_error_message, e);
                 }
             }
             EditConnectionDialog.openEditConnectionDialog(UIUtils.getActiveWorkbenchWindow(), dataSourceContainer, defaultPageName);
@@ -97,8 +99,8 @@ public class UIServiceConnectionsImpl implements DBServiceConnections, UIService
             }
             if (UIUtils.confirmAction(
                 UIUtils.getActiveWorkbenchShell(),
-                CoreMessages.dialog_connection_edit_wizard_conn_change_title,
-                NLS.bind(CoreMessages.dialog_connection_edit_wizard_conn_change_question, dataSourceContainer.getName())
+                UIConnectionMessages.dialog_connection_edit_wizard_conn_change_title,
+                NLS.bind(UIConnectionMessages.dialog_connection_edit_wizard_conn_change_question, dataSourceContainer.getName())
             )) {
                 DataSourceHandler.reconnectDataSource(null, dataSourceContainer);
             }

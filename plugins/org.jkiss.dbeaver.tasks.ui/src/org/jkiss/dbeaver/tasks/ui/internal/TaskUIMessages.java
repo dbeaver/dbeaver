@@ -21,6 +21,24 @@ import org.eclipse.osgi.util.NLS;
 public class TaskUIMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.tasks.ui.internal.TaskUIMessages"; //$NON-NLS-1$
 
+    public static String task_processor_ui_error_title;
+    public static String task_processor_ui_error_message;
+    public static String task_processor_ui_objects_processed;
+    public static String task_configurator_error_title;
+    public static String task_configurator_error_message;
+    public static String task_create_transfer_error_message;
+    public static String task_type_error_title;
+    public static String task_type_not_found_message;
+    public static String task_create_error_title;
+    public static String task_create_error_message;
+    public static String task_run_error_title;
+    public static String task_type_missing_title;
+    public static String task_type_missing_message;
+    public static String task_save_error_title;
+    public static String task_save_error_message;
+    public static String task_open_view_error_title;
+    public static String task_open_view_error_message;
+
     public static String edit_task_config_dialog_title_edit_task;
     public static String edit_task_config_dialog_title_create_task;
     public static String edit_task_config_dialog_label_type;
@@ -32,15 +50,12 @@ public class TaskUIMessages extends NLS {
     public static String edit_task_variabl_dialog_column_task;
     public static String edit_task_variabl_dialog_column_variable;
     public static String edit_task_variabl_dialog_column_value;
-
-    public static String task_config_wizard_group_task_label;
     public static String task_config_wizard_link_open_tasks_view;
     public static String task_config_wizard_button_variables;
     public static String task_config_wizard_button_variables_configure;
     public static String task_config_wizard_button_variables_prompt;
     public static String task_config_wizard_button_variables_prompt_tip;
 
-    public static String task_config_wizard_dialog_button_save;
 
     public static String task_config_wizard_page_settings_create_task;
     public static String task_config_wizard_page_settings_edit_task;
@@ -49,10 +64,10 @@ public class TaskUIMessages extends NLS {
     public static String task_config_wizard_page_settings_config;
 
     public static String task_config_wizard_page_task_title_new_task_prop;
+    public static String task_config_wizard_page_task_default_name;
     public static String task_config_wizard_page_task_label_task_type;
     public static String task_config_wizard_page_task_control_label_category;
     public static String task_config_wizard_page_task_control_label_type;
-    public static String task_config_wizard_page_task_control_label_task_info;
     public static String task_config_wizard_page_task_text_label_name;
     public static String task_config_wizard_page_task_control_label_descr;
     public static String task_config_wizard_page_task_text_label_task_id;

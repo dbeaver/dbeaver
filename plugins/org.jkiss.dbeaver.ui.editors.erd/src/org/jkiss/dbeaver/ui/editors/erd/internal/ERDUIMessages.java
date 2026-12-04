@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,6 +22,10 @@ import org.eclipse.osgi.util.NLS;
 public class ERDUIMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.editors.erd.internal.ERDUIMessages"; //$NON-NLS-1$
 
+    public static String logical_key_delete_confirm_title;
+    public static String logical_key_delete_confirm_message;
+    public static String file_overwrite_confirm_title;
+    public static String file_overwrite_confirm_message;
     static {
         // initialize resource bundle
         NLS.initializeMessages(BUNDLE_NAME, ERDUIMessages.class);
@@ -30,7 +34,6 @@ public class ERDUIMessages extends NLS {
     public static String action_diagram_layout_name;
     public static String column_;
     public static String entity_diagram_;
-    public static String part_note_title;
     public static String pref_page_erd_checkbox_grid_enabled;
     public static String pref_page_erd_checkbox_snap_to_grid;
     public static String pref_page_erd_combo_page_mode;
@@ -129,8 +132,6 @@ public class ERDUIMessages extends NLS {
     public static String erd_action_diagram_toggle_persist_confirmation_description;
     public static String erd_action_diagram_toggle_hand_checkbox_text;
 
-    public static String erd_navigator_entity_diagram_name;
-
     public static String erd_entity_add_command_select_table_dialog;
 
     public static String erd_accessibility_note_part;
@@ -155,6 +156,28 @@ public class ERDUIMessages extends NLS {
     public static String erd_job_layout_diagram;
     public static String erd_job_visuallize_content;
     
+
+    public static String erd_object_open_title;
+    public static String erd_property_view_open_error;
+    public static String erd_outline_view_open_error;
+    public static String erd_entity_collect_error_title;
+    public static String erd_entity_collect_error_message;
+    public static String erd_diagram_request_error_title;
+    public static String erd_diagram_request_error_message;
+    public static String erd_diagram_create_error_title;
+    public static String erd_diagram_create_error_message;
+    public static String erd_no_virtual_entity_title;
+    public static String erd_no_virtual_entity_message;
+    public static String erd_save_graphml_title;
+    public static String erd_save_image_title;
+    public static String erd_save_diagram_title;
+    public static String erd_export_title;
+    public static String erd_export_no_extension;
+    public static String erd_export_unknown_extension;
+    public static String erd_export_error_title;
+    public static String erd_diagram_load_error_title;
+    public static String erd_diagram_load_error_message;
+    public static String erd_vqb_diagram_load_error_title;
 
     private ERDUIMessages() {
     }

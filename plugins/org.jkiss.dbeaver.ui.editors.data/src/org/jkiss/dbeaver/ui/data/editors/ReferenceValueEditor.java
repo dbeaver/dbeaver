@@ -20,12 +20,12 @@ import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.events.ModifyListener;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.IWorkbenchWindow;
@@ -331,47 +331,43 @@ public class ReferenceValueEditor {
                 Link dictLabel = UIUtils.createLink(
                     labelGroup,
                     "<a>" + refTable.getName() + "</a>",
-                    new SelectionAdapter() {
-                        @Override
-                        public void widgetSelected(SelectionEvent e) {
-                            // Open
-                            final IWorkbenchWindow window = valueController.getValueSite().getWorkbenchWindow();
-                            UIUtils.runInUI(window, monitor -> {
-                                DBNDatabaseNode tableNode = DBNUtils.getNodeByObject(
-                                    monitor,
-                                    refTable,
-                                    true
-                                );
-                                if (tableNode != null) {
-                                    NavigatorHandlerObjectOpen.openEntityEditor(tableNode, DatabaseDataEditor.class.getName(), window);
-                                }
-                            });
-                        }
-                    });
+                    SelectionListener.widgetSelectedAdapter(e -> {
+                        // Open
+                        final IWorkbenchWindow window = valueController.getValueSite().getWorkbenchWindow();
+                        UIUtils.runInUI(window, monitor -> {
+                            DBNDatabaseNode tableNode = DBNUtils.getNodeByObject(
+                                monitor,
+                                refTable,
+                                true
+                            );
+                            if (tableNode != null) {
+                                NavigatorHandlerObjectOpen.openEntityEditor(tableNode, DatabaseDataEditor.class.getName(), window);
+                            }
+                        });
+                    }));
                 dictLabel.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
 
-                Button hintLabel = UIUtils.createPushButton(
-                    labelGroup,
-                    null,
+                ToolBar configurationToolBar = new ToolBar(labelGroup, SWT.FLAT | SWT.HORIZONTAL);
+                configurationToolBar.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
+                UIUtils.createToolItem(
+                    configurationToolBar,
                     ResultSetMessages.reference_value_editor_define_description_value,
                     UIIcon.CONFIGURATION,
-                    new SelectionAdapter() {
-                        @Override
-                        public void widgetSelected(SelectionEvent e) {
-                            EditDictionaryPage editDictionaryPage = new EditDictionaryPage(refTable);
-                            if (editDictionaryPage.edit(parent.getShell())) {
-                                controller.reload(true);
-                            }
+                    SelectionListener.widgetSelectedAdapter(e -> {
+                        EditDictionaryPage editDictionaryPage = new EditDictionaryPage(refTable);
+                        if (editDictionaryPage.edit(parent.getShell())) {
+                            controller.reload(true);
                         }
-                    }
+                    })
                 );
-                hintLabel.setLayoutData(new GridData(GridData.FILL_HORIZONTAL | GridData.HORIZONTAL_ALIGN_END));
+                UIUtils.installAndUpdateMainFont(labelGroup);
             }
         }
         if (refConstraint instanceof DBSEntityAssociation) {
             valueFilterText = new Text(parent, SWT.BORDER | SWT.SEARCH | SWT.ICON_CANCEL);
             valueFilterText.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
             valueFilterText.setMessage(ResultSetMessages.reference_value_editor_search_hint_value);
+            UIUtils.installAndUpdateMainFont(valueFilterText);
             valueFilterText.addModifyListener(e -> {
                 String filterPattern = valueFilterText.getText();
                 controller.filter(valueController.getValue(), filterPattern);
@@ -403,12 +399,7 @@ public class ReferenceValueEditor {
             prevSortColumn = descColumn;
         }
 
-        editorSelector.addSelectionListener(new SelectionAdapter() {
-            @Override
-            public void widgetDefaultSelected(SelectionEvent e) {
-                primeValueToSelection();
-            }
-        });
+        editorSelector.addSelectionListener(SelectionListener.widgetDefaultSelectedAdapter(e -> primeValueToSelection()));
         {
             MenuManager menuMgr = new MenuManager();
             menuMgr.addMenuListener(manager -> {
@@ -640,7 +631,7 @@ public class ReferenceValueEditor {
         private final ExceptableFunction<DBSDictionaryAccessor, List<DBDLabelValuePair>, DBException> action;
 
         private SelectorLoaderService(ExceptableFunction<DBSDictionaryAccessor, List<DBDLabelValuePair>, DBException> action) {
-            super(ResultSetMessages.dialog_value_view_job_selector_name + valueController.getValueName() + " possible values");
+            super(NLS.bind(ResultSetMessages.dialog_value_view_job_selector_name, valueController.getValueName()));
             this.action = action;
             actionGoBackward.setEnabled(false);
             actionGoForward.setEnabled(false);
@@ -712,7 +703,12 @@ public class ReferenceValueEditor {
                         DBDAttributeBinding rowAttr = DBUtils.findBinding(rowAttributes, precAttribute);
                         if (rowAttr != null) {
                             Object precValue = attributeController.getRowController().getAttributeValue(rowAttr);
-                            restColumns.add(new DBDAttributeValue(precAttribute, precValue));
+                            DBSEntityAttribute referredPrecAttribute = DBUtils.getReferenceAttribute(
+                                monitor, association, precAttribute, false);
+                            if (referredPrecAttribute == null) {
+                                return null;
+                            }
+                            restColumns.add(new DBDAttributeValue(referredPrecAttribute, precValue));
                         }
                     }
                 }

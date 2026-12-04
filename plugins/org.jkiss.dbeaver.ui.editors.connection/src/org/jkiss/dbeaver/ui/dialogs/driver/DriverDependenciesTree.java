@@ -22,8 +22,7 @@ import org.eclipse.swt.custom.CCombo;
 import org.eclipse.swt.custom.TreeEditor;
 import org.eclipse.swt.events.MouseAdapter;
 import org.eclipse.swt.events.MouseEvent;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
@@ -207,12 +206,12 @@ class DriverDependenciesTree {
             if (causeException instanceof DBExceptionWithHistory exceptionWithHistory) {
                 List<Throwable> exceptions = exceptionWithHistory.getExceptions();
                 exceptions.add(dbException);
-                DBWorkbench.getPlatformUI().showError("Download error",
-                    String.format("Network error: %s", dbException.getMessage()),
+                DBWorkbench.getPlatformUI().showError(UIConnectionMessages.dialog_driver_download_auto_page_driver_download_error,
+                    NLS.bind(UIConnectionMessages.dialog_driver_download_network_error, dbException.getMessage()),
                     GeneralUtils.transformExceptionsToStatus(exceptions));
             } else {
-                DBWorkbench.getPlatformUI().showError("Download error",
-                    String.format("Network error: %s", dbException.getMessage()),
+                DBWorkbench.getPlatformUI().showError(UIConnectionMessages.dialog_driver_download_auto_page_driver_download_error,
+                    NLS.bind(UIConnectionMessages.dialog_driver_download_network_error, dbException.getMessage()),
                     dbException);
                 return false;
             }
@@ -297,7 +296,8 @@ class DriverDependenciesTree {
                 }
             });
         } catch (InvocationTargetException e) {
-            DBWorkbench.getPlatformUI().showError("Versions", "Error reading versions", e.getTargetException());
+            DBWorkbench.getPlatformUI().showError(UIConnectionMessages.dialog_driver_versions_title,
+                UIConnectionMessages.dialog_driver_versions_error, e.getTargetException());
             return;
         } catch (InterruptedException e) {
             return;
@@ -310,16 +310,13 @@ class DriverDependenciesTree {
 
         final CCombo editor = new CCombo(filesTree, SWT.DROP_DOWN | SWT.READ_ONLY);
         editor.setVisibleItemCount(15);
-        editor.addSelectionListener(new SelectionAdapter() {
-            @Override
-            public void widgetSelected(SelectionEvent e) {
+        editor.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 String newVersion = allVersions.get(editor.getSelectionIndex());
                 disposeOldEditor();
                 if (dependencyNode.library instanceof DriverLibraryMavenArtifact mavenLib) {
                     setLibraryVersion(mavenLib, newVersion);
                 }
-            }
-        });
+            }));
         for (String version : allVersions) {
             editor.add(version);
         }

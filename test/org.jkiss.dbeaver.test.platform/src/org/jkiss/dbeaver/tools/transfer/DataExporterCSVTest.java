@@ -111,6 +111,58 @@ public class DataExporterCSVTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void testHeaderQuotingWhenNecessary() throws DBException, IOException {
+        properties.put("headerQuoting", "when necessary");
+        addColumn("DEVICE1", "DEVICE1", JDBCStringValueHandler.INSTANCE);
+        addColumn("DEVICE2", "DEVICE2", JDBCStringValueHandler.INSTANCE);
+        initExporter();
+
+        dataExporterCSV.exportHeader(dbcSession);
+        dataExporterCSV.exportRow(dbcSession, resultSetMock, new Object[]{"hi, there", "dear john"});
+
+        assertEquals("DEVICE1,DEVICE2\n\"hi, there\",dear john\n", stringWriter.toString());
+    }
+
+    @Test
+    public void testHeaderQuotingWhenNecessaryWithSpecialCharacters() throws DBException, IOException {
+        properties.put("headerQuoting", "when necessary");
+        properties.put("quoteAlways", "all");
+        addColumn("PLAIN", "PLAIN", JDBCStringValueHandler.INSTANCE);
+        addColumn("COMMA", "A,B", JDBCStringValueHandler.INSTANCE);
+        addColumn("QUOTE", "A\"B", JDBCStringValueHandler.INSTANCE);
+        addColumn("NEWLINE", "A\nB", JDBCStringValueHandler.INSTANCE);
+        initExporter();
+
+        dataExporterCSV.exportHeader(dbcSession);
+
+        assertEquals("PLAIN,\"A,B\",\"A\"\"B\",\"A\nB\"\n", stringWriter.toString());
+    }
+
+    @Test
+    public void testHeaderQuotingNever() throws DBException, IOException {
+        properties.put("headerQuoting", "never");
+        addColumn("COMMA", "A,B", JDBCStringValueHandler.INSTANCE);
+        addColumn("QUOTE", "A\"B", JDBCStringValueHandler.INSTANCE);
+        initExporter();
+
+        dataExporterCSV.exportHeader(dbcSession);
+        dataExporterCSV.exportRow(dbcSession, resultSetMock, new Object[]{"hi, there", "dear john"});
+
+        assertEquals("A,B,A\"B\n\"hi, there\",dear john\n", stringWriter.toString());
+    }
+
+    @Test
+    public void testQuoteNeverOverridesHeaderQuoting() throws DBException, IOException {
+        properties.put(DataExporterCSV.PROP_QUOTE_NEVER, true);
+        addColumn("COMMA", "A,B", JDBCStringValueHandler.INSTANCE);
+        initExporter();
+
+        dataExporterCSV.exportHeader(dbcSession);
+
+        assertEquals("A,B\n", stringWriter.toString());
+    }
+
+    @Test
     public void testNotThrowsIfQuoteAndSeparatorAreSameCharAndQuoteNever() throws DBException {
         // given
         properties.put(DataExporterCSV.PROP_DELIMITER, ALTERNATIVE_VALUE_SEPARATOR);
@@ -234,7 +286,7 @@ public class DataExporterCSVTest extends DBeaverUnitTest {
         );
         // trailing new line
         assertRowsEquals(
-            "\"\nab\n\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
+            "\"'\nab\n\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
                 {"\nab\n", "c", "d"}
             }
         );
@@ -250,19 +302,19 @@ public class DataExporterCSVTest extends DBeaverUnitTest {
         // trailing cr
         assertRowsEquals(
             """
-                "\rab\r",c,d""", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
+                "'\rab\r",c,d""", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
                 {"\rab\r", "c", "d"}
             }
         );
 
         // all new line
         assertRowsEquals(
-            "\"\n\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
+            "\"'\n\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
                 {"\n", "c", "d"}
             }
         );
         assertRowsEquals(
-            "\"\n\n\n\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
+            "\"'\n\n\n\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
                 {"\n\n\n", "c", "d"}
             }
         );
@@ -285,7 +337,7 @@ public class DataExporterCSVTest extends DBeaverUnitTest {
         );
         // trailing new line
         assertRowsEquals(
-            "\"\tab\t\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
+            "\"'\tab\t\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
                 {"\nab\n", "c", "d"}
             }
         );
@@ -446,6 +498,88 @@ public class DataExporterCSVTest extends DBeaverUnitTest {
         };
 
         assertRowsEquals(" a ,b , c", valueSeparator, quoteSeparator, rowContentCreator, rows);
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(SeparatorsAndContentCreatorProvider.class)
+    public void testEscapeFormulas(
+        @NotNull String valueSeparator, @NotNull String quoteSeparator,
+        @NotNull RowContentCreator rowContentCreator
+    ) throws DBException, IOException {
+        String[][] formulaCases = {
+            {"=1+1", "'=1+1"},
+            {"=\"cmd\"", "\"'=\"\"cmd\"\"\""},
+            {"\"=1+1\"", "\"\"\"=1+1\"\"\""},
+            {"+1+1", "'+1+1"},
+            {"-1+1", "'-1+1"},
+            {"@SUM(A1)", "'@SUM(A1)"},
+            {"\t=1+1", "'\t=1+1"},
+            {"\r=1+1", "\"'\r=1+1\""},
+            {"\uFF1D1+1", "'\uFF1D1+1"},
+            {"\uFF0B1+1", "'\uFF0B1+1"},
+            {"\uFF0D1+1", "'\uFF0D1+1"},
+            {"\uFF20SUM(A1)", "'\uFF20SUM(A1)"},
+            {"safe \"quoted\"", "\"safe \"\"quoted\"\"\""},
+            {"safe", "safe"}
+        };
+        for (String[] formulaCase : formulaCases) {
+            assertRowsEquals(
+                formulaCase[1], valueSeparator, quoteSeparator, rowContentCreator, new String[][]{{formulaCase[0]}}
+            );
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(SeparatorsAndContentCreatorProvider.class)
+    public void testEscapeFormulasWithQuotes(
+        @NotNull String valueSeparator, @NotNull String quoteSeparator,
+        @NotNull RowContentCreator rowContentCreator
+    ) throws DBException, IOException {
+        properties.put("quoteAlways", "all");
+
+        String[][] formulaCases = {
+            {"=1+1", "\"'=1+1\""},
+            {"=\"cmd\"", "\"'=\"\"cmd\"\"\""},
+            {"\"=1+1\"", "\"\"\"=1+1\"\"\""},
+            {"+1+1", "\"'+1+1\""},
+            {"-1+1", "\"'-1+1\""},
+            {"@SUM(A1)", "\"'@SUM(A1)\""},
+            {"\t=1+1", "\"'\t=1+1\""},
+            {"\r=1+1", "\"'\r=1+1\""},
+            {"\uFF1D1+1", "\"'\uFF1D1+1\""},
+            {"\uFF0B1+1", "\"'\uFF0B1+1\""},
+            {"\uFF0D1+1", "\"'\uFF0D1+1\""},
+            {"\uFF20SUM(A1)", "\"'\uFF20SUM(A1)\""},
+            {"safe \"quoted\"", "\"safe \"\"quoted\"\"\""},
+            {"safe", "\"safe\""}
+        };
+        for (String[] formulaCase : formulaCases) {
+            assertRowsEquals(
+                formulaCase[1], valueSeparator, quoteSeparator, rowContentCreator, new String[][]{{formulaCase[0]}}
+            );
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(SeparatorsAndContentCreatorProvider.class)
+    public void testDisableFormulaEscaping(
+        @NotNull String valueSeparator, @NotNull String quoteSeparator,
+        @NotNull RowContentCreator rowContentCreator
+    ) throws DBException, IOException {
+        properties.put(DataExporterCSV.PROP_ESCAPE_FORMULAS, false);
+
+        assertRowsEquals("=1+1", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{{"=1+1"}});
+    }
+
+    @Test
+    public void testNegativeNumberIsNotEscaped() throws DBException, IOException {
+        addColumn("VALUE", "Value", JDBCStringValueHandler.INSTANCE);
+        initExporter();
+        dataExporterCSV.exportHeader(dbcSession);
+
+        dataExporterCSV.exportRow(dbcSession, resultSetMock, new Object[]{-42});
+
+        assertEquals("-42" + rowsSeparator, stringWriter.toString().replaceFirst(".*" + rowsSeparator, ""));
     }
 
     @ParameterizedTest

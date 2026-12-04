@@ -11,10 +11,18 @@
     </extension>
 
     <extension point="org.jkiss.dbeaver.dataSourceProvider">
+        <dataSourceType
+            id="databend"
+            label="Databend"
+            description="Databend database"
+            dataSourceInformation="Column-oriented analytical database system"
+            icon="icons/databend_icon.png"
+            iconBig="icons/databend_icon_big.png"/>
         <datasource
                 class="org.jkiss.dbeaver.ext.databend.DatabendDataSourceProvider"
                 description="Databend"
                 id="databend"
+                dataSourceType="databend"
                 parent="generic"
                 label="Databend"
                 icon="icons/databend_icon.png"
@@ -27,9 +35,7 @@
                     class="com.databend.jdbc.DatabendDriver"
                     sampleURL="jdbc:databend://{host}:{port}[/{database}]"
                     defaultPort="8000"
-                    icon="icons/databend_icon.png"
-                    iconBig="icons/databend_icon_big.png"
-                    description="Databend driver (server version 1.0.0+)"
+                    description="%driver.databend_jdbc.description"
                     supportedConfigurationTypes="MANUAL,URL"
                     webURL="https://github.com/datafuselabs/databend-jdbc"
                     categories="sql,analytic,columns">
@@ -72,7 +78,7 @@
                 label="SSL"
                 description="SSL settings"
                 secured="false"
-                desktop="true"
+                desktop="false"
                 order="2"
                 handlerClass="org.jkiss.dbeaver.model.impl.net.SSLHandlerImpl">
             <objectType name="org.jkiss.dbeaver.ext.databend.DatabendDataSourceProvider"/>

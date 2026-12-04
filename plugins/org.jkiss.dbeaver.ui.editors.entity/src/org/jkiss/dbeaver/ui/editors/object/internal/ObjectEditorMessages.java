@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,8 @@ import org.eclipse.osgi.util.NLS;
 
 public class ObjectEditorMessages extends NLS {
     private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.editors.object.internal.ObjectEditorMessages"; //$NON-NLS-1$
+
+    public static String edit_object_error_saving_data;
 
     public static String dialog_struct_attribute_edit_page_header_edit_attribute;
     public static String dialog_struct_label_text_name;
@@ -83,9 +85,6 @@ public class ObjectEditorMessages extends NLS {
     public static String edit_foreign_key_page_create_schema_container;
     public static String edit_foreign_key_page_create_container_reference_table_container;
     public static String edit_foreign_key_page_create_container_select_reference_table_container;
-    public static String edit_foreign_key_page_error_loading_table_title;
-    public static String edit_foreign_key_page_error_loading_table_message;
-    public static String selector_select_all_text;
     public static String selector_clear_all_text;
 
     static {
