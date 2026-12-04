@@ -51,9 +51,21 @@ public abstract class AIContextSettings {
     protected static class PersistentSettings {
         public boolean confirmed;
         public boolean mcpEnabled;
+        public boolean datadamMcpEnabled;
         public AIDatabaseScope scope;
         public String[] objects;
-        public String[] excludedObjects;
+
+        public PersistentSettings() {
+        }
+
+        public PersistentSettings(@NotNull PersistentSettings source) {
+            confirmed = source.confirmed;
+            mcpEnabled = source.mcpEnabled;
+            datadamMcpEnabled = source.datadamMcpEnabled;
+            scope = source.scope;
+            objects = source.objects == null ? null : Arrays.stream(source.objects)
+                .filter(o -> !CommonUtils.isEmpty(o)).toArray(String[]::new);
+        }
     }
 
     @Nullable
@@ -77,6 +89,14 @@ public abstract class AIContextSettings {
         this.settings.mcpEnabled = mcpEnabled;
     }
 
+    public boolean isDatadamMcpEnabled() {
+        return settings.datadamMcpEnabled;
+    }
+
+    public void setDatadamMcpEnabled(boolean datadamMcpEnabled) {
+        settings.datadamMcpEnabled = datadamMcpEnabled;
+    }
+
     @Nullable
     public AIDatabaseScope getScope() {
         return settings.scope;
@@ -95,23 +115,10 @@ public abstract class AIContextSettings {
         this.settings.objects = customObjectIds;
     }
 
-    @Nullable
-    public String[] getExcludedObjectIds() {
-        return settings.excludedObjects;
-    }
-
-    public void setExcludedObjectIds(String[] excludedObjectIds) {
-        this.settings.excludedObjects = excludedObjectIds;
-    }
-
     public void loadSettingsFromMap(@NotNull Map<String, Object> dsConfig) {
         settings = JSONUtils.convertMapToObject(dsConfig, PersistentSettings.class);
         if (settings.objects != null) {
             settings.objects = Arrays.stream(settings.objects)
-                .filter(o -> !CommonUtils.isEmpty(o)).toArray(String[]::new);
-        }
-        if (settings.excludedObjects != null) {
-            settings.excludedObjects = Arrays.stream(settings.excludedObjects)
                 .filter(o -> !CommonUtils.isEmpty(o)).toArray(String[]::new);
         }
     }
@@ -132,6 +139,7 @@ public abstract class AIContextSettings {
     public boolean equalsSettings(AIContextSettings that) {
         return settings.confirmed == that.settings.confirmed &&
             settings.mcpEnabled == that.settings.mcpEnabled &&
+            settings.datadamMcpEnabled == that.settings.datadamMcpEnabled &&
             settings.scope == that.settings.scope &&
             Objects.deepEquals(settings.objects, that.settings.objects);
     }

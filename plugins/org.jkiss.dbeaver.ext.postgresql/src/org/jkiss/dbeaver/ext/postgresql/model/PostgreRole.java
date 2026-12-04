@@ -437,7 +437,7 @@ public class PostgreRole implements
         if (extension.supportsRoleBypassRLS()) {
             addOptionToDDL(ddl, isBypassRls(), "BYPASSRLS");
         }
-        if (getConnLimit() > 0) {
+        if (getConnLimit() >= 0) {
             ddl.append(lineBreak);
             ddl.append("\tCONNECTION LIMIT ").append(getConnLimit());
         } else {
@@ -506,8 +506,7 @@ public class PostgreRole implements
         List<PostgrePrivilege> permissions = new ArrayList<>();
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read role privileges")) {
             boolean publicRole = isPublicRole();
-            boolean supportsAclexplode = getDataSource().isServerVersionAtLeast(9, 0); // aclexplode() exists since PostgreSQL 9.0
-            if (supportsAclexplode) {
+            if (getDataSource().isServerVersionAtLeast(9, 3)) {
                 // Read privileges from system catalogs through aclexplode() instead of
                 // information_schema views, which cannot distinguish the PUBLIC pseudo-role
                 // (zero ACL grantee id) from real roles named PUBLIC in any letter case.
@@ -523,14 +522,16 @@ public class PostgreRole implements
                         n.nspname AS table_schema,
                         c.relname AS table_name,
                         acl.privilege_type,
-                        CASE WHEN acl.is_grantable OR acl.grantee = c.relowner THEN 'YES' ELSE 'NO' END AS is_grantable,
-                        'NO' AS with_hierarchy
+                        (acl.is_grantable OR pg_catalog.pg_has_role(acl.grantee, c.relowner, 'USAGE')) AS is_grantable,
+                        (acl.privilege_type = 'SELECT') AS with_hierarchy
                     FROM pg_catalog.pg_class c
                     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                     CROSS JOIN LATERAL pg_catalog.aclexplode(
                         coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS acl
                     WHERE current_database() = ?
                       AND c.relkind IN ('r', 'v', 'f', 'p')
+                      AND (acl.grantee = 0 OR pg_catalog.pg_has_role(acl.grantee, 'USAGE')
+                           OR pg_catalog.pg_has_role(acl.grantor, 'USAGE') OR acl.privilege_type = 'MAINTAIN')
                       AND %s""".formatted(granteeFilter);
                 try (JDBCPreparedStatement dbStat = session.prepareStatement(tablePrivilegeSql)) {
                     dbStat.setString(1, getName());
@@ -550,12 +551,14 @@ public class PostgreRole implements
                         n.nspname AS specific_schema,
                         pg_catalog.nameconcatoid(p.proname, p.oid) AS specific_name,
                         acl.privilege_type,
-                        CASE WHEN acl.is_grantable OR acl.grantee = p.proowner THEN 'YES' ELSE 'NO' END AS is_grantable
+                        (acl.is_grantable OR pg_catalog.pg_has_role(acl.grantee, p.proowner, 'USAGE')) AS is_grantable
                     FROM pg_catalog.pg_proc p
                     JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
                     CROSS JOIN LATERAL pg_catalog.aclexplode(
                         coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS acl
                     WHERE current_database() = ?
+                      AND (acl.grantee = 0 OR pg_catalog.pg_has_role(acl.grantee, 'USAGE')
+                           OR pg_catalog.pg_has_role(acl.grantor, 'USAGE'))
                       AND %s""".formatted(granteeFilter);
                 try (JDBCPreparedStatement dbStat = session.prepareStatement(routinePrivilegeSql)) {
                     dbStat.setString(1, getName());
@@ -590,7 +593,7 @@ public class PostgreRole implements
             }
             // Select acl for all schemas, sequences and materialized views
             boolean supportsDistinct = getDataSource().getServerType().supportsDistinctForStatementsWithAcl(); // Greenplum do not support DISTINCT keyword with the acl data type in the query
-            boolean supportsOnlySchemasPermissions = !supportsAclexplode; // So we can't use aclexplode in old PG versions. Let's read only schemas permissions then
+            boolean supportsOnlySchemasPermissions = !getDataSource().isServerVersionAtLeast(9, 0); // So we can't use aclexplode in old PG versions. Let's read only schemas permissions then
             // PUBLIC pseudo-role is represented in ACLs by zero grantee oid
             // and cannot be resolved through pg_get_userbyid().
             String otherObjectsGranteeFilter = publicRole

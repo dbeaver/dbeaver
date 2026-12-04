@@ -48,7 +48,8 @@ public class PostgreCommandGrantPrivilege extends DBECommandAbstract<PostgrePriv
         super(user, grant ? "Grant" : "Revoke");
         this.grant = grant;
         this.privilege = privilege;
-        this.privilegeTypes = new HashSet<>();
+        // EnumSet keeps privileges in declaration order, so generated statements are stable
+        this.privilegeTypes = EnumSet.noneOf(PostgrePrivilegeType.class);
         this.privilegeOwner = privilegeOwner;
 
         if (privilegeTypes != null) {
@@ -78,7 +79,11 @@ public class PostgreCommandGrantPrivilege extends DBECommandAbstract<PostgrePriv
         } else {
             for (PostgrePrivilegeType pn : privilegeTypes) {
                 privName.add(pn.name());
-                withGrantOption |= CommonUtils.isBitSet(privilege.getPermission(pn), PostgrePrivilege.WITH_GRANT_OPTION);
+                if (pn == PostgrePrivilegeType.ALL) {
+                    withGrantOption |= isGrantableForAllPrivileges();
+                } else {
+                    withGrantOption |= CommonUtils.isBitSet(privilege.getPermission(pn), PostgrePrivilege.WITH_GRANT_OPTION);
+                }
             }
         }
 
@@ -202,6 +207,23 @@ public class PostgreCommandGrantPrivilege extends DBECommandAbstract<PostgrePriv
         }
     }
 
+    /**
+     * GRANT ALL ... WITH GRANT OPTION is only correct when every granted privilege is grantable.
+     * The ACL stores each privilege separately (e.g. EXECUTE), so ALL itself has no entry to check.
+     */
+    private boolean isGrantableForAllPrivileges() {
+        PostgrePrivilege.ObjectPermission[] permissions = privilege.getPermissions();
+        if (permissions.length == 0) {
+            return false;
+        }
+        for (PostgrePrivilege.ObjectPermission permission : permissions) {
+            if (!CommonUtils.isBitSet(permission.getPermissions(), PostgrePrivilege.WITH_GRANT_OPTION)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private boolean hasAllPrivilegeTypes() {
         Class<? extends DBSObject> ownerClass = null;
         if (privilegeOwner instanceof DBNDatabaseFolder) {
@@ -225,15 +247,13 @@ public class PostgreCommandGrantPrivilege extends DBECommandAbstract<PostgrePriv
 
     /**
      * Returns the grantee name for the generated DDL.
-     * The PUBLIC pseudo-role has the reserved lowercase name "public" and must be generated
-     * without quotes: {@code GRANT SELECT ON TABLE mytab TO public}. Real roles with any
-     * other letter case (e.g. "PUBLIC") are regular identifiers and must be quoted,
-     * otherwise PostgreSQL resolves them to the pseudo-role.
+     * The pseudo-role {@code public} is written as {@code PUBLIC} to match pg_dump output.
+     * Other role names are quoted as needed.
      */
     @NotNull
     private static String getGranteeName(@NotNull PostgrePrivilegeOwner object, @Nullable String roleName) {
         if (PostgreConstants.PUBLIC_ROLE_NAME.equals(roleName)) {
-            return PostgreConstants.PUBLIC_ROLE_NAME;
+            return PostgreConstants.PUBLIC_ROLE_NAME.toUpperCase();
         }
         return DBUtils.getQuotedIdentifier(object.getDataSource(), roleName);
     }

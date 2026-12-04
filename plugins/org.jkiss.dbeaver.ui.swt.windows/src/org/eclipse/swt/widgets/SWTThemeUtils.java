@@ -38,9 +38,12 @@ public final class SWTThemeUtils {
 
     public static final char[] WINDOW_THEME_COMBO = "CFD\0".toCharArray();
     public static final char[] WINDOW_THEME_DEFAULT = Display.EXPLORER;
+    private static final char[] WINDOW_THEME_LISTVIEW = "LISTVIEW\0".toCharArray();
     private static final int FLUSH_MENU_THEMES_ORDINAL = 136;
     // Windows TREEITEMSTATES.HOTSELECTED is not exposed by SWT's OS constants.
     private static final int TREIS_HOTSELECTED = 6;
+    // Windows LISTITEMSTATES.HOTSELECTED is not exposed by SWT's OS constants.
+    private static final int LISS_HOTSELECTED = 6;
 
     public static void updateShellsAndMenus(@NotNull Display display, boolean dark) {
         // SetPreferredAppMode updates SWT's defaults, but Windows keeps the old menu theme cached.
@@ -68,12 +71,11 @@ public final class SWTThemeUtils {
         if (menuBar.foreground != display.menuBarForegroundPixel || menuBar.background != display.menuBarBackgroundPixel) {
             menuBar.initThemeColors();
             menuBar.updateBackground();
-            menuBar.updateForeground();
             boolean callback = menuBar.needsMenuCallback();
             MenuItem[] items = menuBar.getItems();
             for (int i = 0; i < items.length; i++) {
                 // SWT chooses both the owner-draw type and bitmap callback when it creates a menu item.
-                // Menu.updateForeground() changes only the bitmap, leaving Windows to draw the text twice.
+                // Changing only the bitmap leaves Windows to draw the text twice.
                 MENUITEMINFO info = new MENUITEMINFO();
                 info.cbSize = MENUITEMINFO.sizeof;
                 info.fMask = OS.MIIM_FTYPE;
@@ -128,8 +130,14 @@ public final class SWTThemeUtils {
      * Uses Windows-specific calls and constants to update native widgets look-and-feel
      */
     public static void updateWidgetTheme(@NotNull Control control, boolean dark) {
+        if (control instanceof Text text && (text.getStyle() & SWT.BORDER) != 0) {
+            updateTextBorder(text);
+        }
         // TODO: do not style custom wigets and empty composites
-        OS.AllowDarkModeForWindow(control.handle, dark);
+        // Native dark List selection can paint white on white (including CCombo popups).
+        // Keep its SWT colors, but use the standard native selection theme.
+        boolean nativeDark = dark && !(control instanceof List);
+        OS.AllowDarkModeForWindow(control.handle, nativeDark);
         // For Tree and Table we shouldn't set any theme but EXPLORER.
         // Setting to NULL makes Tree legacy-styled widget.
         boolean isBrokenCtrl = control instanceof Table || control instanceof Tree;
@@ -137,9 +145,32 @@ public final class SWTThemeUtils {
         if (!(control instanceof ToolBar)) {
             OS.SetWindowTheme(
                 control.handle,
-                dark || isBrokenCtrl ? getDarkThemeIdByWidgetType(control) : null,
+                nativeDark || isBrokenCtrl ? getDarkThemeIdByWidgetType(control) : null,
                 null
             );
+        }
+        if (control instanceof Tree tree && tree.hwndHeader != 0) {
+            // SWT's columned trees have separate native parent and header windows.
+            // Neither is an SWT Control, so the skin listener cannot update them.
+            OS.AllowDarkModeForWindow(tree.hwndParent, dark);
+            OS.SetWindowTheme(tree.hwndParent, dark ? WINDOW_THEME_DEFAULT : null, null);
+            OS.AllowDarkModeForWindow(tree.hwndHeader, dark);
+            OS.SetWindowTheme(tree.hwndHeader, dark ? WINDOW_THEME_DEFAULT : null, null);
+            OS.InvalidateRect(tree.hwndHeader, null, true);
+        }
+    }
+
+    private static void updateTextBorder(@NotNull Text text) {
+        int style = OS.GetWindowLong(text.handle, OS.GWL_STYLE);
+        int extStyle = OS.GetWindowLong(text.handle, OS.GWL_EXSTYLE);
+        // SWT selects the border style only at creation; match newly created Text controls after a theme switch.
+        int newStyle = text.isUseWsBorder() ? style | OS.WS_BORDER : style & ~OS.WS_BORDER;
+        int newExtStyle = text.isUseWsBorder() ? extStyle & ~OS.WS_EX_CLIENTEDGE : extStyle | OS.WS_EX_CLIENTEDGE;
+        if (newStyle != style || newExtStyle != extStyle) {
+            OS.SetWindowLong(text.handle, OS.GWL_STYLE, newStyle);
+            OS.SetWindowLong(text.handle, OS.GWL_EXSTYLE, newExtStyle);
+            OS.SetWindowPos(text.handle, 0, 0, 0, 0, 0,
+                OS.SWP_NOMOVE | OS.SWP_NOSIZE | OS.SWP_NOZORDER | OS.SWP_NOACTIVATE | OS.SWP_FRAMECHANGED);
         }
     }
 
@@ -148,9 +179,9 @@ public final class SWTThemeUtils {
     }
 
     /**
-     * Workaround for SWT's Windows Tree painting: Windows draws the first column, while SWT draws
-     * the remaining columns, producing different hover and selection backgrounds in dark theme.
-     * TODO: Fix SWT Tree to use the same native TreeView state across all columns and preserve
+     * Matches Windows Tree hover and selection backgrounds to tables, including trees without explicit columns.
+     * Windows draws the first column, while SWT draws the remaining columns, so paint a shared row background.
+     * TODO: Fix SWT Tree to match table backgrounds across all columns and preserve
      * the hovered state when drawing subsequent columns, then remove this workaround.
      */
     private static final class TreeSelectionFix {
@@ -164,9 +195,7 @@ public final class SWTThemeUtils {
         }
 
         private void eraseItem(@NotNull Event event) {
-            if (!isDarkTheme.getAsBoolean() || tree.getColumnCount() < 2) {
-                return;
-            }
+            int columnCount = tree.getColumnCount();
             boolean selected = (event.detail & SWT.SELECTED) != 0;
             if (event.index == tree.getFirstColumnIndex()) {
                 Point cursor = tree.toControl(tree.getDisplay().getCursorLocation());
@@ -181,12 +210,19 @@ public final class SWTThemeUtils {
             }
 
             int zoom = tree.getAutoscalingZoom();
-            long theme = OS.OpenThemeData(tree.handle, Display.TREEVIEW, zoom);
+            boolean useListTheme = isDarkTheme.getAsBoolean() && (hot || tree.isFocusControl());
+            // Windows' dark TreeView hover and selection are gray; match the native table theme.
+            long theme = OS.OpenThemeData(tree.handle, useListTheme ? WINDOW_THEME_LISTVIEW : Display.TREEVIEW, zoom);
             if (theme == 0) {
                 return;
             }
             try {
                 RECT row = new RECT();
+                // EraseItem bounds have already been rounded to logical coordinates. Scaling them back
+                // can shift row edges at fractional zoom, clipping the selection border on some rows.
+                if (!OS.TreeView_GetItemRect(tree.handle, ((TreeItem) event.item).handle, row, false)) {
+                    return;
+                }
                 Rectangle bounds = tree.getClientArea();
                 row.left = DPIUtil.pointToPixel(bounds.x, zoom);
                 row.right = DPIUtil.pointToPixel(bounds.x + bounds.width, zoom);
@@ -198,15 +234,24 @@ public final class SWTThemeUtils {
                     row.left = 0;
                     row.right = DPIUtil.pointToPixel(totalWidth, zoom);
                 }
-                row.top = DPIUtil.pointToPixel(event.y, zoom);
-                row.bottom = DPIUtil.pointToPixel(event.y + event.height, zoom);
-
                 RECT cell = new RECT();
                 cell.left = DPIUtil.pointToPixel(event.x, zoom);
                 cell.right = DPIUtil.pointToPixel(event.x + event.width, zoom);
                 cell.top = row.top;
                 cell.bottom = row.bottom;
-                if (totalWidth < bounds.width && event.index == tree.getColumnOrder()[tree.getColumnCount() - 1]) {
+                if ((tree.getStyle() & SWT.FULL_SELECTION) == 0) {
+                    // Without full-row selection, keep the highlight around the item's image and text.
+                    row = ((TreeItem) event.item).getBounds(event.index, true, true, false, false, false, event.gc.handle);
+                    int extra = DPIUtil.pointToPixel(Tree.EXPLORER_EXTRA, zoom);
+                    row.left -= extra;
+                    row.right += extra;
+                    OS.IntersectRect(cell, row, cell);
+                } else if (columnCount == 0) {
+                    // A tree without explicit columns has one implicit cell spanning the entire row.
+                    cell.left = row.left;
+                    cell.right = row.right;
+                    event.gc.setClipping((Rectangle) null);
+                } else if (totalWidth < bounds.width && event.index == tree.getColumnOrder()[columnCount - 1]) {
                     // SWT normally extends the last selected cell to the right edge of the tree.
                     cell.right = row.right;
                     event.gc.setClipping((Rectangle) null);
@@ -216,9 +261,21 @@ public final class SWTThemeUtils {
                 if (selected && !hot && !tree.isFocusControl()) {
                     state = OS.TREIS_SELECTEDNOTFOCUS;
                 }
-                OS.DrawThemeBackground(theme, event.gc.handle, OS.TVP_TREEITEM, state, row, cell);
+                if (useListTheme) {
+                    int listState = selected ? (hot ? LISS_HOTSELECTED : OS.LISS_SELECTED) : OS.LISS_HOT;
+                    OS.DrawThemeBackground(theme, event.gc.handle, OS.LVP_LISTITEM, listState, row, cell);
+                } else if (state == OS.TREIS_SELECTEDNOTFOCUS && tree.fillsUnfocusedSelection()) {
+                    // Match SWT's table/tree fill instead of the nearly invisible native dark selection.
+                    RECT fill = new RECT();
+                    OS.IntersectRect(fill, row, cell);
+                    tree.fillBackground(event.gc.handle, tree.getUnfocusedSelectionPixel(), fill);
+                } else {
+                    OS.DrawThemeBackground(theme, event.gc.handle, OS.TVP_TREEITEM, state, row, cell);
+                }
                 if (selected) {
-                    event.gc.setForeground(tree.getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION_TEXT));
+                    event.gc.setForeground(isDarkTheme.getAsBoolean()
+                        ? tree.getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION_TEXT)
+                        : tree.getForeground());
                 }
                 event.detail &= ~(SWT.SELECTED | SWT.HOT | SWT.BACKGROUND);
             } finally {
