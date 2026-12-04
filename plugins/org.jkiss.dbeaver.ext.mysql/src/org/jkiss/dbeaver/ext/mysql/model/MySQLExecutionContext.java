@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.mysql.model;
 
 import net.sf.jsqlparser.statement.UseStatement;
+import net.sf.jsqlparser.statement.truncate.Truncate;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -31,6 +32,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
+import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
@@ -38,10 +40,12 @@ import org.jkiss.utils.CommonUtils;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * MySQLExecutionContext
@@ -49,6 +53,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class MySQLExecutionContext extends JDBCExecutionContext
     implements DBCExecutionContextDefaults<MySQLCatalog, DBSSchema>, DBCTemporaryTableManager {
     private static final Log log = Log.getLog(MySQLExecutionContext.class);
+
+    // The editor may classify TRUNCATE as a function and report TABLE as the first keyword.
+    private static final Pattern SESSION_COMMAND = Pattern.compile(
+        "(?is)(?:\\s++|/\\*.*?\\*/|(?:--|#)[^\\r\\n]*)*+(USE|CALL|EXECUTE|TRUNCATE|DROP)\\b"
+    );
 
     private String activeDatabaseName;
     private volatile String scriptDatabaseName;
@@ -60,21 +69,60 @@ public class MySQLExecutionContext extends JDBCExecutionContext
 
     @Override
     @NotNull
-    public List<? extends TemporaryTable> handleSessionQuery(@NotNull SQLQuery query, boolean successful, boolean refreshOnLookup) {
-        String keyword = query.getFirstKeyword();
-        if (keyword == null) {
-            keyword = SQLUtils.getFirstKeyword(getDataSource().getSQLDialect(), query.getText());
+    public List<? extends TemporaryTable> handleSessionQuery(
+        @NotNull SQLQuery query, boolean successful, boolean refreshOnLookup, @NotNull List<SQLObjectOperation> failedOperations
+    ) {
+        var command = SESSION_COMMAND.matcher(query.getText());
+        if (!command.lookingAt()) {
+            return List.of();
         }
+        String keyword = command.group(1);
         if (successful && SQLConstants.KEYWORD_USE.equalsIgnoreCase(keyword) && query.getStatement() instanceof UseStatement use) {
             scriptDatabaseName = getDataSource().getSQLDialect().getUnquotedIdentifier(use.getName(), true);
         }
-        if (!temporaryTables.isEmpty() && (SQLConstants.KEYWORD_CALL.equalsIgnoreCase(keyword) ||
-            SQLConstants.KEYWORD_EXECUTE.equalsIgnoreCase(keyword))) {
-            // Even a failed procedure can have dropped and recreated a table under the same name and key.
-            temporaryTables.replaceAll((name, table) -> table.afterOpaqueStatement(refreshOnLookup));
-            return List.copyOf(temporaryTables.values());
+        if (temporaryTables.isEmpty()) {
+            return List.of();
         }
-        return List.of();
+        boolean truncated = successful && SQLConstants.KEYWORD_TRUNCATE.equalsIgnoreCase(keyword);
+        boolean failedDrop = !successful && "DROP".equalsIgnoreCase(keyword);
+        List<List<String>> affectedNames;
+        // Keep block comments as token separators and preserve comment markers in quoted names.
+        if (truncated && new SQLQuery(null, SQLUtils.maskDialectLineComments(getDataSource().getSQLDialect(), query.getText()))
+            .getStatement() instanceof Truncate truncate) {
+            affectedNames = List.of(truncate.getTable().getNameParts().reversed());
+        } else if (failedDrop && !failedOperations.isEmpty()) {
+            // MariaDB can drop some tables even when the whole statement reports an error.
+            affectedNames = failedOperations.stream()
+                .filter(op -> op.objectKind() == SQLObjectOperation.ObjectKind.TABLE)
+                .map(SQLObjectOperation::qualifiedNameParts).toList();
+        } else if (truncated || failedDrop || SQLConstants.KEYWORD_CALL.equalsIgnoreCase(keyword) ||
+            SQLConstants.KEYWORD_EXECUTE.equalsIgnoreCase(keyword)) {
+            return invalidateAllTemporaryTables(refreshOnLookup);
+        } else {
+            return List.of();
+        }
+        List<MySQLTemporaryTable> invalidated = new ArrayList<>();
+        for (List<String> parts : affectedNames) {
+            var name = getCachedQualifiedName(parts.stream()
+                .map(part -> SQLUtils.identifierToCanonicalForm(getDataSource().getSQLDialect(), part, true, false)).toList());
+            if (name.size() == 2) {
+                var replacement = temporaryTables.computeIfPresent(temporaryTableName(name.getFirst(), name.getLast()),
+                    (key, table) -> table.afterOpaqueStatement(refreshOnLookup));
+                if (replacement != null) {
+                    invalidated.add(replacement);
+                }
+            } else {
+                // The current catalog is unknown. Preserve diagnostics on the user's connection.
+                return invalidateAllTemporaryTables(refreshOnLookup);
+            }
+        }
+        return invalidated;
+    }
+
+    @NotNull
+    private List<MySQLTemporaryTable> invalidateAllTemporaryTables(boolean refreshOnLookup) {
+        temporaryTables.replaceAll((name, table) -> table.afterOpaqueStatement(refreshOnLookup));
+        return List.copyOf(temporaryTables.values());
     }
 
     @NotNull
@@ -127,7 +175,7 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             return null;
         }
         if (!newName.isEmpty() && temporaryTables.remove(name) != null) {
-            return registerTemporaryTable(session, newName.size() == 1 ? List.of(name.catalog(), newName.getFirst()) : newName, false);
+            return registerTemporaryTable(session, newName, false);
         }
         if (dropped) {
             MySQLTemporaryTable removed = temporaryTables.remove(name);
@@ -148,9 +196,7 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             !CommonUtils.notEmpty(getDataSource().getInfo().getDatabaseProductVersion()).toLowerCase(Locale.ROOT).contains("mariadb")) {
             return null;
         }
-        // Both names in RENAME TABLE resolve independently against the active catalog.
-        TemporaryTableName target = temporaryTableName(session, destination);
-        return target == null ? null : temporaryTableChanged(session, source, false, List.of(target.catalog(), destination.getLast()));
+        return temporaryTableChanged(session, source, false, destination);
     }
 
     @Nullable

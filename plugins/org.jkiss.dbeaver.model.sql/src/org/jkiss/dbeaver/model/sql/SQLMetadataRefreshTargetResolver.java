@@ -64,7 +64,7 @@ public final class SQLMetadataRefreshTargetResolver {
         List<String> newName = operation.newName().stream()
             .map(part -> SQLUtils.identifierToCanonicalForm(dialect, part, true, false))
             .toList();
-        if (operation.standaloneTableRename() && cacheOnly) {
+        if (!newName.isEmpty() && cacheOnly) {
             newName = temporaryTables.getCachedQualifiedName(newName);
             if (newName.isEmpty()) {
                 return null;

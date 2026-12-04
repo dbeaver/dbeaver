@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableManager.TemporaryTable {
     private final MySQLExecutionContext context;
@@ -104,16 +105,6 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                 }
                 String tableName = getFullyQualifiedName(DBPEvaluationContext.DML);
                 List<MySQLTableColumn> columns = readColumns(session, tableName);
-                try (JDBCPreparedStatement statement = session.prepareStatement("SHOW COLUMNS FROM " + tableName);
-                     JDBCResultSet result = statement.executeQuery()) {
-                    while (result.next()) {
-                        MySQLTableColumn column = findColumn(columns, result.getString("Field"));
-                        String type = result.getString("Type");
-                        if (column != null && (type.startsWith("enum(") || type.startsWith("set("))) {
-                            column.loadEnumValues(type);
-                        }
-                    }
-                }
                 List<MySQLTableConstraint> constraints = readKeys(session, tableName, columns);
                 if (!context.isCurrentTemporaryTable(this)) {
                     return false;
@@ -131,7 +122,18 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
     private List<MySQLTableColumn> readColumns(@NotNull JDBCSession session, @NotNull String tableName)
         throws SQLException, DBException
     {
-        try (JDBCPreparedStatement statement = session.prepareStatement("SELECT * FROM " + tableName + " LIMIT 0");
+        Map<String, String> declarations = new LinkedHashMap<>();
+        try (JDBCPreparedStatement statement = session.prepareStatement("SHOW COLUMNS FROM " + tableName);
+             JDBCResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                declarations.put(result.getString("Field"), result.getString("Type"));
+            }
+        }
+        // SELECT * omits invisible columns, including explicitly selectable primary keys.
+        String projection = declarations.keySet().stream()
+            .map(name -> "`" + name.replace("`", "``") + "`")
+            .collect(Collectors.joining(", "));
+        try (JDBCPreparedStatement statement = session.prepareStatement("SELECT " + projection + " FROM " + tableName + " LIMIT 0");
              JDBCResultSet result = statement.executeQuery()) {
             ResultSetMetaData columns = result.getMetaData();
             List<MySQLTableColumn> attributes = new ArrayList<>(columns.getColumnCount());
@@ -140,6 +142,10 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                 column.setName(columns.getColumnName(position));
                 column.setOrdinalPosition(position);
                 column.setFullTypeName(columns.getColumnTypeName(position));
+                String type = declarations.get(column.getName());
+                if (type != null && (type.startsWith("enum(") || type.startsWith("set("))) {
+                    column.loadEnumValues(type);
+                }
                 column.setValueType(columns.getColumnType(position));
                 column.setPrecision(columns.getPrecision(position));
                 column.setMaxLength(columns.getPrecision(position));

@@ -4563,8 +4563,10 @@ public class SQLEditor extends SQLEditorBase implements
                     );
                     SQLQuery query = result.getStatement();
                     if (session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables) {
-                        var invalidated = temporaryTables.handleSessionQuery(query, !result.hasError(),
-                            refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS);
+                        var invalidated = temporaryTables.handleSessionQuery(
+                            query, !result.hasError(), refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS,
+                            result.hasError() && query.mayBeDDLStatement() ? owner.recognizeObjectOperations(query) : List.of()
+                        );
                         if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
                             for (var table : invalidated) {
                                 temporaryTableRefreshTargets.add(new RefreshTarget.TemporaryTable(table));

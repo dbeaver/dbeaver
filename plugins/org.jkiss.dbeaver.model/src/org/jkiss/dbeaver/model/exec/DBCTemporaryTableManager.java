@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 
@@ -28,7 +29,9 @@ import java.util.List;
 public interface DBCTemporaryTableManager {
     /** Track catalog switches and statements that can execute unobservable DDL on this connection. */
     @NotNull
-    default List<? extends TemporaryTable> handleSessionQuery(@NotNull SQLQuery query, boolean successful, boolean refreshOnLookup) {
+    default List<? extends TemporaryTable> handleSessionQuery(
+        @NotNull SQLQuery query, boolean successful, boolean refreshOnLookup, @NotNull List<SQLObjectOperation> failedOperations
+    ) {
         return List.of();
     }
 
