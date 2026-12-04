@@ -185,6 +185,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         showRemote.setText(DDTrackingUIMessages.projects_show_remote);
         showRemote.setSelection(DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS));
         showRemote.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+            DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
+            store.setValue(PREF_SHOW_REMOTE_PROJECTS, showRemote.getSelection());
+            PrefUtils.savePreferenceStore(store);
             viewer.refresh();
             updateTableHeight();
             updateSelectionActions();
@@ -897,17 +900,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void showError(@NotNull String message, @NotNull Throwable error) {
         UIUtils.asyncExec(() ->
             DDUIUtils.showError(DDTrackingUIMessages.project_sync_title, message, error));
-    }
-
-    @Override
-    public boolean performOk() {
-        if (!super.performOk()) {
-            return false;
-        }
-        DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        store.setValue(PREF_SHOW_REMOTE_PROJECTS, showRemote.getSelection());
-        PrefUtils.savePreferenceStore(store);
-        return true;
     }
 
 }
