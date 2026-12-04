@@ -100,7 +100,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
             String projectId = requiredString(arguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER);
             String datasourceId = requiredString(arguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER);
             var source = connections.getAllowedConnection(projectId, datasourceId).connection();
-            String binding = call.clientBinding();
+            String binding = DDMcpDesktopFunctionCodec.clientBinding(call);
             if (binding != null) {
                 var session = databaseSessions.find(binding, source);
                 if (session != null) {

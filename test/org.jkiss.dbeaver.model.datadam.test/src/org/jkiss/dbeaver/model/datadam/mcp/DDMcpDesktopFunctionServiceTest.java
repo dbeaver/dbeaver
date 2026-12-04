@@ -16,10 +16,12 @@
  */
 package org.jkiss.dbeaver.model.datadam.mcp;
 
+import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
+import com.google.gson.Gson;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
@@ -113,7 +115,12 @@ class DDMcpDesktopFunctionServiceTest {
                  Mockito.when(catalog.getFunction("db_executeDQL")).thenReturn(function))) {
             catalogs.when(DDMcpConnectionCatalog::getInstance).thenReturn(connections);
             try (var service = new DDMcpDesktopFunctionService()) {
-                var call = new DDMcpFunctionCall("db_executeDQL", Map.of("project_id", "project", "datasource_id", "connection"), "client");
+                var codec = new DDMcpDesktopFunctionCodec(new DDRemoteDamGsonRpcCodec(new Gson()));
+                var arguments = Map.of("project_id", "project", "datasource_id", "connection");
+                var call = (DDMcpFunctionCall) codec.decode(Map.of("functionId", "db_executeDQL", "arguments", arguments,
+                    DDMcpDatabaseAuthentication.CLIENT_BINDING_FIELD, "client"), DDMcpFunctionCall.class);
+                Assertions.assertEquals(arguments, call.arguments());
+                Assertions.assertEquals("client", DDMcpDesktopFunctionCodec.clientBinding(call));
                 var requestId = DDMcpDatabaseAuthentication.requestId(service.callFunction(call));
                 Assertions.assertNotNull(requestId);
                 var request = new DDMcpDatabaseAuthentication.Request("db_executeDQL", requestId, "db-user", "db-password");

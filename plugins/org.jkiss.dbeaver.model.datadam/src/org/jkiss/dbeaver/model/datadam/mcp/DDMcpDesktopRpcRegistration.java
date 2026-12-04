@@ -93,7 +93,8 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         MessagingSubscription registered = null;
         MessagingSubscription registeredAuthentication = null;
         try {
-            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
+            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service,
+                new DDMcpDesktopFunctionCodec(codec));
             if (execution != null) {
                 registeredAuthentication = endpoint.register(
                     DDMcpDatabaseAuthenticationService.SERVICE_ID, DDMcpDatabaseAuthenticationService.class, execution, codec);
