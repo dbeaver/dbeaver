@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCConstants;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.osgi.framework.Version;
@@ -66,6 +67,7 @@ public class ClickhouseMetaModelColumnsTest extends DBeaverUnitTest {
         assertTrue(sql.getValue().contains("AND table = ?"));
         assertTrue(sql.getValue().contains("type AS TYPE_NAME"));
         assertTrue(sql.getValue().contains("numeric_precision_radix AS NUM_PREC_RADIX"));
+        assertTrue(sql.getValue().contains("numeric_scale AS DECIMAL_DIGITS"));
         assertTrue(sql.getValue().contains(
             "WITH startsWith(type, 'Nullable(') OR startsWith(type, 'LowCardinality(Nullable(') AS column_is_nullable"));
         assertTrue(sql.getValue().contains("if(column_is_nullable, 1, 0) AS NULLABLE"));
@@ -120,8 +122,19 @@ public class ClickhouseMetaModelColumnsTest extends DBeaverUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Decimal(18, 4)", "Nullable(Decimal(18, 4))", "LowCardinality(Nullable(Decimal(18, 4)))"})
-    public void preservesPrecisionAfterResolvingNumericJdbcType(@NotNull String typeName) throws Exception {
+    @CsvSource(value = {
+        "Decimal(18, 4)|4|true",
+        "Nullable(Decimal(18, 4))|4|false",
+        "LowCardinality(Nullable(Decimal(18, 4)))|4|false",
+        "Decimal(18, 0)|0|true",
+        "Nullable(Decimal(18, 0))|0|false",
+        "LowCardinality(Nullable(Decimal(18, 0)))|0|false"
+    }, delimiter = '|')
+    public void preservesPrecisionAndScaleAfterResolvingNumericJdbcType(
+        @NotNull String typeName,
+        int scale,
+        boolean required
+    ) throws Exception {
         var dataSource = dataSource("22.1.3.7");
         var owner = mock(GenericStructContainer.class);
         when(owner.getDataSource()).thenReturn(dataSource);
@@ -135,17 +148,17 @@ public class ClickhouseMetaModelColumnsTest extends DBeaverUnitTest {
         when(resultSet.getString(JDBCConstants.TYPE_NAME)).thenReturn(typeName);
         when(resultSet.getInt(JDBCConstants.DATA_TYPE)).thenReturn(Types.OTHER);
         when(resultSet.getLong(JDBCConstants.COLUMN_SIZE)).thenReturn(18L);
-        when(resultSet.getInt(JDBCConstants.DECIMAL_DIGITS)).thenReturn(4);
+        when(resultSet.getInt(JDBCConstants.DECIMAL_DIGITS)).thenReturn(scale);
         when(resultSet.getInt(JDBCConstants.NULLABLE)).thenReturn(
-            typeName.startsWith("Decimal(") ? DatabaseMetaData.columnNoNulls : DatabaseMetaData.columnNullable);
+            required ? DatabaseMetaData.columnNoNulls : DatabaseMetaData.columnNullable);
 
         var column = new ClickhouseMetaModel().fetchTableColumn(session, owner, table, resultSet);
 
         assertEquals(Types.DECIMAL, column.getTypeID());
         assertEquals(18, column.getPrecision());
-        assertEquals(4, column.getScale());
+        assertEquals(scale, column.getScale());
         assertEquals(typeName, column.getFullTypeName());
-        assertEquals(typeName.startsWith("Decimal("), column.isRequired());
+        assertEquals(required, column.isRequired());
     }
 
     @NotNull

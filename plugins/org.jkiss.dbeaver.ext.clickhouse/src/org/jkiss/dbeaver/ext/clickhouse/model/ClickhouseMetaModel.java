@@ -122,7 +122,7 @@ public class ClickhouseMetaModel extends GenericMetaModel implements DBCQueryTra
                 type AS TYPE_NAME,
                 coalesce(character_octet_length, numeric_precision, 0) AS COLUMN_SIZE,
                 0 AS BUFFER_LENGTH,
-                nullIf(numeric_scale, 0) AS DECIMAL_DIGITS,
+                numeric_scale AS DECIMAL_DIGITS,
                 numeric_precision_radix AS NUM_PREC_RADIX,
                 if(column_is_nullable, %d, %d) AS NULLABLE,
                 comment AS REMARKS,
