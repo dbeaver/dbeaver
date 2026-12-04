@@ -84,7 +84,7 @@ final class DDEncryptionKeysSection {
         }
 
         @Override
-        public void accessChanged() {
+        public void accessChanged(@NotNull DBDamTokenManager.Status status) {
             UIUtils.asyncExec(() -> {
                 if (!accountRow.isDisposed()) {
                     onKeysChanged.run();
