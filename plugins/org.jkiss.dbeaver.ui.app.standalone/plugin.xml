@@ -139,8 +139,6 @@
         <image commandId="org.eclipse.ui.edit.text.gotoLastEditPosition" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/edit_location_previous.svg"/>
         <image commandId="org.eclipse.ui.edit.text.gotoNextEditPosition" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/edit_location_next.svg"/>
         <image commandId="org.eclipse.ui.edit.text.toggleBlockSelectionMode" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/block_selection.svg"/>
-        <image commandId="org.eclipse.equinox.p2.ui.sdk.update" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/software_update.svg"/>
-        <image commandId="org.eclipse.equinox.p2.ui.sdk.install" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/software_install.svg"/>
         <image commandId="org.eclipse.search.ui.openSearchDialog" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/search.svg"/>
 
         <image commandId="org.eclipse.ui.navigate.collapseAll" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/collapse_all.svg"/>
