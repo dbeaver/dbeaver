@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainerProvider;
 import org.jkiss.dbeaver.ui.ConnectionLabelUtils;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.editors.EditorUtils;
+import org.jkiss.dbeaver.ui.editors.ILazyEditorInput;
 
 import java.util.WeakHashMap;
 
@@ -46,6 +47,25 @@ public final class DBeaverEditorPartUtils {
     private static final WeakHashMap<Object, DBPDataSourceContainer> cache = new WeakHashMap<>();
 
     private DBeaverEditorPartUtils() {
+    }
+
+    @Nullable
+    static IEditorPart getEditorPart(@NotNull MPart part) {
+        if (part.getObject() instanceof CompatibilityEditor editor) {
+            return editor.getEditor();
+        } else if (part.getTransientData().get(IWorkbenchPartReference.class.getName()) instanceof IEditorReference ref) {
+            return ref.getEditor(false);
+        }
+        return null;
+    }
+
+    static boolean isEditorUninitialized(@NotNull MPart part) {
+        // Painting must not restore the editor or its input: either may prompt for credentials.
+        IEditorPart editorPart = getEditorPart(part);
+        if (editorPart != null) {
+            return editorPart.getEditorInput() instanceof ILazyEditorInput;
+        }
+        return CompatibilityEditor.MODEL_ELEMENT_ID.equals(part.getElementId());
     }
 
     /**
