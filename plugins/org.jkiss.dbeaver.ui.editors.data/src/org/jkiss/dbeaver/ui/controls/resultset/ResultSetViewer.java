@@ -2265,7 +2265,10 @@ public class ResultSetViewer extends Viewer
 
             selectionStatLabel = new Text(statusBar, SWT.READ_ONLY);
             selectionStatLabel.setToolTipText(ResultSetMessages.result_set_viewer_selection_stat_tooltip);
-            selectionStatLabel.setText(" ");
+            RowData selectionStatData = new RowData();
+            selectionStatData.exclude = true;
+            selectionStatLabel.setLayoutData(selectionStatData);
+            selectionStatLabel.setVisible(false);
 
             if (!supportsDecoratorFeature(IResultSetDecorator.FEATURE_COMPACT_STATUS)) {
                 statusLabel = new StatusLabel(statusBar, SWT.NONE, this);
@@ -2593,16 +2596,15 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private void setStatusTooltip(String message) {
+    private void setStatusDetails(@NotNull String message) {
         if (statusLabel == null || statusLabel.isDisposed()) {
             return;
         }
-        statusLabel.setStatusTooltip(message);
+        statusLabel.setStatusDetails(message);
     }
 
     public void updateStatusMessage() {
-        updateStatusInfo(false);
-        updateStatusInfo(true);
+        updateStatusInfo();
         if (rowCountLabel != null && !rowCountLabel.isDisposed()) {
             // Update row count label
             String rcMessage;
@@ -2626,15 +2628,15 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private void updateStatusInfo(boolean isTooltip) {
+    private void updateStatusInfo() {
         String statusMessage;
         if (model.getRowCount() == 0) {
             if (model.getVisibleAttributeCount() == 0) {
                 statusMessage =
-                    ResultSetMessages.controls_resultset_viewer_status_empty + getExecutionTimeMessage(isTooltip);
+                    ResultSetMessages.controls_resultset_viewer_status_empty + getExecutionTimeMessage(false);
             } else {
                 statusMessage =
-                    ResultSetMessages.controls_resultset_viewer_status_no_data + getExecutionTimeMessage(isTooltip);
+                    ResultSetMessages.controls_resultset_viewer_status_no_data + getExecutionTimeMessage(false);
             }
         } else {
             if (recordMode) {
@@ -2643,7 +2645,7 @@ public class ResultSetViewer extends Viewer
                     curRow == null ? 0 : curRow.getVisualNumber() + 1,
                     model.getRowCount()
                 ) +
-                    (curRow == null ? getExecutionTimeMessage(isTooltip) : "");
+                    (curRow == null ? getExecutionTimeMessage(false) : "");
             } else {
                 long rowsFetched, rowsUpdated = -1;
                 DBCStatistics stats = getModel().getStatistics();
@@ -2657,13 +2659,13 @@ public class ResultSetViewer extends Viewer
                     statusMessage = NLS.bind(
                         ResultSetMessages.controls_resultset_viewer_status_rows_updated,
                         ResultSetUtils.formatRowCount(rowsUpdated),
-                        getExecutionTimeMessage(isTooltip)
+                        getExecutionTimeMessage(false)
                     );
                 } else {
                     statusMessage = NLS.bind(
                         ResultSetMessages.controls_resultset_viewer_status_rows_fetched,
                         ResultSetUtils.formatRowCount(rowsFetched),
-                        getExecutionTimeMessage(isTooltip)
+                        getExecutionTimeMessage(false)
                     );
                 }
             }
@@ -2686,11 +2688,17 @@ public class ResultSetViewer extends Viewer
                 }
             }
         }
-        if (isTooltip) {
-            setStatusTooltip(statusMessage);
-        } else {
-            setStatus(statusMessage, hasWarnings ? DBPMessageType.WARNING :DBPMessageType.INFORMATION);
+        setStatus(getBriefStatusMessage(), hasWarnings ? DBPMessageType.WARNING : DBPMessageType.INFORMATION);
+        setStatusDetails(statusMessage);
+    }
+
+    @NotNull
+    private String getBriefStatusMessage() {
+        DBCStatistics statistics = model.getStatistics();
+        if (statistics == null || statistics.isEmpty()) {
+            return "";
         }
+        return RuntimeUtils.formatExecutionTime(statistics.getTotalTime());
     }
 
     private String getExecutionTimeMessage(boolean extended)
@@ -2897,10 +2905,8 @@ public class ResultSetViewer extends Viewer
         UIUtils.asyncExec(() -> {
             String message = NLS.bind(ResultSetMessages.controls_resultset_viewer_status_rows_size, model.getRowCount(),
                 rows.size()) + getExecutionTimeMessage(false);
-            String tooltip = NLS.bind(ResultSetMessages.controls_resultset_viewer_status_rows_size, model.getRowCount(),
-                rows.size()) + getExecutionTimeMessage(true);
-            setStatus(message, DBPMessageType.INFORMATION);
-            setStatusTooltip(tooltip);
+            setStatus(getBriefStatusMessage(), DBPMessageType.INFORMATION);
+            setStatusDetails(message);
             updateEditControls();
         });
     }
@@ -4575,14 +4581,14 @@ public class ResultSetViewer extends Viewer
         if (selectionStatLabel == null || selectionStatLabel.isDisposed()) {
             return;
         }
-        if (Objects.equals(stats, selectionStatLabel.getText())) {
+        String message = CommonUtils.isEmptyTrimmed(stats) ? "" : stats;
+        if (Objects.equals(message, selectionStatLabel.getText())) {
             return;
         }
-        if (CommonUtils.isEmptyTrimmed(stats)) {
-            selectionStatLabel.setText(" ");
-        } else {
-            selectionStatLabel.setText(stats);
-        }
+        selectionStatLabel.setText(message);
+        boolean visible = !message.isEmpty();
+        ((RowData) selectionStatLabel.getLayoutData()).exclude = !visible;
+        selectionStatLabel.setVisible(visible);
         statusBar.layout(true, true);
     }
 
