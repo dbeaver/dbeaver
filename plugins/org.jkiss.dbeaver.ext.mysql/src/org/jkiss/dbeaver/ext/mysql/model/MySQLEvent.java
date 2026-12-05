@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
 /**
  * MySQLEvent
  */
-public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQualifiedObject {
+public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQualifiedObject, DBPNamedObject2 {
 
     private static final String CAT_DETAILS = "Details";
 
@@ -134,12 +134,13 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
 
     @NotNull
     @Override
-    @Property(viewable = true, order = 1)
+    @Property(viewable = true, editable = true, order = 1)
     public String getName() {
         return name;
     }
 
-    public void setName(String name) {
+    @Override
+    public void setName(@NotNull String name) {
         this.name = name;
     }
 
