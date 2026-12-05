@@ -2575,13 +2575,15 @@ public class ResultSetViewer extends Viewer
         setStatus(status, DBPMessageType.INFORMATION);
     }
 
-    public void setStatus(String status, DBPMessageType messageType)
+    public void setStatus(@Nullable String status, @NotNull DBPMessageType messageType)
     {
         if (statusLabel != null && !statusLabel.isDisposed() &&
             (statusLabel.getMessageType() != messageType || !CommonUtils.equalObjects(statusLabel.getMessage(), status))
         ) {
             statusLabel.setStatus(status, messageType);
             ((RowData) statusLabel.getLayoutData()).width = statusLabel.computeSize(SWT.DEFAULT, SWT.DEFAULT).x;
+            // The status bar may wrap, so its parents must also recompute their preferred size.
+            statusLabel.requestLayout();
         }
 
         if (rowCountLabel != null) {
