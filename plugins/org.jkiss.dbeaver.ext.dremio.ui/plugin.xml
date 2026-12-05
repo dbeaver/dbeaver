@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.2"?>
+
+<plugin>
+
+    <extension point="org.jkiss.dbeaver.dataSourceConfigurator">
+        <configurator
+            dataSource="dremio_cloud"
+            class="org.jkiss.dbeaver.ext.dremio.ui.DremioConnectionPage"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.ui.propertyConfigurator">
+        <propertyConfigurator
+            class="org.jkiss.dbeaver.ext.dremio.auth.DremioAuthModelToken"
+            uiClass="org.jkiss.dbeaver.ext.dremio.ui.DremioTokenAuthModelConfigurator"/>
+    </extension>
+
+</plugin>
