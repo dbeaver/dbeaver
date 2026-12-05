@@ -52,6 +52,8 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.load.DatabaseLoadService;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.runtime.properties.ObjectPropertyDescriptor;
+import org.jkiss.dbeaver.runtime.properties.PropertyCollector;
+import org.jkiss.dbeaver.runtime.properties.PropertySourceAbstract;
 import org.jkiss.dbeaver.ui.ICustomActionsProvider;
 import org.jkiss.dbeaver.ui.IRefreshablePart;
 import org.jkiss.dbeaver.ui.LoadingJob;
@@ -136,7 +138,12 @@ public class TabbedFolderPageForm extends TabbedFolderPage implements IRefreshab
                             // Simple value compare on update is not enough because value can be transformed (e.g. uppercased)
                             // and it will differ from the value in edit control
                             Object propId = cp.getHandler().getId();
-                            formEditor.updateOtherPropertyValues(propId);
+                            if (updateVisibleProperties()) {
+                                // The change shows or hides other properties (@Property visibleIf): recreate editors
+                                refreshProperties(null, true);
+                            } else {
+                                formEditor.updateOtherPropertyValues(propId);
+                            }
                         }
                     });
                 }
@@ -190,7 +197,39 @@ public class TabbedFolderPageForm extends TabbedFolderPage implements IRefreshab
         refreshProperties(null);
     }
 
+    /**
+     * Collects the properties of the edited object again if the set of visible form properties has changed.
+     *
+     * @return {@code true} if the visible properties have changed
+     */
+    private boolean updateVisibleProperties() {
+        if (!(curPropertySource instanceof PropertySourceAbstract propertySource) || propertySource.getEditableValue() == null) {
+            return false;
+        }
+        // Collect into a separate collector first: the editor's own property source keeps its loaded values
+        PropertyCollector collector = new PropertyCollector(propertySource.getEditableValue(), false);
+        collector.collectProperties();
+        if (getPropertyIds(collector.getProperties()).equals(getPropertyIds(propertySource.getProperties()))) {
+            return false;
+        }
+        propertySource.collectProperties();
+        return true;
+    }
+
+    @NotNull
+    private Set<Object> getPropertyIds(@NotNull DBPPropertyDescriptor[] properties) {
+        Set<Object> ids = new HashSet<>();
+        for (DBPPropertyDescriptor property : formEditor.filterProperties(properties)) {
+            ids.add(property.getId());
+        }
+        return ids;
+    }
+
     private void refreshProperties(@Nullable Runnable afterRefresh) {
+        refreshProperties(afterRefresh, false);
+    }
+
+    private void refreshProperties(@Nullable Runnable afterRefresh, boolean recreateEditors) {
         if (curPropertySource == null) {
             return;
         }
@@ -206,7 +245,7 @@ public class TabbedFolderPageForm extends TabbedFolderPage implements IRefreshab
         lastPersistedState = objectPersisted;
 
         boolean firstInit = !formEditor.hasEditors();
-        if (firstInit || objectStateChanged) {
+        if (firstInit || objectStateChanged || recreateEditors) {
             if (!firstInit) {
                 // Dispose old editor
                 UIUtils.disposeChildControls(propertiesGroup);

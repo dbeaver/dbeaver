@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
+import org.jkiss.dbeaver.model.meta.IPropertyValueValidator;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -53,6 +54,7 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         "YEAR", "QUARTER", "MONTH", "DAY", "HOUR", "MINUTE", "WEEK", "SECOND",
         "YEAR_MONTH", "DAY_HOUR", "DAY_MINUTE", "DAY_SECOND", "HOUR_MINUTE", "HOUR_SECOND", "MINUTE_SECOND"
     };
+    private static final String DEFAULT_INTERVAL_FIELD = "DAY";
     private static final String[] COMPLETION_OPTIONS = {"PRESERVE", "NOT PRESERVE"};
     private static final Pattern NUMERIC_INTERVAL = Pattern.compile("\\d+");
     private static final DateTimeFormatter SCHEDULE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -176,9 +178,22 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
 
     public void setEventType(String eventType) {
         this.eventType = eventType;
+        if (isRecurring()) {
+            // A recurring event needs an interval: start with "every 1 day"
+            if (CommonUtils.isEmpty(intervalValue)) {
+                intervalValue = "1";
+            }
+            if (CommonUtils.isEmpty(intervalField)) {
+                intervalField = DEFAULT_INTERVAL_FIELD;
+            }
+        }
     }
 
-    @Property(viewable = true, editable = true, updatable = true, order = 11)
+    boolean isRecurring() {
+        return EVENT_TYPE_RECURRING.equalsIgnoreCase(eventType);
+    }
+
+    @Property(viewable = true, editable = true, updatable = true, order = 11, visibleIf = OneTimeEventValidator.class)
     public LocalDateTime getExecuteAt() {
         return executeAt;
     }
@@ -187,12 +202,33 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.executeAt = executeAt;
     }
 
-    @Property(viewable = true, editable = true, order = 12, updatable = true)
-    public String getIntervalValue() {
-        return intervalValue;
+    /**
+     * Number of interval units. A compound interval value (e.g. '1 12' for DAY_HOUR) is not a number:
+     * it is kept as is in the event definition, but shown empty.
+     */
+    @Nullable
+    @Property(viewable = true, editable = true, order = 12, updatable = true, min = 1, visibleIf = RecurringEventValidator.class)
+    public Long getIntervalValue() {
+        String value = intervalValue == null ? null : intervalValue.trim();
+        if (value != null && value.length() > 2 && value.startsWith("'") && value.endsWith("'")) {
+            value = value.substring(1, value.length() - 1).trim();
+        }
+        return value != null && NUMERIC_INTERVAL.matcher(value).matches() ? CommonUtils.toLong(value) : null;
     }
 
-    @Property(viewable = true, editable = true, order = 13, updatable = true, listProvider = IntervalFieldListProvider.class)
+    public void setIntervalValue(@Nullable Long intervalValue) {
+        this.intervalValue = intervalValue == null ? null : String.valueOf(intervalValue);
+    }
+
+    /**
+     * Sets the interval value as written in ON SCHEDULE EVERY, e.g. '1 12' for a compound DAY_HOUR interval.
+     */
+    void setIntervalExpression(@Nullable String intervalValue) {
+        this.intervalValue = intervalValue;
+    }
+
+    @Property(viewable = true, editable = true, order = 13, updatable = true, listProvider = IntervalFieldListProvider.class,
+        visibleIf = RecurringEventValidator.class)
     public String getIntervalField() {
         return intervalField;
     }
@@ -217,7 +253,7 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         return sqlMode;
     }
 
-    @Property(category = CAT_DETAILS, editable = true, updatable = true, order = 33)
+    @Property(editable = true, updatable = true, order = 15, visibleIf = RecurringEventValidator.class)
     public LocalDateTime getStarts() {
         return starts;
     }
@@ -226,7 +262,7 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.starts = starts;
     }
 
-    @Property(category = CAT_DETAILS, editable = true, updatable = true, order = 34)
+    @Property(editable = true, updatable = true, order = 16, visibleIf = RecurringEventValidator.class)
     public LocalDateTime getEnds() {
         return ends;
     }
@@ -311,7 +347,7 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
      */
     void appendSchedule(@NotNull StringBuilder sql) {
         boolean hasInterval = !CommonUtils.isEmpty(intervalValue) && !CommonUtils.isEmpty(intervalField);
-        boolean recurring = eventType == null ? hasInterval : EVENT_TYPE_RECURRING.equalsIgnoreCase(eventType);
+        boolean recurring = eventType == null ? hasInterval : isRecurring();
         if (recurring && hasInterval) {
             sql.append("ON SCHEDULE EVERY ").append(formatIntervalValue(intervalValue)).append(" ").append(intervalField).append("\n");
             if (starts != null) {
@@ -362,9 +398,6 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.intervalField = intervalField;
     }
 
-    public void setIntervalValue(String intervalValue) {
-        this.intervalValue = intervalValue;
-    }
 
     public void setStatus(String status) {
         this.status = status;
@@ -419,6 +452,20 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         @Override
         public Object[] getPossibleValues(MySQLEvent object) {
             return COMPLETION_OPTIONS;
+        }
+    }
+
+    public static class RecurringEventValidator implements IPropertyValueValidator<MySQLEvent, Object> {
+        @Override
+        public boolean isValidValue(@NotNull MySQLEvent object, @Nullable Object value) throws IllegalArgumentException {
+            return object.isRecurring();
+        }
+    }
+
+    public static class OneTimeEventValidator implements IPropertyValueValidator<MySQLEvent, Object> {
+        @Override
+        public boolean isValidValue(@NotNull MySQLEvent object, @Nullable Object value) throws IllegalArgumentException {
+            return !object.isRecurring();
         }
     }
 }
