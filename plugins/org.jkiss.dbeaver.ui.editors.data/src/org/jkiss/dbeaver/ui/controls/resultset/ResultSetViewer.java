@@ -35,6 +35,7 @@ import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabFolder2Adapter;
 import org.eclipse.swt.custom.CTabFolderEvent;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.*;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Point;
@@ -183,7 +184,7 @@ public class ResultSetViewer extends Viewer
     private ResultSetFilterPanel filtersPanel;
     @Nullable
     private FilterSettingsDialog filterSettingsDialog;
-    private final CustomSashForm viewerSash;
+    private final SashForm viewerSash;
 
     private final VerticalFolder panelSwitchFolder;
     private CTabFolder panelFolder;
@@ -347,11 +348,8 @@ public class ResultSetViewer extends Viewer
         try {
             this.findReplaceTarget = new DynamicFindReplaceTarget();
 
-            this.viewerSash = UIUtils.createPartDivider(
-                getSite().getPart(),
-                this.viewerPanel,
-                SWT.HORIZONTAL | SWT.SMOOTH
-            );
+            this.viewerSash = new SashForm(this.viewerPanel, SWT.HORIZONTAL | SWT.SMOOTH);
+            this.viewerSash.setSashWidth(10);
             this.viewerSash.setLayoutData(new GridData(GridData.FILL_BOTH));
             CSSUtils.markConnectionTypeColor(this.viewerSash);
 
@@ -426,6 +424,11 @@ public class ResultSetViewer extends Viewer
             if (supportsStatusBar()) {
                 GridData gd = new GridData(GridData.FILL_HORIZONTAL);
                 gd.horizontalSpan = ((GridLayout) mainPanel.getLayout()).numColumns;
+                if (panelSwitchFolder != null) {
+                    // Extend the sidebar so layout buttons sit alongside the status bar.
+                    ((GridData) panelSwitchFolder.getLayoutData()).verticalSpan = 2;
+                    gd.horizontalSpan--;
+                }
 
                 Composite composite = createStatusBar();
                 composite.setLayoutData(gd);
@@ -1132,8 +1135,8 @@ public class ResultSetViewer extends Viewer
                 }
 
                 UIUtils.createEmptyLabel(panelSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
-                VerticalButton.create(panelSwitchFolder, SWT.RIGHT | SWT.CHECK, getSite(), IResultSetCommands.CMD_TOGGLE_LAYOUT, false);
-
+                createPanelLayoutButton(true);
+                createPanelLayoutButton(false);
             }
         } else {
             if (viewerSash != null && viewerSash.getWeights().length > 1) {
@@ -1181,6 +1184,28 @@ public class ResultSetViewer extends Viewer
         if (this.filtersPanel != null) {
             this.filtersPanel.resultsetPresentationChanged(activePresentation);
         }
+    }
+
+    private void createPanelLayoutButton(boolean verticalLayout) {
+        String toolTip = verticalLayout
+            ? ResultSetMessages.controls_resultset_viewer_panels_below
+            : ResultSetMessages.controls_resultset_viewer_panels_right;
+        Action action = new Action(toolTip, IAction.AS_CHECK_BOX) {
+            @Override
+            public boolean isChecked() {
+                return (viewerSash.getOrientation() == SWT.VERTICAL) == verticalLayout;
+            }
+
+            @Override
+            public void run() {
+                if (!isChecked()) {
+                    setPanelsVerticalLayout(verticalLayout);
+                }
+            }
+        };
+        action.setToolTipText(toolTip);
+        action.setImageDescriptor(DBeaverIcons.getImageDescriptor(verticalLayout ? UIIcon.LAYOUT_BELOW : UIIcon.LAYOUT_RIGHT));
+        VerticalButton.create(panelSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, action, false);
     }
 
     private void trackPresentationStatistics() {
@@ -1526,7 +1551,7 @@ public class ResultSetViewer extends Viewer
 
     @Override
     public boolean isPanelsVisible() {
-        return viewerSash != null && viewerSash.getMaximizedControl() == null;
+        return viewerSash != null && viewerSash.getMaximizedControl() != presentationPanel;
     }
 
     public void showPanels(boolean show, boolean showDefaults, boolean saveSettings) {
@@ -1596,18 +1621,20 @@ public class ResultSetViewer extends Viewer
     }
 
     public void toggleVerticalLayout() {
-        PresentationSettings settings = getPresentationSettings();
-        settings.verticalLayout = !settings.verticalLayout;
-        viewerSash.setOrientation(settings.verticalLayout ? SWT.VERTICAL : SWT.HORIZONTAL);
+        setPanelsVerticalLayout(!getPresentationSettings().verticalLayout);
+    }
+
+    private void setPanelsVerticalLayout(boolean verticalLayout) {
+        getPresentationSettings().verticalLayout = verticalLayout;
+        viewerSash.setOrientation(verticalLayout ? SWT.VERTICAL : SWT.HORIZONTAL);
         savePresentationSettings();
+        if (panelSwitchFolder != null) {
+            panelSwitchFolder.redraw();
+        }
     }
 
     public void togglePanelsMaximize() {
-        if (!this.viewerSash.isUpHidden()) {
-            this.viewerSash.hideUp();
-        } else {
-            this.viewerSash.showUp();
-        }
+        this.viewerSash.setMaximizedControl(this.viewerSash.getMaximizedControl() == panelFolder ? null : panelFolder);
     }
 
     private List<IContributionItem> fillPanelsMenu() {
