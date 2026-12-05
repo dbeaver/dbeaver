@@ -722,7 +722,47 @@ public class MySQLTable extends MySQLTableBase
     @NotNull
     @Override
     public String getObjectDefinitionText(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options) throws DBException {
-        return getDDL(monitor, options);
+        String ddl = getDDL(monitor, options);
+        if (isPersisted()) {
+            // SHOW CREATE TABLE omits ROW_FORMAT unless it was set explicitly, so the script would create the table
+            // with the target server's innodb_default_row_format. Add the format the table actually has.
+            AdditionalInfo info = getAdditionalInfo(monitor);
+            MySQLEngine engine = info.getEngine();
+            if (engine != null && MySQLConstants.ENGINE_INNODB.equalsIgnoreCase(engine.getName())) {
+                ddl = addRowFormat(ddl, info.getRowFormat());
+            }
+        }
+        return ddl;
+    }
+
+    /**
+     * Appends {@code ROW_FORMAT=<rowFormat>} to the table options line of SHOW CREATE TABLE output
+     * (the line that closes the column list, e.g. {@code ) ENGINE=InnoDB ...}), unless it is already there.
+     * Partitioning clauses, which follow on the next lines, are kept after the table options.
+     */
+    @NotNull
+    static String addRowFormat(@NotNull String ddl, @Nullable String rowFormat) {
+        if (CommonUtils.isEmpty(rowFormat)) {
+            return ddl;
+        }
+        int optionsStart = ddl.indexOf("\n)");
+        if (optionsStart < 0) {
+            return ddl;
+        }
+        optionsStart++;
+        int optionsEnd = ddl.indexOf('\n', optionsStart);
+        if (optionsEnd < 0) {
+            optionsEnd = ddl.length();
+        }
+        if (optionsEnd > optionsStart && ddl.charAt(optionsEnd - 1) == '\r') {
+            optionsEnd--;
+        }
+        String options = ddl.substring(optionsStart, optionsEnd);
+        if (options.toUpperCase(Locale.ENGLISH).contains(MySQLConstants.TABLE_OPTION_ROW_FORMAT + "=")) {
+            return ddl;
+        }
+        return ddl.substring(0, optionsEnd) + " " + MySQLConstants.TABLE_OPTION_ROW_FORMAT + "="
+            + rowFormat.toUpperCase(Locale.ENGLISH) + ddl.substring(optionsEnd);
     }
 
     @Override
