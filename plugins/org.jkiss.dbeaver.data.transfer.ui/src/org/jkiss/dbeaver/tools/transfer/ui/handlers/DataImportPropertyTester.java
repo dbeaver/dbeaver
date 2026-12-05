@@ -21,7 +21,12 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
+import org.jkiss.dbeaver.model.navigator.DBNNode;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSWrapper;
+import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferUtils;
 
 public class DataImportPropertyTester extends PropertyTester {
     @Override
@@ -36,10 +41,20 @@ public class DataImportPropertyTester extends PropertyTester {
         }
         DBSObject publicObject = DBUtils.getPublicObject(object);
         DBPDataSource dataSource = publicObject == null ? null : publicObject.getDataSource();
-        return supportsImport(dataSource);
+        return supportsImport(dataSource)
+            && (!(publicObject instanceof DBSDataManipulator) || DatabaseTransferUtils.isValidTargetTable(publicObject));
     }
 
     public static boolean supportsImport(@Nullable DBPDataSource dataSource) {
         return dataSource == null || !Boolean.FALSE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_DATA_IMPORT));
+    }
+
+    public static boolean isValidTargetNode(@NotNull DBNNode node) {
+        if (node instanceof DBSWrapper wrapper && wrapper.getObject() instanceof DBSDataManipulator target
+            && !DatabaseTransferUtils.isValidTargetTable(target)
+        ) {
+            return false;
+        }
+        return !(node instanceof DBNDatabaseNode databaseNode) || supportsImport(databaseNode.getDataSource());
     }
 }

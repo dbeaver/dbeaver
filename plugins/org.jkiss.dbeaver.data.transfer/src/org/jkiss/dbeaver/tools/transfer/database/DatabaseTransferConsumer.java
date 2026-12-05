@@ -728,16 +728,30 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
     }
 
     @Override
-    public void startTransfer(DBRProgressMonitor monitor) throws DBException {
+    public void startTransfer(@NotNull DBRProgressMonitor monitor) throws DBException {
         // Create all necessary database objects
         monitor.beginTask("Create necessary database objects", 1);
         try {
+            validateTargetObject(getTargetObject());
+            if (containerMapping != null && containerMapping.getMappingType() == DatabaseMappingType.unspecified) {
+                throw new DBCException("Target mapping is not specified for " + containerMapping.getTargetName());
+            }
             DBSObject dbObject = checkTargetContainer(monitor);
 
             if (!isPreview && containerMapping != null) {
                 DBSObjectContainer container = settings.getContainer();
                 if (container == null) {
                     throw new DBException("No target datasource - can't create target objects");
+                }
+                if (containerMapping.hasNewTargetObject() && containerMapping.getTarget() == null) {
+                    validateTargetObject(DatabaseTransferUtils.findChildByStoredName(
+                        container, monitor, containerMapping.getTargetName(), containerMapping.isTargetNameRaw()));
+                    // Mapping rules may change the name again during DDL generation. Validate that name too.
+                    boolean preserveCase = containerMapping.getMappingType() == DatabaseMappingType.recreate
+                        && containerMapping.isTargetNameRaw();
+                    String finalName = DatabaseTransferUtils.getTransformedName(
+                        container.getDataSource(), containerMapping.getTargetName(), preserveCase);
+                    validateTargetObject(DatabaseTransferUtils.findChildByStoredName(container, monitor, finalName, false));
                 }
 
                 boolean hasNewObjects = createTargetDatabaseObjects(monitor, dbObject);
@@ -748,6 +762,12 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
             }
         } finally {
             monitor.done();
+        }
+    }
+
+    private static void validateTargetObject(@Nullable DBSObject targetObject) throws DBCException {
+        if (targetObject != null && !DatabaseTransferUtils.isValidTargetTable(targetObject)) {
+            throw new DBCException("Invalid data transfer target: " + targetObject.getName());
         }
     }
 

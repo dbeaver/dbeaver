@@ -232,7 +232,7 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
         setTargetName(targetName, false);
     }
 
-    void setTargetName(@NotNull String targetName, boolean isRaw) {
+    public void setTargetName(@NotNull String targetName, boolean isRaw) {
         this.targetName = targetName;
         this.targetNameIsRaw = isRaw;
     }
@@ -240,7 +240,7 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
     /**
      * Returns true if the stored target name is a raw database name rather than a SQL-encoded value.
      */
-    boolean isTargetNameRaw() {
+    public boolean isTargetNameRaw() {
         return targetNameIsRaw;
     }
 
@@ -379,7 +379,7 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
         consumerSettings.saveContainerExtraSettings(this, settings);
     }
 
-    public void loadSettings(DBRRunnableContext context, Map<String, Object> settings) {
+    public void loadSettings(@NotNull DBRRunnableContext context, @NotNull Map<String, Object> settings) {
         targetName = CommonUtils.toString(settings.get("targetName"), targetName);
         if (settings.get("mappingType") != null) {
             try {
@@ -401,8 +401,12 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
                             monitor,
                             targetName,
                             storedNameIsRaw);
-                        if (child instanceof DBSDataManipulator) {
-                            target = (DBSDataManipulator) child;
+                        target = DatabaseTransferUtils.isValidTargetTable(child)
+                            ? (DBSDataManipulator) child
+                            : null;
+                        if (child != null && target == null && newMappingType != DatabaseMappingType.skip) {
+                            // An invalid existing object is a conflict, not a missing table to create.
+                            newMappingType = DatabaseMappingType.unspecified;
                         }
                     }
                 }

@@ -22,22 +22,30 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
+import org.jkiss.dbeaver.model.struct.DBSEntityType;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
+import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
+import org.jkiss.dbeaver.model.struct.rdb.DBSView;
+import org.jkiss.dbeaver.tools.transfer.DataTransferPipe;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public class DatabaseMappingContainerTest extends DBeaverUnitTest {
@@ -638,6 +646,302 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
 
         Assertions.assertEquals("conflict_name", saved.get("targetName"));
         Assertions.assertEquals(false, saved.get("targetNameIsRaw"));
+    }
+
+    @Test
+    public void savedViewTargetIsNotResolved() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+        DBSView view = Mockito.mock(DBSView.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSDataContainer source = Mockito.mock(DBSDataContainer.class);
+        DBRRunnableContext context = Mockito.mock(DBRRunnableContext.class);
+
+        settings.setContainer(container);
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("my_view"))).thenReturn(view);
+
+        DatabaseMappingContainer mapping = Mockito.spy(new DatabaseMappingContainer(settings, source));
+        Mockito.doReturn(Collections.emptyList()).when(mapping).getAttributeMappings(Mockito.any());
+
+        mapping.loadSettings(context, Map.of("targetName", "my_view", "mappingType", "existing"));
+
+        Mockito.verify(container).getChild(Mockito.any(), Mockito.eq("my_view"));
+        Assertions.assertNull(mapping.getTarget());
+        Assertions.assertEquals(DatabaseMappingType.unspecified, mapping.getMappingType());
+        Assertions.assertEquals("my_view", mapping.getTargetName());
+    }
+
+    @Test
+    public void savedRawViewIsNotRedirectedToUnquotedTable() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        SQLDialect dialect = Mockito.mock(SQLDialect.class);
+        DBSView view = Mockito.mock(DBSView.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSTable table = Mockito.mock(DBSTable.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSDataContainer source = Mockito.mock(DBSDataContainer.class);
+        DBRRunnableContext context = Mockito.mock(DBRRunnableContext.class);
+
+        settings.setContainer(container);
+        Mockito.when(container.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        Mockito.when(dialect.getUnquotedIdentifier("\"foo\"", true)).thenReturn("foo");
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("\"foo\""))).thenReturn(view);
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("foo"))).thenReturn(table);
+
+        DatabaseMappingContainer mapping = Mockito.spy(new DatabaseMappingContainer(settings, source));
+        Mockito.doReturn(Collections.emptyList()).when(mapping).getAttributeMappings(Mockito.any());
+
+        mapping.loadSettings(context, Map.of(
+            "targetName", "\"foo\"",
+            "mappingType", "existing",
+            "targetNameIsRaw", true));
+
+        Assertions.assertNull(mapping.getTarget());
+        Assertions.assertEquals(DatabaseMappingType.unspecified, mapping.getMappingType());
+        Assertions.assertTrue(mapping.isTargetNameRaw());
+
+        Map<String, Object> saved = new LinkedHashMap<>();
+        mapping.saveSettings(saved);
+
+        Assertions.assertEquals("\"foo\"", saved.get("targetName"));
+        Assertions.assertEquals(true, saved.get("targetNameIsRaw"));
+    }
+
+    @Test
+    public void rejectedRawViewTargetIsNotRedirectedOnRefresh() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        SQLDialect dialect = Mockito.mock(SQLDialect.class);
+        DBSView view = Mockito.mock(DBSView.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSTable table = Mockito.mock(DBSTable.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSDataContainer source = Mockito.mock(DBSDataContainer.class);
+        DBRRunnableContext context = Mockito.mock(DBRRunnableContext.class);
+
+        settings.setContainer(container);
+        Mockito.when(container.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        Mockito.when(dialect.getUnquotedIdentifier("\"foo\"", true)).thenReturn("foo");
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("\"foo\""))).thenReturn(view);
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("foo"))).thenReturn(table);
+
+        DatabaseMappingContainer mapping = Mockito.spy(new DatabaseMappingContainer(settings, source));
+        Mockito.doReturn(Collections.emptyList()).when(mapping).getAttributeMappings(Mockito.any());
+
+        mapping.loadSettings(context, Map.of(
+            "targetName", "\"foo\"",
+            "mappingType", "existing",
+            "targetNameIsRaw", true));
+
+        Assertions.assertEquals(DatabaseMappingType.unspecified, mapping.getMappingType());
+        Assertions.assertThrows(
+            DBCException.class,
+            () -> DatabaseTransferUtils.refreshDatabaseMappings(new VoidProgressMonitor(), settings, mapping, true));
+        Assertions.assertNull(mapping.getTarget());
+    }
+
+    @Test
+    public void loadingInvalidSavedTargetClearsPreviousTarget() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+        DBSView view = Mockito.mock(DBSView.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSTable table = Mockito.mock(DBSTable.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSDataContainer source = Mockito.mock(DBSDataContainer.class);
+        DBRRunnableContext context = Mockito.mock(DBRRunnableContext.class);
+
+        settings.setContainer(container);
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("my_view"))).thenReturn(view);
+
+        DatabaseMappingContainer mapping = Mockito.spy(new DatabaseMappingContainer(settings, source));
+        Mockito.doReturn(Collections.emptyList()).when(mapping).getAttributeMappings(Mockito.any());
+        mapping.setTarget((DBSDataManipulator) table);
+
+        mapping.loadSettings(context, Map.of("targetName", "my_view", "mappingType", "existing"));
+
+        Assertions.assertNull(mapping.getTarget());
+        Assertions.assertEquals(DatabaseMappingType.unspecified, mapping.getMappingType());
+    }
+
+    @Test
+    public void invalidSavedTargetsCannotCreateTablesWhenRunWithoutWizard() throws Exception {
+        for (DatabaseMappingType savedType : List.of(
+            DatabaseMappingType.existing, DatabaseMappingType.create, DatabaseMappingType.recreate
+        )) {
+            for (Class<? extends DBSObject> targetClass : List.of(DBSView.class, DBSSequence.class)) {
+                DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+                DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+                DBSObject invalidTarget = Mockito.mock(targetClass, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+                DBSDataContainer source = Mockito.mock(DBSDataContainer.class);
+                settings.setContainer(container);
+                Mockito.when(container.getChild(Mockito.any(), Mockito.eq("version_A22"))).thenReturn(invalidTarget);
+
+                DatabaseMappingContainer mapping = Mockito.spy(new DatabaseMappingContainer(settings, source));
+                Mockito.doReturn(Collections.emptyList()).when(mapping).getAttributeMappings(Mockito.any());
+                mapping.loadSettings(Mockito.mock(DBRRunnableContext.class), Map.of(
+                    "targetName", "version_A22",
+                    "mappingType", savedType.name(),
+                    "targetNameIsRaw", true));
+                settings.getDataMappings().put(source, mapping);
+                DatabaseTransferConsumer consumer = new DatabaseTransferConsumer();
+                consumer.setSettings(settings);
+                consumer.setContainerMapping(mapping);
+
+                Assertions.assertEquals(DatabaseMappingType.unspecified, mapping.getMappingType());
+                Assertions.assertFalse(mapping.hasNewTargetObject());
+                Assertions.assertEquals("version_A22", mapping.getTargetName());
+                Assertions.assertTrue(mapping.isTargetNameRaw());
+                Assertions.assertFalse(settings.isCompleted(List.of(
+                    new DataTransferPipe(new DatabaseTransferProducer(source), consumer))));
+                DBCException error = Assertions.assertThrows(
+                    DBCException.class, () -> consumer.startTransfer(new VoidProgressMonitor()));
+                Assertions.assertEquals("Target mapping is not specified for version_A22", error.getMessage());
+            }
+        }
+    }
+
+    @Test
+    public void skippedInvalidSavedTargetStaysSkipped() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+        DBSView view = Mockito.mock(DBSView.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DBSDataContainer source = Mockito.mock(DBSDataContainer.class);
+        settings.setContainer(container);
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("my_view"))).thenReturn(view);
+
+        DatabaseMappingContainer mapping = Mockito.spy(new DatabaseMappingContainer(settings, source));
+        Mockito.doReturn(Collections.emptyList()).when(mapping).getAttributeMappings(Mockito.any());
+        mapping.loadSettings(Mockito.mock(DBRRunnableContext.class), Map.of("targetName", "my_view", "mappingType", "skip"));
+
+        Assertions.assertNull(mapping.getTarget());
+        Assertions.assertEquals(DatabaseMappingType.skip, mapping.getMappingType());
+    }
+
+    @Test
+    public void missingSavedTargetStillBecomesCreateMapping() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        settings.setContainer(Mockito.mock(DBSObjectContainer.class));
+        DatabaseMappingContainer mapping = Mockito.spy(new DatabaseMappingContainer(settings, Mockito.mock(DBSDataContainer.class)));
+        Mockito.doReturn(Collections.emptyList()).when(mapping).getAttributeMappings(Mockito.any());
+
+        mapping.loadSettings(Mockito.mock(DBRRunnableContext.class), Map.of("targetName", "new_table", "mappingType", "existing"));
+
+        Assertions.assertNull(mapping.getTarget());
+        Assertions.assertEquals(DatabaseMappingType.create, mapping.getMappingType());
+        Assertions.assertTrue(mapping.hasNewTargetObject());
+        Assertions.assertEquals("new_table", mapping.getTargetName());
+    }
+
+    @Test
+    public void invalidDirectTargetsAreRejectedBeforeMetadataSession() {
+        for (Class<? extends DBSObject> targetClass : List.of(DBSView.class, DBSSequence.class)) {
+            DBSDataManipulator target = (DBSDataManipulator) Mockito.mock(
+                targetClass, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+            Mockito.when(target.getName()).thenReturn("invalid_target");
+            DatabaseTransferConsumer consumer = new DatabaseTransferConsumer(target);
+
+            DBCException error = Assertions.assertThrows(
+                DBCException.class, () -> consumer.startTransfer(new VoidProgressMonitor()));
+
+            Assertions.assertEquals("Invalid data transfer target: invalid_target", error.getMessage());
+            Mockito.verify(target, Mockito.never()).getDataSource();
+        }
+    }
+
+    @Test
+    public void validDirectTargetsRemainSupported() {
+        DBSDataManipulator table = (DBSDataManipulator) Mockito.mock(
+            DBSTable.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        for (DBSDataManipulator target : List.of(table, Mockito.mock(DBSDataManipulator.class))) {
+            DatabaseTransferConsumer consumer = new DatabaseTransferConsumer(target);
+
+            Assertions.assertDoesNotThrow(() -> consumer.startTransfer(new VoidProgressMonitor()));
+        }
+    }
+
+    @Test
+    public void transformedCreateNameConflictsAreRejectedBeforeMetadataSession() throws Exception {
+        for (Class<? extends DBSObject> targetClass : List.of(DBSView.class, DBSSequence.class)) {
+            DBPDataSource dataSource = mockLowerCaseDataSource();
+            SQLDialect dialect = dataSource.getSQLDialect();
+            Mockito.when(dialect.getUnquotedIdentifier("version_A22", true)).thenReturn("version_A22");
+            Mockito.when(dialect.getUnquotedIdentifier("version_a22", true)).thenReturn("version_a22");
+            DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+            Mockito.when(container.getDataSource()).thenReturn(dataSource);
+            DBSObject invalidTarget = Mockito.mock(targetClass, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+            Mockito.when(invalidTarget.getName()).thenReturn("version_a22");
+            Mockito.when(container.getChild(Mockito.any(), Mockito.eq("version_a22"))).thenReturn(invalidTarget);
+            DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+            settings.setContainer(container);
+            DatabaseMappingContainer mapping = new DatabaseMappingContainer(settings, Mockito.mock(DBSDataContainer.class));
+            mapping.setTargetName("version_A22");
+            mapping.setMappingType(DatabaseMappingType.create);
+            DatabaseTransferConsumer consumer = new DatabaseTransferConsumer();
+            consumer.setSettings(settings);
+            consumer.setContainerMapping(mapping);
+
+            DBCException error = Assertions.assertThrows(
+                DBCException.class, () -> consumer.startTransfer(new VoidProgressMonitor()));
+
+            Assertions.assertEquals("Invalid data transfer target: version_a22", error.getMessage());
+            Mockito.verify(container).getChild(Mockito.any(), Mockito.eq("version_a22"));
+            Mockito.verify(dataSource, Mockito.never()).getDefaultInstance();
+            Assertions.assertEquals("version_A22", mapping.getTargetName());
+        }
+    }
+
+    @Test
+    public void refreshDoesNotBindViewAsTarget() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        SQLDialect dialect = Mockito.mock(SQLDialect.class);
+        DBSView view = Mockito.mock(DBSView.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DatabaseMappingContainer mapping = Mockito.mock(DatabaseMappingContainer.class);
+
+        settings.setContainer(container);
+        Mockito.when(container.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        Mockito.when(dialect.getUnquotedIdentifier("my_view", true)).thenReturn("my_view");
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("my_view"))).thenReturn(view);
+        Mockito.when(mapping.getMappingType()).thenReturn(DatabaseMappingType.existing);
+        Mockito.when(mapping.getTargetName()).thenReturn("my_view");
+        Mockito.when(mapping.getAttributeMappings(Mockito.any())).thenReturn(Collections.emptyList());
+
+        Assertions.assertThrows(
+            DBCException.class,
+            () -> DatabaseTransferUtils.refreshDatabaseMappings(
+                Mockito.mock(DBRProgressMonitor.class),
+                settings,
+                mapping,
+                true));
+    }
+
+    @Test
+    public void refreshBindsValidTableAsTarget() throws Exception {
+        DatabaseConsumerSettings settings = new DatabaseConsumerSettings();
+        DBSObjectContainer container = Mockito.mock(DBSObjectContainer.class);
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        SQLDialect dialect = Mockito.mock(SQLDialect.class);
+        DBSTable table = Mockito.mock(DBSTable.class, Mockito.withSettings().extraInterfaces(DBSDataManipulator.class));
+        DatabaseMappingContainer mapping = Mockito.mock(DatabaseMappingContainer.class);
+
+        settings.setContainer(container);
+        Mockito.when(container.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        Mockito.when(dialect.getUnquotedIdentifier("my_table", true)).thenReturn("my_table");
+        Mockito.when(container.getChild(Mockito.any(), Mockito.eq("my_table"))).thenReturn(table);
+        Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.TABLE);
+        Mockito.when(mapping.getMappingType()).thenReturn(DatabaseMappingType.existing);
+        Mockito.when(mapping.getTargetName()).thenReturn("my_table");
+        Mockito.when(mapping.getAttributeMappings(Mockito.any())).thenReturn(Collections.emptyList());
+
+        Assertions.assertDoesNotThrow(
+            () -> DatabaseTransferUtils.refreshDatabaseMappings(
+                Mockito.mock(DBRProgressMonitor.class),
+                settings,
+                mapping,
+                true));
+        Mockito.verify(mapping).setTarget((DBSDataManipulator) table);
     }
 
     private static void assertNewTableTargetName(String targetName, String expectedName) throws Exception {
