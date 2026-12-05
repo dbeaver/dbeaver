@@ -1,0 +1,101 @@
+/*
+ * DBeaver - Universal Database Manager
+ * Copyright (C) 2010-2026 DBeaver Corp and others
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jkiss.dbeaver.model.datadam.mcp;
+
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourceProvider;
+import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
+import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
+import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
+import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+class DDMcpDatabaseSessionsTest {
+    @Test
+    void usesAnUnregisteredConnectionOnlyForTheClientThatRequestedAuthentication() throws Exception {
+        var source = Mockito.mock(DBPDataSourceContainer.class);
+        var registry = Mockito.mock(DBPDataSourceRegistry.class);
+        var failed = Mockito.mock(DBPDataSourceContainer.class);
+        var isolated = Mockito.mock(DBPDataSourceContainer.class);
+        var original = nativeConfiguration();
+        Mockito.when(source.getId()).thenReturn("source");
+        Mockito.when(source.getName()).thenReturn("Test connection");
+        Mockito.when(source.getRegistry()).thenReturn(registry);
+        var driver = Mockito.mock(DBPDriver.class);
+        var provider = Mockito.mock(DBPDataSourceProvider.class);
+        Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
+        var authModel = original.getAuthModelDescriptor();
+        Mockito.when(provider.detectConnectionAuthModel(driver, original)).thenReturn(authModel);
+        Mockito.when(source.getDriver()).thenReturn(driver);
+        Mockito.when(source.getConnectionConfiguration()).thenReturn(original);
+        Mockito.when(registry.createDataSource(source)).thenReturn(failed, failed, isolated);
+        Mockito.when(isolated.connectWithCredentials(Mockito.any(), Mockito.any())).thenAnswer(invocation -> {
+            DBPAuthInfo submitted = invocation.getArgument(1);
+            Assertions.assertEquals("test-user", submitted.getUserName());
+            Assertions.assertEquals("${literal-password}", submitted.getUserPassword());
+            return true;
+        });
+        var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
+        var project = Mockito.mock(DBPProject.class);
+        Mockito.when(catalog.getAllowedConnection("project", "source")).thenReturn(
+            new DDMcpConnectionCatalog.AvailableConnection(project, source, true));
+
+        try (var sessions = new DDMcpDatabaseSessions()) {
+            var requestId = sessions.request("client-a", "query", "project", source);
+            Assertions.assertNotNull(requestId);
+            Assertions.assertEquals(requestId, sessions.request("client-a", "metadata", "project", source));
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(
+                new DDMcpDatabaseAuthentication.Request("other-tool", requestId, "test-user", "${literal-password}"), catalog).status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.PENDING, sessions.authenticate(
+                new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
+            var credentials = new DDMcpDatabaseAuthentication.Request("query", requestId, "test-user", "${literal-password}");
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
+                new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
+
+            Assertions.assertNull(sessions.find("client-b", source));
+            Assertions.assertSame(isolated, sessions.find("client-a", source).getConnection());
+            Assertions.assertNull(original.getUserPassword());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
+                new DDMcpDatabaseAuthentication.Request("metadata", requestId, "other-user", "other-password"), catalog).status());
+            Mockito.verify(isolated).connectWithCredentials(Mockito.any(), Mockito.any());
+            Mockito.when(source.isConnectionReadOnly()).thenReturn(true);
+            Assertions.assertNull(sessions.find("client-a", source).getConnection());
+            Mockito.verify(isolated).setTemporary(true);
+            Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+            Mockito.verify(registry, Mockito.never()).updateDataSource(Mockito.any());
+        }
+    }
+
+    @NotNull
+    private static DBPConnectionConfiguration nativeConfiguration() {
+        var model = Mockito.mock(DBPAuthModelDescriptor.class);
+        Mockito.when(model.getId()).thenReturn(AuthModelDatabaseNative.ID);
+        var configuration = Mockito.spy(new DBPConnectionConfiguration());
+        Mockito.doReturn(model).when(configuration).getAuthModelDescriptor();
+        return configuration;
+    }
+}
