@@ -4801,7 +4801,9 @@ public class SQLEditor extends SQLEditorBase implements
                     ResultSetViewer viewer = results.getResultSetController();
                     if (viewer != null) {
                         viewer.getModel().setStatistics(statistics);
-                        viewer.updateStatusMessage();
+                        if (!hasErrors) {
+                            viewer.updateStatusMessage();
+                        }
                     }
                 });
             } finally {
