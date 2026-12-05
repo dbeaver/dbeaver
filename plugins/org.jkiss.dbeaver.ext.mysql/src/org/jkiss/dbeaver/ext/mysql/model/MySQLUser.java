@@ -31,17 +31,20 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * MySQLUser
  */
-public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSaveableObject, DBPQualifiedObject
+public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSaveableObject, DBPQualifiedObject,
+    DBPScriptObject, DBPScriptObjectExt2
 {
     private static final Log log = Log.getLog(MySQLUser.class);
 
@@ -304,6 +307,55 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     {
         grants = null;
         return this;
+    }
+
+    @Override
+    public boolean supportsObjectDefinitionOption(@NotNull String option) {
+        return OPTION_INCLUDE_PERMISSIONS.equals(option);
+    }
+
+    /**
+     * User DDL is the server's own SHOW CREATE USER output (MySQL 5.7.6+, MariaDB 10.2+),
+     * followed by the SHOW GRANTS statements when permissions are requested.
+     */
+    @NotNull
+    @Override
+    public String getObjectDefinitionText(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options)
+        throws DBException {
+        StringBuilder ddl = new StringBuilder();
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read user DDL")) {
+            try (JDBCPreparedStatement dbStat = session.prepareStatement("SHOW CREATE USER " + getFullName())) {
+                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    if (dbResult.next()) {
+                        appendStatement(ddl, JDBCUtils.safeGetString(dbResult, 1));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new DBDatabaseException(e, getDataSource());
+        }
+
+        if (CommonUtils.getOption(options, OPTION_INCLUDE_PERMISSIONS)) {
+            List<String> grantScript = getGrantScript(monitor);
+            if (!grantScript.isEmpty() && !ddl.isEmpty()) {
+                ddl.append(GeneralUtils.getDefaultLineSeparator());
+            }
+            for (String grant : grantScript) {
+                appendStatement(ddl, grant);
+            }
+        }
+        return ddl.toString();
+    }
+
+    private static void appendStatement(@NotNull StringBuilder ddl, @Nullable String statement) {
+        if (CommonUtils.isEmpty(statement)) {
+            return;
+        }
+        ddl.append(statement);
+        if (!statement.endsWith(";")) {
+            ddl.append(';');
+        }
+        ddl.append(GeneralUtils.getDefaultLineSeparator());
     }
 
     @NotNull
