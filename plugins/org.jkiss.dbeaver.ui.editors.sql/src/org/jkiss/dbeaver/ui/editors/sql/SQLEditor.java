@@ -4472,6 +4472,7 @@ public class SQLEditor extends SQLEditorBase implements
         private final ITextSelection originalSelection;
         private int topOffset, visibleLength;
         private final boolean closeTabOnError;
+        private boolean resultsMaximizedBeforeScript;
         private boolean metadataChanged;
         private SQLMetadataRefreshTransactionCoordinator.Handling metadataRefreshHandling;
         private SQLQueryListener extListener;
@@ -4501,6 +4502,7 @@ public class SQLEditor extends SQLEditorBase implements
                     if (owner.isDisposed()) {
                         return;
                     }
+                    resultsMaximizedBeforeScript = owner.resultsSash.getMaximizedControl() == owner.resultTabs;
                     if (owner.getActivePreferenceStore().getBoolean(SQLPreferenceConstants.MAXIMIZE_EDITOR_ON_SCRIPT_EXECUTE)
                         && owner.isResultSetAutoFocusEnabled
                         && !owner.isHideQueryText()
@@ -4788,7 +4790,9 @@ public class SQLEditor extends SQLEditorBase implements
                         return;
                     }
                     if (!owner.isHideQueryText()) {
-                        owner.resultsSash.setMaximizedControl(null);
+                        if (owner.resultsSash.getMaximizedControl() == owner.sqlEditorPanel) {
+                            owner.resultsSash.setMaximizedControl(resultsMaximizedBeforeScript ? owner.resultTabs : null);
+                        }
                         if (!hasErrors) {
                             owner.getSelectionProvider().setSelection(originalSelection);
                         }
