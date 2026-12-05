@@ -151,7 +151,7 @@ public class MySQLUserManager extends AbstractObjectManager<MySQLUser> implement
                 throw new DBException("Can't create user with empty host name");
             }
 
-            if (getObject().getDataSource().getUsers(monitor)
+            if (getObject().getDataSource().getAccounts(monitor)
                 .stream()
                 .anyMatch(u -> username.equals(u.getUserName()) && host.equals(u.getHost()))) {
                 throw new DBException("Cannot create user: user '%s'@'%s' already exists".formatted(username, host));

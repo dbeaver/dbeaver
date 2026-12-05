@@ -21,6 +21,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBARole;
 import org.jkiss.dbeaver.model.access.DBAUser;
@@ -36,7 +37,9 @@ import org.jkiss.utils.CommonUtils;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * MySQLUser
@@ -61,6 +64,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     private int maxUserConnections;
 
     private List<MySQLGrant> grants;
+    private List<MySQLRoleGrant> roleGrants;
     private boolean persisted;
 
     public MySQLUser(MySQLDataSource dataSource, ResultSet resultSet) {
@@ -115,7 +119,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     }
 
     @NotNull
-    private static String quoteAccountPart(@NotNull String part) {
+    static String quoteAccountPart(@NotNull String part) {
         return "`" + part.replace("`", "``") + "`";
     }
 
@@ -165,6 +169,120 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     public void clearGrantsCache()
     {
         this.grants = null;
+    }
+
+    /**
+     * Roles granted to this account, with their admin and default flags.
+     * Read from the grant tables: mysql.role_edges and mysql.default_roles (MySQL) or
+     * mysql.roles_mapping and mysql.user.default_role (MariaDB).
+     */
+    @NotNull
+    public List<MySQLRoleGrant> getRoleGrants(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (roleGrants != null) {
+            return roleGrants;
+        }
+        List<MySQLRoleGrant> result = new ArrayList<>();
+        if (isPersisted() && dataSource.supportsRoles()) {
+            try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read granted roles")) {
+                if (dataSource.isMariaDB()) {
+                    readMariaDBRoleGrants(monitor, session, result);
+                } else {
+                    readMySQLRoleGrants(monitor, session, result);
+                }
+            } catch (SQLException e) {
+                throw new DBDatabaseException(e, getDataSource());
+            }
+        }
+        roleGrants = result;
+        return roleGrants;
+    }
+
+    private void readMySQLRoleGrants(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull JDBCSession session,
+        @NotNull List<MySQLRoleGrant> result
+    ) throws SQLException, DBException {
+        Set<String> defaultRoles = new HashSet<>();
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT DEFAULT_ROLE_USER, DEFAULT_ROLE_HOST FROM mysql.default_roles WHERE USER=? AND HOST=?")) {
+            dbStat.setString(1, userName);
+            dbStat.setString(2, host);
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    defaultRoles.add(dbResult.getString(1) + "@" + dbResult.getString(2));
+                }
+            }
+        }
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT FROM_USER, FROM_HOST, WITH_ADMIN_OPTION FROM mysql.role_edges WHERE TO_USER=? AND TO_HOST=? ORDER BY FROM_USER, FROM_HOST")) {
+            dbStat.setString(1, userName);
+            dbStat.setString(2, host);
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    String roleUser = dbResult.getString(1);
+                    String roleHost = dbResult.getString(2);
+                    MySQLRole role = dataSource.findRole(monitor, roleUser, roleHost);
+                    if (role != null) {
+                        result.add(new MySQLRoleGrant(
+                            role,
+                            MySQLConstants.FLAG_YES.equalsIgnoreCase(dbResult.getString(3)),
+                            defaultRoles.contains(roleUser + "@" + roleHost)));
+                    }
+                }
+            }
+        }
+    }
+
+    private void readMariaDBRoleGrants(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull JDBCSession session,
+        @NotNull List<MySQLRoleGrant> result
+    ) throws SQLException, DBException {
+        String defaultRole = null;
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT default_role FROM mysql.user WHERE User=? AND Host=?")) {
+            dbStat.setString(1, userName);
+            dbStat.setString(2, host);
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                if (dbResult.next()) {
+                    defaultRole = dbResult.getString(1);
+                }
+            }
+        }
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT Role, Admin_option FROM mysql.roles_mapping WHERE User=? AND Host=? ORDER BY Role")) {
+            dbStat.setString(1, userName);
+            dbStat.setString(2, host);
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    String roleName = dbResult.getString(1);
+                    // MariaDB roles have no host
+                    MySQLRole role = dataSource.findRole(monitor, roleName, "");
+                    if (role != null) {
+                        result.add(new MySQLRoleGrant(
+                            role,
+                            MySQLConstants.FLAG_YES.equalsIgnoreCase(dbResult.getString(2)),
+                            roleName.equals(defaultRole)));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Roles granted to this account (the navigator shows them as a nested tree)
+     */
+    @NotNull
+    public List<MySQLRole> getGrantedRoles(@NotNull DBRProgressMonitor monitor) throws DBException {
+        List<MySQLRole> roles = new ArrayList<>();
+        for (MySQLRoleGrant roleGrant : getRoleGrants(monitor)) {
+            roles.add(roleGrant.getRole());
+        }
+        return roles;
+    }
+
+    public void clearRoleGrantsCache() {
+        this.roleGrants = null;
     }
 
     public List<MySQLGrant> getGrants(DBRProgressMonitor monitor)
@@ -303,6 +421,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException
     {
         grants = null;
+        roleGrants = null;
         return this;
     }
 

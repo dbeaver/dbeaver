@@ -390,12 +390,12 @@ public class MySQLObjectPrivilegesEditor extends AbstractDatabaseObjectEditor<DB
             }
         }
         Set<String> candidateKeys = dataSource.getObjectGrantees(monitor, catalog);
-        List<MySQLUser> allUsers = dataSource.getUsers(monitor);
+        List<MySQLUser> allUsers = dataSource.getAccounts(monitor);
         if (!containsAllAccounts(allUsers, candidateKeys)) {
             // A grantee missing from the cached account list was created via SQL or another connection
             // after the list was loaded: reload it, otherwise the account can't be shown or added
             dataSource.resetUsers();
-            allUsers = dataSource.getUsers(monitor);
+            allUsers = dataSource.getAccounts(monitor);
         }
         for (MySQLUser user : allUsers) {
             if (!candidateKeys.contains(userKey(user.getUserName(), user.getHost()))) {
@@ -1694,7 +1694,7 @@ public class MySQLObjectPrivilegesEditor extends AbstractDatabaseObjectEditor<DB
     @Nullable
     private List<MySQLUser> loadAllUsers() {
         final List<MySQLUser> result = new ArrayList<>();
-        if (runLoad(monitor -> result.addAll(catalog.getDataSource().getUsers(monitor)))) {
+        if (runLoad(monitor -> result.addAll(catalog.getDataSource().getAccounts(monitor)))) {
             return result;
         }
         return null;

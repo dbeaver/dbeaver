@@ -27,6 +27,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLGrant;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLPrivilege;
+import org.jkiss.dbeaver.ext.mysql.model.MySQLRole;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLUser;
 import org.jkiss.dbeaver.ext.mysql.ui.config.MySQLCommandGrantPrivilege;
 import org.jkiss.dbeaver.ext.mysql.ui.config.MySQLUserManager;
@@ -73,6 +74,7 @@ public class MySQLUserEditorGeneral extends MySQLUserEditorAbstract
         container.setLayoutData(gd);
 
         newUser = !getDatabaseObject().isPersisted();
+        boolean isRole = getDatabaseObject() instanceof MySQLRole;
         {
             Composite loginGroup = UIUtils.createTitledComposite(container, MySQLUIMessages.editors_user_editor_general_group_login, 2, GridData.FILL_HORIZONTAL);
 
@@ -88,15 +90,19 @@ public class MySQLUserEditorGeneral extends MySQLUserEditorAbstract
                 ControlPropertyCommandListener.create(this, hostText, UserPropertyHandler.HOST);
             }
 
-            String password = newUser ? "" : DEF_PASSWORD_VALUE; //$NON-NLS-1$
-            Text passwordText = UIUtils.createLabelText(loginGroup, MySQLUIMessages.editors_user_editor_general_label_password, password, SWT.BORDER | SWT.PASSWORD);
-            ControlPropertyCommandListener.create(this, passwordText, UserPropertyHandler.PASSWORD);
+            if (!isRole) {
+                // A role can't log in
+                String password = newUser ? "" : DEF_PASSWORD_VALUE; //$NON-NLS-1$
+                Text passwordText = UIUtils.createLabelText(loginGroup, MySQLUIMessages.editors_user_editor_general_label_password, password, SWT.BORDER | SWT.PASSWORD);
+                ControlPropertyCommandListener.create(this, passwordText, UserPropertyHandler.PASSWORD);
 
-            Text confirmText = UIUtils.createLabelText(loginGroup, MySQLUIMessages.editors_user_editor_general_label_confirm, password, SWT.BORDER | SWT.PASSWORD);
-            ControlPropertyCommandListener.create(this, confirmText, UserPropertyHandler.PASSWORD_CONFIRM);
+                Text confirmText = UIUtils.createLabelText(loginGroup, MySQLUIMessages.editors_user_editor_general_label_confirm, password, SWT.BORDER | SWT.PASSWORD);
+                ControlPropertyCommandListener.create(this, confirmText, UserPropertyHandler.PASSWORD_CONFIRM);
+            }
         }
 
-        {
+        // A MariaDB role is not an account: it has no resource limits
+        if (!isRole || !getDatabaseObject().getDataSource().isMariaDB()) {
             Composite limitsGroup = UIUtils.createTitledComposite(container, MySQLUIMessages.editors_user_editor_general_group_limits, 2, GridData.FILL_HORIZONTAL);
 
             Spinner maxQueriesText = UIUtils.createLabelSpinner(limitsGroup, MySQLUIMessages.editors_user_editor_general_spinner_max_queries, getDatabaseObject().getMaxQuestions(), 0, Integer.MAX_VALUE);
