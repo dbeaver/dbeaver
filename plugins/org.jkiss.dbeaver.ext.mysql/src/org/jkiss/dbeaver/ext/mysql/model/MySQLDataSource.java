@@ -590,12 +590,45 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
                         MySQLUser user = new MySQLUser(this, dbResult);
                         userList.add(user);
                     }
+                    if (isMariaDB() && supportsAccountLock()) {
+                        loadMariaDBLockStates(session, userList);
+                    }
                     return userList;
                 }
             }
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, this);
         }
+    }
+
+    /**
+     * MariaDB's mysql.user view has no account_locked column, so the flag is read from mysql.global_priv.
+     * Users still load if that table is not readable, they just show as unlocked.
+     */
+    private void loadMariaDBLockStates(@NotNull JDBCSession session, @NotNull List<MySQLUser> users) {
+        Map<String, MySQLUser> usersByAccount = new HashMap<>();
+        for (MySQLUser user : users) {
+            usersByAccount.put(user.getUserName() + "@" + user.getHost(), user);
+        }
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(MySQLConstants.QUERY_MARIADB_ALL_ACCOUNTS_LOCKED)) {
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    MySQLUser user = usersByAccount.get(JDBCUtils.safeGetString(dbResult, 1) + "@" + JDBCUtils.safeGetString(dbResult, 2));
+                    if (user != null) {
+                        user.setLocked(MySQLUser.isLockedFlag(JDBCUtils.safeGetString(dbResult, 3)));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            log.debug("Can't read account lock states from mysql.global_priv", e);
+        }
+    }
+
+    /**
+     * ACCOUNT LOCK / ACCOUNT UNLOCK appeared in MySQL 5.7.6 and MariaDB 10.4.2
+     */
+    public boolean supportsAccountLock() {
+        return isMariaDB() ? isServerVersionAtLeast(10, 4) : isServerVersionAtLeast(5, 7);
     }
 
     public List<MySQLEngine> getEngines() {
