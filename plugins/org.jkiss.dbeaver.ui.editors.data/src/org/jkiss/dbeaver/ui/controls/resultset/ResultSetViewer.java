@@ -2668,18 +2668,10 @@ public class ResultSetViewer extends Viewer
     @NotNull
     private String getBriefStatusMessage() {
         DBCStatistics statistics = model.getStatistics();
-        long rowCount = model.getRowCount();
-        if (statistics != null && !statistics.isEmpty()) {
-            rowCount = statistics.getRowsFetched();
-            if (rowCount < 0 && statistics.getRowsUpdated() >= 0) {
-                rowCount = statistics.getRowsUpdated();
-            }
+        if (statistics == null || statistics.isEmpty()) {
+            return "";
         }
-        String message = ResultSetUtils.formatRowCount(rowCount);
-        if (statistics != null && !statistics.isEmpty()) {
-            message += " / " + RuntimeUtils.formatExecutionTime(statistics.getTotalTime());
-        }
-        return message;
+        return RuntimeUtils.formatExecutionTime(statistics.getTotalTime());
     }
 
     private String getExecutionTimeMessage(boolean extended)
