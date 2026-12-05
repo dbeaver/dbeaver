@@ -199,7 +199,7 @@ public class SQLEditor extends SQLEditorBase implements
 
     static final String STATS_CATEGORY_TRANSACTION_TIMEOUT = "TransactionTimeout";
     private ResultSetOrientation resultSetOrientation = ResultSetOrientation.HORIZONTAL;
-    private CustomSashForm resultsSash;
+    private SashForm resultsSash;
     private Composite sqlEditorPanel;
     @Nullable
     private Composite presentationStack;
@@ -304,9 +304,9 @@ public class SQLEditor extends SQLEditorBase implements
                 }
             }
             if (resultTabs.getItemCount() == 0) {
-                if (resultsSash.getMaximizedControl() == null) {
+                if (!isHideQueryText() && resultsSash.getMaximizedControl() != sqlEditorPanel) {
                     // Hide results
-                    toggleResultPanel(false, true);
+                    resultsSash.setMaximizedControl(sqlEditorPanel);
                 }
             }
         }
@@ -1183,14 +1183,9 @@ public class SQLEditor extends SQLEditorBase implements
         setRangeIndicator(new DefaultRangeIndicator());
 
         // divides editor area and results/panels area
-        resultsSash = UIUtils.createPartDivider(
-            this,
-            parent,
-            resultSetOrientation.getSashOrientation() | SWT.SMOOTH
-        );
-        resultsSash.setShowBorders(true);
-        CSSUtils.markConnectionTypeColor(resultsSash);
+        resultsSash = new SashForm(parent, resultSetOrientation.getSashOrientation() | SWT.SMOOTH);
         resultsSash.setSashWidth(8);
+        CSSUtils.markConnectionTypeColor(resultsSash);
 
         UIUtils.setHelp(resultsSash, IHelpContextIds.CTX_SQL_EDITOR);
 
@@ -1898,10 +1893,9 @@ public class SQLEditor extends SQLEditorBase implements
         if (SQLPreferenceConstants.LOCATION_RIGHT.equals(location)
             && (outTab != null || logTab != null || varTab != null)
             && resultTabs.getItemCount() == 0
-            && (resultsSash.getMaximizedControl() == null || resultsSash.getMaximizedControl() == resultTabs)
-            && !resultsSash.isDownHidden()) {
+            && (resultsSash.getMaximizedControl() == null || resultsSash.getMaximizedControl() == resultTabs)) {
             // The results area is now empty; keep the SQL editor visible instead.
-            toggleResultPanel(false, false);
+            resultsSash.setMaximizedControl(sqlEditorPanel);
         }
         if (SQLPreferenceConstants.LOCATION_RESULTS.equals(location)
             && (outTab != null || logTab != null || varTab != null)) {
@@ -2395,8 +2389,10 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void createResultPositionButtons() {
-        VerticalButton.create(presentationSwitchFolder, SWT.RIGHT | SWT.CHECK, getSite(), SQLEditorCommands.CMD_RESULTS_BELOW, false);
-        VerticalButton.create(presentationSwitchFolder, SWT.RIGHT | SWT.CHECK, getSite(), SQLEditorCommands.CMD_RESULTS_RIGHT, false);
+        VerticalButton.create(
+            presentationSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, getSite(), SQLEditorCommands.CMD_RESULTS_BELOW, false);
+        VerticalButton.create(
+            presentationSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, getSite(), SQLEditorCommands.CMD_RESULTS_RIGHT, false);
         updateResultPositionButtons();
     }
 
@@ -2457,20 +2453,15 @@ public class SQLEditor extends SQLEditorBase implements
      * Toggles editor/results maximization
      */
     public void toggleEditorMaximize() {
-        setEditorMaximized(!resultsSash.isUpHidden());
+        setEditorMaximized(resultsSash.getMaximizedControl() != resultTabs);
     }
 
     public void setEditorMaximized(boolean maximized) {
         if (isHideQueryText()) {
             return;
         }
-        if (maximized) {
-            resultsSash.hideUp();
-            switchFocus(true);
-        } else {
-            resultsSash.showUp();
-            switchFocus(false);
-        }
+        resultsSash.setMaximizedControl(maximized ? resultTabs : null);
+        switchFocus(maximized);
     }
 
     private void switchFocus(boolean results) {
@@ -2577,7 +2568,7 @@ public class SQLEditor extends SQLEditorBase implements
                     }
                 }
             }
-            if (!isHideQueryText() && resultsSash.getMaximizedControl() != null) {
+            if (!isHideQueryText() && resultsSash.getMaximizedControl() == sqlEditorPanel) {
                 UIUtils.asyncExec(() -> resultsSash.setMaximizedControl(null));
             }
         }
@@ -2957,14 +2948,9 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void showResultsPanel(boolean createQueryProcessor) {
-        if (resultsSash.getMaximizedControl() != null) {
+        if (resultsSash.getMaximizedControl() == sqlEditorPanel) {
             toggleResultPanel(false, createQueryProcessor);
         }
-        UIUtils.syncExec(() -> {
-            if (resultsSash.isDownHidden()) {
-                resultsSash.showDown();
-            }
-        });
     }
 
     @Nullable
@@ -3265,7 +3251,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         boolean isSingleQuery = queries.size() == 1;
         boolean isSingleQueryNotScript = isSingleQuery && !forceScript;
-        if (!isHideQueryText() && resultsSash.getMaximizedControl() != null) {
+        if (!isHideQueryText() && resultsSash.getMaximizedControl() == sqlEditorPanel) {
             resultsSash.setMaximizedControl(null);
         }
 
