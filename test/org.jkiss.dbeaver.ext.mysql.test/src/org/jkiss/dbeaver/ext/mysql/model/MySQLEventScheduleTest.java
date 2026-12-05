@@ -92,6 +92,41 @@ public class MySQLEventScheduleTest extends DBeaverUnitTest {
         Assertions.assertEquals("ON SCHEDULE EVERY 1 DAY\n", schedule(event));
     }
 
+    @NotNull
+    private static String status(@NotNull MySQLEvent event) {
+        StringBuilder sql = new StringBuilder();
+        event.appendStatus(sql);
+        return sql.toString();
+    }
+
+    @Test
+    public void newEventIsEnabled() {
+        MySQLEvent event = new MySQLEvent(null, "e");
+        Assertions.assertTrue(event.isEnabled());
+        Assertions.assertEquals("ENABLE\n", status(event));
+    }
+
+    @Test
+    public void enabledCheckboxTogglesStatus() {
+        MySQLEvent event = new MySQLEvent(null, "e");
+        event.setEnabled(false);
+        Assertions.assertFalse(event.isEnabled());
+        Assertions.assertEquals(MySQLEvent.STATUS_DISABLED, event.getStatus());
+        Assertions.assertEquals("DISABLE\n", status(event));
+
+        event.setEnabled(true);
+        Assertions.assertEquals(MySQLEvent.STATUS_ENABLED, event.getStatus());
+        Assertions.assertEquals("ENABLE\n", status(event));
+    }
+
+    @Test
+    public void replicaSideDisabledEventStaysDisabledOnReplica() {
+        MySQLEvent event = new MySQLEvent(null, "e");
+        event.setStatus("REPLICA_SIDE_DISABLED");
+        Assertions.assertFalse(event.isEnabled());
+        Assertions.assertEquals("DISABLE ON SLAVE\n", status(event));
+    }
+
     @Test
     public void intervalValueAsNumber() {
         MySQLEvent event = new MySQLEvent(null, "e");

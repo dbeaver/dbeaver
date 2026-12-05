@@ -56,6 +56,9 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
     };
     private static final String DEFAULT_INTERVAL_FIELD = "DAY";
     private static final String[] COMPLETION_OPTIONS = {"PRESERVE", "NOT PRESERVE"};
+    // Values of INFORMATION_SCHEMA.EVENTS.STATUS; any other value means the event is disabled on a replica
+    static final String STATUS_ENABLED = "ENABLED";
+    static final String STATUS_DISABLED = "DISABLED";
     private static final Pattern NUMERIC_INTERVAL = Pattern.compile("\\d+");
     private static final DateTimeFormatter SCHEDULE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -98,6 +101,7 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.catalog = catalog;
         this.name = name;
         this.eventType = EVENT_TYPE_ONE_TIME;
+        this.status = STATUS_ENABLED;
 
         this.persisted = false;
     }
@@ -141,7 +145,7 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
 
     @Nullable
     @Override
-    @Property(viewable = true, length = PropertyLength.MULTILINE, category = CAT_DETAILS, order = 100, updatable = true)
+    @Property(viewable = true, length = PropertyLength.MULTILINE, category = CAT_DETAILS, order = 100, editable = true, updatable = true)
     public String getDescription() {
         return eventComment;
     }
@@ -271,12 +275,21 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         this.ends = ends;
     }
 
-    @Property(category = DBConstants.CAT_STATISTICS, order = 35, updatable = true)
+    @Property(viewable = true, editable = true, updatable = true, order = 17)
+    public boolean isEnabled() {
+        return STATUS_ENABLED.equals(status);
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.status = enabled ? STATUS_ENABLED : STATUS_DISABLED;
+    }
+
+    @Property(category = DBConstants.CAT_STATISTICS, order = 35)
     public String getStatus() {
         return status;
     }
 
-    @Property(category = CAT_DETAILS, order = 36, editable = true, updatable = true, listProvider = CompletionListProvider.class)
+    @Property(order = 18, editable = true, updatable = true, listProvider = CompletionListProvider.class)
     public String getOnCompletion() {
         return onCompletion;
     }
@@ -330,16 +343,28 @@ public class MySQLEvent implements MySQLSourceObject, DBPSaveableObject, DBPQual
         if (!CommonUtils.isEmpty(onCompletion)) {
             sql.append("ON COMPLETION ").append(onCompletion).append("\n");
         }
-        sql.append(
-            "ENABLED".equals(status) ? "ENABLE" :
-                "DISABLED".equals(status) ? "DISABLE" : "DISABLE ON SLAVE"
-        ).append("\n");
+        appendStatus(sql);
 
         if (!CommonUtils.isEmpty(eventComment)) {
             sql.append("COMMENT '").append(SQLUtils.escapeString(getDataSource(), eventComment)).append("'\n");
         }
         sql.append("DO ").append(eventDefinition);
         return sql.toString();
+    }
+
+    /**
+     * ENABLE/DISABLE clause. An event replicated from a source (STATUS SLAVESIDE_DISABLED or REPLICA_SIDE_DISABLED)
+     * keeps DISABLE ON SLAVE, which both MySQL and MariaDB accept.
+     */
+    void appendStatus(@NotNull StringBuilder sql) {
+        if (status == null || STATUS_ENABLED.equals(status)) {
+            sql.append("ENABLE");
+        } else if (STATUS_DISABLED.equals(status)) {
+            sql.append("DISABLE");
+        } else {
+            sql.append("DISABLE ON SLAVE");
+        }
+        sql.append("\n");
     }
 
     /**
