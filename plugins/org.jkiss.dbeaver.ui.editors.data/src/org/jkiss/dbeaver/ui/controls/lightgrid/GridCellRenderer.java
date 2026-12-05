@@ -315,11 +315,20 @@ public class GridCellRenderer extends AbstractRenderer {
         if (focus || hover) {
 
             gc.setForeground(colorLineFocused);
-            if (grid.isFocusControl()) {
-                gc.setLineWidth(2);
+            // Preserve SWT's hairline width (0), which differs from width 1 at high DPI.
+            int oldLineWidth = gc.getLineWidth();
+            Rectangle oldClipping = gc.getClipping();
+            try {
+                // Thick strokes must not leave corner pixels outside the cell.
+                gc.setClipping(oldClipping.intersection(bounds));
+                if (grid.isFocusControl()) {
+                    gc.setLineWidth(2);
+                }
+                gc.drawRectangle(bounds.x + 1, bounds.y, bounds.width - 2, bounds.height - 1);
+            } finally {
+                gc.setClipping(oldClipping);
+                gc.setLineWidth(oldLineWidth);
             }
-            gc.drawRectangle(bounds.x + 1, bounds.y, bounds.width - 2, bounds.height - 1);
-            gc.setLineWidth(1);
         }
     }
 
@@ -413,6 +422,7 @@ public class GridCellRenderer extends AbstractRenderer {
                     bounds.height
                 );
                 gc.setForeground(colorLineFocused);
+                int oldLineWidth = gc.getLineWidth();
                 gc.setLineWidth(2);
                 if (!focus) {
                     gc.setLineStyle(SWT.LINE_DOT);
@@ -423,7 +433,7 @@ public class GridCellRenderer extends AbstractRenderer {
                     leftDivPos,
                     bounds.y + bounds.height
                 );
-                gc.setLineWidth(1);
+                gc.setLineWidth(oldLineWidth);
                 gc.setLineStyle(SWT.LINE_SOLID);
                 gc.setBackground(oldBg);
                 gc.setForeground(oldFg);
