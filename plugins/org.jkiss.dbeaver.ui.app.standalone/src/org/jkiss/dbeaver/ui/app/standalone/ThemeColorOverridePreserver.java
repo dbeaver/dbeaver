@@ -17,6 +17,10 @@
 package org.jkiss.dbeaver.ui.app.standalone;
 
 import org.eclipse.e4.core.services.events.IEventBroker;
+import org.eclipse.e4.ui.css.core.dom.CSSStylableElement;
+import org.eclipse.e4.ui.css.core.engine.CSSEngine;
+import org.eclipse.e4.ui.css.swt.dom.WidgetElement;
+import org.eclipse.e4.ui.workbench.UIEvents;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.preference.PreferenceConverter;
 import org.eclipse.jface.resource.ColorRegistry;
@@ -33,6 +37,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ui.UIUtils;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 final class ThemeColorOverridePreserver {
@@ -57,12 +62,45 @@ final class ThemeColorOverridePreserver {
         eventBroker.subscribe(
             WorkbenchThemeManager.Events.THEME_REGISTRY_RESTYLED,
             event -> {
+                if (clearStaleThemeDefinitions(workbench)) {
+                    // SWT.Settings replaces definitions, but the CSS cache compares them by ID.
+                    // Restyle the current instances before the theme engine reapplies widget colors.
+                    eventBroker.send(UIEvents.UILifeCycle.THEME_CHANGED, null);
+                    return;
+                }
                 clearPendingColorUpdates();
                 UIUtils.asyncExec(() -> restoreUserColors(workbench));
             }
         );
         eventBroker.subscribe(WorkbenchThemeManager.Events.THEME_REGISTRY_MODIFIED, event -> synchronizeUserColors());
         UIUtils.asyncExec(() -> restoreUserColors(workbench));
+    }
+
+    private static boolean clearStaleThemeDefinitions(@NotNull IWorkbench workbench) {
+        CSSEngine engine = WidgetElement.getEngine(workbench.getDisplay());
+        if (engine == null) {
+            return false;
+        }
+        var registry = WorkbenchPlugin.getDefault().getThemeRegistry();
+        boolean colorsChanged = clearStaleDefinitions(engine, List.of(registry.getColors()));
+        boolean fontsChanged = clearStaleDefinitions(engine, List.of(registry.getFonts()));
+        return colorsChanged || fontsChanged;
+    }
+
+    private static boolean clearStaleDefinitions(
+        @NotNull CSSEngine engine,
+        @NotNull Iterable<? extends ThemeElementDefinition> definitions
+    ) {
+        boolean changed = false;
+        for (ThemeElementDefinition definition : definitions) {
+            var context = engine.getCSSElementContext(definition);
+            if (context != null && context.getElement() instanceof CSSStylableElement element
+                && element.getNativeWidget() != definition) {
+                engine.handleWidgetDisposed(definition);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     private static synchronized void recordColorChange(@NotNull String preferenceKey, @NotNull Object value) {
