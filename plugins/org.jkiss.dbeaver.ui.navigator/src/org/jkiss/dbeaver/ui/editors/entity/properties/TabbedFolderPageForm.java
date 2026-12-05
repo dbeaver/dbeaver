@@ -282,6 +282,15 @@ public class TabbedFolderPageForm extends TabbedFolderPage implements IRefreshab
 
             UIUtils.applyMainFont(propertiesGroup);
             layoutProperties();
+            if (recreateEditors) {
+                // The number of editors has changed: fit the scroll range and the properties panel height to it
+                if (propertiesGroup.getParent() instanceof ScrolledComposite scrolledComposite) {
+                    UIUtils.refreshScrolledComposite(scrolledComposite);
+                }
+                if (part instanceof ObjectPropertiesEditor propertiesEditor) {
+                    propertiesEditor.updateSashWidths();
+                }
+            }
         }
         for (Control x : propertiesGroup.getChildren()) {
             CSSUtils.markConnectionTypeColor(x);
