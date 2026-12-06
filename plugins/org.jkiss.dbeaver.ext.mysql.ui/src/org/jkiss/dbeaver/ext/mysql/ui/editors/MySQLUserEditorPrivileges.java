@@ -21,8 +21,10 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
 import org.jkiss.code.NotNull;
@@ -60,8 +62,8 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     private static final Log log = Log.getLog(MySQLUserEditorPrivileges.class);
 
     private PageControl pageControl;
-    // Width of the Catalogs column in characters, including room for the icon and the scroll bar
-    private static final int CATALOGS_WIDTH_IN_CHARS = 26;
+    // Width of the Catalogs column in average characters: fits "performance_schema" with the icon and the scroll bar
+    private static final int CATALOGS_WIDTH_IN_CHARS = 28;
     private static final String FIT_COLUMN_LISTENER = "fitColumnListener"; //$NON-NLS-1$
 
     private Table catalogsTable;
@@ -126,12 +128,15 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 MySQLUIMessages.editors_user_editor_privileges_group_catalogs,
                 1,
                 GridData.FILL_VERTICAL,
-                UIUtils.getTextSize(leftPane, "x".repeat(CATALOGS_WIDTH_IN_CHARS)).x
+                getAverageCharWidth(leftPane) * CATALOGS_WIDTH_IN_CHARS
             );
 
             catalogsTable = new Table(catalogGroup, SWT.BORDER | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
             catalogsTable.setHeaderVisible(true);
-            gd = new GridData(SWT.FILL, SWT.TOP, true, false);
+            // The list fills the section and scrolls: a tiny preferred width keeps long names
+            // from making it wider than the section, which would clip its border and scroll bar
+            gd = new GridData(GridData.FILL_BOTH);
+            gd.widthHint = 1;
             catalogsTable.setLayoutData(gd);
             catalogsTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 if (catalogsTable.getSelectionIndex() < 0) {
@@ -968,7 +973,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             }
             fitColumn(catalogsTable);
             highlightCatalogs();
-            adjustListHeight(catalogsTable);
         } finally {
             catalogsTable.setRedraw(true);
         }
@@ -1125,6 +1129,15 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         if (table.getData(FIT_COLUMN_LISTENER) == null) {
             table.setData(FIT_COLUMN_LISTENER, Boolean.TRUE);
             table.addListener(SWT.Resize, e -> UIUtils.maxTableColumnsWidth(table));
+        }
+    }
+
+    private static int getAverageCharWidth(@NotNull Control control) {
+        GC gc = new GC(control);
+        try {
+            return (int) Math.ceil(gc.getFontMetrics().getAverageCharacterWidth());
+        } finally {
+            gc.dispose();
         }
     }
 
