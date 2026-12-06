@@ -309,8 +309,11 @@ public class ObjectPropertiesEditor extends AbstractDatabaseObjectEditor<DBSObje
         return new Point(0, 0);
     }
 
-    private void updateSashWidths() {
-        if (sashForm.isDisposed()) {
+    /**
+     * Fits the height of the properties panel to its content.
+     */
+    void updateSashWidths() {
+        if (sashForm == null || sashForm.isDisposed()) {
             return;
         }
 
