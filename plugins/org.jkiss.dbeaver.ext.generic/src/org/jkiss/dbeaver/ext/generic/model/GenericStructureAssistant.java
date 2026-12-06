@@ -19,7 +19,9 @@ package org.jkiss.dbeaver.ext.generic.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.GenericConstants;
+import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaObject;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -31,6 +33,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.struct.AbstractObjectReference;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectReference;
 import org.jkiss.dbeaver.model.struct.DBSObjectType;
@@ -39,12 +42,17 @@ import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * GenericStructureAssistant
  */
 public class GenericStructureAssistant extends JDBCStructureAssistant<GenericExecutionContext> {
+    private static final Log log = Log.getLog(GenericStructureAssistant.class);
+
     private final GenericDataSource dataSource;
 
     GenericStructureAssistant(GenericDataSource dataSource) {
@@ -60,6 +68,15 @@ public class GenericStructureAssistant extends JDBCStructureAssistant<GenericExe
     @NotNull
     @Override
     public DBSObjectType[] getSupportedObjectTypes() {
+        List<DBSObjectType> types = getBaseObjectTypes();
+        if (supportsTriggerSearch()) {
+            types.add(RelationalObjectType.TYPE_TRIGGER);
+        }
+        return types.toArray(new DBSObjectType[0]);
+    }
+
+    @NotNull
+    private List<DBSObjectType> getBaseObjectTypes() {
         List<DBSObjectType> types = new ArrayList<>();
         types.add(RelationalObjectType.TYPE_TABLE);
         if (dataSource.getInfo().supportsStoredCode()) {
@@ -68,18 +85,29 @@ public class GenericStructureAssistant extends JDBCStructureAssistant<GenericExe
         if (DBStructUtils.isSchemasSupported(dataSource.getContainer())) {
             types.add(RelationalObjectType.TYPE_SCHEMA);
         }
-        return types.toArray(new DBSObjectType[0]);
+        return types;
+    }
+
+    private boolean supportsTriggerSearch() {
+        GenericMetaModel metaModel = dataSource.getMetaModel();
+        return metaModel.supportsTriggers(dataSource) || metaModel.supportsDatabaseTriggers(dataSource);
     }
 
     @NotNull
     public DBSObjectType[] getHyperlinkObjectTypes() {
-        return getSupportedObjectTypes();
+        // Triggers are searched through the object model which is too slow for hyperlinks and autocompletion
+        return getBaseObjectTypes().toArray(new DBSObjectType[0]);
     }
 
     @NotNull
     @Override
     public DBSObjectType[] getAutoCompleteObjectTypes() {
-        return getSupportedObjectTypes();
+        return getBaseObjectTypes().toArray(new DBSObjectType[0]);
+    }
+
+    @Override
+    public boolean supportsSearchInDefinitionsFor(@NotNull DBSObjectType objectType) {
+        return objectType == RelationalObjectType.TYPE_TRIGGER;
     }
 
     @Override
@@ -109,7 +137,114 @@ public class GenericStructureAssistant extends JDBCStructureAssistant<GenericExe
             findProceduresByMask(session, catalog, schema, objectNameMask, params.getMaxResults(), references);
         } else if (objectType == RelationalObjectType.TYPE_SCHEMA) {
             findSchemasByMask(session, catalog, params, references);
+        } else if (objectType == RelationalObjectType.TYPE_TRIGGER && supportsTriggerSearch()) {
+            findTriggersByMask(
+                session.getProgressMonitor(),
+                dataSource,
+                getTriggerContainers(session.getProgressMonitor(), catalog, schema),
+                params,
+                references
+            );
         }
+    }
+
+    /**
+     * There is no standard JDBC metadata call for triggers, so triggers are read through the object model
+     * (the same caches the navigator uses) and their names (and optionally DDL) are matched against the mask.
+     */
+    public static void findTriggersByMask(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull GenericDataSource dataSource,
+        @Nullable Collection<? extends GenericStructContainer> containers,
+        @NotNull ObjectsSearchParams params,
+        @NotNull List<DBSObjectReference> objects
+    ) {
+        if (CommonUtils.isEmpty(containers)) {
+            return;
+        }
+        GenericMetaModel metaModel = dataSource.getMetaModel();
+        boolean tableTriggers = metaModel.supportsTriggers(dataSource);
+        boolean containerTriggers = metaModel.supportsDatabaseTriggers(dataSource);
+        int flags = Pattern.DOTALL | (params.isCaseSensitive() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        Pattern pattern = Pattern.compile(SQLUtils.makeLikePattern(params.getMask()), flags);
+
+        for (GenericStructContainer container : containers) {
+            List<GenericTrigger<?>> triggers = new ArrayList<>();
+            try {
+                if (containerTriggers) {
+                    triggers.addAll(container.getTriggers(monitor));
+                }
+                if (tableTriggers) {
+                    triggers.addAll(container.getTableTriggers(monitor));
+                }
+            } catch (DBException e) {
+                log.debug("Error reading triggers of '" + container.getName() + "'", e);
+                continue;
+            }
+            for (GenericTrigger<?> trigger : triggers) {
+                if (monitor.isCanceled() || objects.size() >= params.getMaxResults()) {
+                    return;
+                }
+                if (matchesTrigger(monitor, trigger, pattern, params.isSearchInDefinitions())) {
+                    objects.add(new TriggerReference(container, trigger));
+                }
+            }
+        }
+    }
+
+    private static boolean matchesTrigger(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull GenericTrigger<?> trigger,
+        @NotNull Pattern pattern,
+        boolean searchInDefinitions
+    ) {
+        if (pattern.matcher(trigger.getName()).matches()) {
+            return true;
+        }
+        if (!searchInDefinitions) {
+            return false;
+        }
+        try {
+            String definition = trigger.getObjectDefinitionText(monitor, Collections.emptyMap());
+            return definition != null && pattern.matcher(definition).matches();
+        } catch (DBException e) {
+            log.debug("Error reading definition of trigger '" + trigger.getName() + "'", e);
+            return false;
+        }
+    }
+
+    @NotNull
+    private Collection<? extends GenericStructContainer> getTriggerContainers(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable GenericCatalog catalog,
+        @Nullable GenericSchema schema
+    ) throws DBException {
+        if (schema != null) {
+            return List.of(schema);
+        }
+        if (catalog != null) {
+            return getCatalogContainers(monitor, catalog);
+        }
+        if (!CommonUtils.isEmpty(dataSource.getCatalogs())) {
+            List<GenericStructContainer> containers = new ArrayList<>();
+            for (GenericCatalog dsCatalog : dataSource.getCatalogs()) {
+                containers.addAll(getCatalogContainers(monitor, dsCatalog));
+            }
+            return containers;
+        }
+        if (!CommonUtils.isEmpty(dataSource.getSchemas())) {
+            return dataSource.getSchemas();
+        }
+        return List.of(dataSource);
+    }
+
+    @NotNull
+    private static Collection<? extends GenericStructContainer> getCatalogContainers(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull GenericCatalog catalog
+    ) throws DBException {
+        Collection<GenericSchema> schemas = catalog.getSchemas(monitor);
+        return CommonUtils.isEmpty(schemas) ? List.of(catalog) : schemas;
     }
 
     private void findTablesByMask(
@@ -299,6 +434,22 @@ public class GenericStructureAssistant extends JDBCStructureAssistant<GenericExe
                     "Can't find schema '" + getName() + "' in '" + DBUtils.getFullQualifiedName(dataSource, getContainer()) + "'");
             }
             return schema;
+        }
+    }
+
+    private static class TriggerReference extends ObjectReference {
+
+        private final GenericTrigger<?> trigger;
+
+        private TriggerReference(GenericStructContainer container, GenericTrigger<?> trigger) {
+            super(container, trigger.getName(), trigger.getDescription(), trigger.getClass(), RelationalObjectType.TYPE_TRIGGER);
+            this.trigger = trigger;
+        }
+
+        @NotNull
+        @Override
+        public DBSObject resolveObject(@NotNull DBRProgressMonitor monitor) {
+            return trigger;
         }
     }
 
