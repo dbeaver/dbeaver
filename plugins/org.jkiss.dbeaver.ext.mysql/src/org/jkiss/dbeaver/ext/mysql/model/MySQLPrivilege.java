@@ -25,10 +25,14 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.MissingResourceException;
+import java.util.ResourceBundle;
 
 /**
  * MySQLPrivilege
@@ -45,6 +49,9 @@ public class MySQLPrivilege implements DBAPrivilege
     static {
         BAD_PRIV_NAME_MAP.put("Delete versioning rows", "Delete history");
     }
+
+    // Descriptions of the privileges the server reports without a comment
+    private static final String DESCRIPTIONS_BUNDLE = "org.jkiss.dbeaver.ext.mysql.model.MySQLPrivilegeDescriptions";
 
     public enum Kind {
         OBJECTS,
@@ -128,7 +135,25 @@ public class MySQLPrivilege implements DBAPrivilege
     @Nullable
     @Override
     public String getDescription() {
-        return comment;
+        return CommonUtils.isEmpty(comment) ? getDefaultDescription(name) : comment;
+    }
+
+    /**
+     * MySQL 8.0+ reports dynamic privileges (BACKUP_ADMIN, ROLE_ADMIN, ...) without a comment
+     */
+    @Nullable
+    static String getDefaultDescription(@Nullable String privilegeName) {
+        if (CommonUtils.isEmpty(privilegeName)) {
+            return null;
+        }
+        try {
+            ResourceBundle bundle = ResourceBundle.getBundle(DESCRIPTIONS_BUNDLE, Locale.getDefault(), MySQLPrivilege.class.getClassLoader());
+            String key = privilegeName.toUpperCase(Locale.ENGLISH);
+            return bundle.containsKey(key) ? bundle.getString(key) : null;
+        } catch (MissingResourceException e) {
+            log.debug("Privilege descriptions not found", e);
+            return null;
+        }
     }
 
     @Override

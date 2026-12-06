@@ -81,6 +81,27 @@ public class MySQLPrivilegeTest extends DBeaverUnitTest {
         Assertions.assertFalse(grant.hasNonAdminPrivileges());
     }
 
+    @Test
+    public void dynamicPrivilegeWithoutCommentGetsDescription() {
+        MySQLPrivilege privilege = new MySQLPrivilege(null, "BACKUP_ADMIN", "Server Admin", "", MySQLPrivilege.Kind.ADMIN);
+
+        String description = privilege.getDescription();
+        Assertions.assertNotNull(description);
+        Assertions.assertFalse(description.isBlank());
+    }
+
+    @Test
+    public void serverCommentIsKept() {
+        MySQLPrivilege privilege = new MySQLPrivilege(null, "Select", "Tables", "To retrieve rows from table", MySQLPrivilege.Kind.OBJECTS);
+
+        Assertions.assertEquals("To retrieve rows from table", privilege.getDescription());
+    }
+
+    @Test
+    public void unknownPrivilegeWithoutCommentHasNoDescription() {
+        Assertions.assertNull(MySQLPrivilege.getDefaultDescription("SOME_PLUGIN_PRIVILEGE"));
+    }
+
     private static MySQLPrivilege createPrivilege(MySQLDataSource dataSource, String name, MySQLPrivilege.Kind kind) {
         return new MySQLPrivilege(dataSource, name, "Server Admin", null, kind);
     }
