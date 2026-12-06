@@ -61,6 +61,7 @@ public class ModelMessages extends NLS {
     public static String model_jdbc_create_new_index;
     public static String model_jdbc_create_new_object;
     public static String model_jdbc_create_new_table;
+    public static String model_jdbc_alter_table;
     public static String model_jdbc_create_new_table_column;
     public static String model_jdbc_delete_object;
     public static String model_jdbc_driver_properties;

@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.model.edit.DBECommandContext;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.impl.AbstractExecutionContext;
 import org.jkiss.dbeaver.model.impl.DBObjectNameCaseTransformer;
+import org.jkiss.dbeaver.model.impl.edit.SQLAlterTableClauseAction;
 import org.jkiss.dbeaver.model.impl.edit.SQLDatabasePersistAction;
 import org.jkiss.dbeaver.model.impl.edit.SQLDatabasePersistActionComment;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
@@ -1121,10 +1122,17 @@ public class DBExecUtils {
         if (actions == null) {
             actions = new ArrayList<>();
         }
+        List<DBEPersistAction> commandActions = new ArrayList<>();
         for (DBECommand<?> cmd : commandContext.getFinalCommands()) {
             DBEPersistAction[] persistActions = cmd.getPersistActions(monitor, executionContext, options);
             if (persistActions != null) {
-                Collections.addAll(actions, persistActions);
+                Collections.addAll(commandActions, persistActions);
+            }
+        }
+        // Show adjacent ALTER TABLE clauses merged, as saving runs them
+        for (DBEPersistAction action : SQLAlterTableClauseAction.mergeAdjacent(commandActions)) {
+            if (action != null) {
+                actions.add(action);
             }
         }
         return actions;

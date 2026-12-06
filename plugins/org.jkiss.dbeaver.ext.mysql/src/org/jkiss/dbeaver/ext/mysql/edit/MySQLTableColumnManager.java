@@ -34,8 +34,9 @@ import org.jkiss.dbeaver.model.edit.DBEObjectReorderer;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.edit.DBECommandAbstract;
-import org.jkiss.dbeaver.model.impl.edit.SQLDatabasePersistAction;
+import org.jkiss.dbeaver.model.impl.edit.SQLAlterTableClauseAction;
 import org.jkiss.dbeaver.model.impl.sql.edit.struct.SQLTableColumnManager;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
@@ -189,15 +190,58 @@ public class MySQLTableColumnManager extends SQLTableColumnManager<MySQLTableCol
         return column;
     }
 
+    // MySQL and MariaDB accept several comma-separated column clauses in one ALTER TABLE statement:
+    // changes of several columns of a table are saved as one statement (see SQLAlterTableClauseAction)
+
+    @Override
+    protected void addObjectCreateActions(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull List<DBEPersistAction> actions,
+        @NotNull ObjectCreateCommand command,
+        @NotNull Map<String, Object> options
+    ) throws DBException {
+        final MySQLTableColumn column = command.getObject();
+        final String add = column.getDataSource().supportsAlterTableAddColumn() ? "ADD COLUMN " : "ADD "; //$NON-NLS-1$ //$NON-NLS-2$
+        actions.add(new SQLAlterTableClauseAction(
+            ModelMessages.model_jdbc_create_new_table_column,
+            getAlterTablePrefix(column),
+            add + getNestedDeclaration(monitor, column.getTable(), command, options),
+            column));
+    }
+
+    @Override
+    protected void addObjectDeleteActions(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull List<DBEPersistAction> actions,
+        @NotNull ObjectDeleteCommand command,
+        @NotNull Map<String, Object> options
+    ) {
+        final MySQLTableColumn column = command.getObject();
+        actions.add(new SQLAlterTableClauseAction(
+            ModelMessages.model_jdbc_drop_table_column,
+            getAlterTablePrefix(column),
+            "DROP COLUMN " + DBUtils.getQuotedIdentifier(column), //$NON-NLS-1$
+            column));
+    }
+
     @Override
     protected void addObjectModifyActions(@NotNull DBRProgressMonitor monitor, @NotNull DBCExecutionContext executionContext, @NotNull List<DBEPersistAction> actionList, @NotNull ObjectChangeCommand command, @NotNull Map<String, Object> options)
     {
         final MySQLTableColumn column = command.getObject();
 
         actionList.add(
-            new SQLDatabasePersistAction(
+            new SQLAlterTableClauseAction(
                 "Modify column",
-                "ALTER TABLE " + column.getTable().getFullyQualifiedName(DBPEvaluationContext.DDL) + " MODIFY COLUMN " + getNestedDeclaration(monitor, column.getTable(), command, options))); //$NON-NLS-1$ //$NON-NLS-2$
+                getAlterTablePrefix(column),
+                "MODIFY COLUMN " + getNestedDeclaration(monitor, column.getTable(), command, options), //$NON-NLS-1$
+                column));
+    }
+
+    @NotNull
+    private static String getAlterTablePrefix(@NotNull MySQLTableColumn column) {
+        return "ALTER TABLE " + column.getTable().getFullyQualifiedName(DBPEvaluationContext.DDL); //$NON-NLS-1$
     }
 
     @Override
@@ -211,11 +255,12 @@ public class MySQLTableColumnManager extends SQLTableColumnManager<MySQLTableCol
         final MySQLTableColumn column = command.getObject();
 
         actions.add(
-            new SQLDatabasePersistAction(
+            new SQLAlterTableClauseAction(
                 "Rename column",
-                "ALTER TABLE " + column.getTable().getFullyQualifiedName(DBPEvaluationContext.DDL) + " CHANGE " +
-                    DBUtils.getQuotedIdentifier(column.getDataSource(), command.getOldName()) + " " +
-                    getNestedDeclaration(monitor, column.getTable(), command, options)));
+                getAlterTablePrefix(column),
+                "CHANGE " + DBUtils.getQuotedIdentifier(column.getDataSource(), command.getOldName()) + " " +
+                    getNestedDeclaration(monitor, column.getTable(), command, options),
+                column));
     }
 
     @Override
@@ -231,11 +276,12 @@ public class MySQLTableColumnManager extends SQLTableColumnManager<MySQLTableCol
             }
         }
         actions.add(
-            new SQLDatabasePersistAction(
+            new SQLAlterTableClauseAction(
                 "Reorder column",
-                "ALTER TABLE " + column.getTable().getFullyQualifiedName(DBPEvaluationContext.DDL) + " CHANGE " +
-                    DBUtils.getQuotedIdentifier(command.getObject()) + " " +
-                    getNestedDeclaration(monitor, column.getTable(), command, options) + " " + order));
+                getAlterTablePrefix(column),
+                "CHANGE " + DBUtils.getQuotedIdentifier(command.getObject()) + " " +
+                    getNestedDeclaration(monitor, column.getTable(), command, options) + " " + order,
+                column));
     }
 
     ///////////////////////////////////////////////
