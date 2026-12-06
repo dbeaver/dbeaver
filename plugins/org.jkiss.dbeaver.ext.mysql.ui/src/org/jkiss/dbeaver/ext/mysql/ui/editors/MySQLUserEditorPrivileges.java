@@ -1478,6 +1478,13 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             for (TableItem item : tablesTable.getItems()) {
                 MySQLTableBase table = (MySQLTableBase) item.getData();
                 item.setFont(null);
+                if (table == null) {
+                    // "% (All)": bold when the schema (or global) level has table privileges
+                    if (hasLevelPrivilege(tablePrivilegeTypes)) {
+                        item.setFont(BaseThemeSettings.instance.treeAndTableFontBold);
+                    }
+                    continue;
+                }
                 if (grants != null) {
                     for (MySQLGrant grant : grants) {
                         if (grant.matches(selectedCatalog) && grant.matches(table) && !grant.isEmpty()) {
@@ -1490,6 +1497,32 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         }
     }
 
+    /**
+     * Returns true if the grant on the selected schema as a whole ({@code db.*}, or {@code *.*} for "% (All)" schemas)
+     * has one of the given privileges.
+     */
+    private boolean hasLevelPrivilege(@Nullable List<MySQLPrivilege> privilegeTypes) {
+        if (grants == null || CommonUtils.isEmpty(privilegeTypes)) {
+            return false;
+        }
+        for (MySQLGrant grant : grants) {
+            if (!grant.matches(selectedCatalog) || !grant.matches((MySQLTableBase) null) || grant.isEmpty()) {
+                continue;
+            }
+            if (grant.isAllPrivileges()) {
+                return true;
+            }
+            for (MySQLPrivilege privilege : grant.getPrivileges()) {
+                for (MySQLPrivilege type : privilegeTypes) {
+                    if (type.getName().equalsIgnoreCase(privilege.getName())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private void highlightColumns() {
         if (columnsTable != null && !columnsTable.isDisposed()) {
             for (TableItem item : columnsTable.getItems()) {
@@ -1498,7 +1531,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 if (grants != null && column != null) {
                     for (MySQLGrant grant : grants) {
                         if (grant.matches(selectedCatalog) && grant.matches(selectedTable) && grant.hasColumnPrivileges(column.getName())) {
-                            item.setFont(BaseThemeSettings.instance.treeAndTableFont);
+                            item.setFont(BaseThemeSettings.instance.treeAndTableFontBold);
                             break;
                         }
                     }
@@ -1515,10 +1548,17 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             for (TableItem item : routinesTable.getItems()) {
                 MySQLProcedure procedure = (MySQLProcedure) item.getData();
                 item.setFont(null);
-                if (grants != null && procedure != null) {
+                if (procedure == null) {
+                    // "% (All)": bold when the schema (or global) level has routine privileges (Execute, Alter routine)
+                    if (hasLevelPrivilege(procedurePrivilegeTypes)) {
+                        item.setFont(BaseThemeSettings.instance.treeAndTableFontBold);
+                    }
+                    continue;
+                }
+                if (grants != null) {
                     for (MySQLGrant grant : grants) {
                         if (grant.matches(selectedCatalog) && grant.matchesProcedure(procedure) && !grant.isEmpty()) {
-                            item.setFont(BaseThemeSettings.instance.treeAndTableFont);
+                            item.setFont(BaseThemeSettings.instance.treeAndTableFontBold);
                             break;
                         }
                     }
