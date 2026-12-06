@@ -59,6 +59,7 @@ public class MySQLUserEditorRoles extends MySQLUserEditorAbstract {
 
     private PageControl pageControl;
     private TableViewer rolesViewer;
+    private ViewerColumnController<Object, Object> columnsController;
     private boolean isLoaded;
     private final List<RoleRow> rows = new ArrayList<>();
     // Granted roles as they are on the server (since the last load or save)
@@ -97,7 +98,7 @@ public class MySQLUserEditorRoles extends MySQLUserEditorAbstract {
         table.setLinesVisible(true);
         table.setLayoutData(new GridData(GridData.FILL_BOTH));
 
-        ViewerColumnController<Object, Object> columnsController = new ViewerColumnController<>("MySQLUserRolesEditor", rolesViewer); //$NON-NLS-1$
+        columnsController = new ViewerColumnController<>("MySQLUserRolesEditor", rolesViewer); //$NON-NLS-1$
         columnsController.addColumn(
             MySQLUIMessages.editors_user_editor_roles_column_role,
             MySQLUIMessages.editors_user_editor_roles_column_role,
@@ -332,6 +333,10 @@ public class MySQLUserEditorRoles extends MySQLUserEditorAbstract {
                         rolesViewer.setInput(rows);
                     }
                     showGrants(savedGrants);
+                    if (!rolesViewer.getControl().isDisposed()) {
+                        // Columns are created without width: size them to the loaded rows
+                        columnsController.repackColumns();
+                    }
                 }
             };
         }
