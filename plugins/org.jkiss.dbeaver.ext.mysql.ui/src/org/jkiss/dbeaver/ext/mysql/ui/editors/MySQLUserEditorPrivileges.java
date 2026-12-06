@@ -64,6 +64,8 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     private PageControl pageControl;
     // Width of the Catalogs column in average characters: fits "performance_schema" with the icon and the scroll bar
     private static final int CATALOGS_WIDTH_IN_CHARS = 28;
+    // Preferred width of lists that fill their section: the section width decides, not the longest name
+    private static final int MIN_LIST_WIDTH = 1;
     private static final String FIT_COLUMN_LISTENER = "fitColumnListener"; //$NON-NLS-1$
 
     private Table catalogsTable;
@@ -136,7 +138,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             // The list fills the section and scrolls: a tiny preferred width keeps long names
             // from making it wider than the section, which would clip its border and scroll bar
             gd = new GridData(GridData.FILL_BOTH);
-            gd.widthHint = 1;
+            gd.widthHint = MIN_LIST_WIDTH;
             catalogsTable.setLayoutData(gd);
             catalogsTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 if (catalogsTable.getSelectionIndex() < 0) {
@@ -172,7 +174,11 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             // Tables/Views get half of the column, Procedures and Functions a quarter each. Each list scrolls
             // by itself, so all three sections stay on screen; the dividers can be dragged.
             objectsSash = new SashForm(leftPane, SWT.VERTICAL);
-            objectsSash.setLayoutData(new GridData(GridData.FILL_BOTH));
+            // This column and Columns share the width equally: the same tiny preferred width keeps
+            // long table names from taking the width of the Columns section
+            GridData objectsData = new GridData(GridData.FILL_BOTH);
+            objectsData.widthHint = MIN_LIST_WIDTH;
+            objectsSash.setLayoutData(objectsData);
             Composite tablesPane = objectsSash;
 
             tablesGroup = UIUtils.createTitledComposite(
@@ -232,12 +238,15 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 leftPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_columns,
                 1,
-                GridData.FILL_BOTH
+                GridData.FILL_BOTH,
+                MIN_LIST_WIDTH
             );
 
             columnsTable = new Table(columnsGroup, SWT.BORDER | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
             columnsTable.setHeaderVisible(true);
-            gd = new GridData(SWT.FILL, SWT.TOP, true, false);
+            // The list fills the section and scrolls
+            gd = new GridData(GridData.FILL_BOTH);
+            gd.widthHint = MIN_LIST_WIDTH;
             columnsTable.setLayoutData(gd);
             columnsTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 if (columnsTable.getSelectionIndex() < 0) {
@@ -1059,7 +1068,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 selectedColumns.add(selectedColumn);
             }
             fitColumn(columnsTable);
-            adjustListHeight(columnsTable);
             updateObjectSections();
         } finally {
             columnsTable.setRedraw(true);
@@ -1141,15 +1149,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         }
     }
 
-    private static void adjustListHeight(@NotNull Table table) {
-        int rows = Math.max(2, Math.min(table.getItemCount(), 15));
-        GridData gd = (GridData) table.getLayoutData();
-        int heightHint = table.getHeaderHeight() + table.getItemHeight() * rows + 8;
-        if (gd.heightHint != heightHint) {
-            gd.heightHint = heightHint;
-            table.requestLayout();
-        }
-    }
 
     private void refreshObjectLists() {
         fillCatalogs();
