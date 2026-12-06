@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.ResourceBundle;
 
 public class MySQLPrivilegeTest extends DBeaverUnitTest {
 
@@ -79,6 +81,38 @@ public class MySQLPrivilegeTest extends DBeaverUnitTest {
         MySQLGrant grant = new MySQLGrant(Mockito.mock(MySQLUser.class), List.of(privilege), "db1", "*", false, false);
 
         Assertions.assertFalse(grant.hasNonAdminPrivileges());
+    }
+
+    @Test
+    public void dynamicPrivilegeWithoutCommentGetsDescription() {
+        MySQLPrivilege privilege = new MySQLPrivilege(null, "BACKUP_ADMIN", "Server Admin", "", MySQLPrivilege.Kind.ADMIN);
+
+        String description = privilege.getDescription();
+        Assertions.assertNotNull(description);
+        Assertions.assertFalse(description.isBlank());
+    }
+
+    @Test
+    public void serverCommentIsKept() {
+        MySQLPrivilege privilege = new MySQLPrivilege(null, "Select", "Tables", "To retrieve rows from table", MySQLPrivilege.Kind.OBJECTS);
+
+        Assertions.assertEquals("To retrieve rows from table", privilege.getDescription());
+    }
+
+    @Test
+    public void unknownPrivilegeWithoutCommentHasNoDescription() {
+        Assertions.assertNull(MySQLPrivilege.getDefaultDescription("SOME_PLUGIN_PRIVILEGE"));
+    }
+
+    @Test
+    public void descriptionsFollowServerCommentStyle() {
+        // Server comments read "To retrieve rows from table", "To create new databases and tables", ...
+        ResourceBundle bundle = ResourceBundle.getBundle(
+            "org.jkiss.dbeaver.ext.mysql.model.MySQLPrivilegeDescriptions", Locale.ROOT, MySQLPrivilege.class.getClassLoader());
+        Assertions.assertFalse(bundle.keySet().isEmpty());
+        for (String key : bundle.keySet()) {
+            Assertions.assertTrue(bundle.getString(key).startsWith("To "), key);
+        }
     }
 
     private static MySQLPrivilege createPrivilege(MySQLDataSource dataSource, String name, MySQLPrivilege.Kind kind) {
