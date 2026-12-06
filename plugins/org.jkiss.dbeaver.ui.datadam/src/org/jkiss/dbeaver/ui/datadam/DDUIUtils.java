@@ -51,7 +51,14 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 public class DDUIUtils {
+    private static final String DOCUMENTATION_BASE_URL = "https://docs.datadam.beavers.team/";
+
     private DDUIUtils() {
+    }
+
+    @NotNull
+    public static String getDocumentationUrl(@NotNull String page) {
+        return DOCUMENTATION_BASE_URL + page;
     }
 
     @FunctionalInterface
