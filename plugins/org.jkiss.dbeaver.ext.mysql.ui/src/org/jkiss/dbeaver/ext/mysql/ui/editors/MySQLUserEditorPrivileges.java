@@ -73,10 +73,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     private Table columnsTable;
     private Table proceduresTable;
     private Table functionsTable;
-    private Composite tablesGroup;
-    private Composite columnsGroup;
-    private Composite proceduresGroup;
-    private Composite functionsGroup;
     private SashForm objectsSash;
 
     private boolean isLoaded = false;
@@ -181,7 +177,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             objectsSash.setLayoutData(objectsData);
             Composite tablesPane = objectsSash;
 
-            tablesGroup = UIUtils.createTitledComposite(
+            Composite tablesGroup = UIUtils.createTitledComposite(
                 tablesPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_tables,
                 1,
@@ -215,7 +211,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             UIUtils.createTableColumn(tablesTable, SWT.LEFT, MySQLUIMessages.editors_user_editor_privileges_column_table);
             fitColumn(tablesTable);
 
-            proceduresGroup = UIUtils.createTitledComposite(
+            Composite proceduresGroup = UIUtils.createTitledComposite(
                 tablesPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_procedures,
                 1,
@@ -223,7 +219,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             );
             proceduresTable = createRoutinesTable(proceduresGroup, MySQLUIMessages.editors_user_editor_privileges_column_procedure);
 
-            functionsGroup = UIUtils.createTitledComposite(
+            Composite functionsGroup = UIUtils.createTitledComposite(
                 tablesPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_functions,
                 1,
@@ -234,7 +230,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         }
 
         {
-            columnsGroup = UIUtils.createTitledComposite(
+            Composite columnsGroup = UIUtils.createTitledComposite(
                 leftPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_columns,
                 1,
@@ -250,12 +246,10 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             columnsTable.setLayoutData(gd);
             columnsTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 if (columnsTable.getSelectionIndex() < 0) {
-                    // No column left selected: the panel goes back to the selected table
-                    selectedColumn = null;
-                    selectedColumns.clear();
-                    showGrants();
-                    return;
+                    // No column left selected: back to the whole table ("% (All)" row)
+                    columnsTable.setSelection(0);
                 }
+                keepAllObjectsRowExclusive(columnsTable, e);
                 selectedColumns.clear();
                 for (TableItem item : columnsTable.getSelection()) {
                     if (item.getData() != null) {
@@ -318,17 +312,28 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         Table routinesTable = new Table(group, SWT.BORDER | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
         routinesTable.setHeaderVisible(true);
         routinesTable.setLayoutData(new GridData(GridData.FILL_BOTH));
-        routinesTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> onRoutinesSelected(routinesTable)));
+        routinesTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> onRoutinesSelected(routinesTable, e)));
         UIUtils.createTableColumn(routinesTable, SWT.LEFT, columnName);
         fitColumn(routinesTable);
         return routinesTable;
     }
 
-    private void onRoutinesSelected(@NotNull Table routinesTable) {
+    private void onRoutinesSelected(@NotNull Table routinesTable, @NotNull SelectionEvent e) {
         if (routinesTable.getSelectionIndex() < 0) {
-            // No routine left selected: back to the schema level ("% (All)" table row)
+            // No routine left selected: fall back to the "% (All)" row
+            routinesTable.setSelection(0);
+        }
+        keepAllObjectsRowExclusive(routinesTable, e);
+        (routinesTable == proceduresTable ? functionsTable : proceduresTable).deselectAll();
+        selectedProcedures.clear();
+        for (TableItem item : routinesTable.getSelection()) {
+            if (item.getData() != null) {
+                selectedProcedures.add((MySQLProcedure) item.getData());
+            }
+        }
+        if (selectedProcedures.isEmpty()) {
+            // "% (All)" routines: the schema level, as the "% (All)" table row
             selectedProcedure = null;
-            selectedProcedures.clear();
             selectedTable = null;
             selectedTables.clear();
             selectedColumn = null;
@@ -337,13 +342,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             showTableColumns();
             showGrants();
             return;
-        }
-        (routinesTable == proceduresTable ? functionsTable : proceduresTable).deselectAll();
-        selectedProcedures.clear();
-        for (TableItem item : routinesTable.getSelection()) {
-            if (item.getData() != null) {
-                selectedProcedures.add((MySQLProcedure) item.getData());
-            }
         }
         selectedProcedure = selectedProcedures.isEmpty() ? null : selectedProcedures.get(0);
         selectedTable = null;
@@ -364,9 +362,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         return procedure.getProcedureType() == DBSProcedureType.FUNCTION;
     }
 
-    private boolean hasRoutines(boolean functions) {
-        return catalogProcedures != null && catalogProcedures.stream().anyMatch(p -> isFunction(p) == functions);
-    }
 
     private void addGrantListener(@NotNull final PrivilegeTableControl privTable) {
         privTable.addListener(SWT.Modify, event -> {
@@ -1026,7 +1021,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             }
             tablesTable.setSelection(selIndex);
             fitColumn(tablesTable);
-            updateObjectSections();
         } finally {
             tablesTable.setRedraw(true);
         }
@@ -1039,6 +1033,11 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         columnsTable.setRedraw(false);
         try {
             columnsTable.removeAll();
+            {
+                TableItem item = new TableItem(columnsTable, SWT.NONE);
+                item.setText(MySQLUIMessages.editors_user_editor_privileges_all_objects);
+                item.setImage(DBeaverIcons.getImage(DBIcon.TREE_COLUMN));
+            }
             if (tableColumns != null) {
                 for (MySQLTableColumn column : tableColumns) {
                     TableItem item = new TableItem(columnsTable, SWT.NONE);
@@ -1048,27 +1047,24 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 }
                 highlightColumns();
             }
-            int selIndex = -1;
+            int selIndex = 0;
             if (selectedColumn != null) {
-                for (int i = 0; i < columnsTable.getItemCount(); i++) {
+                for (int i = 1; i < columnsTable.getItemCount(); i++) {
                     if (columnsTable.getItem(i).getData() == selectedColumn) {
                         selIndex = i;
                         break;
                     }
                 }
             }
-            if (selIndex < 0) {
+            if (selIndex == 0) {
                 selectedColumn = null;
-                columnsTable.deselectAll();
-            } else {
-                columnsTable.setSelection(selIndex);
             }
+            columnsTable.setSelection(selIndex);
             selectedColumns.clear();
             if (selectedColumn != null) {
                 selectedColumns.add(selectedColumn);
             }
             fitColumn(columnsTable);
-            updateObjectSections();
         } finally {
             columnsTable.setRedraw(true);
         }
@@ -1088,7 +1084,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             selectedProcedures.add(selectedProcedure);
         }
         highlightProcedures();
-        updateObjectSections();
     }
 
     /**
@@ -1098,6 +1093,11 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         routinesTable.setRedraw(false);
         try {
             routinesTable.removeAll();
+            {
+                TableItem item = new TableItem(routinesTable, SWT.NONE);
+                item.setText(MySQLUIMessages.editors_user_editor_privileges_all_objects);
+                item.setImage(DBeaverIcons.getImage(functions ? DBIcon.TREE_FUNCTION : DBIcon.TREE_PROCEDURE));
+            }
             int selIndex = -1;
             if (catalogProcedures != null) {
                 for (MySQLProcedure procedure : catalogProcedures) {
@@ -1125,9 +1125,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         }
     }
 
-    /**
-     * Sizes the list to its content: min 2, max 15 visible rows, then it scrolls.
-     */
     /**
      * Sizes the only column of an object list to its content, stretched to the list width,
      * so no empty space looks like a second column. Done again whenever the list is resized.
@@ -1158,39 +1155,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         showGrants();
     }
 
-    /**
-     * Shows the Tables/Columns/Procedures/Functions sections only when the selected parent object actually
-     * has entities of that kind (a schema without procedures gets no Procedures section etc.).
-     */
-    private void updateObjectSections() {
-        if (tablesGroup == null || tablesGroup.isDisposed()) {
-            return;
-        }
-        boolean changed = setSectionVisible(tablesGroup, catalogTables != null && !catalogTables.isEmpty());
-        changed |= setSectionVisible(proceduresGroup, hasRoutines(false));
-        changed |= setSectionVisible(functionsGroup, hasRoutines(true));
-        changed |= setSectionVisible(columnsGroup, selectedTable != null && tableColumns != null && !tableColumns.isEmpty());
-        if (changed) {
-            // Relayout the whole left pane - the sections live in different sub-panes
-            columnsGroup.getParent().getParent().layout(true, true);
-        }
-
-    }
-
-    private static boolean setSectionVisible(@NotNull Composite group, boolean visible) {
-        // createTitledComposite() returns the inner client area; the layout data belongs
-        // to its parent (the titled wrapper), which is what has to be hidden
-        Composite host = group.getParent();
-        if (host.getVisible() == visible) {
-            return false;
-        }
-        host.setVisible(visible);
-        // In a grid the hidden section must not take space; a sash form skips hidden children by itself
-        if (host.getLayoutData() instanceof GridData gd) {
-            gd.exclude = !visible;
-        }
-        return true;
-    }
 
     /**
      * The "% (All)" row (an item without data) addresses a whole level (*.* or db.*), so it can't be a grant
@@ -1551,7 +1515,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             for (TableItem item : routinesTable.getItems()) {
                 MySQLProcedure procedure = (MySQLProcedure) item.getData();
                 item.setFont(null);
-                if (grants != null) {
+                if (grants != null && procedure != null) {
                     for (MySQLGrant grant : grants) {
                         if (grant.matches(selectedCatalog) && grant.matchesProcedure(procedure) && !grant.isEmpty()) {
                             item.setFont(BaseThemeSettings.instance.treeAndTableFont);
