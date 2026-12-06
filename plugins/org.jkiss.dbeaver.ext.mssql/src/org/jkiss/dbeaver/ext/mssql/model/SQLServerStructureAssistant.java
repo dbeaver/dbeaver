@@ -74,6 +74,7 @@ public class SQLServerStructureAssistant implements DBSStructureAssistant<SQLSer
             SQLServerObjectType.FT,
             SQLServerObjectType.FS,
             SQLServerObjectType.X,
+            SQLServerObjectType.TR,
             };
     }
 
