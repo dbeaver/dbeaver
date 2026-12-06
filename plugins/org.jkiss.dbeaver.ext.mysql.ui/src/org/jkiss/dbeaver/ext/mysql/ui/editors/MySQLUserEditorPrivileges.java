@@ -17,36 +17,29 @@
 package org.jkiss.dbeaver.ext.mysql.ui.editors;
 
 import org.eclipse.jface.layout.GridLayoutFactory;
-import org.eclipse.jface.viewers.LabelProvider;
-import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
-import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableItem;
-import org.eclipse.ui.dialogs.ElementListSelectionDialog;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.mysql.model.*;
 import org.jkiss.dbeaver.ext.mysql.ui.config.MySQLCommandGrantPrivilege;
-import org.jkiss.dbeaver.ext.mysql.ui.config.MySQLCommandRevokeObjectGrants;
 import org.jkiss.dbeaver.ext.mysql.ui.controls.PrivilegeTableControl;
 import org.jkiss.dbeaver.ext.mysql.ui.internal.MySQLUIMessages;
 import org.jkiss.dbeaver.model.DBIcon;
-import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.edit.DBECommand;
 import org.jkiss.dbeaver.model.edit.DBECommandContext;
 import org.jkiss.dbeaver.model.edit.DBECommandReflector;
 import org.jkiss.dbeaver.model.navigator.DBNEvent;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.load.DatabaseLoadService;
-import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
@@ -66,17 +59,17 @@ import java.util.function.Predicate;
 public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     private static final Log log = Log.getLog(MySQLUserEditorPrivileges.class);
 
-    private static final String ADD_ITEM_TEXT = "+"; //$NON-NLS-1$
-    private static final String REMOVE_ITEM_TEXT = "-"; //$NON-NLS-1$
-
     private PageControl pageControl;
     private Table catalogsTable;
     private Table tablesTable;
     private Table columnsTable;
     private Table proceduresTable;
+    private Table functionsTable;
     private Composite tablesGroup;
     private Composite columnsGroup;
     private Composite proceduresGroup;
+    private Composite functionsGroup;
+    private SashForm objectsSash;
 
     private boolean isLoaded = false;
     private MySQLCatalog selectedCatalog;
@@ -94,18 +87,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     private PrivilegeTableControl otherPrivilegesTable;
     private volatile List<MySQLGrant> grants;
 
-    private Button tablesAddButton;
-    private Button columnsAddButton;
-    private Button proceduresAddButton;
-    private Button catalogsRemoveButton;
-    private Button tablesRemoveButton;
-    private Button columnsRemoveButton;
-    private Button proceduresRemoveButton;
-    // Objects without grants added manually via the "+" row - cleared on editor refresh
-    private final Set<MySQLCatalog> extraCatalogs = new HashSet<>();
-    private final Map<MySQLCatalog, Set<MySQLTableBase>> extraTables = new HashMap<>();
-    private final Map<MySQLTableBase, Set<MySQLTableColumn>> extraColumns = new HashMap<>();
-    private final Map<MySQLCatalog, Set<MySQLProcedure>> extraProcedures = new HashMap<>();
     private List<MySQLTableBase> catalogTables;
     private List<MySQLTableColumn> tableColumns;
     private List<MySQLProcedure> catalogProcedures;
@@ -173,33 +154,25 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             }));
             UIUtils.createTableColumn(catalogsTable, SWT.LEFT, MySQLUIMessages.editors_user_editor_privileges_column_catalog);
             fillCatalogs();
-            Composite catalogButtons = UIUtils.createComposite(catalogGroup, 2);
-            UIUtils.createPushButton(catalogButtons, ADD_ITEM_TEXT, null, SelectionListener.widgetSelectedAdapter(e -> {
-                handleAddCatalog();
-            }));
-            catalogsRemoveButton = UIUtils.createPushButton(
-                catalogButtons, REMOVE_ITEM_TEXT, null,
-                SelectionListener.widgetSelectedAdapter(e -> {
-                    handleRemoveCatalog();
-                }));
-            catalogsRemoveButton.setEnabled(false);
         }
 
         {
-            Composite tablesPane = UIUtils.createPlaceholder(leftPane, 1);
-            tablesPane.setLayoutData(new GridData(GridData.FILL_BOTH));
+            // Tables/Views get half of the column, Procedures and Functions a quarter each. Each list scrolls
+            // by itself, so all three sections stay on screen; the dividers can be dragged.
+            objectsSash = new SashForm(leftPane, SWT.VERTICAL);
+            objectsSash.setLayoutData(new GridData(GridData.FILL_BOTH));
+            Composite tablesPane = objectsSash;
 
             tablesGroup = UIUtils.createTitledComposite(
                 tablesPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_tables,
                 1,
-                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
+                GridData.FILL_BOTH
             );
 
             tablesTable = new Table(tablesGroup, SWT.BORDER | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
             tablesTable.setHeaderVisible(true);
-            gd = new GridData(SWT.FILL, SWT.TOP, true, false);
-            tablesTable.setLayoutData(gd);
+            tablesTable.setLayoutData(new GridData(GridData.FILL_BOTH));
             tablesTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 if (tablesTable.getSelectionIndex() < 0) {
                     // Nothing left selected: back to the schema level ("% (All)" row)
@@ -217,79 +190,29 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 selectedColumns.clear();
                 selectedProcedure = null;
                 selectedProcedures.clear();
-                proceduresTable.deselectAll();
+                deselectRoutines();
                 showTableColumns();
                 showGrants();
             }));
             UIUtils.createTableColumn(tablesTable, SWT.LEFT, MySQLUIMessages.editors_user_editor_privileges_column_table);
             UIUtils.packColumns(tablesTable);
-            Composite tableButtons = UIUtils.createComposite(tablesGroup, 2);
-            tablesAddButton = UIUtils.createPushButton(tableButtons, ADD_ITEM_TEXT, null, SelectionListener.widgetSelectedAdapter(e -> {
-                handleAddTable();
-            }));
-            tablesAddButton.setEnabled(false);
-            tablesRemoveButton = UIUtils.createPushButton(
-                tableButtons, REMOVE_ITEM_TEXT, null,
-                SelectionListener.widgetSelectedAdapter(e -> {
-                    handleRemoveTable();
-                }));
-            tablesRemoveButton.setEnabled(false);
 
             proceduresGroup = UIUtils.createTitledComposite(
                 tablesPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_procedures,
                 1,
-                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
+                GridData.FILL_BOTH
             );
+            proceduresTable = createRoutinesTable(proceduresGroup, MySQLUIMessages.editors_user_editor_privileges_column_procedure);
 
-            proceduresTable = new Table(proceduresGroup, SWT.BORDER | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
-            proceduresTable.setHeaderVisible(true);
-            gd = new GridData(SWT.FILL, SWT.TOP, true, false);
-            proceduresTable.setLayoutData(gd);
-            proceduresTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                if (proceduresTable.getSelectionIndex() < 0) {
-                    // No routine left selected: back to the schema level ("% (All)" table row)
-                    selectedProcedure = null;
-                    selectedProcedures.clear();
-                    selectedTable = null;
-                    selectedTables.clear();
-                    selectedColumn = null;
-                    selectedColumns.clear();
-                    tablesTable.setSelection(0);
-                    showTableColumns();
-                    showGrants();
-                    return;
-                }
-                selectedProcedures.clear();
-                for (TableItem item : proceduresTable.getSelection()) {
-                    if (item.getData() != null) {
-                        selectedProcedures.add((MySQLProcedure) item.getData());
-                    }
-                }
-                selectedProcedure = selectedProcedures.isEmpty() ? null : selectedProcedures.get(0);
-                selectedTable = null;
-                selectedTables.clear();
-                selectedColumn = null;
-                selectedColumns.clear();
-                tablesTable.deselectAll();
-                showTableColumns();
-                showGrants();
-            }));
-            UIUtils.createTableColumn(proceduresTable, SWT.LEFT, MySQLUIMessages.editors_user_editor_privileges_column_procedure);
-            UIUtils.packColumns(proceduresTable);
-            Composite procedureButtons = UIUtils.createComposite(proceduresGroup, 2);
-            proceduresAddButton = UIUtils.createPushButton(
-                procedureButtons, ADD_ITEM_TEXT, null,
-                SelectionListener.widgetSelectedAdapter(e -> {
-                    handleAddProcedure();
-                }));
-            proceduresAddButton.setEnabled(false);
-            proceduresRemoveButton = UIUtils.createPushButton(
-                procedureButtons, REMOVE_ITEM_TEXT, null,
-                SelectionListener.widgetSelectedAdapter(e -> {
-                    handleRemoveProcedure();
-                }));
-            proceduresRemoveButton.setEnabled(false);
+            functionsGroup = UIUtils.createTitledComposite(
+                tablesPane,
+                MySQLUIMessages.editors_user_editor_privileges_group_functions,
+                1,
+                GridData.FILL_BOTH
+            );
+            functionsTable = createRoutinesTable(functionsGroup, MySQLUIMessages.editors_user_editor_privileges_column_function);
+            objectsSash.setWeights(2, 1, 1);
         }
 
         {
@@ -321,22 +244,11 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 selectedColumn = selectedColumns.isEmpty() ? null : selectedColumns.get(0);
                 selectedProcedure = null;
                 selectedProcedures.clear();
-                proceduresTable.deselectAll();
+                deselectRoutines();
                 showGrants();
             }));
             UIUtils.createTableColumn(columnsTable, SWT.LEFT, MySQLUIMessages.editors_user_editor_privileges_column_column);
             UIUtils.packColumns(columnsTable);
-            Composite columnButtons = UIUtils.createComposite(columnsGroup, 2);
-            columnsAddButton = UIUtils.createPushButton(columnButtons, ADD_ITEM_TEXT, null, SelectionListener.widgetSelectedAdapter(e -> {
-                handleAddColumn();
-            }));
-            columnsAddButton.setEnabled(false);
-            columnsRemoveButton = UIUtils.createPushButton(
-                columnButtons, REMOVE_ITEM_TEXT, null,
-                SelectionListener.widgetSelectedAdapter(e -> {
-                    handleRemoveColumn();
-                }));
-            columnsRemoveButton.setEnabled(false);
         }
         Composite ph = UIUtils.createPlaceholder(sash, 1);
         ph.setLayoutData(new GridData(GridData.FILL_BOTH));
@@ -375,6 +287,64 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         addGrantListener(otherPrivilegesTable);
         addColumnGrantListener(columnPrivilegesTable);
         addProcedureGrantListener(procedurePrivilegesTable);
+    }
+
+    /**
+     * Procedures and functions have separate lists, but one routine selection: selecting in one list clears the other
+     */
+    @NotNull
+    private Table createRoutinesTable(@NotNull Composite group, @NotNull String columnName) {
+        Table routinesTable = new Table(group, SWT.BORDER | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
+        routinesTable.setHeaderVisible(true);
+        routinesTable.setLayoutData(new GridData(GridData.FILL_BOTH));
+        routinesTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> onRoutinesSelected(routinesTable)));
+        UIUtils.createTableColumn(routinesTable, SWT.LEFT, columnName);
+        UIUtils.packColumns(routinesTable);
+        return routinesTable;
+    }
+
+    private void onRoutinesSelected(@NotNull Table routinesTable) {
+        if (routinesTable.getSelectionIndex() < 0) {
+            // No routine left selected: back to the schema level ("% (All)" table row)
+            selectedProcedure = null;
+            selectedProcedures.clear();
+            selectedTable = null;
+            selectedTables.clear();
+            selectedColumn = null;
+            selectedColumns.clear();
+            tablesTable.setSelection(0);
+            showTableColumns();
+            showGrants();
+            return;
+        }
+        (routinesTable == proceduresTable ? functionsTable : proceduresTable).deselectAll();
+        selectedProcedures.clear();
+        for (TableItem item : routinesTable.getSelection()) {
+            if (item.getData() != null) {
+                selectedProcedures.add((MySQLProcedure) item.getData());
+            }
+        }
+        selectedProcedure = selectedProcedures.isEmpty() ? null : selectedProcedures.get(0);
+        selectedTable = null;
+        selectedTables.clear();
+        selectedColumn = null;
+        selectedColumns.clear();
+        tablesTable.deselectAll();
+        showTableColumns();
+        showGrants();
+    }
+
+    private void deselectRoutines() {
+        proceduresTable.deselectAll();
+        functionsTable.deselectAll();
+    }
+
+    private static boolean isFunction(@NotNull MySQLProcedure procedure) {
+        return procedure.getProcedureType() == DBSProcedureType.FUNCTION;
+    }
+
+    private boolean hasRoutines(boolean functions) {
+        return catalogProcedures != null && catalogProcedures.stream().anyMatch(p -> isFunction(p) == functions);
     }
 
     private void addGrantListener(@NotNull final PrivilegeTableControl privTable) {
@@ -969,12 +939,10 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 item.setImage(DBeaverIcons.getImage(DBIcon.TREE_DATABASE));
             }
             for (MySQLCatalog catalog : getDatabaseObject().getDataSource().getCatalogs()) {
-                if (hasCatalogGrants(catalog) || extraCatalogs.contains(catalog)) {
-                    TableItem item = new TableItem(catalogsTable, SWT.NONE);
-                    item.setText(catalog.getName());
-                    item.setImage(DBeaverIcons.getImage(DBIcon.TREE_DATABASE));
-                    item.setData(catalog);
-                }
+                TableItem item = new TableItem(catalogsTable, SWT.NONE);
+                item.setText(catalog.getName());
+                item.setImage(DBeaverIcons.getImage(DBIcon.TREE_DATABASE));
+                item.setData(catalog);
             }
             int selIndex = 0;
             if (prevSelection != null) {
@@ -1012,20 +980,13 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 item.setImage(DBeaverIcons.getImage(DBIcon.TREE_TABLE));
             }
             if (catalogTables != null) {
-                Set<MySQLTableBase> extra = extraTables.getOrDefault(selectedCatalog, Collections.emptySet());
                 for (MySQLTableBase table : catalogTables) {
-                    if (!hasTableGrants(table) && !extra.contains(table)) {
-                        continue;
-                    }
                     TableItem item = new TableItem(tablesTable, SWT.NONE);
                     item.setText(table.getName());
                     item.setImage(DBeaverIcons.getImage(table.isView() ? DBIcon.TREE_VIEW : DBIcon.TREE_TABLE));
                     item.setData(table);
                 }
                 highlightTables();
-            }
-            if (tablesAddButton != null && !tablesAddButton.isDisposed()) {
-                tablesAddButton.setEnabled(catalogTables != null && selectedCatalog != null);
             }
             int selIndex = 0;
             if (selectedTable != null) {
@@ -1045,7 +1006,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             }
             tablesTable.setSelection(selIndex);
             UIUtils.packColumns(tablesTable);
-            adjustListHeight(tablesTable);
             updateObjectSections();
         } finally {
             tablesTable.setRedraw(true);
@@ -1060,20 +1020,13 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         try {
             columnsTable.removeAll();
             if (tableColumns != null) {
-                Set<MySQLTableColumn> extra = extraColumns.getOrDefault(selectedTable, Collections.emptySet());
                 for (MySQLTableColumn column : tableColumns) {
-                    if (!hasColumnGrants(column) && !extra.contains(column)) {
-                        continue;
-                    }
                     TableItem item = new TableItem(columnsTable, SWT.NONE);
                     item.setText(column.getName());
                     item.setImage(DBeaverIcons.getImage(DBIcon.TREE_COLUMN));
                     item.setData(column);
                 }
                 highlightColumns();
-            }
-            if (columnsAddButton != null && !columnsAddButton.isDisposed()) {
-                columnsAddButton.setEnabled(tableColumns != null && selectedTable != null);
             }
             int selIndex = -1;
             if (selectedColumn != null) {
@@ -1106,281 +1059,55 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         if (proceduresTable == null || proceduresTable.isDisposed()) {
             return;
         }
-        proceduresTable.setRedraw(false);
+        boolean selectionFound = fillRoutines(proceduresTable, false);
+        selectionFound |= fillRoutines(functionsTable, true);
+        if (!selectionFound) {
+            selectedProcedure = null;
+        }
+        selectedProcedures.clear();
+        if (selectedProcedure != null) {
+            selectedProcedures.add(selectedProcedure);
+        }
+        highlightProcedures();
+        updateObjectSections();
+    }
+
+    /**
+     * Fills the procedures or the functions list. Returns true if the list holds the selected routine.
+     */
+    private boolean fillRoutines(@NotNull Table routinesTable, boolean functions) {
+        routinesTable.setRedraw(false);
         try {
-            proceduresTable.removeAll();
+            routinesTable.removeAll();
+            int selIndex = -1;
             if (catalogProcedures != null) {
-                Set<MySQLProcedure> extra = extraProcedures.getOrDefault(selectedCatalog, Collections.emptySet());
                 for (MySQLProcedure procedure : catalogProcedures) {
-                    if (!hasProcedureGrants(procedure) && !extra.contains(procedure)) {
+                    if (isFunction(procedure) != functions) {
                         continue;
                     }
-                    TableItem item = new TableItem(proceduresTable, SWT.NONE);
+                    if (procedure == selectedProcedure) {
+                        selIndex = routinesTable.getItemCount();
+                    }
+                    TableItem item = new TableItem(routinesTable, SWT.NONE);
                     item.setText(procedure.getName());
                     item.setImage(DBeaverIcons.getImage(getRoutineIcon(procedure)));
                     item.setData(procedure);
                 }
-                highlightProcedures();
-            }
-            if (proceduresAddButton != null && !proceduresAddButton.isDisposed()) {
-                proceduresAddButton.setEnabled(catalogProcedures != null && selectedCatalog != null);
-            }
-            int selIndex = -1;
-            if (selectedProcedure != null) {
-                for (int i = 0; i < proceduresTable.getItemCount(); i++) {
-                    if (proceduresTable.getItem(i).getData() == selectedProcedure) {
-                        selIndex = i;
-                        break;
-                    }
-                }
             }
             if (selIndex < 0) {
-                selectedProcedure = null;
-                proceduresTable.deselectAll();
+                routinesTable.deselectAll();
             } else {
-                proceduresTable.setSelection(selIndex);
+                routinesTable.setSelection(selIndex);
             }
-            selectedProcedures.clear();
-            if (selectedProcedure != null) {
-                selectedProcedures.add(selectedProcedure);
-            }
-            UIUtils.packColumns(proceduresTable);
-            adjustListHeight(proceduresTable);
-            updateObjectSections();
+            UIUtils.packColumns(routinesTable);
+            return selIndex >= 0;
         } finally {
-            proceduresTable.setRedraw(true);
+            routinesTable.setRedraw(true);
         }
-    }
-
-    private boolean hasCatalogGrants(@Nullable MySQLCatalog catalog) {
-        if (grants != null) {
-            for (MySQLGrant grant : grants) {
-                if (grant.matches(catalog) && !grant.isEmpty()) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean hasTableGrants(@Nullable MySQLTableBase table) {
-        if (grants != null) {
-            for (MySQLGrant grant : grants) {
-                if (grant.matches(selectedCatalog) && grant.matches(table) && !grant.isEmpty()) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean hasColumnGrants(@NotNull MySQLTableColumn column) {
-        if (grants != null) {
-            for (MySQLGrant grant : grants) {
-                if (grant.matches(selectedCatalog) && grant.matches(selectedTable) && grant.hasColumnPrivileges(column.getName())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean hasProcedureGrants(@NotNull MySQLProcedure procedure) {
-        if (grants != null) {
-            for (MySQLGrant grant : grants) {
-                if (grant.matches(selectedCatalog) && grant.matchesProcedure(procedure) && !grant.isEmpty()) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private void handleAddCatalog() {
-        List<MySQLCatalog> candidates = new ArrayList<>();
-        for (MySQLCatalog catalog : getDatabaseObject().getDataSource().getCatalogs()) {
-            if (!hasCatalogGrants(catalog) && !extraCatalogs.contains(catalog)) {
-                candidates.add(catalog);
-            }
-        }
-        List<MySQLCatalog> catalogs = selectObjects(
-            candidates,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_catalog_title,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_catalog_message,
-            DBIcon.TREE_DATABASE);
-        if (catalogs == null) {
-            return;
-        }
-        // Rebuild the list in a fresh event loop turn: rebuilding right after the modal dialog's
-        // nested event loop exits leaves a stale native row on macOS (refresh, which rebuilds the
-        // same way but from a clean async context, never has this problem)
-        catalogsTable.getDisplay().timerExec(100, () -> {
-            if (catalogsTable.isDisposed()) {
-                return;
-            }
-            extraCatalogs.addAll(catalogs);
-            selectedCatalog = catalogs.get(0);
-            selectedTable = null;
-            selectedTables.clear();
-            selectedColumn = null;
-            selectedColumns.clear();
-            selectedProcedure = null;
-            selectedProcedures.clear();
-            fillCatalogs();
-            // Select all just added schemas so privileges can be granted to them at once
-            selectItemsByData(catalogsTable, catalogs);
-            selectedCatalogs.clear();
-            selectedCatalogs.addAll(catalogs);
-            scheduleRepaint(catalogsTable);
-            showCatalogTables();
-            showCatalogProcedures();
-            showGrants();
-        });
-    }
-
-    private void handleAddTable() {
-        final MySQLCatalog catalog = selectedCatalog;
-        if (catalog == null || catalogTables == null) {
-            return;
-        }
-        Set<Object> shownTables = new HashSet<>();
-        for (TableItem item : tablesTable.getItems()) {
-            if (item.getData() != null) {
-                shownTables.add(item.getData());
-            }
-        }
-        List<MySQLTableBase> candidates = new ArrayList<>();
-        for (MySQLTableBase table : catalogTables) {
-            if (!shownTables.contains(table)) {
-                candidates.add(table);
-            }
-        }
-        List<MySQLTableBase> tables = selectObjects(
-            candidates,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_table_title,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_table_message,
-            DBIcon.TREE_TABLE);
-        if (tables == null) {
-            return;
-        }
-        tablesTable.getDisplay().timerExec(100, () -> {
-            // The schema selection may change during the delay: the chosen tables belong to the old one
-            if (tablesTable.isDisposed() || selectedCatalog != catalog) {
-                return;
-            }
-            extraTables.computeIfAbsent(catalog, c -> new HashSet<>()).addAll(tables);
-            selectedTable = tables.get(0);
-            selectedColumn = null;
-            selectedColumns.clear();
-            selectedProcedure = null;
-            selectedProcedures.clear();
-            proceduresTable.deselectAll();
-            fillTables();
-            // Select all just added tables so privileges can be granted to them at once
-            selectItemsByData(tablesTable, tables);
-            selectedTables.clear();
-            selectedTables.addAll(tables);
-            scheduleRepaint(tablesTable);
-            showTableColumns();
-            showGrants();
-        });
-    }
-
-    private void handleAddColumn() {
-        final MySQLCatalog catalog = selectedCatalog;
-        final MySQLTableBase table = selectedTable;
-        if (catalog == null || table == null || tableColumns == null) {
-            return;
-        }
-        Set<Object> shownColumns = new HashSet<>();
-        for (TableItem item : columnsTable.getItems()) {
-            if (item.getData() != null) {
-                shownColumns.add(item.getData());
-            }
-        }
-        List<MySQLTableColumn> candidates = new ArrayList<>();
-        for (MySQLTableColumn column : tableColumns) {
-            if (!shownColumns.contains(column)) {
-                candidates.add(column);
-            }
-        }
-        List<MySQLTableColumn> columns = selectObjects(
-            candidates,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_column_title,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_column_message,
-            DBIcon.TREE_COLUMN);
-        if (columns == null) {
-            return;
-        }
-        columnsTable.getDisplay().timerExec(100, () -> {
-            // The schema/table selection may change during the delay: the chosen columns belong to the old one
-            if (columnsTable.isDisposed() || selectedCatalog != catalog || selectedTable != table) {
-                return;
-            }
-            extraColumns.computeIfAbsent(table, t -> new HashSet<>()).addAll(columns);
-            selectedColumn = columns.get(0);
-            selectedProcedure = null;
-            selectedProcedures.clear();
-            proceduresTable.deselectAll();
-            fillColumns();
-            selectItemsByData(columnsTable, columns);
-            selectedColumns.clear();
-            selectedColumns.addAll(columns);
-            scheduleRepaint(columnsTable);
-            showGrants();
-        });
-    }
-
-    private void handleAddProcedure() {
-        final MySQLCatalog catalog = selectedCatalog;
-        if (catalog == null || catalogProcedures == null) {
-            return;
-        }
-        Set<Object> shownProcedures = new HashSet<>();
-        for (TableItem item : proceduresTable.getItems()) {
-            if (item.getData() != null) {
-                shownProcedures.add(item.getData());
-            }
-        }
-        List<MySQLProcedure> candidates = new ArrayList<>();
-        for (MySQLProcedure procedure : catalogProcedures) {
-            if (!shownProcedures.contains(procedure)) {
-                candidates.add(procedure);
-            }
-        }
-        List<MySQLProcedure> procedures = selectObjects(
-            candidates,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_procedure_title,
-            MySQLUIMessages.editors_user_editor_privileges_dialog_add_procedure_message,
-            DBIcon.TREE_PROCEDURE);
-        if (procedures == null) {
-            return;
-        }
-        proceduresTable.getDisplay().timerExec(100, () -> {
-            // The schema selection may change during the delay: the chosen routines belong to the old one
-            if (proceduresTable.isDisposed() || selectedCatalog != catalog) {
-                return;
-            }
-            extraProcedures.computeIfAbsent(catalog, c -> new HashSet<>()).addAll(procedures);
-            selectedProcedure = procedures.get(0);
-            selectedTable = null;
-            selectedTables.clear();
-            selectedColumn = null;
-            selectedColumns.clear();
-            tablesTable.deselectAll();
-            fillProcedures();
-            selectItemsByData(proceduresTable, procedures);
-            selectedProcedures.clear();
-            selectedProcedures.addAll(procedures);
-            scheduleRepaint(proceduresTable);
-            showTableColumns();
-            showGrants();
-        });
     }
 
     /**
-     * Sizes the list to its content (min 2, max 15 visible rows - then it scrolls) so the "+"
-     * button below it stays right under the last row.
+     * Sizes the list to its content: min 2, max 15 visible rows, then it scrolls.
      */
     private static void adjustListHeight(@NotNull Table table) {
         int rows = Math.max(2, Math.min(table.getItemCount(), 15));
@@ -1392,213 +1119,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         }
     }
 
-    private void handleRemoveCatalog() {
-        startUndoBatch();
-        if (grants == null || selectedCatalogs.isEmpty()) {
-            return;
-        }
-        for (MySQLCatalog catalog : new ArrayList<>(selectedCatalogs)) {
-            for (MySQLGrant grant : new ArrayList<>(grants)) {
-                if (!grant.matches(catalog)) {
-                    continue;
-                }
-                revokeWholeGrant(grant);
-            }
-            extraCatalogs.remove(catalog);
-            extraTables.remove(catalog);
-            extraProcedures.remove(catalog);
-            extraColumns.keySet().removeIf(table -> table.getContainer() == catalog);
-        }
-        selectedCatalog = null;
-        selectedCatalogs.clear();
-        selectedTable = null;
-        selectedTables.clear();
-        selectedColumn = null;
-        selectedColumns.clear();
-        selectedProcedure = null;
-        selectedProcedures.clear();
-        fillCatalogs();
-        showCatalogTables();
-        showCatalogProcedures();
-        showGrants();
-    }
-
-    private void handleRemoveTable() {
-        startUndoBatch();
-        if (grants == null || selectedCatalog == null || selectedTables.isEmpty()) {
-            return;
-        }
-        MySQLCatalog catalog = selectedCatalog;
-        for (MySQLTableBase table : new ArrayList<>(selectedTables)) {
-            for (MySQLGrant grant : new ArrayList<>(grants)) {
-                if (grant.matches(catalog) && grant.matches(table)) {
-                    revokeWholeGrant(grant);
-                }
-            }
-            Set<MySQLTableBase> extra = extraTables.get(catalog);
-            if (extra != null) {
-                extra.remove(table);
-            }
-            extraColumns.remove(table);
-        }
-        selectedTable = null;
-        selectedTables.clear();
-        selectedColumn = null;
-        selectedColumns.clear();
-        fillTables();
-        showTableColumns();
-        highlightCatalogs();
-        showGrants();
-    }
-
-    private void handleRemoveColumn() {
-        startUndoBatch();
-        if (grants == null || selectedCatalog == null || selectedTable == null || selectedColumns.isEmpty()) {
-            return;
-        }
-        final MySQLCatalog catalog = selectedCatalog;
-        final MySQLTableBase table = selectedTable;
-        for (MySQLTableColumn column : new ArrayList<>(selectedColumns)) {
-            for (MySQLGrant grant : new ArrayList<>(grants)) {
-                if (!grant.matches(catalog) || !grant.matches(table)) {
-                    continue;
-                }
-                List<String> privNames = new ArrayList<>();
-                List<MySQLPrivilege> affected = new ArrayList<>();
-                // The REVOKE (and Undo) use the column name as the grant stores it, not the metadata spelling
-                Map<MySQLPrivilege, String> storedNames = new HashMap<>();
-                for (MySQLPrivilege priv : new ArrayList<>(grant.getColumnPrivileges().keySet())) {
-                    String stored = grant.getStoredColumnName(priv, column.getName());
-                    if (stored != null) {
-                        affected.add(priv);
-                        storedNames.put(priv, stored);
-                        privNames.add(priv.getFixedPrivilegeName().toUpperCase(Locale.ROOT)
-                            + " (" + DBUtils.getQuotedIdentifier(column.getDataSource(), stored) + ")"); //$NON-NLS-1$ //$NON-NLS-2$
-                    }
-                }
-                if (affected.isEmpty()) {
-                    continue;
-                }
-                for (MySQLPrivilege priv : affected) {
-                    grant.removeColumnPrivilege(priv, column.getName());
-                }
-                getDatabaseObject().clearGrantsCache();
-                final MySQLGrant curGrant = grant;
-                final MySQLTableColumn curColumn = column;
-                addBatchCommand(
-                    new MySQLCommandRevokeObjectGrants(getDatabaseObject(), tableSpec(catalog, table.getName()), privNames, false),
-                    new DBECommandReflector<MySQLUser, MySQLCommandRevokeObjectGrants>() {
-                        @Override
-                        public void redoCommand(@NotNull MySQLCommandRevokeObjectGrants command) {
-                            for (MySQLPrivilege priv : affected) {
-                                curGrant.removeColumnPrivilege(priv, curColumn.getName());
-                            }
-                            refreshObjectLists();
-                        }
-
-                        @Override
-                        public void undoCommand(@NotNull MySQLCommandRevokeObjectGrants command) {
-                            for (MySQLPrivilege priv : affected) {
-                                curGrant.addColumnPrivilege(priv, storedNames.get(priv));
-                            }
-                            refreshObjectLists();
-                        }
-                    });
-            }
-            Set<MySQLTableColumn> extra = extraColumns.get(table);
-            if (extra != null) {
-                extra.remove(column);
-            }
-        }
-        selectedColumn = null;
-        selectedColumns.clear();
-        fillColumns();
-        highlightTables();
-        highlightCatalogs();
-        showGrants();
-    }
-
-    private void handleRemoveProcedure() {
-        startUndoBatch();
-        if (grants == null || selectedCatalog == null || selectedProcedures.isEmpty()) {
-            return;
-        }
-        MySQLCatalog catalog = selectedCatalog;
-        for (MySQLProcedure procedure : new ArrayList<>(selectedProcedures)) {
-            for (MySQLGrant grant : new ArrayList<>(grants)) {
-                if (grant.matches(catalog) && grant.matchesProcedure(procedure)) {
-                    revokeWholeGrant(grant);
-                }
-            }
-            Set<MySQLProcedure> extra = extraProcedures.get(catalog);
-            if (extra != null) {
-                extra.remove(procedure);
-            }
-        }
-        selectedProcedure = null;
-        selectedProcedures.clear();
-        fillProcedures();
-        highlightCatalogs();
-        showGrants();
-    }
-
-    /**
-     * Creates a REVOKE command covering everything the given grant holds and drops the grant
-     * from the local model.
-     */
-    private void revokeWholeGrant(@NotNull MySQLGrant grant) {
-        // Revoke exactly the privileges the grant holds, each at its own level. Table-level and
-        // column-level privileges go in separate statements: mixing them (or listing a privilege
-        // that isn't actually held) makes the server reject the whole statement.
-        List<String> tablePrivNames = new ArrayList<>();
-        if (grant.isAllPrivileges()) {
-            tablePrivNames.add("ALL PRIVILEGES"); //$NON-NLS-1$
-        } else {
-            for (MySQLPrivilege priv : grant.getPrivileges()) {
-                tablePrivNames.add(priv.getFixedPrivilegeName().toUpperCase(Locale.ROOT));
-            }
-        }
-        List<String> columnPrivNames = new ArrayList<>();
-        for (Map.Entry<MySQLPrivilege, Set<String>> entry : grant.getColumnPrivileges().entrySet()) {
-            StringJoiner columnList = new StringJoiner(", ", " (", ")"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
-            for (String column : entry.getValue()) {
-                columnList.add(DBUtils.getQuotedIdentifier(getDatabaseObject().getDataSource(), column));
-            }
-            columnPrivNames.add(entry.getKey().getFixedPrivilegeName().toUpperCase(Locale.ROOT) + columnList);
-        }
-        grants.remove(grant);
-        getDatabaseObject().clearGrantsCache();
-        final MySQLGrant curGrant = grant;
-        DBECommandReflector<MySQLUser, MySQLCommandRevokeObjectGrants> reflector =
-            new DBECommandReflector<>() {
-                @Override
-                public void redoCommand(@NotNull MySQLCommandRevokeObjectGrants command) {
-                    grants.remove(curGrant);
-                    refreshObjectLists();
-                }
-
-                @Override
-                public void undoCommand(@NotNull MySQLCommandRevokeObjectGrants command) {
-                    if (!grants.contains(curGrant)) {
-                        grants.add(curGrant);
-                    }
-                    refreshObjectLists();
-                }
-            };
-        // One command for the whole row (table- and column-level statements together), so a single
-        // Undo restores exactly what this removal revoked. The target comes from the grant itself:
-        // a wildcard schema grant (`tenant\_%`.*) must be revoked by its stored pattern.
-        addBatchCommand(
-            new MySQLCommandRevokeObjectGrants(
-                getDatabaseObject(), grant.getObjectSpec(), tablePrivNames, columnPrivNames, grant.isGrantOption()),
-            reflector);
-    }
-
-    private @NotNull String tableSpec(@NotNull MySQLCatalog catalog, @NotNull String tableName) {
-        return DBUtils.getQuotedIdentifier(catalog) + "." //$NON-NLS-1$
-            + DBUtils.getQuotedIdentifier(catalog.getDataSource(), tableName);
-    }
-
     private void refreshObjectLists() {
         fillCatalogs();
         fillTables();
@@ -1608,7 +1128,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     }
 
     /**
-     * Shows the Tables/Columns/Procedures sections only when the selected parent object actually
+     * Shows the Tables/Columns/Procedures/Functions sections only when the selected parent object actually
      * has entities of that kind (a schema without procedures gets no Procedures section etc.).
      */
     private void updateObjectSections() {
@@ -1616,25 +1136,29 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             return;
         }
         boolean changed = setSectionVisible(tablesGroup, catalogTables != null && !catalogTables.isEmpty());
-        changed |= setSectionVisible(proceduresGroup, catalogProcedures != null && !catalogProcedures.isEmpty());
+        changed |= setSectionVisible(proceduresGroup, hasRoutines(false));
+        changed |= setSectionVisible(functionsGroup, hasRoutines(true));
         changed |= setSectionVisible(columnsGroup, selectedTable != null && tableColumns != null && !tableColumns.isEmpty());
         if (changed) {
             // Relayout the whole left pane - the sections live in different sub-panes
             columnsGroup.getParent().getParent().layout(true, true);
         }
+
     }
 
     private static boolean setSectionVisible(@NotNull Composite group, boolean visible) {
         // createTitledComposite() returns the inner client area; the layout data belongs
         // to its parent (the titled wrapper), which is what has to be hidden
         Composite host = group.getParent();
-        GridData gd = (GridData) host.getLayoutData();
-        if (gd.exclude == visible) {
-            gd.exclude = !visible;
-            host.setVisible(visible);
-            return true;
+        if (host.getVisible() == visible) {
+            return false;
         }
-        return false;
+        host.setVisible(visible);
+        // In a grid the hidden section must not take space; a sash form skips hidden children by itself
+        if (host.getLayoutData() instanceof GridData gd) {
+            gd.exclude = !visible;
+        }
+        return true;
     }
 
     /**
@@ -1665,79 +1189,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     @NotNull
     static DBIcon getRoutineIcon(@NotNull MySQLProcedure procedure) {
         return procedure.getProcedureType() == DBSProcedureType.FUNCTION ? DBIcon.TREE_FUNCTION : DBIcon.TREE_PROCEDURE;
-    }
-
-    private void updateRemoveButtons() {
-        if (catalogsRemoveButton == null || catalogsRemoveButton.isDisposed()) {
-            return;
-        }
-        catalogsRemoveButton.setEnabled(selectedCatalog != null);
-        tablesRemoveButton.setEnabled(selectedTable != null);
-        columnsRemoveButton.setEnabled(selectedTable != null && selectedColumn != null);
-        proceduresRemoveButton.setEnabled(selectedProcedure != null);
-    }
-
-    private static void selectItemsByData(@NotNull Table table, @NotNull List<? extends DBSObject> objects) {
-        List<Integer> indices = new ArrayList<>();
-        for (int i = 0; i < table.getItemCount(); i++) {
-            Object data = table.getItem(i).getData();
-            if (data != null && objects.contains(data)) {
-                indices.add(i);
-            }
-        }
-        int[] selection = new int[indices.size()];
-        for (int i = 0; i < selection.length; i++) {
-            selection[i] = indices.get(i);
-        }
-        table.setSelection(selection);
-    }
-
-    /**
-     * Deferred repaint of the list after it was rebuilt right after a modal dialog closed
-     * (belt-and-braces against stale native row rendering on macOS).
-     */
-    private static void scheduleRepaint(@NotNull Table table) {
-        Runnable repaint = () -> {
-            if (!table.isDisposed()) {
-                table.redraw();
-                table.update();
-            }
-        };
-        UIUtils.asyncExec(repaint);
-        table.getDisplay().timerExec(600, repaint);
-    }
-
-    @Nullable
-    @SuppressWarnings("unchecked")
-    private <T extends DBSObject> List<T> selectObjects(
-        @NotNull List<T> candidates, @NotNull String title, @NotNull String message, @NotNull DBIcon icon) {
-        ElementListSelectionDialog dialog = new ElementListSelectionDialog(getSite().getShell(), new LabelProvider() {
-            @Override
-            public @NotNull String getText(@NotNull Object element) {
-                return ((DBSObject) element).getName();
-            }
-
-            @Override
-            public @NotNull Image getImage(@NotNull Object element) {
-                return DBeaverIcons.getImage(element instanceof MySQLProcedure procedure ? getRoutineIcon(procedure) : icon);
-            }
-        });
-        dialog.setTitle(title);
-        dialog.setMessage(message);
-        dialog.setElements(candidates.toArray());
-        dialog.setMultipleSelection(true);
-        if (dialog.open() != Window.OK) {
-            return null;
-        }
-        Object[] result = dialog.getResult();
-        if (result == null || result.length == 0) {
-            return null;
-        }
-        List<T> selected = new ArrayList<>(result.length);
-        for (Object object : result) {
-            selected.add((T) object);
-        }
-        return selected;
     }
 
     private void showCatalogTables() {
@@ -1807,7 +1258,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     }
 
     private void showGrants() {
-        updateRemoveButtons();
         if (grants == null) {
             return;
         }
@@ -2063,8 +1513,11 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     }
 
     private void highlightProcedures() {
-        if (proceduresTable != null && !proceduresTable.isDisposed()) {
-            for (TableItem item : proceduresTable.getItems()) {
+        if (proceduresTable == null || proceduresTable.isDisposed()) {
+            return;
+        }
+        for (Table routinesTable : List.of(proceduresTable, functionsTable)) {
+            for (TableItem item : routinesTable.getItems()) {
                 MySQLProcedure procedure = (MySQLProcedure) item.getData();
                 item.setFont(null);
                 if (grants != null) {
@@ -2086,11 +1539,6 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             !isLoaded
         ) {
             isLoaded = false;
-            // Reset manually added objects: after refresh only objects with actual grants remain
-            extraCatalogs.clear();
-            extraTables.clear();
-            extraColumns.clear();
-            extraProcedures.clear();
             selectedTable = null;
             selectedColumn = null;
             selectedProcedure = null;
