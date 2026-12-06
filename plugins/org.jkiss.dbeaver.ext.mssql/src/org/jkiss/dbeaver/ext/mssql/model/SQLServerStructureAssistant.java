@@ -85,7 +85,8 @@ public class SQLServerStructureAssistant implements DBSStructureAssistant<SQLSer
             RelationalObjectType.TYPE_VIEW,
             SQLServerObjectType.SN,
             RelationalObjectType.TYPE_PROCEDURE,
-            SQLServerObjectType.SCHEMA
+            SQLServerObjectType.SCHEMA,
+            RelationalObjectType.TYPE_TRIGGER
         };
     }
 
@@ -199,6 +200,8 @@ public class SQLServerStructureAssistant implements DBSStructureAssistant<SQLSer
                 supObjectTypes.addAll(SQLServerObjectType.getTypesForClass(SQLServerTableForeignKey.class));
             } else if (objectType == RelationalObjectType.TYPE_VIEW) {
                 supObjectTypes.addAll(SQLServerObjectType.getTypesForClass(SQLServerView.class));
+            } else if (objectType == RelationalObjectType.TYPE_TRIGGER) {
+                supObjectTypes.addAll(SQLServerObjectType.getTypesForClass(SQLServerTableTrigger.class));
             }
         }
         if (supObjectTypes.isEmpty()) {

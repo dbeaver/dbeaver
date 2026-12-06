@@ -1,7 +1,7 @@
 /*
  * DBeaver - Universal Database Manager
  * Copyright (C) 2013-2015 Denis Forveille (titou10.titou10@gmail.com)
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -203,7 +203,7 @@ public enum DB2ObjectType implements DBSObjectType {
         }
     }),
 
-    TRIGGER(DBIcon.TREE_TABLE, DB2Trigger.class, new ObjectFinder() {
+    TRIGGER(DBIcon.TREE_TRIGGER, DB2Trigger.class, new ObjectFinder() {
         @Override
         public DB2Trigger findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
         {
