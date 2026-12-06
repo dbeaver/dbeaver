@@ -234,6 +234,8 @@ public class SQLEditor extends SQLEditorBase implements
     private ToolBarManager topBarMan;
     private ToolBarManager bottomBarMan;
     private VerticalFolder presentationSwitchFolder;
+    @Nullable
+    private SashFormLayoutSwitch resultPositionSwitch;
     private VerticalButton switchPresentationSQLButton;
     private VerticalButton[] switchPresentationExtraButtons;
 
@@ -1315,6 +1317,9 @@ public class SQLEditor extends SQLEditorBase implements
                     button.setFont(font);
                 }
             }
+            if (resultPositionSwitch != null) {
+                resultPositionSwitch.setFont(font);
+            }
         };
         BaseThemeSettings.instance.addPropertyListener(
             UIFonts.Eclipse.PART_TITLE_FONT,
@@ -2075,8 +2080,10 @@ public class SQLEditor extends SQLEditorBase implements
             if (tabFolder.getItemCount() == 0) {
                 sqlExtraPanelSash.setMaximizedControl(sqlExtraPanelSash.getChildren()[0]);
             }
+            updateResultPositionButtons();
         });
         tabFolder.setSelection(item);
+        updateResultPositionButtons();
 
         if (isTabsToTheRight) {
             updateExtraViewToolbar(actionContributor);
@@ -2232,12 +2239,13 @@ public class SQLEditor extends SQLEditorBase implements
         return false;
     }
 
-    private void setResultTabSelection(CTabItem item) {
+    private void setResultTabSelection(@Nullable CTabItem item) {
         if (item != null) {
             if (isResultSetAutoFocusEnabled || !(item.getData() instanceof QueryProcessingComponent) || resultTabs.getItemCount() == 1) {
                 resultTabs.setSelection(item);
             }
         }
+        updateResultPositionButtons();
     }
 
     @Nullable
@@ -2389,40 +2397,24 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void createResultPositionButtons() {
-        VerticalButton.create(
-            presentationSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, getSite(), SQLEditorCommands.CMD_RESULTS_BELOW, false);
-        VerticalButton.create(
-            presentationSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, getSite(), SQLEditorCommands.CMD_RESULTS_RIGHT, false);
-        updateResultPositionButtons();
+        resultPositionSwitch = new SashFormLayoutSwitch(
+            presentationSwitchFolder,
+            SWT.RIGHT,
+            resultsSash,
+            () -> resultTabs != null && !resultTabs.isDisposed() && resultTabs.getItemCount() > 0
+        );
+        resultPositionSwitch.setCommand(getSite(), SQLEditorCommands.CMD_TOGGLE_RESULTS_LAYOUT);
+        CSSUtils.markConnectionTypeColor(resultPositionSwitch);
     }
 
     private void removeResultPositionButtons() {
-        for (VerticalButton vButton : presentationSwitchFolder.getItems()) {
-            if (SQLEditorCommands.CMD_RESULTS_BELOW.equals(vButton.getCommandId())
-                || SQLEditorCommands.CMD_RESULTS_RIGHT.equals(vButton.getCommandId())) {
-                vButton.dispose();
-            }
-        }
+        UIUtils.dispose(resultPositionSwitch);
+        resultPositionSwitch = null;
     }
 
     private void updateResultPositionButtons() {
-        if (presentationSwitchFolder == null || presentationSwitchFolder.isDisposed()) {
-            return;
-        }
-        for (VerticalButton button : presentationSwitchFolder.getItems()) {
-            if (SQLEditorCommands.CMD_RESULTS_BELOW.equals(button.getCommandId())
-                || SQLEditorCommands.CMD_RESULTS_RIGHT.equals(button.getCommandId())) {
-                button.setChecked(
-                    (
-                        resultSetOrientation == ResultSetOrientation.HORIZONTAL
-                            && SQLEditorCommands.CMD_RESULTS_BELOW.equals(button.getCommandId())
-                    ) || (
-                        resultSetOrientation == ResultSetOrientation.VERTICAL
-                            && SQLEditorCommands.CMD_RESULTS_RIGHT.equals(button.getCommandId())
-                    )
-                );
-                button.redraw();
-            }
+        if (resultPositionSwitch != null) {
+            resultPositionSwitch.refresh();
         }
     }
 
