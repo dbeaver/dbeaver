@@ -567,8 +567,33 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return mysqlConnection;
     }
 
+    /**
+     * User accounts, without roles
+     */
     public List<MySQLUser> getUsers(DBRProgressMonitor monitor)
         throws DBException {
+        return getAccounts(monitor).stream().filter(user -> !(user instanceof MySQLRole)).toList();
+    }
+
+    /**
+     * Roles (MySQL 8.0+, MariaDB 10.1+)
+     */
+    @NotNull
+    public List<MySQLRole> getRoles(@NotNull DBRProgressMonitor monitor) throws DBException {
+        List<MySQLRole> roles = new ArrayList<>();
+        for (MySQLUser account : getAccounts(monitor)) {
+            if (account instanceof MySQLRole role) {
+                roles.add(role);
+            }
+        }
+        return roles;
+    }
+
+    /**
+     * All accounts: users and roles. Both can be granted privileges.
+     */
+    @NotNull
+    public List<MySQLUser> getAccounts(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (users == null) {
             users = loadUsers(monitor);
         }
@@ -577,17 +602,40 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
 
     public MySQLUser getUser(DBRProgressMonitor monitor, String name)
         throws DBException {
-        return DBUtils.findObject(getUsers(monitor), name);
+        return DBUtils.findObject(getAccounts(monitor), name);
+    }
+
+    @Nullable
+    public MySQLUser findAccount(@NotNull DBRProgressMonitor monitor, @NotNull String userName, @NotNull String host) throws DBException {
+        for (MySQLUser account : getAccounts(monitor)) {
+            if (userName.equals(account.getUserName()) && host.equals(account.getHost())) {
+                return account;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    public MySQLRole findRole(@NotNull DBRProgressMonitor monitor, @NotNull String roleName, @NotNull String host) throws DBException {
+        for (MySQLRole role : getRoles(monitor)) {
+            if (roleName.equals(role.getUserName()) && host.equals(role.getHost())) {
+                return role;
+            }
+        }
+        return null;
     }
 
     private List<MySQLUser> loadUsers(DBRProgressMonitor monitor)
         throws DBException {
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load users")) {
+            Set<String> grantedAccounts = supportsRoles() && !isMariaDB() ? readGrantedRoleAccounts(session) : Set.of();
             try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT * FROM mysql.user ORDER BY user")) {
                 try (JDBCResultSet dbResult = dbStat.executeQuery()) {
                     List<MySQLUser> userList = new ArrayList<>();
                     while (dbResult.next()) {
-                        MySQLUser user = new MySQLUser(this, dbResult);
+                        MySQLUser user = isRoleAccount(dbResult, grantedAccounts)
+                            ? new MySQLRole(this, dbResult)
+                            : new MySQLUser(this, dbResult);
                         userList.add(user);
                     }
                     return userList;
@@ -596,6 +644,43 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, this);
         }
+    }
+
+    /**
+     * MariaDB marks roles in mysql.user.is_role. A MySQL role is an ordinary account: it is either
+     * created by CREATE ROLE (locked, with an expired empty password) or granted to other accounts.
+     */
+    private boolean isRoleAccount(@NotNull JDBCResultSet dbResult, @NotNull Set<String> grantedAccounts) {
+        if (!supportsRoles()) {
+            return false;
+        }
+        if (isMariaDB()) {
+            return MySQLConstants.FLAG_YES.equalsIgnoreCase(JDBCUtils.safeGetString(dbResult, "is_role"));
+        }
+        String account = JDBCUtils.safeGetString(dbResult, "user") + "@" + JDBCUtils.safeGetString(dbResult, "host");
+        return grantedAccounts.contains(account) || (
+            MySQLConstants.FLAG_YES.equalsIgnoreCase(JDBCUtils.safeGetString(dbResult, "account_locked")) &&
+            MySQLConstants.FLAG_YES.equalsIgnoreCase(JDBCUtils.safeGetString(dbResult, "password_expired")) &&
+            CommonUtils.isEmpty(JDBCUtils.safeGetString(dbResult, "authentication_string")));
+    }
+
+    /**
+     * Accounts granted to other accounts as roles (MySQL)
+     */
+    @NotNull
+    private Set<String> readGrantedRoleAccounts(@NotNull JDBCSession session) {
+        Set<String> accounts = new HashSet<>();
+        try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT DISTINCT FROM_USER, FROM_HOST FROM mysql.role_edges")) {
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    accounts.add(dbResult.getString(1) + "@" + dbResult.getString(2));
+                }
+            }
+        } catch (SQLException e) {
+            // No access to the grant tables: roles are recognized by their attributes only
+            log.debug("Error reading role grants", e);
+        }
+        return accounts;
     }
 
     public List<MySQLEngine> getEngines() {
@@ -1162,6 +1247,13 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
      */
     public boolean supportsColumnStatistics() {
         return !isMariaDB() && isServerVersionAtLeast(8, 0);
+    }
+
+    /**
+     * Roles appeared in MySQL 8.0 and MariaDB 10.0.5; default roles in MariaDB 10.1
+     */
+    public boolean supportsRoles() {
+        return supportsUserManagement() && (isMariaDB() ? isServerVersionAtLeast(10, 1) : isServerVersionAtLeast(8, 0));
     }
 
     public boolean supportsUserManagement() {

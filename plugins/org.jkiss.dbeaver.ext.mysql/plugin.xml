@@ -116,6 +116,29 @@
                         <folder type="org.jkiss.dbeaver.ext.mysql.model.MySQLGrant" label="%tree.userGrants.node.name" description="%tree.userGrants.node.tip">
                             <items label="%tree.user.node.name" path="grants" property="grants"/>
                         </folder>
+                        <folder type="org.jkiss.dbeaver.ext.mysql.model.MySQLRole" label="%tree.grantedRoles.node.name" icon="#folder_role" description="%tree.grantedRoles.node.tip" visibleIf="object.dataSource.supportsRoles()">
+                            <!-- A granted role has the same children as its grantee: grants and roles granted to it -->
+                            <items label="%tree.role.node.name" path="grantedRole" property="grantedRoles" icon="#user_group" recursive="../.."/>
+                        </folder>
+                        <folder type="org.jkiss.dbeaver.ext.mysql.model.MySQLUser" label="%tree.roleMembers.node.name" icon="#folder_user" description="%tree.roleMembers.node.tip" visibleIf="object.isRole()">
+                            <!-- Members of a role: users and roles it is granted to, with the same children -->
+                            <items label="%tree.user.node.name" path="member" property="members" icon="#user" recursive="../.."/>
+                        </folder>
+                    </items>
+                </folder>
+                <folder type="org.jkiss.dbeaver.ext.mysql.model.MySQLRole" label="%tree.roles.node.name" icon="#folder_role" description="%tree.roles.node.tip" visibleIf="connected &amp;&amp; object.dataSource.supportsRoles()">
+                    <items label="%tree.role.node.name" path="role" property="roles" icon="#user_group">
+                        <folder type="org.jkiss.dbeaver.ext.mysql.model.MySQLGrant" label="%tree.userGrants.node.name" description="%tree.userGrants.node.tip">
+                            <items label="%tree.user.node.name" path="grants" property="grants"/>
+                        </folder>
+                        <folder type="org.jkiss.dbeaver.ext.mysql.model.MySQLRole" label="%tree.grantedRoles.node.name" icon="#folder_role" description="%tree.grantedRoles.node.tip" visibleIf="object.dataSource.supportsRoles()">
+                            <!-- A granted role has the same children as its grantee: grants and roles granted to it -->
+                            <items label="%tree.role.node.name" path="grantedRole" property="grantedRoles" icon="#user_group" recursive="../.."/>
+                        </folder>
+                        <folder type="org.jkiss.dbeaver.ext.mysql.model.MySQLUser" label="%tree.roleMembers.node.name" icon="#folder_user" description="%tree.roleMembers.node.tip" visibleIf="object.isRole()">
+                            <!-- Members of a role: users and roles it is granted to, with the same children -->
+                            <items label="%tree.user.node.name" path="member" property="members" icon="#user" recursive="../.."/>
+                        </folder>
                     </items>
                 </folder>
                 <folder type="" label="%tree.administer.node.name" icon="#folder_admin" id="folderAdmin"

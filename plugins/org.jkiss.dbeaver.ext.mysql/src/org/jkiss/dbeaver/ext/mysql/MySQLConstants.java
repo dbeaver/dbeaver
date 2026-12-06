@@ -176,6 +176,8 @@ public class MySQLConstants {
     public static final String CONSTRAINT_CHECK = "CHECK";
 
     public static final String INDEX_PRIMARY = "PRIMARY";
+    // Value of Y/N flag columns in the grant tables (mysql.user, mysql.role_edges, ...)
+    public static final String FLAG_YES = "Y";
 
     public static final String EXTRA_AUTO_INCREMENT = "auto_increment";
 
