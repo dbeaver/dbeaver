@@ -42,9 +42,14 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
 
     @Test
     public void testConnectRespectsUiReflectionOnFailure() throws Exception {
-        DataSourceDescriptor dataSource = Mockito.spy(createDataSource(new DBPConnectionConfiguration()));
+        var original = createDataSource(new DBPConnectionConfiguration());
+        var dataSource = new DataSourceDescriptor(original, original.getRegistry(), false) {
+            @Override
+            protected void resolveSecretsIfNeeded() throws DBException {
+                throw new DBException("Connection unavailable");
+            }
+        };
         var progress = Mockito.mock(DBRProgressMonitor.class);
-        Mockito.doThrow(new DBException("Connection unavailable")).when(dataSource).resolveSecretsIfNeeded();
 
         Assertions.assertThrows(DBException.class, () -> dataSource.connect(progress, true, false));
         Mockito.verify(dataSource.getRegistry(), Mockito.never()).notifyDataSourceListeners(Mockito.any());
