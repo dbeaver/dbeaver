@@ -60,6 +60,9 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     private static final Log log = Log.getLog(MySQLUserEditorPrivileges.class);
 
     private PageControl pageControl;
+    // Width of the Catalogs column, in font heights (a font height is about two average characters)
+    private static final int CATALOGS_WIDTH_IN_FONT_HEIGHTS = 10;
+
     private Table catalogsTable;
     private Table tablesTable;
     private Table columnsTable;
@@ -126,6 +129,11 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             catalogsTable.setHeaderVisible(true);
             gd = new GridData(SWT.FILL, SWT.TOP, true, false);
             catalogsTable.setLayoutData(gd);
+            // Schema names are short: keep this column narrow (about 20 characters, longer names scroll),
+            // so the Tables/Views, Procedures and Functions column gets the width
+            GridData catalogGroupData = new GridData(SWT.FILL, SWT.FILL, false, true);
+            catalogGroupData.widthHint = UIUtils.getFontHeight(catalogsTable) * CATALOGS_WIDTH_IN_FONT_HEIGHTS;
+            catalogGroup.setLayoutData(catalogGroupData);
             catalogsTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 if (catalogsTable.getSelectionIndex() < 0) {
                     // Ctrl-click on the only selected row: fall back to the "% (All)" row, so the
