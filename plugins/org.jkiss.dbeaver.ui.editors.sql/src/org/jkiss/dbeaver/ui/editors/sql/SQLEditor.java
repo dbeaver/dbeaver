@@ -240,6 +240,7 @@ public class SQLEditor extends SQLEditorBase implements
     private VerticalButton[] switchPresentationExtraButtons;
 
     private ExtraPresentationManager extraPresentationManager;
+    private final DynamicSelectionProvider dynamicSelectionProvider = new DynamicSelectionProvider();
     private final List<SQLEditorListener> listeners = new ArrayList<>();
     private final List<ServerOutputInfo> serverOutputs = new ArrayList<>();
     private ScriptAutoSaveJob scriptAutoSavejob;
@@ -1250,7 +1251,7 @@ public class SQLEditor extends SQLEditorBase implements
             presentationStackLayout.topControl = presentationStack.getChildren()[0];
         }
 
-        getSite().setSelectionProvider(new DynamicSelectionProvider());
+        getSite().setSelectionProvider(dynamicSelectionProvider);
 
         DBPProject project = getProject();
         if (project != null && project.isRegistryLoaded()) {
@@ -2316,11 +2317,12 @@ public class SQLEditor extends SQLEditorBase implements
         try {
             if (extraPresentationManager.activePresentation == null) {
                 stackLayout.topControl = presentationStack.getChildren()[0];
-                getSite().setSelectionProvider(new DynamicSelectionProvider());
             } else {
                 stackLayout.topControl = extraPresentationManager.getActivePresentationControl();
-                getSite().setSelectionProvider(extraPresentationManager.activePresentation.getSelectionProvider());
             }
+            // Eclipse keeps its listeners on the provider registered when the editor was created.
+            getSite().setSelectionProvider(dynamicSelectionProvider);
+            dynamicSelectionProvider.setProvider(dynamicSelectionProvider.getProvider());
 
             // Show presentation panels
             boolean sideBarChanged = false;
@@ -4863,14 +4865,13 @@ public class SQLEditor extends SQLEditorBase implements
     private class DynamicSelectionProvider extends CompositeSelectionProvider {
         private boolean lastFocusInEditor = true;
 
+        @Nullable
         @Override
         public ISelectionProvider getProvider() {
             if (extraPresentationManager.activePresentation != null) {
-                if (extraPresentationManager.getActivePresentationControl().isFocusControl()) {
-                    ISelectionProvider selectionProvider = extraPresentationManager.activePresentation.getSelectionProvider();
-                    if (selectionProvider != null) {
-                        return selectionProvider;
-                    }
+                ISelectionProvider selectionProvider = extraPresentationManager.activePresentation.getSelectionProvider();
+                if (selectionProvider != null) {
+                    return selectionProvider;
                 }
             }
             ResultSetViewer rsv = getActiveResultSetViewer();
