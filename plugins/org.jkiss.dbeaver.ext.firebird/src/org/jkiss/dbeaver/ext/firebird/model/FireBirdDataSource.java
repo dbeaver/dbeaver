@@ -56,6 +56,8 @@ public class FireBirdDataSource extends GenericDataSource
     private static final SQLQueryParameterParser PARAMETER_PARSER = new FireBirdQueryParameterParser();
     private static final DBCStatementProducer STATEMENT_PRODUCER = new FireBirdStatementProducer();
 
+    public static final String PLANNER_PARAM_VERBOSE = "VERBOSE";
+
     private static class MetaFieldInfo {
         int type;
         String name;
@@ -175,6 +177,9 @@ public class FireBirdDataSource extends GenericDataSource
         @NotNull DBCQueryPlannerConfiguration configuration
     ) throws DBException {
         FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query);
+	public DBCPlan planQueryExecution(@NotNull DBCSession session, @NotNull String query, @NotNull DBCQueryPlannerConfiguration configuration) throws DBException {
+        boolean verbose = Boolean.TRUE.equals(configuration.getParameters().getOrDefault(PLANNER_PARAM_VERBOSE, Boolean.FALSE));
+		FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query, verbose);
         plan.explain();
         return plan;
     }
