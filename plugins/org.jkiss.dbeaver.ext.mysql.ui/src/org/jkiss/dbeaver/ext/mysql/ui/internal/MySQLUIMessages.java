@@ -66,6 +66,8 @@ public final class MySQLUIMessages extends NLS {
     public static String editors_user_editor_roles_column_default_tip;
     public static String editors_user_editor_roles_column_default_tip_mariadb;
     public static String editors_user_editor_roles_load_roles;
+    public static String editors_user_editor_members_column_member;
+    public static String editors_user_editor_members_load_members;
     public static String edit_user_manager_command_flush_privileges;
     public static String editors_session_editor_action_kill_Session;
     public static String editors_session_editor_action_terminate_Query;

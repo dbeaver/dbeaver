@@ -54,6 +54,16 @@
             <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLUser" if="object.dataSource.supportsRoles()"/>
         </editor>
         <editor
+            id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorMembers"
+            class="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorMembers"
+            main="false"
+            label="%editor.members.name"
+            description="%editor.members.description"
+            position="additions_start"
+            icon="#user_group">
+            <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLRole" if="object.dataSource.supportsRoles()"/>
+        </editor>
+        <editor
             id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLObjectPrivilegesEditor"
             class="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLObjectPrivilegesEditor"
             main="false"
