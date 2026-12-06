@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.mysql.ui.editors;
 
 import org.eclipse.jface.viewers.*;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
@@ -36,6 +37,8 @@ import org.jkiss.dbeaver.model.edit.DBECommandReflector;
 import org.jkiss.dbeaver.model.impl.edit.DBECommandAdapter;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.load.DatabaseLoadService;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.LoadingJob;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.CustomCheckboxCellEditor;
@@ -105,7 +108,9 @@ public class MySQLUserEditorRoles extends MySQLUserEditorAbstract {
             SWT.LEFT, true, true, new CellLabelProvider() {
                 @Override
                 public void update(@NotNull ViewerCell cell) {
-                    cell.setText(((RoleRow) cell.getElement()).role.getName());
+                    RoleRow row = (RoleRow) cell.getElement();
+                    cell.setText(row.role.getName());
+                    cell.setFont(row.granted ? BaseThemeSettings.instance.treeAndTableFontBold : null);
                 }
             });
         addFlagColumn(columnsController, RoleFlag.GRANTED,
@@ -121,6 +126,13 @@ public class MySQLUserEditorRoles extends MySQLUserEditorAbstract {
                 : MySQLUIMessages.editors_user_editor_roles_column_default_tip);
         columnsController.createColumns(false);
         rolesViewer.setContentProvider(new ListContentProvider());
+        // Double-click on a role name opens the role (clicks on the flag columns toggle the flags)
+        table.addListener(SWT.MouseDoubleClick, event -> {
+            ViewerCell cell = rolesViewer.getCell(new Point(event.x, event.y));
+            if (cell != null && cell.getColumnIndex() == 0 && cell.getElement() instanceof RoleRow row) {
+                DBWorkbench.getPlatformUI().openEntityEditor(row.role);
+            }
+        });
 
         pageControl.createProgressPanel();
 
