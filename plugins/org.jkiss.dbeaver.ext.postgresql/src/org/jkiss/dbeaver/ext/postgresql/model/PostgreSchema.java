@@ -45,6 +45,7 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
+import org.jkiss.utils.ByteNumberFormat;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.Array;
@@ -92,6 +93,7 @@ public class PostgreSchema implements
     private final PostgreDataTypeCache dataTypeCache;
     private ArrayList<PostgrePrivilege> defaultPrivileges;
     protected volatile boolean hasStatistics;
+    private volatile Long schemaSize;
 
     PostgreSchema(PostgreDatabase database, String name) {
         this.database = database;
@@ -185,6 +187,33 @@ public class PostgreSchema implements
     @Property(order = 4)
     public PostgreRole getOwner(DBRProgressMonitor monitor) throws DBException {
         return database.getDataSource().getServerType().supportsRoles() ? database.getRoleById(monitor, ownerId) : null;
+    }
+
+    /**
+     * Total size of the schema's tables and materialized views, with their indexes and TOAST data.
+     * Read on demand: it is shown as a sortable column in the schemas list.
+     */
+    @Nullable
+    @Property(category = DBConstants.CAT_STATISTICS, viewable = true, order = 30, formatter = ByteNumberFormat.class)
+    public Long getSchemaSize(@NotNull DBRProgressMonitor monitor) {
+        if (schemaSize == null && getDataSource().getServerType().supportsTableStatistics()) {
+            try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read schema size")) {
+                try (JDBCPreparedStatement dbStat = session.prepareStatement(
+                    "SELECT COALESCE(SUM(pg_catalog.pg_total_relation_size(c.oid)), 0) FROM pg_catalog.pg_class c " +
+                        "WHERE c.relnamespace=? AND c.relkind IN ('r','m')"))
+                {
+                    dbStat.setLong(1, getObjectId());
+                    try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                        if (dbResult.next()) {
+                            schemaSize = dbResult.getLong(1);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("Error reading size of schema '" + getName() + "'", e);
+            }
+        }
+        return schemaSize;
     }
 
     void addDefaultPrivileges(List<PostgrePrivilege> resultPrivileges) {
@@ -507,6 +536,7 @@ public class PostgreSchema implements
         }
         defaultPrivileges = null;
         hasStatistics = false;
+        schemaSize = null;
 
         PostgreSchema schema = database.schemaCache.refreshObject(monitor, database, this);
         database.cacheDataTypes(monitor, true);
