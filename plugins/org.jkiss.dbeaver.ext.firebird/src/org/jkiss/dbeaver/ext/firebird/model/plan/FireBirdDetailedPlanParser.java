@@ -14,7 +14,9 @@ public class FireBirdDetailedPlanParser {
 
         List<FireBirdPlanNode> nodes = new ArrayList<>(lines.size());
         Map<FireBirdPlanNode, Integer> nodeIndents = new IdentityHashMap<>();
-        FireBirdPlanNode rootNode = null, curNode = null, curParentNode = null;
+        FireBirdPlanNode rootNode = null;
+        FireBirdPlanNode curNode = null;
+        FireBirdPlanNode curParentNode = null;
         int curIndent = 0;
         for (String line : lines) {
             int lineIndent = 0;
