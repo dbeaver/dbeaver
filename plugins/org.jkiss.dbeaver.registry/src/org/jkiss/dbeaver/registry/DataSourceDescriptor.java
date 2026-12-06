@@ -1071,7 +1071,7 @@ public class DataSourceDescriptor
 
     @Override
     public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
-        return connect(monitor, initialize, null);
+        return connect(monitor, initialize, reflect, null);
     }
 
     @Override
@@ -1079,11 +1079,11 @@ public class DataSourceDescriptor
         if (!isTemporary() || isSharedCredentials()) {
             throw new DBException("Explicit credentials require a temporary database connection");
         }
-        return connect(monitor, true, credentials);
+        return connect(monitor, true, false, credentials);
     }
 
     private boolean connect(
-        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials
+        @NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect, @Nullable DBPAuthInfo credentials
     ) throws DBException {
         if (connecting) {
             log.debug("Can't connect - connect/disconnect is in progress");
@@ -1112,7 +1112,7 @@ public class DataSourceDescriptor
             }
             succeeded = this.dataSource != null;
             if (!succeeded) {
-                if (!detachedProcess) {
+                if (reflect && !detachedProcess) {
                     updateDataSourceObject(succeeded, DBPEvent.Action.BEFORE_CONNECT);
                 }
 
@@ -1120,7 +1120,7 @@ public class DataSourceDescriptor
                     // Open local connection
                     succeeded = connect0(monitor, initialize, credentials);
                 } finally {
-                    if (!detachedProcess) {
+                    if (reflect && !detachedProcess) {
                         updateDataSourceObject(succeeded, DBPEvent.Action.AFTER_CONNECT);
                     }
                 }
@@ -1131,7 +1131,7 @@ public class DataSourceDescriptor
         finally {
             connecting = false;
 
-            if (!detachedProcess) {
+            if (reflect && !detachedProcess) {
                 updateDataSourceObject(succeeded, DBPEvent.Action.OBJECT_UPDATE);
             }
         }

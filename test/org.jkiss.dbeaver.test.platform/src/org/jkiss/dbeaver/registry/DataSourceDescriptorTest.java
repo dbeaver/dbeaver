@@ -17,23 +17,45 @@
 package org.jkiss.dbeaver.registry;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceConfigurationStorage;
+import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public class DataSourceDescriptorTest extends DBeaverUnitTest {
     private static final String TEST_EXTENSION = "test.settings";
+
+    @Test
+    public void testConnectRespectsUiReflectionOnFailure() throws Exception {
+        DataSourceDescriptor dataSource = Mockito.spy(createDataSource(new DBPConnectionConfiguration()));
+        var progress = Mockito.mock(DBRProgressMonitor.class);
+        Mockito.doThrow(new DBException("Connection unavailable")).when(dataSource).resolveSecretsIfNeeded();
+
+        Assertions.assertThrows(DBException.class, () -> dataSource.connect(progress, true, false));
+        Mockito.verify(dataSource.getRegistry(), Mockito.never()).notifyDataSourceListeners(Mockito.any());
+
+        Assertions.assertThrows(DBException.class, () -> dataSource.connect(progress, true, true));
+        var events = ArgumentCaptor.forClass(DBPEvent.class);
+        Mockito.verify(dataSource.getRegistry(), Mockito.times(3)).notifyDataSourceListeners(events.capture());
+        Assertions.assertEquals(
+            List.of(DBPEvent.Action.BEFORE_CONNECT, DBPEvent.Action.AFTER_CONNECT, DBPEvent.Action.OBJECT_UPDATE),
+            events.getAllValues().stream().map(DBPEvent::getAction).toList());
+    }
 
     @Test
     public void testExtensionModelDoesNotWaitForDatasourceMonitor() throws Exception {

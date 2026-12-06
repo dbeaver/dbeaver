@@ -95,6 +95,9 @@ public class DDMcpScopeUtils {
         }
         List<DBSObject> objects = new ArrayList<>();
         for (String id : ids) {
+            if (monitor.isCanceled()) {
+                break;
+            }
             try {
                 DBSObject object = DBUtils.findObjectById(monitor, connection, id);
                 if (object != null) {

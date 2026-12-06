@@ -24,6 +24,7 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpDatabaseAuthenticationService;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.equinox.security.storage.StorageException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -40,7 +41,7 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.DefaultProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretPromptContext;
 import org.jkiss.dbeaver.model.sql.SQLState;
 import org.jkiss.utils.CommonUtils;
@@ -92,7 +93,13 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
         @NotNull AIFunctionDescriptor function, @NotNull DDMcpFunctionCall call
     ) throws DDMcpFunctionException {
         Map<String, Object> arguments = new LinkedHashMap<>(call.arguments());
-        var monitor = new VoidProgressMonitor();
+        var worker = Thread.currentThread();
+        var monitor = new DefaultProgressMonitor(new NullProgressMonitor() {
+            @Override
+            public boolean isCanceled() {
+                return worker.isInterrupted() || super.isCanceled();
+            }
+        });
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
             if (function.getPurpose() == AIFunctionPurpose.DAM) {
                 return invoke(function, arguments, monitor, null);
@@ -120,13 +127,16 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
             }
             boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
             // Checking the saved credentials resolves the source's network secrets before it is copied.
-            if (canRequestAuthentication && !source.isConnected() && !source.isConnecting() && !source.isCredentialsSaved()) {
-                return authenticationRequired(binding, call.functionId(), projectId, source);
-            }
             AIDatabaseContext context;
             try {
+                if (canRequestAuthentication && !source.isConnected() && !source.isConnecting() && !source.isCredentialsSaved()) {
+                    return authenticationRequired(binding, call.functionId(), projectId, source);
+                }
                 context = createDatabaseContext(source, source, monitor, canRequestAuthentication);
             } catch (DBException e) {
+                if (isMasterPasswordRequired(e)) {
+                    throw masterPasswordRequired();
+                }
                 if (canRequestAuthentication && isAuthenticationFailure(source, e)) {
                     return authenticationRequired(binding, call.functionId(), projectId, source);
                 }
@@ -207,6 +217,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
                 builder.setCustomEntities(connection == source
                     ? DDMcpScopeUtils.loadCustomEntities(settings, monitor, dataSource)
                     : DDMcpScopeUtils.loadIsolatedCustomEntities(settings, monitor, connection));
+                if (monitor.isCanceled()) {
+                    throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR, "Database scope lookup was canceled");
+                }
             }
             try {
                 return builder.build();
