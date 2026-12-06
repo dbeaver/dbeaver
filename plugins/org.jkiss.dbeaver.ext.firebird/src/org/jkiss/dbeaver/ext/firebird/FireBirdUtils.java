@@ -321,10 +321,14 @@ public class FireBirdUtils {
         return sql.toString();
     }
     
-    public static String getPlan(JDBCPreparedStatement statement) {
+    public static String getPlan(JDBCPreparedStatement statement, boolean verbose) {
     	String plan = "";
 		try {
-			plan = (String) statement.getOriginal().getClass().getMethod("getExecutionPlan").invoke(statement.getOriginal());
+            if (verbose) {
+                plan = (String) statement.getOriginal().getClass().getMethod("getExplainedExecutionPlan").invoke(statement.getOriginal());
+            } else {
+                plan = (String) statement.getOriginal().getClass().getMethod("getExecutionPlan").invoke(statement.getOriginal());
+            }
 		} catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | NoSuchMethodException
 				| SecurityException e) {
 			// TODO Auto-generated catch block

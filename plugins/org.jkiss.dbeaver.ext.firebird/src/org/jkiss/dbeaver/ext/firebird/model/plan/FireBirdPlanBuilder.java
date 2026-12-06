@@ -20,6 +20,7 @@ import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -29,25 +30,38 @@ import java.util.List;
  */
 public class FireBirdPlanBuilder {
 	
-	private String plan;
+	private final String plan;
+	private final boolean verbose;
 	
-	public FireBirdPlanBuilder(String plan) {
+	public FireBirdPlanBuilder(String plan, boolean verbose) {
 		super();
 		this.plan = plan;
+		this.verbose = verbose;
 	}
 
 	public List<FireBirdPlanNode> Build(JDBCSession session) throws DBCException {
 		List<FireBirdPlanNode> rootNodes = new ArrayList<>();
 		String [] plans = plan.split("\\n");
-		for (String plan: plans) {
-			FireBirdPlanParser pm = new FireBirdPlanParser(plan, session);
-			FireBirdPlanNode node = null;
+		if (verbose) {
+			FireBirdDetailedPlanParser detailedParser = new FireBirdDetailedPlanParser();
+			FireBirdPlanNode root = null;
 			try {
-				node = pm.parse();
-			} catch (FireBirdPlanException e) {
+				root = detailedParser.parse(Arrays.asList(plans));
+			} catch (Exception e) {
 				throw new DBCException(e.getMessage());
 			}
-			rootNodes.add(node);
+			rootNodes.add(root);
+		} else {
+			for (String plan : plans) {
+				FireBirdPlanParser pm = new FireBirdPlanParser(plan, session);
+				FireBirdPlanNode root = null;
+				try {
+					root = pm.parse();
+				} catch (FireBirdPlanException e) {
+					throw new DBCException(e.getMessage());
+				}
+				rootNodes.add(root);
+			}
 		}
 		return rootNodes;
 	}

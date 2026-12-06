@@ -7,4 +7,10 @@
         <configurator dataSource="jaybird" class="org.jkiss.dbeaver.ext.firebird.ui.FireBirdConnectionPage"/>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.databaseEditor">
+        <configurator class="org.jkiss.dbeaver.ext.firebird.ui.config.FirebirdExplainPlanConfigurator">
+            <objectType name="org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource"/>
+        </configurator>
+    </extension>
+
 </plugin>

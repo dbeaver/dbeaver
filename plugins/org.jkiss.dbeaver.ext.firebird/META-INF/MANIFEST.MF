@@ -9,4 +9,7 @@ Require-Bundle: org.jkiss.dbeaver.model.sql,
 Bundle-ActivationPolicy: lazy
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-Vendor: DBeaver Corp
+Export-Package: org.jkiss.dbeaver.ext.firebird,
+ org.jkiss.dbeaver.ext.firebird.model,
+ org.jkiss.dbeaver.ext.firebird.model.plan
 Automatic-Module-Name: org.jkiss.dbeaver.ext.firebird

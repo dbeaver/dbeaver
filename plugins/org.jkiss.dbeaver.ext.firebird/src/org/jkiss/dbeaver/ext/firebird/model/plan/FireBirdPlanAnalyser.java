@@ -39,12 +39,14 @@ import java.util.Map;
 public class FireBirdPlanAnalyser extends AbstractExecutionPlan {
     private JDBCSession session;
     private String query;
+    private boolean verbose;
     private List<FireBirdPlanNode> rootNodes;
     private String planText;
 
-    public FireBirdPlanAnalyser(JDBCSession session, String query) {
+    public FireBirdPlanAnalyser(JDBCSession session, String query, boolean verbose) {
         this.session = session;
         this.query = query;
+        this.verbose = verbose;
     }
 
     public void explain() throws DBException {
@@ -52,8 +54,8 @@ public class FireBirdPlanAnalyser extends AbstractExecutionPlan {
             JDBCPreparedStatement dbStat = session.prepareStatement(getQueryString());
             // Read explained plan
             try {
-                planText = FireBirdUtils.getPlan(dbStat);
-                FireBirdPlanBuilder builder = new FireBirdPlanBuilder(planText);
+                planText = FireBirdUtils.getPlan(dbStat, verbose);
+                FireBirdPlanBuilder builder = new FireBirdPlanBuilder(planText, verbose);
                 rootNodes = builder.Build(session);
             } finally {
                 dbStat.close();

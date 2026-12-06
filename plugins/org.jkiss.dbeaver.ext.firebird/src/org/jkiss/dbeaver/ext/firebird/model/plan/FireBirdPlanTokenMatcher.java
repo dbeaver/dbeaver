@@ -16,9 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.firebird.model.plan;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
 
@@ -31,8 +29,7 @@ import java.util.regex.Matcher;
  */
 class FireBirdPlanTokenMatcher {
 
-	private List<Matcher> matchers = new ArrayList<>(FireBirdPlanToken.values().length);
-	private Map<Matcher,FireBirdPlanToken> matchertokens = new HashMap<>(FireBirdPlanToken.values().length);
+	private Map<FireBirdPlanToken, Matcher> tokenmatchers = new IdentityHashMap<>(FireBirdPlanToken.values().length);
 	private int position = 0;
 	FireBirdPlanToken token;
 	private String value;
@@ -43,8 +40,7 @@ class FireBirdPlanTokenMatcher {
 		this.subject = subject;
 		for (FireBirdPlanToken token: FireBirdPlanToken.values()) {
 			Matcher matcher = token.newMatcher(subject);
-			matchers.add(matcher);
-			matchertokens.put(matcher, token);
+			tokenmatchers.put(token, matcher);
 		}
 	}
 
@@ -57,10 +53,11 @@ class FireBirdPlanTokenMatcher {
 	}
 
 	void find() {
-		for (Matcher matcher: matchers) {
+		for (FireBirdPlanToken candidate: FireBirdPlanToken.values()) {
+			Matcher matcher = tokenmatchers.get(candidate);
 			if (matcher.find(position)) {
 				position = position + matcher.group().length();
-				token = matchertokens.get(matcher);
+				token = candidate;
 				value = matcher.group();
 				return;
 			}
