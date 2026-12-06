@@ -33,15 +33,16 @@
             description="General user settings"
             icon="#user">
         </editor>
+        <!-- Declaration order is the tab order: Members (roles only), Roles, Schema Privileges -->
         <editor
-            id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorPrivileges"
-            class="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorPrivileges"
-            objectType="org.jkiss.dbeaver.ext.mysql.model.MySQLUser"
+            id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorMembers"
+            class="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorMembers"
             main="false"
-            label="%editor.schema_privileges.name"
-            description="%editor.schema_privileges.description"
+            label="%editor.members.name"
+            description="%editor.members.description"
             position="additions_start"
-            icon="#user">
+            icon="#user_group">
+            <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLRole" if="object.dataSource.supportsRoles()"/>
         </editor>
         <editor
             id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorRoles"
@@ -54,14 +55,14 @@
             <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLUser" if="object.dataSource.supportsRoles()"/>
         </editor>
         <editor
-            id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorMembers"
-            class="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorMembers"
+            id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorPrivileges"
+            class="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLUserEditorPrivileges"
+            objectType="org.jkiss.dbeaver.ext.mysql.model.MySQLUser"
             main="false"
-            label="%editor.members.name"
-            description="%editor.members.description"
+            label="%editor.schema_privileges.name"
+            description="%editor.schema_privileges.description"
             position="additions_start"
-            icon="#user_group">
-            <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLRole" if="object.dataSource.supportsRoles()"/>
+            icon="#user">
         </editor>
         <editor
             id="org.jkiss.dbeaver.ext.mysql.ui.editors.MySQLObjectPrivilegesEditor"
