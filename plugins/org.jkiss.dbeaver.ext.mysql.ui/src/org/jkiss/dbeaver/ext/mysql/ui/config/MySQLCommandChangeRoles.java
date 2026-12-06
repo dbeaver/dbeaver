@@ -90,6 +90,13 @@ public class MySQLCommandChangeRoles extends DBECommandAbstract<MySQLUser> {
                 @Override
                 public void afterExecute(@NotNull DBCSession session, @Nullable Throwable error) {
                     getObject().clearRoleGrantsCache();
+                    // The changed roles list this account among their members
+                    for (MySQLRoleGrant grant : oldGrants) {
+                        grant.getRole().clearMembersCache();
+                    }
+                    for (MySQLRoleGrant grant : newGrants) {
+                        grant.getRole().clearMembersCache();
+                    }
                 }
             });
         }

@@ -606,6 +606,16 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
     }
 
     @Nullable
+    public MySQLUser findAccount(@NotNull DBRProgressMonitor monitor, @NotNull String userName, @NotNull String host) throws DBException {
+        for (MySQLUser account : getAccounts(monitor)) {
+            if (userName.equals(account.getUserName()) && host.equals(account.getHost())) {
+                return account;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
     public MySQLRole findRole(@NotNull DBRProgressMonitor monitor, @NotNull String roleName, @NotNull String host) throws DBException {
         for (MySQLRole role : getRoles(monitor)) {
             if (roleName.equals(role.getUserName()) && host.equals(role.getHost())) {

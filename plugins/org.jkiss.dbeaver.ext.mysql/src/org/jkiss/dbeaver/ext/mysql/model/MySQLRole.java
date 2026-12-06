@@ -46,6 +46,11 @@ public class MySQLRole extends MySQLUser {
         return isHostless() ? quoteAccountPart(getUserName()) : super.getFullName();
     }
 
+    @Override
+    public boolean isRole() {
+        return true;
+    }
+
     /**
      * MariaDB roles have no host
      */

@@ -65,6 +65,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
 
     private List<MySQLGrant> grants;
     private List<MySQLRoleGrant> roleGrants;
+    private List<MySQLUser> members;
     private boolean persisted;
 
     public MySQLUser(MySQLDataSource dataSource, ResultSet resultSet) {
@@ -285,6 +286,55 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         this.roleGrants = null;
     }
 
+    /**
+     * Roles are accounts granted to other accounts. Plain users are never granted, so they have no members.
+     */
+    public boolean isRole() {
+        return false;
+    }
+
+    /**
+     * Accounts (users and roles) this account is granted to as a role.
+     * Read from mysql.role_edges (MySQL) or mysql.roles_mapping (MariaDB).
+     */
+    @NotNull
+    public List<MySQLUser> getMembers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (members != null) {
+            return members;
+        }
+        List<MySQLUser> result = new ArrayList<>();
+        if (isPersisted() && dataSource.supportsRoles()) {
+            boolean mariaDB = dataSource.isMariaDB();
+            String sql = mariaDB
+                ? "SELECT User, Host FROM mysql.roles_mapping WHERE Role=? ORDER BY User, Host"
+                : "SELECT TO_USER, TO_HOST FROM mysql.role_edges WHERE FROM_USER=? AND FROM_HOST=? ORDER BY TO_USER, TO_HOST";
+            try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read role members")) {
+                try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
+                    dbStat.setString(1, userName);
+                    if (!mariaDB) {
+                        dbStat.setString(2, host);
+                    }
+                    try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                        while (dbResult.next()) {
+                            MySQLUser member = dataSource.findAccount(monitor, dbResult.getString(1), dbResult.getString(2));
+                            if (member != null) {
+                                result.add(member);
+                            }
+                        }
+                    }
+                }
+            } catch (SQLException e) {
+                throw new DBDatabaseException(e, getDataSource());
+            }
+        }
+        members = result;
+        return members;
+    }
+
+    public void clearMembersCache() {
+        this.members = null;
+    }
+
     public List<MySQLGrant> getGrants(DBRProgressMonitor monitor)
         throws DBException
     {
@@ -422,6 +472,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     {
         grants = null;
         roleGrants = null;
+        members = null;
         return this;
     }
 
