@@ -669,10 +669,9 @@ public class PostgreSchema implements
         }
         try (DBCSession session = DBUtils.openMetaSession(monitor, this, "Read relation statistics")) {
             try (JDBCPreparedStatement dbStat = ((JDBCSession)session).prepareStatement(
-                """
-                    select c.oid,pg_catalog.pg_total_relation_size(c.oid) as total_rel_size,pg_catalog.pg_relation_size(c.oid) as rel_size
-                    FROM pg_class c
-                    WHERE c.relnamespace=?"""))
+                "select c.oid," + PostgreTableReal.getTotalRelationSizeExpression("c") + " as total_rel_size," +
+                    "pg_catalog.pg_relation_size(c.oid) as rel_size " +
+                    "FROM pg_class c WHERE c.relnamespace=?"))
             {
                 dbStat.setLong(1, getObjectId());
                 try (JDBCResultSet dbResult = dbStat.executeQuery()) {
