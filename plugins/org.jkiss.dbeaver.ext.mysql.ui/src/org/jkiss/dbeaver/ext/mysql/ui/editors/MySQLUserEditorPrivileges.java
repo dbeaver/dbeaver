@@ -60,8 +60,9 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     private static final Log log = Log.getLog(MySQLUserEditorPrivileges.class);
 
     private PageControl pageControl;
-    // Width of the Catalogs column, in font heights (a font height is about two average characters)
-    private static final int CATALOGS_WIDTH_IN_FONT_HEIGHTS = 10;
+    // Width of the Catalogs column in characters, including room for the icon and the scroll bar
+    private static final int CATALOGS_WIDTH_IN_CHARS = 26;
+    private static final String FIT_COLUMN_LISTENER = "fitColumnListener"; //$NON-NLS-1$
 
     private Table catalogsTable;
     private Table tablesTable;
@@ -118,22 +119,20 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         leftPane.setLayoutData(new GridData(GridData.FILL_BOTH));
         leftPane.setLayout(GridLayoutFactory.fillDefaults().numColumns(3).create());
         {
+            // Schema names are short: keep this column narrow (longer names scroll),
+            // so the Tables/Views, Procedures and Functions column gets the width
             Composite catalogGroup = UIUtils.createTitledComposite(
                 leftPane,
                 MySQLUIMessages.editors_user_editor_privileges_group_catalogs,
                 1,
-                GridData.FILL_BOTH
+                GridData.FILL_VERTICAL,
+                UIUtils.getTextSize(leftPane, "x".repeat(CATALOGS_WIDTH_IN_CHARS)).x
             );
 
             catalogsTable = new Table(catalogGroup, SWT.BORDER | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
             catalogsTable.setHeaderVisible(true);
             gd = new GridData(SWT.FILL, SWT.TOP, true, false);
             catalogsTable.setLayoutData(gd);
-            // Schema names are short: keep this column narrow (about 20 characters, longer names scroll),
-            // so the Tables/Views, Procedures and Functions column gets the width
-            GridData catalogGroupData = new GridData(SWT.FILL, SWT.FILL, false, true);
-            catalogGroupData.widthHint = UIUtils.getFontHeight(catalogsTable) * CATALOGS_WIDTH_IN_FONT_HEIGHTS;
-            catalogGroup.setLayoutData(catalogGroupData);
             catalogsTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 if (catalogsTable.getSelectionIndex() < 0) {
                     // Ctrl-click on the only selected row: fall back to the "% (All)" row, so the
@@ -203,7 +202,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 showGrants();
             }));
             UIUtils.createTableColumn(tablesTable, SWT.LEFT, MySQLUIMessages.editors_user_editor_privileges_column_table);
-            UIUtils.packColumns(tablesTable);
+            fitColumn(tablesTable);
 
             proceduresGroup = UIUtils.createTitledComposite(
                 tablesPane,
@@ -256,7 +255,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 showGrants();
             }));
             UIUtils.createTableColumn(columnsTable, SWT.LEFT, MySQLUIMessages.editors_user_editor_privileges_column_column);
-            UIUtils.packColumns(columnsTable);
+            fitColumn(columnsTable);
         }
         Composite ph = UIUtils.createPlaceholder(sash, 1);
         ph.setLayoutData(new GridData(GridData.FILL_BOTH));
@@ -307,7 +306,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
         routinesTable.setLayoutData(new GridData(GridData.FILL_BOTH));
         routinesTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> onRoutinesSelected(routinesTable)));
         UIUtils.createTableColumn(routinesTable, SWT.LEFT, columnName);
-        UIUtils.packColumns(routinesTable);
+        fitColumn(routinesTable);
         return routinesTable;
     }
 
@@ -967,7 +966,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             if (selectedCatalog != null) {
                 selectedCatalogs.add(selectedCatalog);
             }
-            UIUtils.packColumns(catalogsTable);
+            fitColumn(catalogsTable);
             highlightCatalogs();
             adjustListHeight(catalogsTable);
         } finally {
@@ -1013,7 +1012,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
                 selectedTables.add(selectedTable);
             }
             tablesTable.setSelection(selIndex);
-            UIUtils.packColumns(tablesTable);
+            fitColumn(tablesTable);
             updateObjectSections();
         } finally {
             tablesTable.setRedraw(true);
@@ -1055,7 +1054,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             if (selectedColumn != null) {
                 selectedColumns.add(selectedColumn);
             }
-            UIUtils.packColumns(columnsTable);
+            fitColumn(columnsTable);
             adjustListHeight(columnsTable);
             updateObjectSections();
         } finally {
@@ -1107,7 +1106,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
             } else {
                 routinesTable.setSelection(selIndex);
             }
-            UIUtils.packColumns(routinesTable);
+            fitColumn(routinesTable);
             return selIndex >= 0;
         } finally {
             routinesTable.setRedraw(true);
@@ -1117,6 +1116,18 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract {
     /**
      * Sizes the list to its content: min 2, max 15 visible rows, then it scrolls.
      */
+    /**
+     * Sizes the only column of an object list to its content, stretched to the list width,
+     * so no empty space looks like a second column. Done again whenever the list is resized.
+     */
+    private static void fitColumn(@NotNull Table table) {
+        UIUtils.maxTableColumnsWidth(table);
+        if (table.getData(FIT_COLUMN_LISTENER) == null) {
+            table.setData(FIT_COLUMN_LISTENER, Boolean.TRUE);
+            table.addListener(SWT.Resize, e -> UIUtils.maxTableColumnsWidth(table));
+        }
+    }
+
     private static void adjustListHeight(@NotNull Table table) {
         int rows = Math.max(2, Math.min(table.getItemCount(), 15));
         GridData gd = (GridData) table.getLayoutData();
