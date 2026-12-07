@@ -58,6 +58,8 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
     private boolean isReady;
     private String description;
     private List<PostgreIndexColumn> columns = new ArrayList<>();
+    // PostgreSQL 11 introduced INCLUDE and the count of columns preceding it in indkey.
+    private Integer keyColumnCount;
     private long amId;
     private long tablespaceId;
     private String predicateExpression;
@@ -84,6 +86,9 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
         this.isCheckXMin = JDBCUtils.safeGetBoolean(dbResult, "indcheckxmin");
         this.isReady = JDBCUtils.safeGetBoolean(dbResult, "indisready");
 
+        if (getDataSource().isServerVersionAtLeast(11, 0)) {
+            this.keyColumnCount = JDBCUtils.safeGetInteger(dbResult, "indnkeyatts");
+        }
         this.description = JDBCUtils.safeGetString(dbResult, "description");
         this.amId = JDBCUtils.safeGetLong(dbResult, "relam");
         this.tablespaceId = JDBCUtils.safeGetLong(dbResult, "reltablespace");
@@ -120,6 +125,7 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
         this.isValid = srcIndex.isValid;
         this.isCheckXMin = srcIndex.isCheckXMin;
         this.isReady = srcIndex.isReady;
+        this.keyColumnCount = srcIndex.keyColumnCount;
         this.description = srcIndex.description;
 
         // Make index name unique
@@ -253,6 +259,15 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
     @Override
     public List<PostgreIndexColumn> getAttributeReferences(@Nullable DBRProgressMonitor monitor) {
         return columns;
+    }
+
+    @Nullable
+    @Override
+    public List<PostgreIndexColumn> getKeyAttributeReferences(@NotNull DBRProgressMonitor monitor) {
+        if (columns == null || keyColumnCount == null) {
+            return columns;
+        }
+        return keyColumnCount >= 0 && keyColumnCount <= columns.size() ? columns.subList(0, keyColumnCount) : null;
     }
 
     public PostgreIndexColumn getColumn(String columnName) {

@@ -52,6 +52,7 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
 {
     private boolean unique;
     private boolean primary;
+    private boolean disabled;
     private String indexComment;
     private List<SQLServerTableIndexColumn> columns;
     private long objectId;
@@ -106,6 +107,7 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
             indexType,
             true);
         this.isColumnStore = isColumnStore;
+        this.disabled = JDBCUtils.safeGetBoolean(dbResult, "is_disabled");
         this.objectId = JDBCUtils.safeGetLong(dbResult, "index_id");
         this.unique = JDBCUtils.safeGetInt(dbResult, "is_unique") != 0;
         this.primary = JDBCUtils.safeGetInt(dbResult, "is_primary_key") != 0;
@@ -158,6 +160,11 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
     @Override
     public String getPredicateExpression() {
         return filterDefinition;
+    }
+
+    @Override
+    public boolean isValidForIdentifier() {
+        return !disabled && DBSTableIndexDetails.super.isValidForIdentifier();
     }
 
     public void setFilterDefinition(@Nullable String filterDefinition) {

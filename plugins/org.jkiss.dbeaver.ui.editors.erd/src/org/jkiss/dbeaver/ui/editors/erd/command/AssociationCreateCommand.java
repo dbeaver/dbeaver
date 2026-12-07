@@ -139,6 +139,7 @@ public class AssociationCreateCommand extends Command {
         // be updated on the UI thread, never from the background job.
         final ERDEditorPart initiatingEditor = editor;
         final var initiatingDiagram = editor.getDiagram();
+        final long saveGeneration = editor.getSaveGeneration();
         final var initiatingControl = editor.getViewer().getControl();
         if (initiatingControl == null || initiatingControl.isDisposed()) {
             return;
@@ -190,6 +191,9 @@ public class AssociationCreateCommand extends Command {
                         return;
                     }
                     association = createAssociation(originalSource, originalTarget, true, shouldSwap);
+                    if (association != null) {
+                        initiatingEditor.deferredCommandCompleted(saveGeneration);
+                    }
                 });
                 return Status.OK_STATUS;
             }
