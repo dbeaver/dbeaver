@@ -243,9 +243,10 @@ public class SpreadsheetPresentation extends AbstractPresentation
             }
         });
         spreadsheet.addTraverseListener(e -> {
-            if (e.detail == SWT.TRAVERSE_TAB_NEXT) {
-                if (controller.isPanelsVisible()) {
-                    controller.getVisiblePanel().setFocus();
+            if (e.detail == SWT.TRAVERSE_TAB_NEXT && controller.isPanelsVisible()) {
+                IResultSetPanel panel = controller.getVisiblePanel();
+                if (panel != null) {
+                    panel.setFocus();
                     e.doit = false;
                 }
             }
