@@ -255,7 +255,8 @@ public class ResultSetValueController implements IAttributeController, IRowContr
             // Editor is opened for a nested attribute
             return null;
         }
-        if (cellLocation.getValuePath() != null || cellLocation.getRowIndexes() != null) {
+        ResultSetValuePath valuePath = cellLocation.getValuePath();
+        if (cellLocation.getRowIndexes() != null || (valuePath != null && valuePath.pathItems().size() > 1)) {
             // Editor is opened for a subvalue of the top-level attribute
             return null;
         }

@@ -355,92 +355,72 @@ public class ComplexObjectEditor extends TreeViewer {
     ) {
         final Object[] originalItems = originalCollection.toArray();
         final List<CollectionElement.Item> currentItems = collection.items;
+        final boolean hasAdditions = currentItems.size() > originalItems.length;
+        final int pairedCount = Math.min(currentItems.size(), originalItems.length);
+        final int[] offsets = findAlignmentOffsets(currentItems, originalItems);
         boolean changed = currentItems.size() != originalItems.length;
 
         int currentIndex = 0;
-        int originalIndex = 0;
-        for (int[] anchor : findSameValueAnchors(currentItems, originalItems)) {
-            if (markChangedRange(currentItems, currentIndex, anchor[0], originalItems, originalIndex, anchor[1])) {
+        for (int pairIndex = 0; pairIndex < pairedCount; pairIndex++) {
+            final int offset = offsets.length == 0 ? 0 : offsets[pairIndex];
+            final int pairedCurrentIndex = hasAdditions ? pairIndex + offset : pairIndex;
+            final int pairedOriginalIndex = hasAdditions ? pairIndex : pairIndex + offset;
+            for (; currentIndex < pairedCurrentIndex; currentIndex++) {
+                markAdded(currentItems.get(currentIndex));
+            }
+            if (markChanges(currentItems.get(currentIndex), originalItems[pairedOriginalIndex])) {
                 changed = true;
             }
-            currentIndex = anchor[0] + 1;
-            originalIndex = anchor[1] + 1;
+            currentIndex++;
         }
-        if (markChangedRange(currentItems, currentIndex, currentItems.size(), originalItems, originalIndex, originalItems.length)) {
-            changed = true;
+        for (; currentIndex < currentItems.size(); currentIndex++) {
+            markAdded(currentItems.get(currentIndex));
         }
         return changed;
     }
 
     /**
-     * Marks the changed part of the collection between two equal elements.
-     *
-     * @return true if any element differs from the original value
-     */
-    private boolean markChangedRange(
-        @NotNull List<CollectionElement.Item> currentItems,
-        int currentStart,
-        int currentEnd,
-        @NotNull Object[] originalItems,
-        int originalStart,
-        int originalEnd
-    ) {
-        boolean changed = false;
-        final int currentCount = currentEnd - currentStart;
-        final int originalCount = originalEnd - originalStart;
-        final int pairedCount = Math.min(currentCount, originalCount);
-        for (int i = 0; i < pairedCount; i++) {
-            if (markChanges(currentItems.get(currentStart + i), originalItems[originalStart + i])) {
-                changed = true;
-            }
-        }
-        for (int i = pairedCount; i < currentCount; i++) {
-            // Element doesn't exist in the original value
-            markAdded(currentItems.get(currentStart + i));
-            changed = true;
-        }
-        return changed;
-    }
-
-    /**
-     * Finds pairs of equal elements of the edited and original collections.
-     * The longest common subsequence is used to keep the original element order.
+     * Finds the offset in the longer collection for each element of the shorter one.
+     * Pairing all shorter-side elements allows replacements and limits additions or
+     * deletions to the size difference. An empty result means to compare by position.
      */
     @NotNull
-    private List<int[]> findSameValueAnchors(
+    private int[] findAlignmentOffsets(
         @NotNull List<CollectionElement.Item> currentItems,
         @NotNull Object[] originalItems
     ) {
-        final int currentSize = currentItems.size();
-        final int originalSize = originalItems.length;
-        if ((long) currentSize * originalSize > MAX_ALIGNMENT_CELLS) {
-            // Huge collections: fall back to the positional comparison
-            return List.of();
+        final int pairedCount = Math.min(currentItems.size(), originalItems.length);
+        final int extraCount = Math.abs(currentItems.size() - originalItems.length);
+        if (pairedCount == 0 || extraCount == 0 || pairedCount * (extraCount + 1L) > MAX_ALIGNMENT_CELLS) {
+            return new int[0];
         }
-        final int[][] lengths = new int[currentSize + 1][originalSize + 1];
-        for (int currentIndex = currentSize - 1; currentIndex >= 0; currentIndex--) {
-            final Object currentValue = currentItems.get(currentIndex).value;
-            for (int originalIndex = originalSize - 1; originalIndex >= 0; originalIndex--) {
-                lengths[currentIndex][originalIndex] = isSameValue(currentValue, originalItems[originalIndex])
-                    ? lengths[currentIndex + 1][originalIndex + 1] + 1
-                    : Math.max(lengths[currentIndex + 1][originalIndex], lengths[currentIndex][originalIndex + 1]);
+        final boolean hasAdditions = currentItems.size() > originalItems.length;
+        final int[] matches = new int[extraCount + 1];
+        final boolean[][] skip = new boolean[pairedCount][extraCount];
+        // Maximize equal pairs while preserving order. Pair at the current offset when both choices tie.
+        for (int pairIndex = pairedCount - 1; pairIndex >= 0; pairIndex--) {
+            for (int offset = extraCount; offset >= 0; offset--) {
+                final int currentIndex = hasAdditions ? pairIndex + offset : pairIndex;
+                final int originalIndex = hasAdditions ? pairIndex : pairIndex + offset;
+                final int pairedMatches = matches[offset]
+                    + (isSameValue(originalItems[originalIndex], currentItems.get(currentIndex).value) ? 1 : 0);
+                if (offset < extraCount && matches[offset + 1] > pairedMatches) {
+                    matches[offset] = matches[offset + 1];
+                    skip[pairIndex][offset] = true;
+                } else {
+                    matches[offset] = pairedMatches;
+                }
             }
         }
-        final List<int[]> anchors = new ArrayList<>();
-        int currentIndex = 0;
-        int originalIndex = 0;
-        while (currentIndex < currentSize && originalIndex < originalSize) {
-            if (isSameValue(currentItems.get(currentIndex).value, originalItems[originalIndex])) {
-                anchors.add(new int[]{currentIndex, originalIndex});
-                currentIndex++;
-                originalIndex++;
-            } else if (lengths[currentIndex + 1][originalIndex] >= lengths[currentIndex][originalIndex + 1]) {
-                currentIndex++;
-            } else {
-                originalIndex++;
+        final int[] offsets = new int[pairedCount];
+        int offset = 0;
+        for (int pairIndex = 0; pairIndex < pairedCount; pairIndex++) {
+            while (offset < extraCount && skip[pairIndex][offset]) {
+                offset++;
             }
+            offsets[pairIndex] = offset;
         }
-        return anchors;
+        return offsets;
     }
 
     /**
