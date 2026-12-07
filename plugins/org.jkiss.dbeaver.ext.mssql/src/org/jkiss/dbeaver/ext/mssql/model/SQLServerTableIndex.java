@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableConstraint;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexWithPredicate;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -47,7 +48,7 @@ import java.util.Map;
  * SQLServerTableIndex
  */
 public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServerTableBase>
-    implements SQLServerObject, DBSTableConstraint, DBPNamedObject2, DBSObjectWithScript
+    implements SQLServerObject, DBSTableConstraint, DBPNamedObject2, DBSObjectWithScript, DBSTableIndexWithPredicate
 {
     private boolean unique;
     private boolean primary;
@@ -150,6 +151,12 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
     @Nullable
     @Property(viewable = true, length = PropertyLength.MULTILINE, order = 8)
     public String getFilterDefinition() {
+        return filterDefinition;
+    }
+
+    @Nullable
+    @Override
+    public String getPredicateExpression() {
         return filterDefinition;
     }
 
