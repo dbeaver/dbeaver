@@ -176,8 +176,6 @@ public class FireBirdDataSource extends GenericDataSource
         @NotNull String query,
         @NotNull DBCQueryPlannerConfiguration configuration
     ) throws DBException {
-        FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query);
-	public DBCPlan planQueryExecution(@NotNull DBCSession session, @NotNull String query, @NotNull DBCQueryPlannerConfiguration configuration) throws DBException {
         boolean verbose = Boolean.TRUE.equals(configuration.getParameters().getOrDefault(PLANNER_PARAM_VERBOSE, Boolean.FALSE));
 		FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query, verbose);
         plan.explain();
