@@ -561,8 +561,8 @@ public class Spreadsheet extends LightGrid implements Listener {
     }
 
     public void redrawGrid() {
-        Rectangle bounds = super.getBounds();
-        super.redraw(bounds.x, bounds.y, bounds.width, bounds.height, true);
+        Rectangle clientArea = getClientArea();
+        super.redraw(clientArea.x, clientArea.y, clientArea.width, clientArea.height, true);
     }
 
     public boolean isRowVisible(int rowNum) {
