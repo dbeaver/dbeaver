@@ -110,13 +110,8 @@ public class SessionContextImpl implements SMSessionContext {
     @Override
     public boolean removeSession(@NotNull SMSession session) {
         synchronized (sessions) {
-            if (sessions.remove(session)) {
-                //log.debug(">> Session removed from context " + this + ", space=" + session.getSessionSpace()  + ": " + session, new Exception());
-                return true;
-            } else {
-                log.debug("Session '" + session + "' was removed twice");
-                return false;
-            }
+            // Sessions may unregister themselves after clearContext has already removed them.
+            return sessions.remove(session);
         }
     }
 

@@ -176,7 +176,7 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
 
             var searchPathStr = CommonUtils.notEmpty(JDBCUtils.queryString(
                 session,
-                "SELECT reset_val FROM pg_settings WHERE name = 'search_path'"
+                getDataSource().getServerType().getSearchPathQuery()
             ));
             for (String str : searchPathStr.split(",")) {
                 searchPath.add(DBUtils.getUnQuotedIdentifier(getDataSource(), str.trim()));
@@ -184,9 +184,13 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
 
             monitor.subTask("Retrieve active schema and user");
 
-            var result = JDBCUtils.queryStrings(session, "SELECT current_schema(),session_user");
-            setActiveSchema(monitor, result.getFirst());
-            setActiveUser(result.getLast());
+            try (var statement = session.prepareStatement("SELECT current_schema(),session_user");
+                 var result = statement.executeQuery()) {
+                if (result.next()) {
+                    setActiveSchema(monitor, result.getString(1));
+                    setActiveUser(result.getString(2));
+                }
+            }
         } catch (SQLException e) {
             throw new DBCException(e, this);
         }

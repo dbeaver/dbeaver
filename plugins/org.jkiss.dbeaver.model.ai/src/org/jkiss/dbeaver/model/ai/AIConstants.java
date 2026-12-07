@@ -36,6 +36,8 @@ public class AIConstants {
     public static final String AI_SEND_TYPE_INFO = "ai.completion.sendType";
     public static final String AI_SEND_DESCRIPTION = "ai.completion.description";
 
+    public static final String AI_ALLOW_DATA_READING = "ai.allowDataReading";
+
     // Confirmations
 
     public static final String AI_CONFIRM_SQL = "ai.confirmation.sql";
@@ -46,6 +48,8 @@ public class AIConstants {
     public static final int DEFAULT_CONTEXT_WINDOW_SIZE = 16384;
     public static final String AI_GLOBAL_PROPERTY = "global";
     public static final String AI_NON_GLOBAL_CREDENTIALS_HIDE_EXPRESSION = "object." + AI_GLOBAL_PROPERTY + " == false";
+
+    public static final String AI_DEFAULT_CONFIGURATION = "ai.default.configuration";
 
     // Engine settings
 

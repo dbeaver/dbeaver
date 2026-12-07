@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,8 +44,13 @@ import java.util.List;
 public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeToolSettings<BASE_OBJECT>, BASE_OBJECT extends DBSObject, PROCESS_ARG>
     extends AbstractNativeToolHandler<SETTINGS, BASE_OBJECT, PROCESS_ARG> {
 
+    private static final String DEFAULTS_FILE_OPTION = "--defaults-file=";
+    private static final String DEFAULTS_EXTRA_FILE_OPTION = "--defaults-extra-file=";
+    private static final String NO_DEFAULTS_OPTION = "--no-defaults";
+    private static final String WINDOWS_APP_DATA_ENV = "APPDATA";
+    private static final String LOGIN_FILE_NAME = ".mylogin.cnf";
+
     private final List<Path> configFiles = new ArrayList<>();
-    private final List<Path> unicodeUsernameOptionFiles = new ArrayList<>();
 
     @Override
     protected boolean doExecute(DBRProgressMonitor monitor, DBTTask task, SETTINGS settings, Log log) throws DBException, InterruptedException {
@@ -52,7 +58,6 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
             return super.doExecute(monitor, task, settings, log);
         } finally {
             deleteConfigurationFiles(configFiles, log);
-            unicodeUsernameOptionFiles.clear();
         }
     }
 
@@ -83,39 +88,6 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
             if (CommonUtils.isNotEmpty(toolUserPassword)) {
                 process.environment().put(MySQLConstants.ENV_VAR_MYSQL_PWD, toolUserPassword);
             }
-
-            if (RuntimeUtils.isWindows()) {
-                isolateLoginPathFromUnicodeUsernameOptionFile(process, unicodeUsernameOptionFiles);
-            }
-        }
-    }
-
-    /**
-     * MySQL reads .mylogin.cnf after --defaults-extra-file, so an existing
-     * login path may replace the selected Unicode username. Point the client
-     * at a missing login path next to the per-invocation option file instead.
-     * MYSQL_TEST_LOGIN_FILE works on MySQL 8.0 as well as newer clients,
-     * unlike --no-login-paths, which was added in MySQL 8.2.
-     *
-     * Only paths created for Unicode usernames are isolated. A user-supplied
-     * --defaults-extra-file is never redirected.
-     * No user-wide environment variables or login files are changed.
-     */
-    static void isolateLoginPathFromUnicodeUsernameOptionFile(
-        @NotNull ProcessBuilder process,
-        @NotNull List<Path> unicodeUsernameOptionFiles
-    ) {
-        final String optionPrefix = "--defaults-extra-file=";
-        for (String option : process.command()) {
-            if (option.startsWith(optionPrefix)) {
-                Path configFile = Path.of(option.substring(optionPrefix.length()));
-                if (!unicodeUsernameOptionFiles.contains(configFile)) {
-                    continue;
-                }
-                Path unusedLoginFile = configFile.resolveSibling(configFile.getFileName() + ".missing-login-path");
-                process.environment().put("MYSQL_TEST_LOGIN_FILE", unusedLoginFile.toString());
-                return;
-            }
         }
     }
 
@@ -140,14 +112,16 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
         if (isOverrideCredentials(settings)) {
             Path config = createCredentialsFile(toolUserName, toolUserPassword);
             configFiles.add(config);
-            cmd.add(1, "--defaults-file=" + config.toAbsolutePath());
-        } else if (RuntimeUtils.isWindows() && requiresUnicodeUsernameOptionFile(toolUserName)) {
-            // On Windows, native MySQL clients may truncate non-ASCII -u arguments.
-            // Preserve the usual password environment variable and option-file search order.
+            cmd.add(1, DEFAULTS_FILE_OPTION + config.toAbsolutePath());
+        } else if (RuntimeUtils.isWindows()
+            && requiresUnicodeUsernameOptionFile(toolUserName)
+            && canAddUsernameOptionFile(
+                cmd, System.getenv(MySQLConstants.ENV_VAR_MYSQL_TEST_LOGIN_FILE), System.getenv(WINDOWS_APP_DATA_ENV)
+            )
+        ) {
             Path config = createUsernameOptionFile(toolUserName);
             configFiles.add(config);
-            unicodeUsernameOptionFiles.add(config.toAbsolutePath());
-            cmd.add(1, "--defaults-extra-file=" + config.toAbsolutePath());
+            cmd.add(1, DEFAULTS_EXTRA_FILE_OPTION + config.toAbsolutePath());
         } else {
             cmd.add("-u");
             cmd.add(toolUserName);
@@ -160,6 +134,31 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
 
     static boolean requiresUnicodeUsernameOptionFile(@Nullable String username) {
         return username != null && !StandardCharsets.US_ASCII.newEncoder().canEncode(username);
+    }
+
+    static boolean canAddUsernameOptionFile(
+        @NotNull List<String> command,
+        @Nullable String loginFileOverride,
+        @Nullable String appData
+    ) {
+        // Keep explicit defaults-file options in their original position.
+        if (command.stream().skip(1).anyMatch(argument -> argument.equals(NO_DEFAULTS_OPTION)
+            || argument.startsWith(DEFAULTS_FILE_OPTION)
+            || argument.startsWith(DEFAULTS_EXTRA_FILE_OPTION))) {
+            return false;
+        }
+
+        // Login paths take precedence over the extra option file. Keep -u in this case
+        // so the selected username wins and the client still reads the login path's other options.
+        try {
+            if (CommonUtils.isNotEmpty(loginFileOverride)) {
+                Path executableDirectory = Path.of(command.getFirst()).toAbsolutePath().getParent();
+                return Files.notExists(executableDirectory.resolve(loginFileOverride));
+            }
+            return CommonUtils.isEmpty(appData) || Files.notExists(Path.of(appData, "MySQL", LOGIN_FILE_NAME));
+        } catch (InvalidPathException e) {
+            return false;
+        }
     }
 
     @NotNull

@@ -58,10 +58,11 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
     @NotNull
     private final SQLEditor owner;
     private volatile SQLQueryJob curJob;
-    private final boolean singleQuery;
+    private boolean singleQuery;
     private final AtomicInteger curJobRunning = new AtomicInteger(0);
     protected final List<QueryResultsContainer> resultContainers = new ArrayList<>();
     private DBDDataReceiver curDataReceiver = null;
+    private int curDataReceiverResultSet = -1;
 
     QueryProcessor(@NotNull SQLEditor owner, boolean singleQuery, boolean makeDefault) {
         this.owner = owner;
@@ -92,8 +93,14 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
         return curJobRunning;
     }
 
-    public void setCurDataReceiver(DBDDataReceiver curDataReceiver) {
+    /**
+     * Sets a receiver that gets query results instead of the result tabs.
+     *
+     * @param resultSetNumber number of the only result set of the query passed to the receiver, or -1 to pass all of them
+     */
+    public void setCurDataReceiver(@Nullable DBDDataReceiver curDataReceiver, int resultSetNumber) {
         this.curDataReceiver = curDataReceiver;
+        this.curDataReceiverResultSet = resultSetNumber;
     }
 
     @NotNull
@@ -181,13 +188,13 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
     }
 
     boolean processQueries(
-        SQLScriptContext scriptContext,
-        final List<SQLScriptElement> queries,
+        @NotNull SQLScriptContext scriptContext,
+        @NotNull final List<SQLScriptElement> queries,
         boolean forceScript,
         boolean fetchResults,
         boolean export,
         boolean closeTabOnError,
-        SQLQueryListener queryListener
+        @Nullable SQLQueryListener queryListener
     ) {
         if (queries.isEmpty()) {
             // Nothing to process
@@ -209,6 +216,9 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
             return false;
         }
         final boolean isSingleQuery = !forceScript && (queries.size() == 1);
+        // A processor can be reused for a script after executing a single query.
+        // New result containers must use the current execution's decoration mode.
+        this.singleQuery = isSingleQuery;
 
         // Prepare execution job
         {
@@ -291,13 +301,17 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
                         element = controlResult.getTransformed();
                     }
                 } catch (DBException e) {
-                    DBWorkbench.getPlatformUI().showError("Command error", "Error processing control command", e);
+                    DBWorkbench.getPlatformUI().showError(
+                        SQLEditorMessages.sql_control_command_error_title,
+                        SQLEditorMessages.sql_control_command_error_message, e);
                     return;
                 }
             }
             if (element instanceof SQLScript) {
                 DBWorkbench.getPlatformUI()
-                    .showError("Embedded scripts are not allowed", "Query contains script element: " + element.getText());
+                    .showError(
+                        SQLEditorMessages.sql_embedded_script_error_title,
+                        NLS.bind(SQLEditorMessages.sql_embedded_script_error_message, element.getText()));
                 return;
             }
             if (element instanceof SQLQuery query) {
@@ -336,6 +350,9 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
     @Override
     public DBDDataReceiver getDataReceiver(final SQLQuery statement, final int resultSetNumber) {
         if (curDataReceiver != null) {
+            if (curDataReceiverResultSet >= 0 && curDataReceiverResultSet != resultSetNumber) {
+                return null;
+            }
             return curDataReceiver;
         }
         final boolean isStatsResult = (statement != null && statement.getData() == SQLQueryJob.STATS_RESULTS);

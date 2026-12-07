@@ -16,18 +16,66 @@
  */
 package org.jkiss.dbeaver.ext.mysql.tasks;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
+import org.jkiss.dbeaver.model.task.DBTTaskImportTransformer;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-class MySQLNativeToolHandlerTest extends DBeaverUnitTest {
+public class MySQLNativeToolHandlerTest extends DBeaverUnitTest {
+
+    @Test
+    void remapsOnlyRootProjectThroughInheritedHandler() throws DBException {
+        DBTTaskImportTransformer handler = new MySQLScriptExecuteHandler();
+        String json = """
+            {
+              "project": "Source", "dataSource": "connection",
+              "databaseObjects": ["Source/connection/database"],
+              "inputFile": "Source/backup.sql", "outputFolder": "Source/backups",
+              "scriptFiles": ["Source/Scripts/query.sql"], "query": "select 'Source' as project",
+              "options": {"project": "Source"}, "dataSources": [{"project": "Source"}]
+            }
+            """;
+        Map<String, Object> state = JSONUtils.parseMap(JSONUtils.GSON, new StringReader(json));
+        Map<String, Object> expected = JSONUtils.parseMap(JSONUtils.GSON, new StringReader(json));
+        expected.put("project", "Target");
+
+        Assertions.assertTrue(handler.transformTaskState(state, Map.of("Source", "Target")));
+        Assertions.assertEquals(expected, state);
+        Assertions.assertFalse(handler.transformTaskState(state, Map.of("Source", "Target")));
+        Assertions.assertEquals(expected, state);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{}", "{\"project\": null}", "{\"project\": 42}", "{\"project\": false}",
+        "{\"project\": [\"Source\"]}", "{\"project\": {\"project\": \"Source\"}}",
+        "{\"project\": \"Same\"}", "{\"project\": \"External\"}", "{\"project\": \"source\"}"
+    })
+    void preservesSameExternalAndNonStringProjects(@NotNull String json) throws DBException {
+        DBTTaskImportTransformer handler = new MySQLScriptExecuteHandler();
+        Map<String, Object> state = JSONUtils.parseMap(JSONUtils.GSON, new StringReader(json));
+        Map<String, Object> expected = JSONUtils.parseMap(JSONUtils.GSON, new StringReader(json));
+
+        Assertions.assertFalse(handler.transformTaskState(state, Map.of()));
+        Assertions.assertFalse(handler.transformTaskState(state, Map.of(
+            "Source", "Target", "Same", "Same", "42", "Target", "false", "Target")));
+        Assertions.assertEquals(expected, state);
+    }
 
     @Test
     void detectsNonAsciiUsernamesForWindowsNativeClients() {
@@ -120,79 +168,27 @@ class MySQLNativeToolHandlerTest extends DBeaverUnitTest {
     }
 
     @Test
-    void unicodeOptionFileIgnoresHigherPriorityLoginPathWithoutChangingArguments() throws IOException {
-        Path optionFile = Files.createTempFile("mysql-native-test-", ".cnf");
-        try {
-            ProcessBuilder process = new ProcessBuilder(
-                "mysqldump", "--defaults-extra-file=" + optionFile.toAbsolutePath(), "--host=localhost");
-            process.environment().put("MYSQL_TEST_LOGIN_FILE", "existing-login-path");
+    void existingLoginFileKeepsCommandLineUsername(@TempDir @NotNull Path appData) throws IOException {
+        List<String> command = List.of("mysqldump", "--login-path=backup");
+        Assertions.assertTrue(MySQLNativeToolHandler.canAddUsernameOptionFile(command, null, appData.toString()));
 
-            MySQLNativeToolHandler.isolateLoginPathFromUnicodeUsernameOptionFile(
-                process, List.of(optionFile.toAbsolutePath()));
+        Path loginFile = Files.createDirectories(appData.resolve("MySQL")).resolve(".mylogin.cnf");
+        Files.createFile(loginFile);
+        Assertions.assertFalse(MySQLNativeToolHandler.canAddUsernameOptionFile(command, null, appData.toString()));
 
-            Path isolatedLoginFile = Path.of(process.environment().get("MYSQL_TEST_LOGIN_FILE"));
-            Assertions.assertEquals(
-                optionFile.toAbsolutePath().resolveSibling(optionFile.getFileName() + ".missing-login-path"),
-                isolatedLoginFile
-            );
-            Assertions.assertFalse(Files.exists(isolatedLoginFile));
-            Assertions.assertEquals(
-                List.of("mysqldump", "--defaults-extra-file=" + optionFile.toAbsolutePath(), "--host=localhost"),
-                process.command()
-            );
-        } finally {
-            Files.deleteIfExists(optionFile);
-        }
+        Path override = appData.resolve("custom-login.cnf");
+        Assertions.assertTrue(MySQLNativeToolHandler.canAddUsernameOptionFile(command, override.toString(), appData.toString()));
+        Files.createFile(override);
+        Assertions.assertFalse(MySQLNativeToolHandler.canAddUsernameOptionFile(command, override.toString(), appData.toString()));
+
+        List<String> absoluteCommand = List.of(appData.resolve("mysqldump").toString(), "--login-path=backup");
+        Assertions.assertFalse(MySQLNativeToolHandler.canAddUsernameOptionFile(absoluteCommand, "custom-login.cnf", null));
     }
 
-    @Test
-    void regularCommandLineDoesNotChangeLoginPathEnvironment() {
-        ProcessBuilder process = new ProcessBuilder("mysqldump", "-u", "user");
-        process.environment().put("MYSQL_TEST_LOGIN_FILE", "existing-login-path");
-
-        MySQLNativeToolHandler.isolateLoginPathFromUnicodeUsernameOptionFile(process, List.of());
-
-        Assertions.assertEquals("existing-login-path", process.environment().get("MYSQL_TEST_LOGIN_FILE"));
-    }
-
-
-    @Test
-    void customDefaultsExtraFileDoesNotOverrideLoginPath() throws IOException {
-        Path customFile = Files.createTempFile("mysql-custom-options-", ".cnf");
-        try {
-            ProcessBuilder process = new ProcessBuilder(
-                "mysqldump", "--defaults-extra-file=" + customFile.toAbsolutePath(), "-u", "user");
-            process.environment().put("MYSQL_TEST_LOGIN_FILE", "existing-login-path");
-
-            MySQLNativeToolHandler.isolateLoginPathFromUnicodeUsernameOptionFile(process, List.of());
-
-            Assertions.assertEquals("existing-login-path", process.environment().get("MYSQL_TEST_LOGIN_FILE"));
-        } finally {
-            Files.deleteIfExists(customFile);
-        }
-    }
-
-    @Test
-    void customDefaultsExtraFileIsNotConfusedWithGeneratedUnicodeFile() throws IOException {
-        Path customFile = Files.createTempFile("mysql-custom-options-", ".cnf");
-        Path generatedFile = Files.createTempFile("mysql-native-", ".cnf");
-        try {
-            ProcessBuilder process = new ProcessBuilder(
-                "mysqldump",
-                "--defaults-extra-file=" + customFile.toAbsolutePath(),
-                "--defaults-extra-file=" + generatedFile.toAbsolutePath());
-            process.environment().put("MYSQL_TEST_LOGIN_FILE", "existing-login-path");
-
-            MySQLNativeToolHandler.isolateLoginPathFromUnicodeUsernameOptionFile(
-                process, List.of(generatedFile.toAbsolutePath()));
-
-            Path expected = generatedFile.toAbsolutePath()
-                .resolveSibling(generatedFile.getFileName() + ".missing-login-path");
-            Assertions.assertEquals(expected.toString(), process.environment().get("MYSQL_TEST_LOGIN_FILE"));
-        } finally {
-            Files.deleteIfExists(customFile);
-            Files.deleteIfExists(generatedFile);
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {"--defaults-extra-file=custom.cnf", "--defaults-file=custom.cnf", "--no-defaults"})
+    void explicitDefaultsOptionKeepsCommandLineUsername(@NotNull String option) {
+        Assertions.assertFalse(MySQLNativeToolHandler.canAddUsernameOptionFile(List.of("mysql", option), null, null));
     }
 
     @Test
