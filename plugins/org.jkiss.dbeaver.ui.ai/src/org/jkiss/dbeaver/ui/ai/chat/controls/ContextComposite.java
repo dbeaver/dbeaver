@@ -524,7 +524,7 @@ public class ContextComposite extends Composite {
         boolean busy = chat.isBusy();
         changeScopeAction.setEnabled(!busy);
         addConversationAction.setEnabled(!busy);
-        deleteConversationAction.setEnabled(!busy && chat.getChatSession().getStorage().canPersist());
+        deleteConversationAction.setEnabled(!busy);
     }
 
     private void contributeContextActions(@NotNull IContributionManager manager) {
