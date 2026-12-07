@@ -89,7 +89,20 @@ public class Spreadsheet extends LightGrid implements Listener {
         @NotNull IGridLabelProvider labelProvider,
         @NotNull IGridController gridController
     ) {
-        super(parent, style);
+        this(parent, style, site, presentation, contentProvider, labelProvider, gridController, null);
+    }
+
+    Spreadsheet(
+        @NotNull Composite parent,
+        int style,
+        @NotNull IWorkbenchPartSite site,
+        @NotNull SpreadsheetPresentation presentation,
+        @NotNull IGridContentProvider contentProvider,
+        @NotNull IGridLabelProvider labelProvider,
+        @NotNull IGridController gridController,
+        @Nullable Slider verticalSlider
+    ) {
+        super(parent, style, verticalSlider);
         GridLayout layout = new GridLayout(1, true);
         layout.numColumns = 1;
         layout.makeColumnsEqualWidth = false;

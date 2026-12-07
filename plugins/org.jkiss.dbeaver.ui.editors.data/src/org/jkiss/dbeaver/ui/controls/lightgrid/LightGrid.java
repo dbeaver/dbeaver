@@ -426,9 +426,14 @@ public abstract class LightGrid extends Canvas {
      * @see SWT#SINGLE
      * @see SWT#MULTI
      */
-    public LightGrid(Composite parent, int style)
+    public LightGrid(@NotNull Composite parent, int style)
     {
-        super(parent, checkStyle(style));
+        this(parent, style, null);
+    }
+
+    protected LightGrid(@NotNull Composite parent, int style, @Nullable Slider verticalSlider)
+    {
+        super(parent, checkStyle(verticalSlider == null ? style : style & ~SWT.V_SCROLL));
 
         GC sizingGC = new GC(this);
         fontMetrics = sizingGC.getFontMetrics();
@@ -453,7 +458,11 @@ public abstract class LightGrid extends Canvas {
             selectionType = SWT.MULTI;
         }
 
-        if (getVerticalBar() != null) {
+        if (verticalSlider != null) {
+            vScroll = new SliderScrollBar(verticalSlider);
+            verticalSlider.setVisible(false);
+            verticalSlider.addListener(SWT.MouseVerticalWheel, this::onMouseVerticalWheel);
+        } else if (getVerticalBar() != null) {
             getVerticalBar().setVisible(false);
             vScroll = new ScrollBarAdapter(getVerticalBar(), true);
         } else {
@@ -648,7 +657,8 @@ public abstract class LightGrid extends Canvas {
                 recalculateSizes(true);
                 GridColumn column = getColumn(0);
                 int columnWidth = column.computeHeaderWidth(sizingGC);
-                int gridWidth = getCurrentOrLastClientArea().width - getRowHeaderWidth() - getHScrollSelectionInPixels() - getVerticalBar().getSize().x;
+                int gridWidth = getCurrentOrLastClientArea().width - getRowHeaderWidth()
+                    - getHScrollSelectionInPixels() - getNativeVerticalBarWidth();
                 if (gridWidth > columnWidth) {
                     columnWidth = gridWidth;
                 }
@@ -675,7 +685,7 @@ public abstract class LightGrid extends Canvas {
                         }
                         if (!fatColumns.isEmpty()) {
                             // Narrow fat columns on decWidth
-                            int freeSpace = (clientWidth - normalWidth - getBorderWidth() - rowHeaderWidth - vScroll.getWidth())
+                            int freeSpace = (clientWidth - normalWidth - getBorderWidth() - rowHeaderWidth - getNativeVerticalBarWidth())
                                 / fatColumns.size();
                             int freeSpacePercent = (int) (((double) freeSpace / clientWidth) * 100);
                             int newFatWidth = (freeSpacePercent > maxColumnDefWidth ? freeSpace : (int) ((double) maxColumnDefWidth / 100 * clientWidth));
@@ -898,10 +908,7 @@ public abstract class LightGrid extends Canvas {
         int y = 0;
 
         if (wHint == SWT.DEFAULT) {
-            x += prefSize.x;
-            if (getVerticalBar() != null) {
-                x += getVerticalBar().getSize().x;
-            }
+            x += prefSize.x + getNativeVerticalBarWidth();
         } else {
             x = wHint;
         }
@@ -916,6 +923,12 @@ public abstract class LightGrid extends Canvas {
         }
 
         return new Point(x, y);
+    }
+
+    private int getNativeVerticalBarWidth() {
+        // A sibling Slider is already accounted for by the parent layout.
+        ScrollBar bar = getVerticalBar();
+        return bar == null ? 0 : bar.getSize().x;
     }
 
     /**
@@ -1015,6 +1028,8 @@ public abstract class LightGrid extends Canvas {
         return hScroll;
     }
 
+    /** Returns the grid's vertical scroller, including when it is a separate control. */
+    @NotNull
     public IGridScrollBar getVerticalScrollBarProxy() {
         return vScroll;
     }
@@ -2601,6 +2616,7 @@ public abstract class LightGrid extends Canvas {
      */
     public void updateScrollbars() {
         Point preferredSize = getTableSize();
+        boolean externalVertical = vScroll instanceof SliderScrollBar;
 
         Rectangle clientArea = getClientArea();
 
@@ -2617,7 +2633,7 @@ public abstract class LightGrid extends Canvas {
         // area may have been added/removed.
         for (int doublePass = 1; doublePass <= 2; doublePass++) {
 
-            if (preferredSize.y > clientArea.height) {
+            if (preferredSize.y > clientArea.height && (!externalVertical || getItemCount() > 1)) {
                 vScroll.setVisible(true);
             } else {
                 vScroll.setVisible(false);
@@ -2639,12 +2655,21 @@ public abstract class LightGrid extends Canvas {
         if (vScroll.getVisible()) {
             int max = getItemCount() + 1;
             int thumb = (getVisibleGridHeight(clientArea) + 1) / (getItemHeight() + 1);
+            if (externalVertical) {
+                // A Slider needs a positive thumb, even when the viewport fits only part of one row.
+                thumb = Math.max(1, thumb);
+                max = getItemCount();
+            }
 
             // if possible, remember selection,
             // if selection is too large, just make it the max you can
             int selection = Math.min(vScroll.getSelection(), max);
 
             vScroll.setValues(selection, 0, max, thumb, 1, thumb);
+        }
+        if (externalVertical && topIndex >= 0 && topIndex != vScroll.getSelection()) {
+            topIndex = -1;
+            bottomIndex = -1;
         }
 
         // if the scrollbar is visible set its values
@@ -2653,7 +2678,7 @@ public abstract class LightGrid extends Canvas {
             if (!columnScrolling) {
                 // horizontal scrolling works pixel by pixel
 
-                int hiddenArea = preferredSize.x - clientArea.width + 1 + (vScroll.getVisible() ? vScroll.getWidth() : 0);
+                int hiddenArea = preferredSize.x - clientArea.width + 1 + (vScroll.getVisible() ? getNativeVerticalBarWidth() : 0);
 
                 // if possible, remember selection,
                 // if selection is too large, just make it the max you can
@@ -2953,9 +2978,7 @@ public abstract class LightGrid extends Canvas {
         addPaintListener(this::onPaint);
         addListener(SWT.Resize, e -> onResize());
 
-        if (getVerticalBar() != null) {
-            getVerticalBar().addListener(SWT.Selection, e -> onScrollSelection());
-        }
+        vScroll.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> onScrollSelection()));
 
         if (getHorizontalBar() != null) {
             getHorizontalBar().addListener(SWT.Selection, e -> onScrollSelection());
@@ -3055,8 +3078,12 @@ public abstract class LightGrid extends Canvas {
      *
      * @param e event
      */
-    private void onMouseVerticalWheel(Event e)
+    private void onMouseVerticalWheel(@NotNull Event e)
     {
+        if (vScroll instanceof SliderScrollBar && e.widget == this && (e.stateMask & SWT.SHIFT) != 0) {
+            // The spreadsheet handles Shift+wheel as horizontal scrolling.
+            return;
+        }
         if (vScroll.getVisible()) {
             vScroll.handleMouseWheel(e);
             if (getVerticalBar() == null)
