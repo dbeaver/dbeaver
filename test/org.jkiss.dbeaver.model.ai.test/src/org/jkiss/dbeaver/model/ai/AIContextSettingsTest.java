@@ -20,10 +20,12 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.Collections;
@@ -42,6 +44,93 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void legacyObjectPathsSurviveJsonAndMapRoundTrips() {
+        AIContextSettings settings = new TestContextSettings();
+        String[] objects = {
+            "com_clickhouse-test/database",
+            "connection/schema/table with spaces",
+            "connection/schema/table,part",
+            "connection/schema/table[1]#;=\"\\"
+        };
+
+        settings.loadSettingsFromString("{confirmed=true, mcpEnabled=true, datadamMcpEnabled=true, "
+            + "scope=CURRENT_DATABASE, objects=" + List.of(objects) + "}");
+
+        Assertions.assertTrue(settings.isMetaTransferConfirmed());
+        Assertions.assertTrue(settings.isMcpEnabled());
+        Assertions.assertTrue(settings.isDatadamMcpEnabled());
+        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATABASE, settings.getScope());
+        Assertions.assertArrayEquals(objects, settings.getCustomObjectIds());
+
+        AIContextSettings reloaded = new TestContextSettings();
+        reloaded.loadSettingsFromString(settings.saveSettingsToString());
+        Assertions.assertTrue(settings.equalsSettings(reloaded));
+        reloaded.loadSettingsFromMap(settings.saveSettingsToMap());
+        Assertions.assertTrue(settings.equalsSettings(reloaded));
+    }
+
+    @Test
+    public void legacyObjectsCanBeEmptyOrPrecedeOtherSettings() {
+        AIContextSettings settings = new TestContextSettings();
+        settings.loadSettingsFromString("{objects=[connection/schema/table], confirmed=true, scope=CUSTOM}");
+        Assertions.assertArrayEquals(new String[] {"connection/schema/table"}, settings.getCustomObjectIds());
+        Assertions.assertTrue(settings.isMetaTransferConfirmed());
+        Assertions.assertEquals(AIDatabaseScope.CUSTOM, settings.getScope());
+
+        settings.loadSettingsFromString("{confirmed=true, objects=[], mcpEnabled=true}");
+        Assertions.assertArrayEquals(new String[0], settings.getCustomObjectIds());
+        Assertions.assertTrue(settings.isMetaTransferConfirmed());
+        Assertions.assertTrue(settings.isMcpEnabled());
+    }
+
+    @Test
+    public void jsonObjectPathsAreNotInterpretedAsLegacySettings() {
+        AIContextSettings settings = new TestContextSettings();
+        settings.setMetaTransferConfirmed(true);
+        settings.setScope(AIDatabaseScope.CUSTOM);
+        settings.setCustomObjectIds(new String[] {"connection/schema/table, objects=[name]"});
+
+        AIContextSettings reloaded = new TestContextSettings();
+        reloaded.loadSettingsFromString(settings.saveSettingsToString());
+
+        Assertions.assertTrue(settings.equalsSettings(reloaded));
+    }
+
+    @Test
+    public void datasourceLoadsAndSavesLegacyObjectPathsWithoutGenericExtensionParsing() {
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        String legacy = "{confirmed=true, mcpEnabled=true, scope=CURRENT_DATABASE, "
+            + "objects=[com_clickhouse-test/database, connection/schema/table]}";
+        Mockito.when(container.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION)).thenReturn(legacy);
+
+        AIContextSettingsDataSource settings = new AIContextSettingsDataSource(container);
+
+        Assertions.assertTrue(settings.isMetaTransferConfirmed());
+        Assertions.assertTrue(settings.isMcpEnabled());
+        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATABASE, settings.getScope());
+        Assertions.assertArrayEquals(
+            new String[] {"com_clickhouse-test/database", "connection/schema/table"}, settings.getCustomObjectIds());
+        AIContextSettingsDataSource readAgain = new AIContextSettingsDataSource(container);
+        Assertions.assertTrue(settings.equalsSettings(readAgain));
+        Mockito.verify(container, Mockito.never()).getExtensionModel(Mockito.anyString(), Mockito.any());
+        Mockito.verify(container, Mockito.never()).setExtensionModel(Mockito.anyString(), Mockito.any());
+        Mockito.verify(container, Mockito.never()).persistConfiguration();
+
+        settings.saveSettings();
+
+        ArgumentCaptor<AIContextSettings.PersistentSettings> saved = ArgumentCaptor.forClass(AIContextSettings.PersistentSettings.class);
+        Mockito.verify(container).setExtensionModel(Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), saved.capture());
+        Mockito.verify(container).persistConfiguration();
+        Map<String, Object> savedConfig = JSONUtils.convertObjectToMap(saved.getValue());
+        Mockito.when(container.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION)).thenReturn(savedConfig);
+        Mockito.when(container.getExtensionModel(
+            AIContextSettingsDataSource.AI_DS_EXTENSION, AIContextSettings.PersistentSettings.class))
+            .thenReturn(JSONUtils.convertMapToObject(savedConfig, AIContextSettings.PersistentSettings.class));
+        AIContextSettingsDataSource reloaded = new AIContextSettingsDataSource(container);
+        Assertions.assertTrue(settings.equalsSettings(reloaded));
+    }
+
+    @Test
     public void datasourceDefaultsToCurrentDatasourceWithoutConnecting() {
         AIContextSettingsDataSource settings = createDataSourceSettings(Map.of());
 
@@ -50,6 +139,69 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
         Assertions.assertFalse(settings.isMcpEnabled());
         Mockito.verify(settings.getDataSourceContainer(), Mockito.never()).getDataSource();
         Assertions.assertNull(settings.saveSettingsToMap().get("scope"));
+    }
+
+    @Test
+    public void datasourceEditsDoNotModifyCachedSettings() {
+        AIContextSettings.PersistentSettings cached = new AIContextSettings.PersistentSettings();
+        cached.confirmed = true;
+        cached.mcpEnabled = true;
+        cached.datadamMcpEnabled = true;
+        cached.scope = AIDatabaseScope.CUSTOM;
+        cached.objects = new String[] {"schema/table", ""};
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(container.getExtensionModel(
+            AIContextSettingsDataSource.AI_DS_EXTENSION, AIContextSettings.PersistentSettings.class)).thenReturn(cached);
+        AIContextSettingsDataSource settings = new AIContextSettingsDataSource(container);
+        Assertions.assertArrayEquals(new String[] {"schema/table"}, settings.getCustomObjectIds());
+
+        settings.setMetaTransferConfirmed(false);
+        settings.setMcpEnabled(false);
+        settings.setDatadamMcpEnabled(false);
+        settings.setScope(AIDatabaseScope.CURRENT_SCHEMA);
+        settings.getCustomObjectIds()[0] = "other/table";
+
+        AIContextSettingsDataSource reloaded = new AIContextSettingsDataSource(container);
+        Assertions.assertTrue(reloaded.isMetaTransferConfirmed());
+        Assertions.assertTrue(reloaded.isMcpEnabled());
+        Assertions.assertTrue(reloaded.isDatadamMcpEnabled());
+        Assertions.assertEquals(AIDatabaseScope.CUSTOM, reloaded.getScope());
+        Assertions.assertArrayEquals(new String[] {"schema/table"}, reloaded.getCustomObjectIds());
+        Mockito.verify(container, Mockito.never()).setExtensionModel(Mockito.anyString(), Mockito.any());
+    }
+
+    @Test
+    public void datasourceSavesTypedSettingsWithoutPersistingUntilRequested() {
+        AIContextSettingsDataSource settings = createDataSourceSettings(Map.of("confirmed", true));
+        DBPDataSourceContainer container = settings.getDataSourceContainer();
+
+        settings.saveSettingsToDataSource();
+
+        Mockito.verify(container).setExtensionModel(AIContextSettingsDataSource.AI_DS_EXTENSION, settings.settings);
+        Mockito.verify(container, Mockito.never()).persistConfiguration();
+        settings.saveSettings();
+        Mockito.verify(container).persistConfiguration();
+    }
+
+    @Test
+    public void datasourceSavesToCurrentWizardTargetInsteadOfWorkingCopy() {
+        AIContextSettingsDataSource settings = createDataSourceSettings(Map.of());
+        DBPDataSourceContainer workingCopy = settings.getDataSourceContainer();
+        DBPDataSourceContainer comparisonCopy = Mockito.mock(DBPDataSourceContainer.class);
+        DBPDataSourceContainer original = Mockito.mock(DBPDataSourceContainer.class);
+        settings.setMetaTransferConfirmed(true);
+        settings.setMcpEnabled(true);
+        settings.setScope(AIDatabaseScope.CUSTOM);
+        settings.setCustomObjectIds(new String[] {"schema/table"});
+
+        for (DBPDataSourceContainer target : List.of(comparisonCopy, original)) {
+            settings.saveSettingsToDataSource(target);
+            Mockito.verify(target).setExtensionModel(AIContextSettingsDataSource.AI_DS_EXTENSION, settings.settings);
+            Mockito.verify(target, Mockito.never()).persistConfiguration();
+        }
+
+        Mockito.verify(workingCopy, Mockito.never()).setExtensionModel(Mockito.anyString(), Mockito.any());
+        Mockito.verify(workingCopy, Mockito.never()).persistConfiguration();
     }
 
     @Test
@@ -132,6 +284,9 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
     private AIContextSettingsDataSource createDataSourceSettings(@NotNull Map<String, Object> config) {
         DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
         Mockito.when(container.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION)).thenReturn(config);
+        Mockito.when(container.getExtensionModel(
+            AIContextSettingsDataSource.AI_DS_EXTENSION, AIContextSettings.PersistentSettings.class))
+            .thenReturn(JSONUtils.convertMapToObject(config, AIContextSettings.PersistentSettings.class));
         return new AIContextSettingsDataSource(container);
     }
 

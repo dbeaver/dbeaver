@@ -17,37 +17,36 @@
 package org.jkiss.dbeaver.ui.datadam.management;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
-import org.eclipse.jface.action.Action;
-import org.eclipse.jface.action.ActionContributionItem;
-import org.eclipse.jface.action.IAction;
-import org.eclipse.jface.action.IContributionItem;
-import org.eclipse.jface.action.Separator;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDDamService;
+import com.dbeaver.datadam.sso.api.DDPermissionIds;
+import org.eclipse.jface.action.*;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.actions.CompoundContributionItem;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.model.datadam.DDAccountClient;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
-import org.jkiss.dbeaver.ui.datadam.DBDamService;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
+import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
+import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
-
-import java.util.concurrent.atomic.AtomicReference;
+import org.jkiss.dbeaver.ui.dialogs.WizardDialogModeless;
 
 public class DDManagementMenu extends CompoundContributionItem {
     @Override
     @NotNull
     protected IContributionItem[] getContributionItems() {
         boolean enabled = DDProductConfig.isIntegrationEnabled();
-        Action integration = new Action(DDTrackingUIMessages.integration_enabled, IAction.AS_CHECK_BOX) {
-            @Override
-            public void run() {
-                DDManagementActions.setIntegrationEnabled(isChecked());
-            }
-        };
-        integration.setChecked(enabled);
-        integration.setEnabled(DDProductConfig.isIntegrationAvailable());
-        boolean signedIn = DBDamAccessService.getInstance().getStatus() == DBDamAccessService.Status.SIGNED_IN;
+        boolean signedIn = DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN;
+        Action login = action(signedIn ? DDTrackingUIMessages.sync_preference_page_desktop_sign_out
+            : DDTrackingUIMessages.sync_preference_page_desktop_sign_in, IAction.AS_PUSH_BUTTON, DDManagementActions::toggleLogin);
+        login.setEnabled(enabled);
+        if (!signedIn) {
+            return new IContributionItem[] {new ActionContributionItem(login)};
+        }
         var page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
         Action configure = action(DDTrackingUIMessages.configuration, IAction.AS_PUSH_BUTTON, DDManagementActions::configure);
         Action tracking = action(DDTrackingUIMessages.tracking_title, IAction.AS_CHECK_BOX, () -> {
@@ -60,40 +59,60 @@ public class DDManagementMenu extends CompoundContributionItem {
         });
         var view = page.findView(DDTrackingView.ID);
         tracking.setChecked(view != null && page.isPartVisible(view));
-        Action login = action(signedIn ? DDTrackingUIMessages.sync_preference_page_desktop_sign_out
-            : DDTrackingUIMessages.sync_preference_page_desktop_sign_in, IAction.AS_PUSH_BUTTON, DDManagementActions::toggleLogin);
-        login.setEnabled(enabled);
-        AtomicReference<DDAccountClient.DamSettingsState> settings = new AtomicReference<>();
+        Action manageConnections = action(DDTrackingUIMessages.manage_database_connections, IAction.AS_PUSH_BUTTON,
+            () -> {
+                try {
+                    WizardDialogModeless.showPage(UIUtils.getActiveWorkbenchShell(), McpConnectionsPreferencePage.PAGE_ID);
+                } catch (DBException e) {
+                    DDManagementActions.showError(e);
+                }
+            });
+        manageConnections.setEnabled(false);
         Action mcp = new Action(DDTrackingUIMessages.sync_preference_page_mcp_enabled, IAction.AS_CHECK_BOX) {
             @Override
             public void run() {
-                var previous = settings.get();
-                if (previous == null || !DDProductConfig.isIntegrationEnabled()
-                    || DBDamAccessService.getInstance().getStatus() != DBDamAccessService.Status.SIGNED_IN) {
+                if (!DDProductConfig.isIntegrationEnabled()
+                    || DBDamTokenManager.getInstance().getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
                     return;
                 }
                 setEnabled(false);
-                DBDamService.getInstance().createJob("Update DataDam MCP status",
-                    account -> account.setDamSetting(DBDamSessionService.getInstance().getClientDamId(),
-                        DDRemoteDamSettingKeys.MCP_ENABLED, Boolean.toString(isChecked()), previous.accountId()),
-                    updated -> {}, DDManagementActions::showError);
+                manageConnections.setEnabled(false);
+                var job = DDUIUtils.createRpcJob("Update DataDam MCP status",
+                    DDDamService.SERVICE_ID, DDDamService.class,
+                    dam -> dam.setDamSetting(DBDamSessionService.getInstance().getClientDamId(),
+                        DDRemoteDamSettingKeys.MCP_ENABLED, Boolean.toString(isChecked())),
+                    ignored -> {
+                        var current = DBDamSettingsStore.getInstance().getSettings();
+                        manageConnections.setEnabled(current != null && DDProductConfig.isIntegrationEnabled()
+                            && current.isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true)
+                            && current.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false));
+                    }, DDManagementActions::showError);
+                job.setSystem(true);
+                job.schedule();
             }
         };
         mcp.setEnabled(false);
-        if (enabled && signedIn) {
-            DBDamService.getInstance().createJob("Read DataDam MCP status",
-                account -> account.getDamSettings(DBDamSessionService.getInstance().getClientDamId()),
-                state -> {
-                    settings.set(state);
-                    boolean accountEnabled = state.settings().isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true);
-                    mcp.setChecked(accountEnabled && state.settings().isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false));
-                    mcp.setEnabled(accountEnabled && state.canManage() && DDProductConfig.isIntegrationEnabled());
+        if (enabled && DBDamSettingsStore.getInstance().getSettings() != null) {
+            var job = DDUIUtils.createRpcJob("Read DataDam MCP permission",
+                DDAccountService.SERVICE_ID, DDAccountService.class,
+                DDAccountService::getPermissions,
+                permissions -> {
+                    var current = DBDamSettingsStore.getInstance().getSettings();
+                    if (current != null) {
+                        boolean accountEnabled = current.isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true);
+                        mcp.setChecked(accountEnabled && current.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false));
+                        mcp.setEnabled(accountEnabled && permissions.contains(DDPermissionIds.SETTINGS_MANAGE)
+                            && DDProductConfig.isIntegrationEnabled());
+                        manageConnections.setEnabled(mcp.isChecked() && DDProductConfig.isIntegrationEnabled());
+                    }
                 }, error -> mcp.setEnabled(false));
+            job.setSystem(true);
+            job.schedule();
         }
         return new IContributionItem[] {
             new ActionContributionItem(configure), new ActionContributionItem(tracking),
-            new ActionContributionItem(mcp),
-            new Separator(), new ActionContributionItem(integration), new ActionContributionItem(login)
+            new ActionContributionItem(mcp), new ActionContributionItem(manageConnections),
+            new Separator(), new ActionContributionItem(login)
         };
     }
 

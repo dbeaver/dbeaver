@@ -16,11 +16,8 @@
  */
 package org.jkiss.dbeaver.data.office.export;
 
-import org.apache.poi.hssf.usermodel.HSSFFormulaEvaluator;
-import org.apache.poi.ss.usermodel.*;
-import org.apache.poi.xssf.streaming.SXSSFSheet;
-import org.apache.poi.xssf.streaming.SXSSFWorkbook;
-import org.apache.poi.xssf.usermodel.*;
+import org.dhatim.fastexcel.Workbook;
+import org.dhatim.fastexcel.Worksheet;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -35,6 +32,7 @@ import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.DTUtils;
 import org.jkiss.dbeaver.tools.transfer.stream.IAppendableDataExporter;
 import org.jkiss.dbeaver.tools.transfer.stream.IStreamDataExporterSite;
@@ -47,8 +45,6 @@ import org.jkiss.dbeaver.utils.ContentUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
-import java.awt.*;
-import java.awt.Color;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -60,484 +56,267 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 /**
- * Export XLSX with Apache POI
+ * Streaming XLSX export using the writer-only FastExcel dependency.
  */
 public class DataExporterXLSX extends StreamExporterAbstract implements IAppendableDataExporter {
-
     private static final Log log = Log.getLog(DataExporterXLSX.class);
-
-    private static final boolean HEADLESS_MODE = !fontsAvailable();
-
     private static final String PROP_HEADER = "header";
     private static final String PROP_NULL_STRING = "nullString";
-
     private static final String PROP_ROWNUMBER = "rownumber";
     private static final String PROP_BORDER = "border";
     private static final String PROP_HEADER_FONT = "headerfont";
-
     private static final String PROP_TRUESTRING = "trueString";
     private static final String PROP_FALSESTRING = "falseString";
-
     private static final String PROP_TRIM_STRINGS = "trimString";
-
     private static final String PROP_EXPORT_SQL = "exportSql";
     private static final String PROP_SPLIT_SQLTEXT = "splitSqlText";
-
     private static final String PROP_SPLIT_BYROWCOUNT = "splitByRowCount";
     private static final String PROP_SPLIT_BYCOL = "splitByColNum";
-
     private static final String PROP_DATE_FORMAT = "dateFormat";
     private static final String PROP_APPEND_STRATEGY = "appendStrategy";
     private static final String PROP_USE_DEFAULT_SPREADSHEET_NAMES = "useDefaultSpreadsheetNames";
     private static final String PROP_SHEET_NAME_PATTERN = "sheetNamePattern";
-
     private static final String VARIABLE_SHEET_NUMBER = "n";
-
-    private static final int EXCEL2007MAXROWS = 1048575;
-    private static final int EXCEL_MAX_CELL_CHARACTERS = 32767; // Total number of characters that a cell can contain - 32,767 characters
-    private static final int MINIMUM_LENGTH = 256 * 10;
-
-    enum FontStyleProp {NONE, BOLD, ITALIC, STRIKEOUT, UNDERLINE}
-
-    private static final int ROW_WINDOW = 100;
-    private static final Date EXCEL_MIN_DATE = new GregorianCalendar(1900, Calendar.JANUARY, 1).getTime();
+    private static final int EXCEL_MAX_ROWS = Worksheet.MAX_ROWS;
+    private static final int EXCEL_MAX_CELL_CHARACTERS = 32_767;
     private static final String DEFAULT_DATE_FORMAT = "MM/dd/yy";
+    private static final Date EXCEL_MIN_DATE = new GregorianCalendar(1900, Calendar.JANUARY, 1).getTime();
 
-    private String nullString;
-    private String dateFormatString;
     private LobEncoding lobEncoding = LobEncoding.BINARY;
-
+    private final List<XlsxWorksheet> sheets = new ArrayList<>();
+    private final Map<Object, XlsxWorksheet> worksheets = new HashMap<>();
     private DBDAttributeBinding[] columns;
     private DBDAttributeDecorator decorator;
-
-    private SXSSFWorkbook wb;
-
-    private HeaderFormat headerFormat = HeaderFormat.LABEL;
-    private boolean rowNumber = false;
-    private String boolTrue = "true";
-    private String boolFalse = "false";
-    private boolean booleRedefined;
-    private boolean trimStrings;
-    private boolean exportSql = false;
-    private boolean splitSqlText = false;
-    private AppendStrategy appendStrategy = AppendStrategy.CREATE_NEW_SHEETS;
-    private String exportTableName = WorksheetUtils.DEFAULT_SHEET_NAME;
+    private String nullString;
+    private String dateFormat;
+    private String border;
+    private String headerFont;
+    private String header;
+    private String boolTrue;
+    private String boolFalse;
+    private String exportTableName = XlsxWorksheetUtils.DEFAULT_SHEET_NAME;
     private String sheetNamePattern;
+    private boolean rowNumber;
+    private boolean trimStrings;
+    private boolean exportSql;
+    private boolean splitSqlText;
+    private boolean useExistingSheets;
+    private boolean useDefaultSheetNames;
+    private int splitByRowCount;
+    private int splitByCol;
+    private int sheetIndex;
+    private int existingSheetCount;
+    private int rowCount;
 
-    private int splitByRowCount = EXCEL2007MAXROWS;
-    private int splitByCol = 0;
-    private int rowCount = 0;
-    private int sheetIndex = 0;
-
-    private XSSFCellStyle style;
-    private XSSFCellStyle styleDate;
-    private XSSFCellStyle styleHeader;
-
-    private HashMap<Object, Worksheet> worksheets;
-
+    @NotNull
     public static Map<String, Object> getDefaultProperties() {
         Map<String, Object> properties = new HashMap<>();
-        properties.put(DataExporterXLSX.PROP_ROWNUMBER, false);
-        properties.put(DataExporterXLSX.PROP_BORDER, "THIN");
-        properties.put(DataExporterXLSX.PROP_HEADER, HeaderFormat.LABEL.value);
-        properties.put(DataExporterXLSX.PROP_NULL_STRING, null);
-        properties.put(DataExporterXLSX.PROP_HEADER_FONT, "BOLD");
-        properties.put(DataExporterXLSX.PROP_TRUESTRING, "true");
-        properties.put(DataExporterXLSX.PROP_FALSESTRING, "false");
-        properties.put(DataExporterXLSX.PROP_TRIM_STRINGS, "false");
-        properties.put(DataExporterXLSX.PROP_EXPORT_SQL, false);
-        properties.put(DataExporterXLSX.PROP_SPLIT_SQLTEXT, false);
-        properties.put(DataExporterXLSX.PROP_SPLIT_BYROWCOUNT, EXCEL2007MAXROWS);
-        properties.put(DataExporterXLSX.PROP_SPLIT_BYCOL, 0);
-        properties.put(DataExporterXLSX.PROP_DATE_FORMAT, "");
-        properties.put(DataExporterXLSX.PROP_APPEND_STRATEGY, AppendStrategy.CREATE_NEW_SHEETS.value);
-        properties.put(DataExporterXLSX.PROP_USE_DEFAULT_SPREADSHEET_NAMES, true);
-        properties.put(DataExporterXLSX.PROP_SHEET_NAME_PATTERN, "");
+        properties.put(PROP_ROWNUMBER, false);
+        properties.put(PROP_BORDER, "THIN");
+        properties.put(PROP_HEADER, "label");
+        properties.put(PROP_NULL_STRING, null);
+        properties.put(PROP_HEADER_FONT, "BOLD");
+        properties.put(PROP_TRUESTRING, "true");
+        properties.put(PROP_FALSESTRING, "false");
+        properties.put(PROP_TRIM_STRINGS, false);
+        properties.put(PROP_EXPORT_SQL, false);
+        properties.put(PROP_SPLIT_SQLTEXT, false);
+        properties.put(PROP_SPLIT_BYROWCOUNT, EXCEL_MAX_ROWS - 1);
+        properties.put(PROP_SPLIT_BYCOL, 0);
+        properties.put(PROP_DATE_FORMAT, DEFAULT_DATE_FORMAT);
+        properties.put(PROP_APPEND_STRATEGY, "create new sheets");
+        properties.put(PROP_USE_DEFAULT_SPREADSHEET_NAMES, true);
+        properties.put(PROP_SHEET_NAME_PATTERN, "");
         return properties;
     }
 
     @Override
-    public void init(IStreamDataExporterSite site) throws DBException {
+    public void init(@NotNull IStreamDataExporterSite site) throws DBException {
         Map<String, Object> properties = site.getProperties();
         lobEncoding = CommonUtils.valueOf(
             LobEncoding.class,
             CommonUtils.toString(properties.get(StreamConsumerSettings.PROP_LOB_ENCODING)),
             LobEncoding.BINARY
         );
-        Object nullStringProp = properties.get(PROP_NULL_STRING);
-        nullString = nullStringProp == null ? null : nullStringProp.toString();
-        headerFormat = HeaderFormat.of(CommonUtils.toString(properties.get(PROP_HEADER)));
-        rowNumber = CommonUtils.getBoolean(properties.get(PROP_ROWNUMBER), false);
-        boolTrue = CommonUtils.toString(properties.get(PROP_TRUESTRING), Boolean.TRUE.toString());
-        boolFalse = CommonUtils.toString(properties.get(PROP_FALSESTRING), Boolean.FALSE.toString());
-        if (!Boolean.TRUE.toString().equals(boolTrue) || !Boolean.FALSE.toString().equals(boolFalse)) {
-            booleRedefined = true;
+        nullString = CommonUtils.toString(properties.get(PROP_NULL_STRING), null);
+        dateFormat = CommonUtils.toString(properties.get(PROP_DATE_FORMAT), DEFAULT_DATE_FORMAT);
+        if (dateFormat.isEmpty()) {
+            dateFormat = DEFAULT_DATE_FORMAT;
         }
+        border = switch (CommonUtils.toString(properties.get(PROP_BORDER), "THIN")) {
+            case "NONE" -> "none";
+            case "THICK" -> "thick";
+            default -> "thin";
+        };
+        headerFont = CommonUtils.toString(properties.get(PROP_HEADER_FONT), "BOLD");
+        header = CommonUtils.toString(properties.get(PROP_HEADER), "label");
+        rowNumber = CommonUtils.getBoolean(properties.get(PROP_ROWNUMBER), false);
+        boolTrue = CommonUtils.toString(properties.get(PROP_TRUESTRING), "true");
+        boolFalse = CommonUtils.toString(properties.get(PROP_FALSESTRING), "false");
         trimStrings = CommonUtils.getBoolean(properties.get(PROP_TRIM_STRINGS), false);
         exportSql = CommonUtils.getBoolean(properties.get(PROP_EXPORT_SQL), false);
         splitSqlText = CommonUtils.getBoolean(properties.get(PROP_SPLIT_SQLTEXT), false);
-        splitByRowCount = CommonUtils.toInt(properties.get(PROP_SPLIT_BYROWCOUNT), EXCEL2007MAXROWS);
+        splitByRowCount = Math.max(1, Math.min(EXCEL_MAX_ROWS,
+            CommonUtils.toInt(properties.get(PROP_SPLIT_BYROWCOUNT), EXCEL_MAX_ROWS - 1)));
         splitByCol = CommonUtils.toInt(properties.get(PROP_SPLIT_BYCOL), 0);
-        appendStrategy = AppendStrategy.of(CommonUtils.toString(properties.get(PROP_APPEND_STRATEGY)));
+        useExistingSheets = "use existing sheets".equals(properties.get(PROP_APPEND_STRATEGY));
+        useDefaultSheetNames = CommonUtils.getBoolean(properties.get(PROP_USE_DEFAULT_SPREADSHEET_NAMES), true);
         sheetNamePattern = CommonUtils.toString(properties.get(PROP_SHEET_NAME_PATTERN));
-
-        if (wb == null) {
-            wb = new SXSSFWorkbook(ROW_WINDOW);
-        }
-
-        worksheets = new HashMap<>(1);
-        styleHeader = (XSSFCellStyle) wb.createCellStyle();
-
-        BorderStyle border = CommonUtils.valueOf(
-            BorderStyle.class,
-            CommonUtils.toString(properties.get(PROP_BORDER), BorderStyle.THIN.name()),
-            BorderStyle.THIN);
-
-        FontStyleProp fontStyle = CommonUtils.valueOf(
-            FontStyleProp.class,
-            CommonUtils.toString(properties.get(PROP_HEADER_FONT), FontStyleProp.BOLD.name()),
-            FontStyleProp.BOLD);
-
-        styleHeader.setBorderTop(border);
-        styleHeader.setBorderBottom(border);
-        styleHeader.setBorderLeft(border);
-        styleHeader.setBorderRight(border);
-
-        XSSFFont fontBold = (XSSFFont) wb.createFont();
-
-        switch (fontStyle) {
-            case BOLD:
-                fontBold.setBold(true);
-                break;
-            case ITALIC:
-                fontBold.setItalic(true);
-                break;
-            case STRIKEOUT:
-                fontBold.setStrikeout(true);
-                break;
-            case UNDERLINE:
-                fontBold.setUnderline((byte) 3);
-                break;
-            default:
-                break;
-        }
-
-        styleHeader.setFont(fontBold);
-
-        style = (XSSFCellStyle) wb.createCellStyle();
-        style.setBorderTop(border);
-        style.setBorderBottom(border);
-        style.setBorderLeft(border);
-        style.setBorderRight(border);
-
-        styleDate = (XSSFCellStyle) wb.createCellStyle();
-        styleDate.setBorderTop(border);
-        styleDate.setBorderBottom(border);
-        styleDate.setBorderLeft(border);
-        styleDate.setBorderRight(border);
-
-        this.rowCount = 0;
-        this.sheetIndex = 0;
-
-        this.dateFormatString = CommonUtils.toString(properties.get(PROP_DATE_FORMAT), DEFAULT_DATE_FORMAT);
-        styleDate.setDataFormat(wb.getCreationHelper().createDataFormat().getFormat(dateFormatString));
-
+        existingSheetCount = sheets.size();
+        sheetIndex = 0;
+        rowCount = 0;
+        worksheets.clear();
         super.init(site);
     }
 
     @Override
-    public void dispose() throws IOException {
-        if (exportSql && wb != null) {
-            try {
-
-                Sheet sh = wb.createSheet();
-                if (splitSqlText) {
-                    String[] sqlText = getSite().getSource().getName().split("\n",
-                            wb.getSpreadsheetVersion().getMaxRows());
-
-                    int sqlRownum = 0;
-
-                    for (String s : sqlText) {
-                        Row row = sh.createRow(sqlRownum);
-                        Cell newcell = row.createCell(0);
-                        newcell.setCellValue(s);
-                        sqlRownum++;
-                    }
-
-                } else {
-                    Row row = sh.createRow(0);
-                    Cell newcell = row.createCell(0);
-                    newcell.setCellValue(getSite().getSource().getName());
-                }
-            } catch (Exception e) {
-                log.error("Dispose error", e);
-            }
-        }
-        if (wb != null) {
-            wb.write(getSite().getOutputStream());
-            wb.close();
-            wb = null;
-        }
-        if (!CommonUtils.isEmpty(worksheets)) {
-            for (Worksheet w : worksheets.values()) {
-                w.dispose();
-            }
-            worksheets.clear();
-        }
-    }
-
-    @Override
-    public void exportHeader(DBCSession session) throws DBException {
-
+    public void exportHeader(@NotNull DBCSession session) throws DBException {
         columns = getSite().getAttributes();
-        if (headerFormat.hasDescription()) {
-            DBSEntity srcEntity = DBUtils.getAdapter(DBSEntity.class, getSite().getSource());
-            DBExecUtils.bindAttributes(session, srcEntity, null, columns, null);
+        if (hasDescription()) {
+            DBSEntity entity = DBUtils.getAdapter(DBSEntity.class, getSite().getSource());
+            DBExecUtils.bindAttributes(session, entity, null, columns, null);
         }
         decorator = GeneralUtils.adapt(getSite().getSource(), DBDAttributeDecorator.class);
-
         if (columns != null && columns.length > 0) {
             exportTableName = DTUtils.getTableName(columns[0].getDataSource(), getSite().getSource(), true,
-                WorksheetUtils.DEFAULT_SHEET_NAME);
+                XlsxWorksheetUtils.DEFAULT_SHEET_NAME);
         }
-    }
-
-    private void printHeader(DBCResultSet resultSet, Worksheet wsh) throws DBException {
-        final SXSSFSheet sh = (SXSSFSheet) wsh.getSh();
-
-        if (appendStrategy == AppendStrategy.USE_EXISTING_SHEETS && getPhysicalNumberOfRows(sh) > 0) {
-            return;
-        }
-
-        boolean hasDescription = false;
-        if (headerFormat.hasDescription()) {
-            // Read bindings to extract column descriptions
-            boolean bindingsOk = true;
-            DBDAttributeBindingMeta[] bindings = new DBDAttributeBindingMeta[columns.length];
-            for (int i = 0; i < columns.length; i++) {
-                if (columns[i] instanceof DBDAttributeBindingMeta) {
-                    bindings[i] = (DBDAttributeBindingMeta) columns[i];
-                } else {
-                    bindingsOk = false;
-                    break;
-                }
-            }
-            if (bindingsOk) {
-                final DBSEntity sourceEntity = GeneralUtils.adapt(getSite().getSource(), DBSEntity.class);
-                if (sourceEntity != null) {
-                    DBExecUtils.bindAttributes(resultSet.getSession(), sourceEntity, resultSet, bindings, null);
-                }
-            }
-
-            for (DBDAttributeBinding column : columns) {
-                if (!CommonUtils.isEmpty(column.getDescription())) {
-                    hasDescription = true;
-                    break;
-                }
-            }
-        }
-
-        if (!hasDescription && !headerFormat.hasLabel()) {
-            return;
-        }
-
-        if (!HEADLESS_MODE) {
-            sh.trackAllColumnsForAutoSizing();
-        }
-
-        int startCol = rowNumber ? 1 : 0;
-
-        if (headerFormat.hasLabel()) {
-            Row row = sh.createRow(wsh.getCurrentRow());
-            for (int i = 0, columnsSize = columns.length; i < columnsSize; i++) {
-                DBDAttributeBinding column = columns[i];
-
-                String colName = column.getLabel();
-                if (CommonUtils.isEmpty(colName)) {
-                    colName = column.getName();
-                }
-                Cell cell = row.createCell(i + startCol, CellType.STRING);
-                cell.setCellValue(colName);
-                cell.setCellStyle(styleHeader);
-            }
-            wsh.incRow();
-        }
-
-        if (hasDescription) {
-            Row descRow = sh.createRow(wsh.getCurrentRow());
-            for (int i = 0, columnsSize = columns.length; i < columnsSize; i++) {
-                Cell descCell = descRow.createCell(i + startCol, CellType.STRING);
-                String description = columns[i].getDescription();
-                descCell.setCellValue(CommonUtils.notEmpty(description));
-                descCell.setCellStyle(styleHeader);
-
-                if (CommonUtils.isNotEmpty(description) && !HEADLESS_MODE) {
-                    sh.autoSizeColumn(i);
-                }
-            }
-            wsh.incRow();
-        }
-
-        try {
-            sh.flushRows();
-        } catch (IOException e) {
-            throw new DBException("Error processing header", e);
-        }
-
-        if (!HEADLESS_MODE) {
-            sh.untrackAllColumnsForAutoSizing();
-        }
-    }
-
-    private void writeCellValue(Cell cell, Reader reader) throws IOException {
-        try {
-            StringBuilder sb = new StringBuilder();
-            char buffer[] = new char[2000];
-            for (;;) {
-                int count = reader.read(buffer);
-                if (count <= 0) {
-                    break;
-                }
-                sb.append(buffer, 0, count);
-            }
-            cell.setCellValue(getPreparedString(sb.toString()));
-        } finally {
-            ContentUtils.close(reader);
-        }
-    }
-
-    private Worksheet createSheet(DBCResultSet resultSet, Object colValue) throws DBException {
-        final Sheet sheet;
-        final Worksheet worksheet;
-        if (appendStrategy == AppendStrategy.USE_EXISTING_SHEETS && sheetIndex < wb.getNumberOfSheets()) {
-            sheet = wb.getSheetAt(sheetIndex++);
-            worksheet = new Worksheet(sheet, colValue, getPhysicalNumberOfRows(sheet));
-        } else {
-            if (CommonUtils.isNotEmpty(sheetNamePattern)) {
-                sheet = wb.createSheet(resolveSheetName());
-            } else if (CommonUtils.toBoolean(getSite().getProperties().get(PROP_USE_DEFAULT_SPREADSHEET_NAMES), true)) {
-                sheet = wb.createSheet();
-            } else {
-                sheet = wb.createSheet(WorksheetUtils.makeUniqueSheetName(wb, exportTableName));
-            }
-
-            worksheet = new Worksheet(sheet, colValue, 0);
-        }
-        printHeader(resultSet, worksheet);
-        return worksheet;
     }
 
     @NotNull
-    private String resolveSheetName() {
-        String sheetName = GeneralUtils.replaceVariables(sheetNamePattern, variableName -> {
-            if (VARIABLE_SHEET_NUMBER.equals(variableName)) {
-                return String.valueOf(wb.getNumberOfSheets() + 1);
+    private XlsxWorksheet createSheet() throws IOException {
+        if (useExistingSheets && sheetIndex < existingSheetCount) {
+            XlsxWorksheet sheet = sheets.get(sheetIndex++);
+            if (sheet.getCurrentRow() == 0) {
+                printHeader(sheet);
             }
-            if (StreamTransferConsumer.VARIABLE_TABLE.equals(variableName)) {
-                return exportTableName;
-            }
-            return null;
-        });
-        return WorksheetUtils.makeUniqueSheetName(wb, sheetName);
+            return sheet;
+        }
+        String name;
+        if (!sheetNamePattern.isEmpty()) {
+            name = GeneralUtils.replaceVariables(sheetNamePattern, variable -> {
+                if (VARIABLE_SHEET_NUMBER.equals(variable)) {
+                    return String.valueOf(sheets.size() + 1);
+                }
+                return StreamTransferConsumer.VARIABLE_TABLE.equals(variable) ? exportTableName : null;
+            });
+        } else {
+            name = useDefaultSheetNames ? "Sheet" + (sheets.size() + 1) : exportTableName;
+        }
+        name = XlsxWorksheetUtils.makeUniqueSheetName(sheets.stream().map(XlsxWorksheet::getName).toList(), name);
+        XlsxWorksheet sheet = new XlsxWorksheet(name);
+        sheets.add(sheet);
+        printHeader(sheet);
+        return sheet;
     }
 
-    private Worksheet getWsh(DBCResultSet resultSet, Object[] row) throws DBException {
-        Object colValue = ((splitByCol <= 0) || (splitByCol >= columns.length)) ? "" : row[splitByCol];
-        Worksheet w = worksheets.get(colValue);
-        if (w == null) {
-            w = createSheet(resultSet, colValue);
-            worksheets.put(w.getColumnVal(), w);
-        } else {
-            if (w.getCurrentRow() >= splitByRowCount) {
-                w = createSheet(resultSet, colValue);
-                worksheets.put(w.getColumnVal(), w);
+    private void printHeader(@NotNull XlsxWorksheet sheet) throws IOException {
+        int offset = rowNumber ? 1 : 0;
+        if ("label".equals(header) || "both".equals(header)) {
+            Object[] values = new Object[columns.length + offset];
+            for (int c = 0; c < columns.length; c++) {
+                values[c + offset] = CommonUtils.isEmpty(columns[c].getLabel()) ? columns[c].getName() : columns[c].getLabel();
             }
+            sheet.addRow(sheet.getCurrentRow(), values, null, null, true);
         }
-        return w;
+        if (hasDescription() && Arrays.stream(columns).anyMatch(c -> CommonUtils.isNotEmpty(c.getDescription()))) {
+            Object[] values = new Object[columns.length + offset];
+            for (int c = 0; c < columns.length; c++) {
+                values[c + offset] = CommonUtils.notEmpty(columns[c].getDescription());
+            }
+            sheet.addRow(sheet.getCurrentRow(), values, null, null, true);
+        }
+    }
+
+    private boolean hasDescription() {
+        return "description".equals(header) || "both".equals(header);
     }
 
     @Override
-    public void exportRow(DBCSession session, DBCResultSet resultSet, Object[] row)
+    public void exportRow(@Nullable DBCSession session, @Nullable DBCResultSet resultSet, @NotNull Object[] row)
         throws DBException, IOException {
-
-        Worksheet wsh = getWsh(resultSet, row);
-        Row rowX = wsh.getSh().createRow(wsh.getCurrentRow());
-
-        int startCol = 0;
-
-        if (rowNumber) {
-
-            Cell cell = rowX.createCell(startCol, CellType.NUMERIC);
-            cell.setCellStyle(style);
-            cell.setCellValue(String.valueOf(wsh.getCurrentRow()));
-            startCol++;
+        if (rowCount == 0 && hasDescription() && resultSet != null) {
+            // Query sources may need the statement's parsed SQL to resolve column descriptions.
+            DBSEntity entity = DBUtils.getAdapter(DBSEntity.class, getSite().getSource());
+            DBExecUtils.bindAttributes(resultSet.getSession(), entity, resultSet, columns, null);
         }
-
-        for (int i = 0; i < row.length; i++) {
-            DBDAttributeBinding column = columns[i];
-            Cell cell = rowX.createCell(i + startCol, getCellType(column));
-            cell.setCellStyle(getCellStyle(column, rowCount));
-
-            if (DBUtils.isNullValue(row[i])) {
-                if (!CommonUtils.isEmpty(nullString)) {
-                    cell.setCellValue(nullString);
-                } else {
-                    cell.setCellValue("");
-                }
-            } else if (row[i] instanceof DBDContent) {
-                DBDContent content = (DBDContent) row[i];
+        Object key = splitByCol > 0 && splitByCol < columns.length ? row[splitByCol] : "";
+        XlsxWorksheet sheet = worksheets.get(key);
+        if (sheet == null || sheet.getCurrentRow() >= splitByRowCount) {
+            sheet = createSheet();
+            if (sheet.getCurrentRow() >= EXCEL_MAX_ROWS) {
+                throw new DBException("XLSX sheet has no space for additional rows");
+            }
+            worksheets.put(key, sheet);
+        }
+        int offset = rowNumber ? 1 : 0;
+        Object[] values = new Object[row.length + offset];
+        String[] formats = new String[values.length];
+        String[] backgrounds = new String[values.length];
+        if (rowNumber) {
+            values[0] = String.valueOf(sheet.getCurrentRow());
+        }
+        for (int c = 0; c < row.length; c++) {
+            Object value = row[c];
+            if (DBUtils.isNullValue(value)) {
+                value = CommonUtils.notEmpty(nullString);
+            } else if (value instanceof DBDContent content) {
                 try {
-                    DBDContentStorage cs = content.getContents(session.getProgressMonitor());
-                    if (cs == null) {
-                        cell.setCellValue(DBConstants.NULL_VALUE_LABEL);
+                    DBDContentStorage storage = content.getContents(session.getProgressMonitor());
+                    if (storage == null) {
+                        value = DBConstants.NULL_VALUE_LABEL;
                     } else if (ContentUtils.isTextContent(content)) {
-                        writeCellValue(cell, cs.getContentReader());
+                        try (Reader reader = storage.getContentReader()) {
+                            StringBuilder text = new StringBuilder();
+                            char[] buffer = new char[2000];
+                            for (int count; (count = reader.read(buffer)) != -1;) {
+                                text.append(buffer, 0, count);
+                            }
+                            value = prepareString(text.toString());
+                        }
                     } else {
-                        writeBinaryCellValue(session.getProgressMonitor(), cell, cs, session.getDataSource());
+                        value = getBinaryCellValue(session.getProgressMonitor(), storage, session.getDataSource());
                     }
                 } finally {
                     content.release();
                 }
-            } else if (row[i] instanceof Boolean) {
-
-                if (booleRedefined) {
-                    cell.setCellValue((Boolean) row[i] ? boolTrue : boolFalse);
-                } else {
-                    cell.setCellValue((Boolean) row[i]);
+            } else if (value instanceof Boolean bool) {
+                if (!"true".equals(boolTrue) || !"false".equals(boolFalse)) {
+                    value = bool ? boolTrue : boolFalse;
                 }
-
-            } else if (row[i] instanceof Number) {
-
-                cell.setCellValue(((Number) row[i]).doubleValue());
-
-            } else if (row[i] instanceof Date dateVal) {
-                if (dateVal.before(EXCEL_MIN_DATE)) {
-                    SimpleDateFormat fmt = new SimpleDateFormat(dateFormatString);
-                    String text = fmt.format(dateVal);
-                    cell.setCellValue(text);
+            } else if (value instanceof Number number) {
+                value = number.doubleValue();
+            } else if (value instanceof Date date) {
+                if (date.before(EXCEL_MIN_DATE)) {
+                    value = new SimpleDateFormat(dateFormat).format(date);
                 } else {
-                    cell.setCellValue(dateVal);
-                    cell.setCellStyle(styleDate);
+                    formats[c + offset] = dateFormat;
                 }
-
             } else {
-                String stringValue = super.getValueDisplayString(column, row[i]);
-                cell.setCellValue(getPreparedString(stringValue));
+                value = prepareString(super.getValueDisplayString(columns[c], value));
             }
-
+            values[c + offset] = value;
+            if (decorator != null) {
+                String background = decorator.getCellBackground(columns[c], rowCount);
+                if (background != null) {
+                    String[] rgb = background.split(",");
+                    backgrounds[c + offset] = String.format(Locale.ROOT, "%02X%02X%02X",
+                        Integer.parseInt(rgb[0].trim()), Integer.parseInt(rgb[1].trim()), Integer.parseInt(rgb[2].trim()));
+                }
+            }
         }
-        wsh.incRow();
+        sheet.addRow(sheet.getCurrentRow(), values, formats, backgrounds, false);
         rowCount++;
     }
 
-    private void writeBinaryCellValue(
+    @Nullable
+    private String getBinaryCellValue(
         @NotNull DBRProgressMonitor monitor,
-        @NotNull Cell cell,
         @NotNull DBDContentStorage contentStorage,
         @NotNull DBPDataSource dataSource
     ) throws IOException {
         if (monitor.isCanceled()) {
-            return;
+            return null;
         }
         String value;
         // Read one extra character to distinguish a full cell from a truncated value.
@@ -572,12 +351,12 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
                 }
             }
             if (monitor.isCanceled()) {
-                return;
+                return null;
             }
             value = encodeBinaryData(buffer, length, contentStorage.getCharset(), dataSource);
             if (value.length() > EXCEL_MAX_CELL_CHARACTERS) {
                 if (monitor.isCanceled()) {
-                    return;
+                    return null;
                 }
                 // Search whole-byte prefixes rather than cutting encoding groups or native formatter wrappers.
                 int low = 0;
@@ -588,7 +367,7 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
                 }
                 while (low < high) {
                     if (monitor.isCanceled()) {
-                        return;
+                        return null;
                     }
                     int count = low + (high - low + 1) / 2;
                     String candidate = encodeBinaryData(buffer, count, contentStorage.getCharset(), dataSource);
@@ -602,9 +381,7 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
                 log.warn("The binary value of the row " + (rowCount + 1) + " exceeded the maximum cell length, so it was cropped.");
             }
         }
-        if (!monitor.isCanceled()) {
-            cell.setCellValue(getPreparedString(value));
-        }
+        return monitor.isCanceled() ? null : prepareString(value);
     }
 
     @NotNull
@@ -621,58 +398,77 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
         return writer.toString();
     }
 
-    private CellType getCellType(DBDAttributeBinding column) {
-        switch (column.getDataKind()) {
-        case NUMERIC:
-            return CellType.NUMERIC;
-        case BOOLEAN:
-            return CellType.BOOLEAN;
-        case STRING:
-            return CellType.STRING;
-        default:
-            return CellType.BLANK;
+    @Nullable
+    private String prepareString(@Nullable String value) {
+        if (value != null && value.length() > EXCEL_MAX_CELL_CHARACTERS) {
+            log.warn("The string value of row " + (rowCount + 1) + " exceeded the XLSX cell length and was cropped.");
+            value = CommonUtils.truncateString(value, EXCEL_MAX_CELL_CHARACTERS);
         }
+        return value != null && trimStrings ? value.trim() : value;
     }
 
     @Override
-    public void exportFooter(DBRProgressMonitor monitor) throws DBException, IOException {
-        if (wb != null && sheetIndex > 0) { // if any sheets are present, then sheetIndex > 0
-            // Do it here because we can have a few sheets
-            SXSSFSheet sheet = wb.getSheetAt(sheetIndex);
-            HSSFFormulaEvaluator.evaluateAllFormulaCells(wb);
-            if (!HEADLESS_MODE) {
-                sheet.trackAllColumnsForAutoSizing();
-            }
-            for (int i = 0; i < columns.length; i++) {
-                if (!HEADLESS_MODE) {
-                    sheet.autoSizeColumn(i);
-                }
-                if (sheet.getColumnWidth(i) < MINIMUM_LENGTH) {
-                    // Auto-size failed, use default minimum column width
-                    sheet.setColumnWidth(i, MINIMUM_LENGTH);
-                }
-            }
-            if (!HEADLESS_MODE) {
-                sheet.untrackAllColumnsForAutoSizing();
-            }
-        }
+    public void exportFooter(@NotNull DBRProgressMonitor monitor) throws DBException, IOException {
         if (rowCount == 0) {
             exportRow(null, null, new Object[columns.length]);
         }
     }
 
     @Override
+    public void dispose() throws IOException {
+        try {
+            if (exportSql) {
+                XlsxWorksheet sql = new XlsxWorksheet(XlsxWorksheetUtils.makeUniqueSheetName(
+                    sheets.stream().map(XlsxWorksheet::getName).toList(), "Sheet" + (sheets.size() + 1)));
+                sheets.add(sql);
+                String text = getSite().getSource().getName();
+                if (splitSqlText) {
+                    for (String line : text.split("\n", EXCEL_MAX_ROWS)) {
+                        sql.addRow(sql.getCurrentRow(), new Object[] {prepareString(line)}, null, null, false);
+                    }
+                } else {
+                    sql.addRow(0, new Object[] {prepareString(text)}, null, null, false);
+                }
+            }
+            if (!sheets.isEmpty()) {
+                try (Workbook workbook = new Workbook(getSite().getOutputStream(), "DBeaver", null)) {
+                    for (XlsxWorksheet sheet : sheets) {
+                        sheet.write(workbook, border, headerFont);
+                    }
+                }
+            }
+        } finally {
+            for (XlsxWorksheet sheet : sheets) {
+                try {
+                    sheet.close();
+                } catch (IOException e) {
+                    log.warn("Error removing XLSX temporary data", e);
+                }
+            }
+            sheets.clear();
+            worksheets.clear();
+        }
+    }
+
+    @Override
+    public boolean isAppendSupported() {
+        return DBWorkbench.findService(XlsxAppendService.class) != null;
+    }
+
+    @Override
     public void importData(@NotNull IStreamDataExporterSite site) throws DBException {
-        final Path file = site.getOutputFile();
+        Path file = site.getOutputFile();
         if (file == null || !Files.exists(file)) {
             return;
         }
+        XlsxAppendService service = DBWorkbench.findService(XlsxAppendService.class);
+        if (service == null) {
+            throw new DBException("XLSX append requires the Pro XLSX reader");
+        }
         try {
-            wb = new SXSSFWorkbook(
-                new XSSFWorkbook(
-                    Files.newInputStream(file)));
-        } catch (Exception e) {
-            throw new DBException("Error opening workbook", e);
+            sheets.addAll(service.readWorkbook(file));
+        } catch (IOException e) {
+            throw new DBException("Error reading existing XLSX workbook", e);
         }
     }
 
@@ -681,112 +477,9 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
         return true;
     }
 
-    private int getPhysicalNumberOfRows(@NotNull Sheet sheet) {
-        return wb.getXSSFWorkbook().getSheetAt(wb.getSheetIndex(sheet)).getPhysicalNumberOfRows();
-    }
-
-    private String getPreparedString(@Nullable String cellValue) {
-        if (CommonUtils.isNotEmpty(cellValue) && cellValue.length() > EXCEL_MAX_CELL_CHARACTERS) {
-            // We must truncate long strings from our side, otherwise we get the error of the insertion from the apache.poi library
-            log.warn("The string value of the row " + (rowCount + 1) + " was more maximum length, so it was cropped.");
-            cellValue = CommonUtils.truncateString(cellValue, EXCEL_MAX_CELL_CHARACTERS);
-        }
-        if (trimStrings && CommonUtils.isNotEmpty(cellValue)) {
-            cellValue = cellValue.trim();
-        }
-        return cellValue;
-    }
-
-    @NotNull
-    private CellStyle getCellStyle(@NotNull DBDAttributeBinding attribute, int row) {
-        if (decorator != null) {
-            final String bg = decorator.getCellBackground(attribute, row);
-
-            if (bg != null) {
-                // Setting the foreground color sets the background color. Is this a bug/feature of POI?
-                final XSSFCellStyle style = (XSSFCellStyle) this.style.copy();
-                style.setFillForegroundColor(new XSSFColor(asColor(bg), new DefaultIndexedColorMap()));
-                style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-
-                return style;
-            }
-        }
-
-        return style;
-    }
-
-    /**
-     * A reimplementation of {@link org.eclipse.jface.resource.StringConverter#asRGB(String)}.
-     * <p>
-     * Let's keep it here until it will be required in other places too
-     */
-    @NotNull
-    private static Color asColor(@NotNull String value) {
-        final StringTokenizer tokenizer = new StringTokenizer(value, ",");
-        final int r = Integer.parseInt(tokenizer.nextToken().trim());
-        final int g = Integer.parseInt(tokenizer.nextToken().trim());
-        final int b = Integer.parseInt(tokenizer.nextToken().trim());
-        return new Color(r, g, b);
-    }
-
-    private enum AppendStrategy {
-        CREATE_NEW_SHEETS("create new sheets"),
-        USE_EXISTING_SHEETS("use existing sheets");
-
-        private final String value;
-
-        AppendStrategy(@NotNull String value) {
-            this.value = value;
-        }
-
-        @NotNull
-        public static AppendStrategy of(@NotNull String value) {
-            for (AppendStrategy strategy : values()) {
-                if (strategy.value.equals(value)) {
-                    return strategy;
-                }
-            }
-
-            return CREATE_NEW_SHEETS;
-        }
-    }
-
-    private enum HeaderFormat {
-        LABEL("label"),
-        DESCRIPTION("description"),
-        BOTH("both"),
-        NONE("none");
-
-        private final String value;
-
-        HeaderFormat(@NotNull String value) {
-            this.value = value;
-        }
-
-        @NotNull
-        public static HeaderFormat of(@NotNull String value) {
-            for (HeaderFormat format : values()) {
-                if (format.value.equals(value)) {
-                    return format;
-                }
-            }
-
-            return LABEL;
-        }
-
-        public boolean hasLabel() {
-            return this == LABEL || this == BOTH;
-        }
-
-        public boolean hasDescription() {
-            return this == DESCRIPTION || this == BOTH;
-        }
-    }
-
     public static boolean fontsAvailable() {
         try {
-            String[] fonts = GraphicsEnvironment.getLocalGraphicsEnvironment()
-                .getAvailableFontFamilyNames();
+            String[] fonts = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
             return fonts != null && fonts.length > 0;
         } catch (Throwable e) {
             log.error("Error checking available fonts", e);

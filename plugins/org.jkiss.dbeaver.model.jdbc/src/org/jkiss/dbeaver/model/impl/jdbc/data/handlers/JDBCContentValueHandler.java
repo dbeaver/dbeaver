@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.impl.jdbc.data.handlers;
 
+import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
@@ -122,7 +123,7 @@ public class JDBCContentValueHandler extends JDBCAbstractValueHandler implements
         } else if (value instanceof JDBCContentAbstract content) {
             content.bindParameter(session, statement, paramType, paramIndex);
         } else {
-            throw new DBCException(ModelMessages.model_jdbc_unsupported_value_type_ + value);
+            throw new DBCException(NLS.bind(ModelMessages.model_jdbc_unsupported_value_type_, value));
         }
     }
 
@@ -164,7 +165,7 @@ public class JDBCContentValueHandler extends JDBCAbstractValueHandler implements
                         } else if (typeName.contains(DBConstants.TYPE_NAME_JSON) || typeName.contains(DBConstants.TYPE_NAME_JSON2)) {
                             return new JDBCContentChars(session.getExecutionContext(), null);
                         } else {
-                            //log.debug(ModelMessages.model_jdbc_unsupported_column_type_ + type.getTypeName());
+                            //log.debug(NLS.bind(ModelMessages.model_jdbc_unsupported_column_type_, type.getTypeName()));
                             return new JDBCContentBytes(session.getExecutionContext());
                         }
                     }
@@ -244,7 +245,7 @@ public class JDBCContentValueHandler extends JDBCAbstractValueHandler implements
         } else {
             // Give up. Let's show string value
             return new JDBCContentChars(session.getExecutionContext(), CommonUtils.toString(object));
-            //throw new DBCException(ModelMessages.model_jdbc_unsupported_value_type_ + object.getClass().getName());
+            //throw new DBCException(NLS.bind(ModelMessages.model_jdbc_unsupported_value_type_, object.getClass().getName()));
         }
     }
 

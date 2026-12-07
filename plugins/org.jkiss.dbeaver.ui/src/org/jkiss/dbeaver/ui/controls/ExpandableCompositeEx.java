@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 /**
  * An extension of ExpandableComposite that has the following advantages:
  * <ul>
+ * <li>Client content is indented to align with the title text.</li>
  * <li>Support for drawing a separator line by supplying the {@link SWT#SEPARATOR} style.</li>
  * <li>Support for persisting the expansion state by setting the {@link #setPersistenceKey(String) persistence key}.</li>
  * </ul>
@@ -40,7 +41,7 @@ public final class ExpandableCompositeEx extends ExpandableComposite {
     private boolean showTextAsTitle;
 
     public ExpandableCompositeEx(@NotNull Composite parent, int style, int expansionStyle) {
-        super(parent, style, expansionStyle);
+        super(parent, style, expansionStyle | ExpandableComposite.CLIENT_INDENT);
 
         if ((getStyle() & SWT.SEPARATOR) == SWT.SEPARATOR) {
             addPaintListener(e -> paintSeparator(e.gc));

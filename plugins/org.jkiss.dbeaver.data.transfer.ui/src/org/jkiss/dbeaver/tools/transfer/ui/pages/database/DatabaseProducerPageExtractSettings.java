@@ -16,7 +16,10 @@
  */
 package org.jkiss.dbeaver.tools.transfer.ui.pages.database;
 
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.ui.forms.events.IExpansionListener;
+import org.eclipse.ui.forms.widgets.ExpandableComposite;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.data.DBDCellValue;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
@@ -29,6 +32,7 @@ import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferProducer;
 import org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages;
 import org.jkiss.dbeaver.tools.transfer.ui.pages.DataTransferPageNodeSettings;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.ExpandableCompositeEx;
 import org.jkiss.dbeaver.ui.forms.*;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
@@ -36,6 +40,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public class DatabaseProducerPageExtractSettings extends DataTransferPageNodeSettings {
+    private static final String ADVANCED_SETTINGS_STATE_KEY =
+        DatabaseProducerPageExtractSettings.class.getName() + ".advancedSettings";
 
     private enum Strategy {
         QUERY_DATABASE,
@@ -156,10 +162,15 @@ public class DatabaseProducerPageExtractSettings extends DataTransferPageNodeSet
 
     @NotNull
     private Consumer<UIRowBuilder> buildAdvancedRow(@NotNull UIObservable<Boolean> queryDatabase) {
-        return rb -> rb
-            .expandablePanel(DTUIMessages.database_producer_page_extract_settings_advanced, false, pb -> pb
-                .align(UIAlignX.FILL).grow()
-                .accept(buildAdvancedPanel(queryDatabase)));
+        return rb -> rb.control(parent -> {
+            ExpandableCompositeEx expander = new ExpandableCompositeEx(parent, SWT.NONE, ExpandableComposite.TWISTIE);
+            expander.setText(DTUIMessages.database_producer_page_extract_settings_advanced);
+            expander.setClient(UIPanelBuilder.build(expander, buildAdvancedPanel(queryDatabase)));
+            expander.setPersistenceKey(ADVANCED_SETTINGS_STATE_KEY);
+            expander.addExpansionListener(IExpansionListener.expansionStateChangedAdapter(
+                e -> UIUtils.resizeShell(expander.getShell())));
+            return expander;
+        }, cb -> cb.align(UIAlignX.FILL).grow(UIGrowX.ALWAYS));
     }
 
     @NotNull

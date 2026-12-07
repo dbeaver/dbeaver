@@ -22,11 +22,11 @@ import com.dbeaver.datadam.share.api.model.DDSharedProjectRevision;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.sync.core.DDShareClient;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProject;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncBindingStore;
@@ -45,6 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 public class DDProjectManager {
+    private static final Log log = Log.getLog(DDProjectManager.class);
     public enum BindingStatus { UNBOUND, CURRENT_ACCOUNT, OTHER_ACCOUNT, ACCOUNT_UNKNOWN, PROJECT_REMOVED }
 
     @Nullable
@@ -56,31 +57,27 @@ public class DDProjectManager {
     private final DDShareClient client;
     @NotNull
     private final DDProjectSyncService syncService;
-    @NotNull
-    private final DBDamAccessService accessService;
+    private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     private final ConcurrentMap<Path, DDProject> projects = new ConcurrentHashMap<>();
     private final Set<UUID> creatingProjects = ConcurrentHashMap.newKeySet();
 
     DDProjectManager(
         @NotNull DBPWorkspace workspace,
         @NotNull DDShareClient client,
-        @NotNull DDProjectSyncService syncService,
-        @NotNull DBDamAccessService accessService
+        @NotNull DDProjectSyncService syncService
     ) {
         this.workspace = workspace;
         this.client = client;
         this.syncService = syncService;
-        this.accessService = accessService;
     }
 
     @NotNull
     public static synchronized DDProjectManager getInstance() {
         if (instance == null) {
             DBPWorkspace workspace = DBWorkbench.getPlatform().getWorkspace();
-            DBDamAccessService accessService = DBDamAccessService.getInstance();
-            DDShareClient client = new DDShareClient(DDEndpoints.getStorageBaseUrl(), accessService);
+            DDShareClient client = new DDShareClient();
             DDProjectSyncService syncService = new DDProjectSyncService(client);
-            instance = new DDProjectManager(workspace, client, syncService, accessService);
+            instance = new DDProjectManager(workspace, client, syncService);
             instance.loadProjects();
         }
         return instance;
@@ -157,10 +154,8 @@ public class DDProjectManager {
         if (binding == null) {
             return BindingStatus.UNBOUND;
         }
-        if (accessService.getStatus() != DBDamAccessService.Status.SIGNED_IN) {
-            return BindingStatus.ACCOUNT_UNKNOWN;
-        }
-        DDKeyBundle bundle = accessService.getKeyBundle();
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null) {
             return BindingStatus.ACCOUNT_UNKNOWN;
         }
@@ -200,14 +195,17 @@ public class DDProjectManager {
     /** Removes only local shared projects bound to the account whose keys are being discarded. */
     public synchronized void deleteAccountProjects(@NotNull UUID accountId) throws DBException {
         List<DBPProject> accountProjects = getAccountProjects(accountId);
+        log.debug("Deleting " + accountProjects.size() + " local DataDam projects");
         DBPProject activeProject = workspace.getActiveProject();
         if (activeProject != null && accountProjects.contains(activeProject)) {
             throw new DBException("Select an unshared local project before deleting DataDam projects");
         }
         for (DBPProject project : accountProjects) {
             Path bindingFile = DDProjectSyncBindingStore.getBindingFile(project);
+            log.debug("Deleting local DataDam project '" + project.getName() + "'");
             workspace.deleteProject(project);
             projects.remove(bindingFile);
+            log.debug("Deleted local DataDam project '" + project.getName() + "'");
         }
     }
 
@@ -299,9 +297,10 @@ public class DDProjectManager {
 
     @NotNull
     private UUID requireAccountId() throws DBException {
-        DDKeyBundle bundle = accessService.getKeyBundle();
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null) {
-            throw new DBException("Import encryption keys for the current DataDam account in Preferences > DataDam > Projects");
+            throw new DBException("Import the encryption key for the current DataDam account in Preferences > DataDam > Projects");
         }
         return bundle.accountId();
     }
