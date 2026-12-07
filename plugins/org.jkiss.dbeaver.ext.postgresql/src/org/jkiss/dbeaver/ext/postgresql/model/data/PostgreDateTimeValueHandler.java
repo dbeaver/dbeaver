@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 
 import java.sql.SQLException;
 import java.sql.Types;
+import java.text.Format;
 import java.time.LocalTime;
 import java.time.OffsetTime;
 import java.time.ZoneOffset;
@@ -168,6 +169,16 @@ public class PostgreDateTimeValueHandler extends JDBCDateTimeValueHandler {
                 return DBDDataFormatter.TYPE_NAME_TIMESTAMP_TZ;
         }
         return super.getFormatterId(column);
+    }
+
+    @Nullable
+    @Override
+    protected Format getNativeValueFormat(@NotNull DBSTypedObject type) {
+        // PgJDBC reports timestamptz as Types.TIMESTAMP, so check the type name to keep the offset
+        if (PostgreConstants.TYPE_TIMESTAMPTZ.equals(type.getTypeName())) {
+            return DEFAULT_DATETIME_TZ_FORMAT.get();
+        }
+        return super.getNativeValueFormat(type);
     }
 
 }
