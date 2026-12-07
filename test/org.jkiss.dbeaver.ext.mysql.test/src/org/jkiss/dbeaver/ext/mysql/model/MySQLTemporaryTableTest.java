@@ -143,7 +143,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         context.handleSessionQuery(new SQLQuery(null, "CREATE TEMPORARY TABLE test.t (id INT)"), false, true, List.of(create));
         Assertions.assertTrue(original.isCurrentTemporaryTable());
 
-        var replace = new SQLQuery(null, "CREATE /* old */ OR REPLACE TEMPORARY TABLE test.t (PRIMARY KEY(id)) AS SELECT 1 AS id");
+        var replace = new SQLQuery(null, "#\nCrEaTe/* old */OR # comment\r\nREPLACE -- comment\nTEMPORARY TABLE test.t (id INT)");
         var targets = context.handleSessionQuery(replace, false, false, List.of(create));
         Assertions.assertFalse(original.isCurrentTemporaryTable());
         Assertions.assertEquals(List.of(context.registerTemporaryTable(session, name, true)), targets);
@@ -310,7 +310,9 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         JDBCSession session = Mockito.mock(JDBCSession.class);
         Mockito.when(session.getExecutionContext()).thenReturn(context);
         MySQLTemporaryTable original = (MySQLTemporaryTable) context.registerTemporaryTable(session, List.of("test", "t"), false);
-        context.handleSessionQuery(new SQLQuery(null, "SET @v=1"), true, true, List.of());
+        for (String unrelated : List.of("SET @v='CALL p()'", "SET statement_timeout=1", "SELECT 'SET STATEMENT'", "SET")) {
+            context.handleSessionQuery(new SQLQuery(null, unrelated), true, true, List.of());
+        }
         Assertions.assertTrue(original.isCurrentTemporaryTable());
         context.handleSessionQuery(new SQLQuery(null, sql), successful, true, List.of());
         Assertions.assertFalse(original.isCurrentTemporaryTable());

@@ -925,8 +925,12 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
 
         LSMAnalyzerParameters hashComments = createParameters(SQLDialectFeatures.ProceduralSyntaxFamily.GENERIC, true);
-        var comment = new SQLStandardLexer(CharStreams.fromString("#scratch"), hashComments).nextToken();
-        Assertions.assertEquals(Token.HIDDEN_CHANNEL, comment.getChannel());
+        for (String sqlComment : List.of("#scratch", "#")) {
+            var comment = new SQLStandardLexer(CharStreams.fromString(sqlComment), hashComments).nextToken();
+            Assertions.assertEquals(Token.HIDDEN_CHANNEL, comment.getChannel());
+        }
+        var hashtag = new SQLStandardLexer(CharStreams.fromString("#"), parameters).nextToken();
+        Assertions.assertEquals(SQLStandardLexer.Hashtag, hashtag.getType());
     }
 
     private static void assertPartialStatement(@NotNull String sql, int statementRule) {

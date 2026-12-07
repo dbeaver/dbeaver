@@ -18,6 +18,9 @@ package org.jkiss.dbeaver.ext.mysql.model;
 
 import net.sf.jsqlparser.statement.UseStatement;
 import net.sf.jsqlparser.statement.truncate.Truncate;
+import org.antlr.v4.runtime.CommonTokenFactory;
+import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.UnbufferedCharStream;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -30,6 +33,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
@@ -38,6 +42,7 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.utils.CommonUtils;
 
+import java.io.StringReader;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -45,7 +50,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Pattern;
 
 /**
  * MySQLExecutionContext
@@ -54,12 +58,8 @@ public class MySQLExecutionContext extends JDBCExecutionContext
     implements DBCExecutionContextDefaults<MySQLCatalog, DBSSchema>, DBCTemporaryTableManager {
     private static final Log log = Log.getLog(MySQLExecutionContext.class);
 
-    // The editor may classify TRUNCATE as a function and report TABLE as the first keyword.
-    private static final String SQL_TRIVIA = "(?:\\s++|/\\*.*?\\*/|(?:--|#)[^\\r\\n]*)*+";
-    private static final Pattern SESSION_COMMAND = Pattern.compile(
-        "(?is)" + SQL_TRIVIA + "(USE|TRUNCATE|DROP|(?<opaque>CALL|EXECUTE|SET\\b" + SQL_TRIVIA + "STATEMENT)|" +
-        "(?<replace>CREATE\\b" + SQL_TRIVIA + "OR\\b" + SQL_TRIVIA + "REPLACE\\b" + SQL_TRIVIA + "TEMPORARY\\b" + SQL_TRIVIA + "TABLE))\\b"
-    );
+    // Keep the prefix tokens' text after the streaming lexer releases their source characters.
+    private static final CommonTokenFactory TOKEN_FACTORY = new CommonTokenFactory(true);
 
     private String activeDatabaseName;
     private volatile String scriptDatabaseName;
@@ -74,19 +74,19 @@ public class MySQLExecutionContext extends JDBCExecutionContext
     public List<? extends TemporaryTable> handleSessionQuery(
         @NotNull SQLQuery query, boolean successful, boolean refreshOnLookup, @NotNull List<SQLObjectOperation> failedOperations
     ) {
-        var command = SESSION_COMMAND.matcher(query.getText());
-        if (!command.lookingAt()) {
-            return List.of();
-        }
-        String keyword = command.group(1);
-        if (successful && SQLConstants.KEYWORD_USE.equalsIgnoreCase(keyword) && query.getStatement() instanceof UseStatement use) {
+        // Read just the command prefix. The editor's first keyword hint can be TABLE for TRUNCATE TABLE.
+        var lexer = new SQLStandardLexer(new UnbufferedCharStream(new StringReader(query.getText())));
+        lexer.setTokenFactory(TOKEN_FACTORY);
+        var tokens = new CommonTokenStream(lexer);
+        if (successful && startsWith(tokens, SQLConstants.KEYWORD_USE) && query.getStatement() instanceof UseStatement use) {
             scriptDatabaseName = getDataSource().getSQLDialect().getUnquotedIdentifier(use.getName(), true);
         }
         if (temporaryTables.isEmpty()) {
             return List.of();
         }
-        boolean truncated = successful && SQLConstants.KEYWORD_TRUNCATE.equalsIgnoreCase(keyword);
-        boolean partialDdl = !successful && ("DROP".equalsIgnoreCase(keyword) || command.group("replace") != null && isMariaDBServer());
+        boolean truncated = successful && startsWith(tokens, SQLConstants.KEYWORD_TRUNCATE);
+        boolean partialDdl = !successful && (startsWith(tokens, "DROP") ||
+            startsWith(tokens, "CREATE", "OR", "REPLACE", "TEMPORARY", "TABLE") && isMariaDBServer());
         List<List<String>> affectedNames;
         // Keep block comments as token separators and preserve comment markers in quoted names.
         if (truncated && new SQLQuery(null, SQLUtils.maskDialectLineComments(getDataSource().getSQLDialect(), query.getText()))
@@ -97,7 +97,8 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             affectedNames = failedOperations.stream()
                 .filter(op -> op.objectKind() == SQLObjectOperation.ObjectKind.TABLE)
                 .map(SQLObjectOperation::qualifiedNameParts).toList();
-        } else if (truncated || partialDdl || command.group("opaque") != null) {
+        } else if (truncated || partialDdl || startsWith(tokens, SQLConstants.KEYWORD_CALL) ||
+            startsWith(tokens, SQLConstants.KEYWORD_EXECUTE) || startsWith(tokens, SQLConstants.KEYWORD_SET, "STATEMENT")) {
             return invalidateAllTemporaryTables(refreshOnLookup);
         } else {
             return List.of();
@@ -118,6 +119,15 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             }
         }
         return invalidated;
+    }
+
+    private static boolean startsWith(@NotNull CommonTokenStream tokens, @NotNull String... keywords) {
+        for (int i = 0; i < keywords.length; i++) {
+            if (!keywords[i].equalsIgnoreCase(tokens.LT(i + 1).getText())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @NotNull
