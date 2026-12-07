@@ -34,6 +34,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_account_not_signed_in;
     public static String sync_preference_page_account_loading;
     public static String sync_preference_page_account_unavailable;
+    public static String sync_preference_page_server_unavailable;
     public static String sync_preference_page_desktop_sign_in;
     public static String sync_preference_page_desktop_sign_out;
     public static String sync_preference_page_logout_confirm_title;

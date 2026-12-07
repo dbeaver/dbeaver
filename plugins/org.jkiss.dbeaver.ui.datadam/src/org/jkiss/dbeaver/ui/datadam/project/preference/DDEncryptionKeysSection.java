@@ -39,10 +39,12 @@ import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamEncryptionKeyService;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRRunnable;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.DDImportKeyDialog;
+import org.jkiss.dbeaver.ui.datadam.DDServerUnavailableControl;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDGeneratedEncryptionKeyDialog;
@@ -77,6 +79,8 @@ final class DDEncryptionKeysSection {
     private final Control noManagePermission;
     private final Button statusRetryButton;
     private final Composite content;
+    @Nullable
+    private final DDServerUnavailableControl serverStatus;
     private final Consumer<DBDamKeyBundleService.Status> bundleListener;
     private final DBDamAccessListener accessListener = new DBDamAccessListener() {
         @Override
@@ -114,6 +118,7 @@ final class DDEncryptionKeysSection {
     DDEncryptionKeysSection(
         @NotNull Composite parent,
         @NotNull Runnable onKeysChanged,
+        @NotNull Runnable onServerConnected,
         @NotNull BiConsumer<String, Throwable> onError
     ) {
         this.content = parent;
@@ -126,6 +131,14 @@ final class DDEncryptionKeysSection {
         );
         GridData keysGroupLayout = (GridData) keysGroup.getParent().getLayoutData();
         keysGroupLayout.verticalIndent = 5;
+        DDServerUnavailableControl status = null;
+        try {
+            status = new DDServerUnavailableControl(keysGroup, DBDamSessionService.getInstance(), 2,
+                onServerConnected, unavailable -> updateControls());
+        } catch (DBException e) {
+            log.debug("Cannot observe DataDam server status", e);
+        }
+        serverStatus = status;
         accountRow = UIUtils.createComposite(keysGroup, 2);
         bundleListener = ignored -> UIUtils.asyncExec(() -> {
             if (!accountRow.isDisposed()) {
@@ -198,6 +211,10 @@ final class DDEncryptionKeysSection {
 
     void refresh() {
         cancelJobs();
+        if (serverStatus != null) {
+            serverStatus.setActive(DDProductConfig.isIntegrationEnabled()
+                && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN);
+        }
         accountInfo = null;
         accountLoadingFlag = false;
         accountUnavailableFlag = false;
@@ -214,6 +231,9 @@ final class DDEncryptionKeysSection {
     void dispose() {
         keyBundles.removeListener(bundleListener);
         tokens.removeAccessListener(accessListener);
+        if (serverStatus != null) {
+            serverStatus.dispose();
+        }
         cancelJobs();
     }
 
@@ -295,15 +315,16 @@ final class DDEncryptionKeysSection {
     private void updateControls() {
         DBDamKeyBundleService.Status bundleStatus = keyBundles.getStatus();
         boolean signedIn = tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN;
+        boolean serverAvailable = serverStatus == null || serverStatus.isConnected();
         boolean localKeysLoaded = bundleStatus != DBDamKeyBundleService.Status.UNLOADED;
         boolean localKeysPresent = localKeysLoaded && bundleStatus != DBDamKeyBundleService.Status.NO_BUNDLE;
         KeyPermissions permissions = keyPermissions;
         boolean remoteLoaded = serverKeysPresent != null && permissions != null && !statusUnavailableFlag;
         boolean loaded = signedIn && accountInfo != null && remoteLoaded && localKeysLoaded;
         setVisible(accountRow, signedIn && accountInfo != null);
-        setVisible(accountLoading, signedIn && accountLoadingFlag);
-        setVisible(accountUnavailable, signedIn && accountUnavailableFlag);
-        setVisible(accountRetryButton, signedIn && accountUnavailableFlag);
+        setVisible(accountLoading, signedIn && serverAvailable && accountLoadingFlag);
+        setVisible(accountUnavailable, signedIn && serverAvailable && accountUnavailableFlag);
+        setVisible(accountRetryButton, signedIn && serverAvailable && accountUnavailableFlag);
         setVisible(projectsHelp, !DDProductConfig.isIntegrationEnabled() || !signedIn);
         boolean hasServerKeys = loaded && serverKeysPresent;
         boolean canManageKeys = loaded && permissions.canManage();
@@ -313,10 +334,12 @@ final class DDEncryptionKeysSection {
         setVisible(forgetKeysButton, signedIn && accountInfo != null && localKeysPresent);
         setVisible(lostKeysButton, hasServerKeys && canResetKeys);
         setVisible(noManagePermission, loaded && !hasServerKeys && !canManageKeys);
-        setVisible(statusLoading, signedIn && DDProductConfig.isIntegrationEnabled() && !remoteLoaded
+        setVisible(statusLoading, signedIn && serverAvailable && DDProductConfig.isIntegrationEnabled() && !remoteLoaded
             && !statusUnavailableFlag && localKeysLoaded);
-        setVisible(statusUnavailable, signedIn && DDProductConfig.isIntegrationEnabled() && (statusUnavailableFlag || !localKeysLoaded));
-        setVisible(statusRetryButton, signedIn && DDProductConfig.isIntegrationEnabled() && (statusUnavailableFlag || !localKeysLoaded));
+        setVisible(statusUnavailable, signedIn && serverAvailable && DDProductConfig.isIntegrationEnabled()
+            && (statusUnavailableFlag || !localKeysLoaded));
+        setVisible(statusRetryButton, signedIn && serverAvailable && DDProductConfig.isIntegrationEnabled()
+            && (statusUnavailableFlag || !localKeysLoaded));
         content.layout(true, true);
     }
 

@@ -102,6 +102,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private boolean damReady;
 
     private Composite content;
+    @Nullable
+    private DDServerUnavailableControl serverStatus;
     private Button mcpCheck;
     private Text userText;
     private Button accountActionButton;
@@ -234,6 +236,14 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         new Label(damRegistrationWarning, SWT.NONE).setImage(DBeaverIcons.getImage(DBIcon.STATUS_WARNING));
         damRegistrationWarningText = new Label(damRegistrationWarning, SWT.WRAP);
         damRegistrationWarningText.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        try {
+            serverStatus = new DDServerUnavailableControl(authenticationGroup, DBDamSessionService.getInstance(), 1,
+                this::loadMcpStatus, unavailable -> showDamNameRow(!unavailable
+                    && DDProductConfig.isIntegrationEnabled() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
+                    && isServerReady()));
+        } catch (DBException e) {
+            log.debug("Cannot observe DataDam server status", e);
+        }
         createDamNameRow(authenticationGroup);
         Composite accountActions = UIUtils.createComposite(authenticationGroup, 2);
         accountActions.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
@@ -287,6 +297,9 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         tokens.removeAccessListener(accessListener);
         settingsStore.removeListener(settingsListener);
         stopObservingDamConnection();
+        if (serverStatus != null) {
+            serverStatus.dispose();
+        }
         if (mcpJob != null) {
             mcpJob.cancel();
         }
@@ -354,8 +367,10 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         UIUtils.asyncExec(this::updateAccountActionBackground);
         accountActionButton.setEnabled(enabled);
         mcpVisible.set(enabled && signedIn);
-        damNameRow.setVisible(enabled && signedIn);
-        ((GridData) damNameRow.getLayoutData()).exclude = !enabled || !signedIn;
+        showDamNameRow(enabled && signedIn && isServerReady());
+        if (serverStatus != null) {
+            serverStatus.setActive(enabled && signedIn);
+        }
         if (enabled && signedIn) {
             observeDamRegistration();
             loadMcpStatus();
@@ -403,6 +418,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                         }
                     }
                     damReady = status.isReady();
+                    showDamNameRow(status.isReady());
                     if (!rejected && status.isReady() && (becameReady || wasRejected)) {
                         loadDamName();
                     }
@@ -412,6 +428,21 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         } catch (DBException e) {
             log.debug("Cannot observe DataDam connection", e);
             showDamRegistrationWarning(null);
+        }
+    }
+
+    private void showDamNameRow(boolean visible) {
+        damNameRow.setVisible(visible);
+        ((GridData) damNameRow.getLayoutData()).exclude = !visible;
+        content.layout(true, true);
+    }
+
+    private boolean isServerReady() {
+        try {
+            return DBDamSessionService.getInstance().getChannel().getStatus().isReady();
+        } catch (DBException e) {
+            log.debug("Cannot read DataDam server status", e);
+            return false;
         }
     }
 
