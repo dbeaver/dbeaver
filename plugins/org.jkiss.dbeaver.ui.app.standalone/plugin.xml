@@ -59,7 +59,7 @@
             <property name="applicationXMI" value="org.jkiss.dbeaver.ui.app.standalone/dbeaver.e4xmi"/>
             <property name="rendererFactoryUri" value="bundleclass://org.jkiss.dbeaver.core/org.jkiss.dbeaver.ui.e4.DBeaverRendererFactory"/>
             <property name="preferenceCustomization" value="plugin_customization.ini"/>
-            <property name="tipsFile" value="platform:/plugin/org.jkiss.dbeaver.ui.app.standalone/tips.xml"/>
+            <property name="tipsFile" value="platform:/plugin/org.jkiss.dbeaver.ui.app.standalone/OSGI-INF/l10n/tips.xml"/>
         </product>
     </extension>
 
@@ -108,16 +108,20 @@
         <command
                 id="org.jkiss.dbeaver.ui.versionUpdate.releaseNotes"
                 name="%command.org.jkiss.dbeaver.ui.versionUpdate.releaseNotes.name"/>
+        <command
+                id="org.jkiss.dbeaver.ui.versionUpdate.install"
+                name="%command.org.jkiss.dbeaver.ui.versionUpdate.name"
+                description="%command.org.jkiss.dbeaver.ui.versionUpdate.description"/>
     </extension>
 
     <extension point="org.eclipse.ui.commandImages">
-        <image commandId="org.eclipse.ui.edit.text.openLocalFile" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/open.png"/>
+        <image commandId="org.eclipse.ui.edit.text.openLocalFile" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/open.svg"/>
         <image commandId="org.eclipse.ui.file.save" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/save.svg"/>
         <image commandId="org.eclipse.ui.file.saveAs" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/save_as.svg"/>
         <image commandId="org.eclipse.ui.file.saveAll" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/saveall.svg"/>
         <image commandId="org.eclipse.ui.file.print" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/print.svg"/>
         <image commandId="org.eclipse.ui.file.refresh" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/refresh.svg"/>
-        <image commandId="org.eclipse.ui.file.revert" icon="icons/eclipse/revert.png" disabledIcon="icons/eclipse/revert_d.png"/>
+        <image commandId="org.eclipse.ui.file.revert" icon="icons/eclipse/revert.svg"/>
         <image commandId="org.eclipse.ui.file.import" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/import.svg"/>
         <image commandId="org.eclipse.ui.file.export" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/export.svg"/>
         <image commandId="org.eclipse.ui.file.properties" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/configuration.svg"/>
@@ -129,7 +133,7 @@
         <image commandId="org.eclipse.ui.edit.undo" icon="icons/eclipse/undo.svg"/>
         <image commandId="org.eclipse.ui.edit.redo" icon="icons/eclipse/redo.svg"/>
 
-        <image commandId="org.eclipse.ui.newWizard" icon="icons/eclipse/new_object.png" disabledIcon="icons/eclipse/new_object_d.png"/>
+        <image commandId="org.eclipse.ui.newWizard" icon="icons/eclipse/new_object.svg"/>
         <image commandId="org.eclipse.ui.edit.text.zoomIn" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/zoom_in.svg"/>
         <image commandId="org.eclipse.ui.edit.text.zoomOut" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/zoom_out.svg"/>
         <image commandId="org.eclipse.ui.edit.text.gotoLastEditPosition" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/edit_location_previous.svg"/>
@@ -142,7 +146,7 @@
         <image commandId="org.eclipse.ui.navigate.collapseAll" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/collapse_all.svg"/>
         <image commandId="org.eclipse.ui.navigate.expandAll" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/expand_all.svg"/>
 
-        <image commandId="org.eclipse.text.quicksearch.commands.quicksearchCommand" icon="icons/eclipse/quick_search.svg" disabledIcon="icons/eclipse/quick_search_d.png"/>
+        <image commandId="org.eclipse.text.quicksearch.commands.quicksearchCommand" icon="icons/eclipse/quick_search.svg"/>
         <image commandId="org.eclipse.ui.edit.findReplace" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/find_and_replace.svg"/>
     </extension>
 
@@ -185,7 +189,7 @@
                 category="org.jkiss.dbeaver.core.category"
                 class="org.jkiss.dbeaver.ui.help.LightweightHelpView"
                 allowMultiple="false"
-                icon="icons/help.png"
+                icon="icons/help.svg"
                 name="Help"/-->
         <view
             name="%view.outline.title"
@@ -197,6 +201,13 @@
     </extension>
 
     <extension point="org.eclipse.ui.handlers">
+        <handler commandId="org.eclipse.ui.window.preferences" class="org.jkiss.dbeaver.ui.app.standalone.actions.PreferencesHandler">
+            <activeWhen>
+                <with variable="selection">
+                    <test property="org.jkiss.dbeaver.core.global.standalone"/>
+                </with>
+            </activeWhen>
+        </handler>
         <handler commandId="org.eclipse.ui.help.aboutAction" class="org.jkiss.dbeaver.ui.app.standalone.about.AboutBoxHandler">
             <activeWhen>
                 <with variable="selection">
@@ -216,6 +227,7 @@
         <handler commandId="org.jkiss.dbeaver.ui.window.minimize" class="org.jkiss.dbeaver.ui.app.standalone.actions.MinimizeWindowHandler"/>
         <handler commandId="org.jkiss.dbeaver.ui.versionUpdate" class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateHandler"/>
         <handler commandId="org.jkiss.dbeaver.ui.versionUpdate.releaseNotes" class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateHandler$ReleaseNotes"/>
+        <handler commandId="org.jkiss.dbeaver.ui.versionUpdate.install" class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateHandler"/>
     </extension>
 
     <extension point="org.eclipse.ui.menus">
@@ -288,6 +300,9 @@
             <command commandId="org.eclipse.ui.file.print"/>
             <command commandId="org.eclipse.ui.edit.rename"/>
             <command commandId="org.eclipse.ui.file.refresh"/>
+
+            <separator name="preferences" visible="true"/>
+            <command commandId="org.eclipse.ui.window.preferences"/>
 
             <separator name="import-export" visible="true"/>
             <command commandId="org.eclipse.ui.file.import">
@@ -384,6 +399,11 @@
     <extension point="org.eclipse.ui.bindings">
         <scheme description="DBeaver" id="org.jkiss.dbeaver.defaultKeyScheme" name="DBeaver" parentId="org.eclipse.ui.defaultAcceleratorConfiguration"/>
 
+        <!-- Preferences -->
+        <key commandId="org.eclipse.ui.window.preferences" contextId="org.eclipse.ui.contexts.window" schemeId="org.jkiss.dbeaver.defaultKeyScheme" platform="win32" sequence="CTRL+ALT+S"/>
+        <key commandId="org.eclipse.ui.window.preferences" contextId="org.eclipse.ui.contexts.window" schemeId="org.jkiss.dbeaver.defaultKeyScheme" platform="gtk" sequence="CTRL+ALT+S"/>
+        <key commandId="org.eclipse.ui.window.preferences" contextId="org.eclipse.ui.contexts.window" schemeId="org.jkiss.dbeaver.defaultKeyScheme" platform="cocoa" sequence="COMMAND+,"/>
+
         <!-- Text editors -->
         <key commandId="org.eclipse.ui.edit.text.openLocalFile" schemeId="org.eclipse.ui.defaultAcceleratorConfiguration" sequence="CTRL+O"/>
 
@@ -399,6 +419,10 @@
         <!--<key commandId="org.eclipse.ui.edit.text.delete.line" contextId="org.eclipse.ui.contexts.window" schemeId="org.jkiss.dbeaver.defaultKeyScheme" sequence="CTRL+Y"/>-->
         <key commandId="org.eclipse.ui.edit.text.join.lines" contextId="org.jkiss.dbeaver.ui.editors.sql" schemeId="org.jkiss.dbeaver.defaultKeyScheme" sequence="CTRL+SHIFT+J"/>
         <key commandId="org.eclipse.ui.help.dynamicHelp" contextId="org.eclipse.ui.contexts.window" schemeId="org.jkiss.dbeaver.defaultKeyScheme" sequence="F1"/>
+
+        <!-- Override the global F2 breakpoint-label binding while preserving text-editor tooltips. -->
+        <key commandId="org.eclipse.ui.edit.rename" contextId="org.eclipse.ui.contexts.window" schemeId="org.jkiss.dbeaver.defaultKeyScheme" sequence="F2"/>
+        <key commandId="org.eclipse.ui.edit.text.showInformation" contextId="org.eclipse.ui.textEditorScope" schemeId="org.jkiss.dbeaver.defaultKeyScheme" sequence="F2"/>
 
         <key commandId="org.eclipse.text.quicksearch.commands.quicksearchCommand" contextId="org.eclipse.ui.contexts.window" sequence="CTRL+ALT+SHIFT+F" schemeId="org.jkiss.dbeaver.defaultKeyScheme"/>
         
@@ -549,6 +573,9 @@
         <activityPatternBinding activityId="hideE4Activity" pattern=".*/org.eclipse.ui.internal.introview"/>
         <activityPatternBinding activityId="hideE4Activity" pattern=".*/org.eclipse.gef.ui.palette_view"/>
         <activityPatternBinding activityId="hideE4Activity" pattern=".*/org.eclipse.graphiti.ui.internal.editor.thumbnailview"/>
+
+        <!-- Hide the internal update installation command from Quick Access -->
+        <activityPatternBinding activityId="hideE4Activity" isEqualityPattern="true" pattern="org.jkiss.dbeaver.ui.app.standalone/org.jkiss.dbeaver.ui.versionUpdate.install"/>
 
         <activity id="dbeaver.app.StandaloneActivity" name="DBeaver standalone application activity"/>
         <category id="dbeaver.app.StandaloneCategory" name="DBeaver standalone application activity category"/>
