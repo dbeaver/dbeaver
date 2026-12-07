@@ -269,7 +269,17 @@ public class SpreadsheetPresentation extends AbstractPresentation
             @NotNull
             @Override
             protected Point obtainControlTopLeftPadding(@NotNull Control control) {
-                return new Point(spreadsheet.getRowHeaderWidth(), spreadsheet.getHeaderHeight());
+                return new Point(spreadsheet.isRowHeaderOnRight() ? 0 : spreadsheet.getRowHeaderWidth(), spreadsheet.getHeaderHeight());
+            }
+
+            @NotNull
+            @Override
+            protected Point obtainControlRightBottomPadding(@NotNull Control control) {
+                Point padding = super.obtainControlRightBottomPadding(control);
+                if (spreadsheet.isRowHeaderOnRight() && spreadsheet.isRowHeaderVisible()) {
+                    padding.x += spreadsheet.getRowHeaderWidth();
+                }
+                return padding;
             }
 
             @Override

@@ -431,10 +431,10 @@ public class Spreadsheet extends LightGrid implements Listener {
     }
 
     @Override
-    protected void paintTopLeftCellCustom(GC gc, int y) {
+    protected void paintTopLeftCellCustom(@NotNull GC gc, int x, int y) {
         if (presentation.getController().isRecordMode() && getColumnCount() > 1) {
             Image searchIcon = DBeaverIcons.getImage(UIIcon.SEARCH);
-            gc.drawImage(searchIcon, 3, y + 3);
+            gc.drawImage(searchIcon, x + 3, y + 3);
         }
     }
 
