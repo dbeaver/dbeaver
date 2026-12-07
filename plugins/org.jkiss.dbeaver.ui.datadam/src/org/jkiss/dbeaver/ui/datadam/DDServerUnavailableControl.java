@@ -25,7 +25,6 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
-import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.CInfoLabel;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 
@@ -58,11 +57,11 @@ public final class DDServerUnavailableControl {
         layout.horizontalSpan = horizontalSpan;
         layout.exclude = true;
         label.setVisible(false);
-        observation = DDUIUtils.observeConnectionStatus(() -> UIUtils.asyncExec(() -> {
+        observation = DDUIUtils.observeConnectionStatus(status -> {
             if (!label.isDisposed()) {
-                update(true);
+                update(status, true);
             }
-        }));
+        });
     }
 
     public void setActive(boolean active) {
@@ -80,15 +79,16 @@ public final class DDServerUnavailableControl {
     }
 
     private void update(boolean notifyConnected) {
-        DDUIUtils.ConnectionStatus status;
         try {
-            status = DDUIUtils.getConnectionStatus();
+            update(DDUIUtils.getConnectionStatus(), notifyConnected);
         } catch (DBException e) {
             log.debug("Cannot read DataDam connection status", e);
             ready = false;
             show(false);
-            return;
         }
+    }
+
+    private void update(@NotNull DDUIUtils.ConnectionStatus status, boolean notifyConnected) {
         boolean wasReady = ready;
         ready = status == DDUIUtils.ConnectionStatus.CONNECTED;
         boolean failed = session.getMonitor().snapshot().error() != null

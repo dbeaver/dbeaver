@@ -402,12 +402,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             var session = DBDamSessionService.getInstance();
             damIdText.setText(session.getClientDamId());
             if (damConnectionObservation == null) {
-                damConnectionObservation = DDUIUtils.observeConnectionStatus(() -> UIUtils.asyncExec(() -> {
+                damConnectionObservation = DDUIUtils.observeConnectionStatus(status -> {
                     if (damRegistrationWarning.isDisposed() || !DDProductConfig.isIntegrationEnabled()
                         || tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
                         return;
                     }
-                    boolean ready = isServerReady();
+                    boolean ready = status == DDUIUtils.ConnectionStatus.CONNECTED;
                     boolean wasRejected = damRegistrationWarning.getVisible();
                     boolean rejected = showDamRegistrationWarning(session.getMonitor().getRegistrationRejection());
                     boolean becameReady = ready && !damReady;
@@ -423,7 +423,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                     if (!rejected && ready && (becameReady || wasRejected)) {
                         loadDamName();
                     }
-                }));
+                });
             }
             showDamRegistrationWarning(session.getMonitor().getRegistrationRejection());
         } catch (DBException e) {

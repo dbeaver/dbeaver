@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.datadam;
 
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import org.eclipse.core.runtime.IStatus;
@@ -50,6 +51,7 @@ import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 public class DDUIUtils {
@@ -68,17 +70,36 @@ public class DDUIUtils {
     @NotNull
     public static ConnectionStatus getConnectionStatus() throws DBException {
         DDConnectionMonitor.Snapshot snapshot = DBDamSessionService.getInstance().getMonitor().snapshot();
-        return switch (snapshot.state()) {
+        return classifyConnectionStatus(snapshot.state(), snapshot.error());
+    }
+
+    @NotNull
+    private static ConnectionStatus classifyConnectionStatus(@NotNull DDRemoteDamChannelState state, @Nullable String error) {
+        return switch (state) {
             case DISCONNECTED -> ConnectionStatus.DISCONNECTED;
-            case CONNECTING -> snapshot.error() == null ? ConnectionStatus.CONNECTING : ConnectionStatus.RECONNECTING;
+            case CONNECTING -> error == null ? ConnectionStatus.CONNECTING : ConnectionStatus.RECONNECTING;
             case CONNECTED -> ConnectionStatus.CONNECTED;
             case CLOSED -> ConnectionStatus.CLOSED;
         };
     }
 
     @NotNull
-    public static DDRemoteDamSubscription observeConnectionStatus(@NotNull Runnable onChange) throws DBException {
-        return DBDamSessionService.getInstance().getChannel().observeState(ignored -> onChange.run());
+    public static DDRemoteDamSubscription observeConnectionStatus(@NotNull Consumer<ConnectionStatus> onChange) throws DBException {
+        DBDamSessionService session = DBDamSessionService.getInstance();
+        AtomicBoolean closed = new AtomicBoolean();
+        DDRemoteDamSubscription observation = session.getChannel().observeState(status -> {
+            ConnectionStatus uiStatus = classifyConnectionStatus(status.state(), session.getMonitor().snapshot().error());
+            UIUtils.asyncExec(() -> {
+                if (!closed.get()) {
+                    onChange.accept(uiStatus);
+                }
+            });
+        });
+        return () -> {
+            if (closed.compareAndSet(false, true)) {
+                observation.close();
+            }
+        };
     }
 
     @FunctionalInterface
