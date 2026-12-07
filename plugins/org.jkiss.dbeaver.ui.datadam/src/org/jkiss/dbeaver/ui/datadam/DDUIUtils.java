@@ -32,6 +32,7 @@ import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
+import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
@@ -52,6 +53,25 @@ import java.util.function.Consumer;
 
 public class DDUIUtils {
     private DDUIUtils() {
+    }
+
+    public enum ConnectionStatus {
+        DISCONNECTED,
+        CONNECTING,
+        CONNECTED,
+        CLOSED,
+        RECONNECTING
+    }
+
+    /** Distinguishes an initial connection from a retry after a recorded channel failure. */
+    @NotNull
+    public static ConnectionStatus getConnectionStatus(@NotNull DDConnectionMonitor.Snapshot snapshot) {
+        return switch (snapshot.state()) {
+            case DISCONNECTED -> ConnectionStatus.DISCONNECTED;
+            case CONNECTING -> snapshot.error() == null ? ConnectionStatus.CONNECTING : ConnectionStatus.RECONNECTING;
+            case CONNECTED -> ConnectionStatus.CONNECTED;
+            case CLOSED -> ConnectionStatus.CLOSED;
+        };
     }
 
     @FunctionalInterface
