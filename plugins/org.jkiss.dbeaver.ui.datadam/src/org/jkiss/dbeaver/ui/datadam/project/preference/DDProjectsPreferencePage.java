@@ -167,7 +167,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
         projectsDescription = DDUIUtils.create(content, DDTrackingUIMessages.projects_page_description,
             DDTrackingUIMessages.projects_page_about_link, DDUIUtils.getDocumentationUrl("Shared-Projects"));
-        keysSection = new DDEncryptionKeysSection(content, this::refreshKeys, this::showError);
+        keysSection = new DDEncryptionKeysSection(content, this::refreshKeys, this::reloadAfterConnection, this::showError);
 
         streamSyncCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.projects_stream_sync_checkbox,
             DDTrackingUIMessages.projects_stream_sync_description, false, 1);
@@ -491,6 +491,14 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         updateSelectionActions();
     }
 
+    private void reloadAfterConnection() {
+        var previousKeys = displayedKeys;
+        refreshKeys();
+        if (Objects.equals(previousKeys, displayedKeys) && uiManager.isProjectSyncReady()) {
+            loadProjects();
+        }
+    }
+
     private void loadStreamSyncPermission(@NotNull DBDamKeyBundleService.BundleState keys) {
         if (streamSyncPermissionJob != null) {
             streamSyncPermissionJob.cancel();
@@ -548,7 +556,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 viewer.setInput(loader.getResult());
             }
         } catch (InvocationTargetException e) {
-            showError(DDTrackingUIMessages.project_sync_import_list_failed, e.getTargetException());
+            if (isServerReady()) {
+                showError(DDTrackingUIMessages.project_sync_import_list_failed, e.getTargetException());
+            }
         } finally {
             loadingProjects = false;
             if (!viewer.getControl().isDisposed()) {
@@ -556,6 +566,15 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 updateSelectionActions();
                 scheduleProjectRefresh();
             }
+        }
+    }
+
+    private boolean isServerReady() {
+        try {
+            return DDUIUtils.getConnectionStatus() == DDUIUtils.ConnectionStatus.CONNECTED;
+        } catch (DBException e) {
+            log.debug("Cannot read DataDam server status", e);
+            return false;
         }
     }
 
