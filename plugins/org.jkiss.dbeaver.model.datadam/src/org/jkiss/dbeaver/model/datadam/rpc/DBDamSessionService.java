@@ -100,8 +100,7 @@ public final class DBDamSessionService implements AutoCloseable {
         }
 
         @Override
-        public void accessChanged() {
-            var next = tokens.getStatus();
+        public void accessChanged(@NotNull DBDamTokenManager.Status next) {
             String identity = next == DBDamTokenManager.Status.SIGNED_IN ? getUserIdentity() : "";
             if (accessStatus != next || !accessIdentity.equals(identity)) {
                 var previous = accessStatus;
