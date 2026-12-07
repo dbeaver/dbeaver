@@ -374,7 +374,7 @@ public class AssociationCreateCommand extends Command {
         return !CommonUtils.isEmpty(srcAttrs) &&
             !CommonUtils.isEmpty(targetAttrs) &&
             DBVUtils.isIdentifyingAttributes(monitor, srcAttrs) &&
-            !DBVUtils.isIdentifyingAttributes(monitor, targetAttrs);
+            !DBVUtils.isReferenceableKey(monitor, targetAttrs);
     }
 }
 

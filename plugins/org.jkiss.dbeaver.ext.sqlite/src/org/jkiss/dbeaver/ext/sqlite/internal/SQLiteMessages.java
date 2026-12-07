@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ import org.eclipse.osgi.util.NLS;
 public class SQLiteMessages {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.sqlite.internal.SQLiteMessages"; //$NON-NLS-1$
 
+    public static String read_index_metadata;
     public static String pseudo_column_rowid_description;
 
     static {

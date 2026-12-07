@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.ext.sqlite.SQLiteUtils;
+import org.jkiss.dbeaver.ext.sqlite.internal.SQLiteMessages;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformProvider;
@@ -75,7 +76,7 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
                     return false;
                 }
                 // SQLite JDBC returns NULL for FILTER_CONDITION even for partial indexes.
-                try (JDBCSession session = DBUtils.openMetaSession(monitor, table, "Read SQLite index metadata")) {
+                try (JDBCSession session = DBUtils.openMetaSession(monitor, table, SQLiteMessages.read_index_metadata)) {
                     GenericSchema tableSchema = table.getSchema();
                     String schema = tableSchema == null || DBUtils.isVirtualObject(tableSchema)
                         ? "" : DBUtils.getQuotedIdentifier(tableSchema) + ".";

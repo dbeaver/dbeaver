@@ -73,6 +73,15 @@ public class IdentifierIndexTest {
     }
 
     @Test
+    void filteredSqlServerIndexWithHiddenDefinitionCannotIdentifyRows() throws Exception {
+        var row = mock(ResultSet.class);
+        when(row.getBoolean("has_filter")).thenReturn(true);
+        when(row.getInt("is_unique")).thenReturn(1);
+        var index = new SQLServerTableIndex(mock(SQLServerTableBase.class), "filtered", DBSIndexType.OTHER, row, false);
+        Assertions.assertFalse(index.isValidForIdentifier(mock(DBRProgressMonitor.class)));
+    }
+
+    @Test
     void uniqueConstraintUsesItsBackingIndexState() throws Exception {
         var monitor = mock(DBRProgressMonitor.class);
         var table = mock(SQLServerTableBase.class);
@@ -161,6 +170,7 @@ public class IdentifierIndexTest {
 
         when(accountId.isRequired()).thenReturn(false);
         Assertions.assertFalse(DBVUtils.isIdentifyingAttributes(monitor, List.of(accountId)));
+        Assertions.assertTrue(DBVUtils.isReferenceableKey(monitor, List.of(accountId)));
 
         when(accountId.isRequired()).thenReturn(true);
         when(index.isValidForIdentifier(monitor)).thenReturn(false);

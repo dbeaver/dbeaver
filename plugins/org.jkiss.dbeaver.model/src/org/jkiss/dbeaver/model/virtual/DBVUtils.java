@@ -505,6 +505,17 @@ public abstract class DBVUtils {
     }
 
     public static boolean isIdentifyingAttributes(@NotNull DBRProgressMonitor monitor, @NotNull List<DBSEntityAttribute> attributes) throws DBException {
+        return matchesUniqueKey(monitor, attributes, false);
+    }
+
+    /** A nullable unique key can be referenced by a foreign key. */
+    public static boolean isReferenceableKey(@NotNull DBRProgressMonitor monitor, @NotNull List<DBSEntityAttribute> attributes) throws DBException {
+        return matchesUniqueKey(monitor, attributes, true);
+    }
+
+    private static boolean matchesUniqueKey(
+        @NotNull DBRProgressMonitor monitor, @NotNull List<DBSEntityAttribute> attributes, boolean allowNullable
+    ) throws DBException {
         if (attributes.isEmpty()) {
             return false;
         }
@@ -518,8 +529,9 @@ public abstract class DBVUtils {
                     // Some databases also expose indexes as constraints. Check their key columns below.
                     continue;
                 }
-                if (DBUtils.isIdentifierConstraint(monitor, constraint)) {
-                    List<? extends DBSEntityAttributeRef> attrRefs = ((DBSEntityReferrer) constraint).getAttributeReferences(monitor);
+                if (constraint instanceof DBSEntityReferrer referrer && constraint.getConstraintType().isUnique()
+                    && (allowNullable || DBUtils.isIdentifierConstraint(monitor, constraint))) {
+                    List<? extends DBSEntityAttributeRef> attrRefs = referrer.getAttributeReferences(monitor);
                     if (attrRefs == null) {
                         continue;
                     }
@@ -558,7 +570,7 @@ public abstract class DBVUtils {
                 boolean matches = true;
                 for (int i = 0; i < refs.size(); i++) {
                     DBSTableIndexColumn ref = refs.get(i);
-                    if (ref.getTableColumn() == null || !ref.getTableColumn().isRequired()
+                    if (ref.getTableColumn() == null || (!allowNullable && !ref.getTableColumn().isRequired())
                         || ref.getAttribute() == null
                         || !CommonUtils.equalObjects(ref.getAttribute().getName(), attributes.get(i).getName())) {
                         matches = false;
