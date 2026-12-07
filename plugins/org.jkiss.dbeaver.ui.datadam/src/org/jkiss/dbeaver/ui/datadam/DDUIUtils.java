@@ -54,6 +54,12 @@ public class DDUIUtils {
     private DDUIUtils() {
     }
 
+    @NotNull
+    public static String getDocumentationUrl(@NotNull String page) {
+        return DDEndpoints.DATADAM_DOCS_URL + page;
+    }
+
+
     @FunctionalInterface
     public interface RpcCall<S, R> {
         @Nullable
