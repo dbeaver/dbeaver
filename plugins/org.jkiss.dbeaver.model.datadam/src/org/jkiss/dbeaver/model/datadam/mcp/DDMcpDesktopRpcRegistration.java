@@ -16,73 +16,123 @@
  */
 package org.jkiss.dbeaver.model.datadam.mcp;
 
+import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
-import com.dbeaver.datadam.mcp.api.service.DDMcpFunctionService;
+import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
+import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import com.dbeaver.messaging.rpc.MessagingRpcException;
 import com.google.gson.GsonBuilder;
 import com.google.gson.ToNumberPolicy;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.DDDesktopPreferences;
-import org.jkiss.dbeaver.model.datadam.rpc.DDDesktopRpcRegistration;
+import org.jkiss.dbeaver.model.ai.AIBaseFeatures;
+import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamRpcRegistration;
 
-public class DDMcpDesktopRpcRegistration implements DDDesktopRpcRegistration {
+import java.util.List;
+import java.util.Map;
+
+public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     private static final Log log = Log.getLog(DDMcpDesktopRpcRegistration.class);
+    private final Object subscriptionLock = new Object();
 
     @Nullable
     private MessagingRpcEndpoint endpoint;
     @Nullable
     private MessagingSubscription subscription;
+    private boolean executionEnabled;
 
-    public DDMcpDesktopRpcRegistration() {
-        DDDesktopPreferences.getStore().addPropertyChangeListener(event -> {
-            if (DDDesktopPreferences.MCP_DESKTOP_ENABLED.equals(event.getProperty())) {
-                updateRegistration();
-            }
-        });
+    @NotNull
+    @Override
+    public String getId() {
+        return DDMcpFunctionService.SERVICE_ID;
     }
 
     @Override
-    public synchronized void register(@NotNull MessagingRpcEndpoint endpoint) {
-        if (this.endpoint != endpoint) {
-            unregister();
-            this.endpoint = endpoint;
-        }
-        updateRegistration();
-    }
-
-    private synchronized void updateRegistration() {
-        MessagingRpcEndpoint current = endpoint;
-        if (current == null || current.isClosed()) {
-            return;
-        }
-        if (DDDesktopPreferences.getStore().getBoolean(DDDesktopPreferences.MCP_DESKTOP_ENABLED)) {
-            if (subscription == null) {
-                registerService(current);
+    public synchronized void register(@NotNull MessagingRpcEndpoint endpoint, @NotNull DDRemoteDamSettings settings) {
+        boolean enableExecution = settings.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false);
+        synchronized (subscriptionLock) {
+            if (endpoint.isClosed()) {
+                throw new MessagingRpcException(MessagingRpcException.Reason.CLOSED);
             }
-        } else {
-            unregister();
+            if (this.endpoint != endpoint) {
+                unregister();
+                this.endpoint = endpoint;
+            }
+            if (subscription != null) {
+                if (executionEnabled == enableExecution) {
+                    return;
+                }
+                unregister();
+            }
         }
+        // endpoint closure must not wait for a pending service registration
+        registerService(endpoint, enableExecution);
     }
 
-    private void registerService(@NotNull MessagingRpcEndpoint endpoint) {
+    private void registerService(@NotNull MessagingRpcEndpoint endpoint, boolean enableExecution) {
         var codec = new DDRemoteDamGsonRpcCodec(new GsonBuilder()
             .serializeNulls()
             .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
             .create());
-        subscription = endpoint.register(
-            DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class,
-            new DDMcpDesktopFunctionService(), codec);
-        log.debug("Registered DataDam desktop MCP RPC service");
+        DDMcpFunctionService service = enableExecution
+            ? new DDMcpTrackingFunctionService(new DDMcpDesktopFunctionService())
+            : new CatalogOnly();
+        var registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
+        synchronized (subscriptionLock) {
+            if (this.endpoint != endpoint || endpoint.isClosed()) {
+                registered.close();
+                return;
+            }
+            subscription = registered;
+            executionEnabled = enableExecution;
+            if (enableExecution) {
+                AIBaseFeatures.MCP_SERVER.use(Map.of("accessPath", "datadam", "action", "start"));
+            }
+        }
+    }
+
+    @Override
+    public void unregister(@NotNull MessagingRpcEndpoint endpoint) {
+        synchronized (subscriptionLock) {
+            if (this.endpoint == endpoint) {
+                unregister();
+                this.endpoint = null;
+            }
+        }
     }
 
     private void unregister() {
         if (subscription != null) {
             subscription.close();
             subscription = null;
-            log.debug("Unregistered DataDam desktop MCP RPC service");
+            if (executionEnabled) {
+                executionEnabled = false;
+                AIBaseFeatures.MCP_SERVER.use(Map.of("accessPath", "datadam", "action", "stop"));
+                log.debug("Unregistered desktop MCP execution for Dam");
+            }
+        }
+    }
+
+    private static final class CatalogOnly implements DDMcpFunctionService {
+        @Override
+        @NotNull
+        public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
+            return new DDMcpAiFunctionCatalog().getFunctions();
+        }
+
+        @Override
+        @NotNull
+        public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
         }
     }
 }
