@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.utils.CommonUtils;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,12 +51,15 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
             return 10;
         }
         try {
-            int maxRows = Integer.parseInt(String.valueOf(parameters.get(MAX_ROWS_PARAM)));
+            Object value = parameters.get(MAX_ROWS_PARAM);
+            int maxRows = value instanceof Number number
+                ? new BigDecimal(number.toString()).intValueExact()
+                : Integer.parseInt(String.valueOf(value));
             if (maxRows <= 0) {
                 throw new DBException("Maximum row count must be greater than zero");
             }
             return maxRows;
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException | ArithmeticException e) {
             throw new DBException("Parameter '" + MAX_ROWS_PARAM + "' must be a valid integer", e);
         }
     }

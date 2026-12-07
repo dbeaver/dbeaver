@@ -80,6 +80,13 @@ class SQLExecutionFunctionsTest {
         }
 
         @Test
+        void acceptsRowLimitDeserializedFromToolCall() throws DBException {
+            Map<String, Object> arguments = JSONUtils.GSON.fromJson("{\"maxRows\":7}", JSONUtils.MAP_TYPE_TOKEN);
+            Assertions.assertInstanceOf(Double.class, arguments.get(ExecuteDQLFunction.MAX_ROWS_PARAM));
+            assertDqlMaxRows(arguments, 7);
+        }
+
+        @Test
         void appliesDefaultRowLimitWhenOmitted() throws DBException {
             assertDqlMaxRows(Map.of(), 10);
         }
@@ -93,7 +100,7 @@ class SQLExecutionFunctionsTest {
         }
 
         private static Stream<Object> invalidRowLimits() {
-            return Stream.of("1.5", "2147483648", "bad", -1, 0);
+            return Stream.of("1.5", "2147483648", "bad", 7.5, 2147483648.0, -1, 0);
         }
 
         private void assertDqlMaxRows(@NotNull Map<String, Object> arguments, int expectedMaxRows) throws DBException {
