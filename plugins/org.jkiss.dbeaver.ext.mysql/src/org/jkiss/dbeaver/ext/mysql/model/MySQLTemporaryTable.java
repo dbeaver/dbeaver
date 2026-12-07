@@ -90,7 +90,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
 
     @Override
     public boolean isCurrentTemporaryTable() {
-        return context.isCurrentTemporaryTable(this);
+        return context.getTemporaryTableManager().isCurrentTemporaryTable(this);
     }
 
     @Override
@@ -100,7 +100,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
 
     boolean verifyTemporaryTable(@NotNull DBRProgressMonitor monitor, boolean loadMetadata) throws DBException {
         synchronized (context) {
-            if (!context.isCurrentTemporaryTable(this)) {
+            if (!isCurrentTemporaryTable()) {
                 return false;
             }
             try (JDBCSession session = context.openSession(monitor, DBCExecutionPurpose.META, "Read temporary table metadata")) {
@@ -111,7 +111,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                     String tableName = getFullyQualifiedName(DBPEvaluationContext.DML);
                     List<MySQLTableColumn> columns = readColumns(session, tableName);
                     List<MySQLTableConstraint> constraints = readKeys(session, tableName, columns);
-                    if (!context.isCurrentTemporaryTable(this)) {
+                    if (!isCurrentTemporaryTable()) {
                         return false;
                     }
                     metadata = new Metadata(List.copyOf(columns), constraints);
@@ -221,7 +221,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                 throw e;
             }
         }
-        context.forgetTemporaryTable(this);
+        context.getTemporaryTableManager().forgetTemporaryTable(this);
         return false;
     }
 
@@ -315,7 +315,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
     }
 
     private void checkWriteSession(@NotNull DBCSession session, @Nullable DBSAttributeBase[] keyAttributes) throws DBCException {
-        if (session.getExecutionContext() != context || !context.isCurrentTemporaryTable(this)) {
+        if (session.getExecutionContext() != context || !isCurrentTemporaryTable()) {
             throw new DBCException("The temporary table changed or its session ended. Run the query again.");
         }
         try {

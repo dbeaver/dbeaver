@@ -4562,7 +4562,8 @@ public class SQLEditor extends SQLEditorBase implements
                         owner.getActivePreferenceStore().getString(SQLPreferenceConstants.SHOW_METADATA_REFRESH_NOTIFICATION)
                     );
                     SQLQuery query = result.getStatement();
-                    if (session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables) {
+                    var temporaryTables = DBUtils.getAdapter(DBCTemporaryTableManager.class, session.getExecutionContext());
+                    if (temporaryTables != null) {
                         var invalidated = temporaryTables.handleSessionQuery(
                             query, !result.hasError(), refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS,
                             result.hasError() && query.mayBeDDLStatement() ? owner.recognizeObjectOperations(query) : List.of()
@@ -4574,13 +4575,14 @@ public class SQLEditor extends SQLEditorBase implements
                         }
                     }
                     if (!result.hasError() && (refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER ||
-                        (session.getExecutionContext() instanceof DBCTemporaryTableManager && query.mayBeDDLStatement()))) {
+                        (temporaryTables != null && query.mayBeDDLStatement()))) {
                         List<SQLObjectOperation> objectOperations = query.mayBeDDLStatement()
                             ? owner.recognizeObjectOperations(query)
                             : List.of();
                         List<SQLObjectOperation> refreshOperations = new ArrayList<>();
                         for (SQLObjectOperation objectOperation : objectOperations) {
-                            if (!handleTemporaryTableOperation(session, objectOperation, refreshBehavior)) {
+                            if (temporaryTables == null ||
+                                !handleTemporaryTableOperation(session, temporaryTables, objectOperation, refreshBehavior)) {
                                 refreshOperations.add(objectOperation);
                             }
                         }
@@ -4662,12 +4664,10 @@ public class SQLEditor extends SQLEditorBase implements
 
         private boolean handleTemporaryTableOperation(
             @NotNull DBCSession session,
+            @NotNull DBCTemporaryTableManager temporaryTables,
             @NotNull SQLObjectOperation operation,
             @NotNull SQLPreferenceConstants.MetadataRefreshBehavior refreshBehavior
         ) {
-            if (!(session.getExecutionContext() instanceof DBCTemporaryTableManager temporaryTables)) {
-                return false;
-            }
             DBCTemporaryTableManager.TemporaryTable table = SQLMetadataRefreshTargetResolver.resolveTemporaryTable(
                 session, temporaryTables, operation, refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS
             );

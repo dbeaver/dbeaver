@@ -2575,7 +2575,8 @@ public final class DBUtils {
         @NotNull DBCExecutionContext executionContext,
         @NotNull DBCEntityMetaData entityMeta
     ) throws DBException {
-        if (executionContext instanceof DBCTemporaryTableManager temporaryTables) {
+        var temporaryTables = getAdapter(DBCTemporaryTableManager.class, executionContext);
+        if (temporaryTables != null) {
             DBSEntity temporaryTable = temporaryTables.resolveTemporaryTable(monitor, entityMeta);
             if (temporaryTable != null) {
                 return temporaryTable;
