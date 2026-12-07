@@ -38,7 +38,10 @@ import org.jkiss.dbeaver.ui.editors.object.struct.EditForeignKeyPage;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Command to create association
@@ -46,6 +49,9 @@ import java.util.List;
 public class AssociationCreateCommand extends Command {
 
     private static final Log log = Log.getLog(AssociationCreateCommand.class);
+    // The FK editor runs a nested SWT event loop. Track pairs by diagram entity identity
+    // so another deferred command cannot open the same relationship dialog meanwhile.
+    private static final Map<ERDEntity, Set<ERDEntity>> activeAssociationCreations = new IdentityHashMap<>();
 
     protected ERDAssociation association;
     protected ERDElement<?> sourceEntity;
@@ -57,6 +63,7 @@ public class AssociationCreateCommand extends Command {
     private AbstractJob directionLookupJob;
     private int directionLookupGeneration;
     private boolean undone;
+    private boolean retryDirectionLookupOnRedo;
 
     public AssociationCreateCommand() {
     }
@@ -113,6 +120,7 @@ public class AssociationCreateCommand extends Command {
     @Override
     public void execute() {
         undone = false;
+        retryDirectionLookupOnRedo = false;
         if (sourceEntity instanceof ERDEntity && targetEntity instanceof ERDEntity
             && !CommonUtils.isEmpty(sourceAttributes) && !CommonUtils.isEmpty(targetAttributes)) {
             resolveAssociationDirectionInBackground();
@@ -215,7 +223,7 @@ public class AssociationCreateCommand extends Command {
         if (association != null) {
             sourceEntity.addAssociation(association, true);
             targetEntity.addReferenceAssociation(association, true);
-        } else {
+        } else if (retryDirectionLookupOnRedo) {
             execute();
         }
     }
@@ -224,6 +232,7 @@ public class AssociationCreateCommand extends Command {
     public void undo() {
         undone = true;
         ++directionLookupGeneration;
+        retryDirectionLookupOnRedo = association == null && directionLookupJob != null && !directionLookupJob.isCanceled();
         if (directionLookupJob != null) {
             directionLookupJob.cancel();
             directionLookupJob = null;
@@ -290,26 +299,38 @@ public class AssociationCreateCommand extends Command {
                 return null;
             }
 
-            DBVEntity vEntity = DBVUtils.getVirtualEntity(srcEntityObject, true);
-            assert vEntity != null;
-
-            DBVEntityForeignKey vfk = EditForeignKeyPage.createVirtualForeignKey(
-                vEntity,
-                targetEntityObject,
-                new EditForeignKeyPage.FKType[] {
-                    EditForeignKeyPage.FK_TYPE_LOGICAL
-                },
-                srcAttrs,
-                refAttrs);
-            if (vfk == null) {
+            Set<ERDEntity> activeTargets = activeAssociationCreations.computeIfAbsent(
+                associationSourceERDEntity, key -> Collections.newSetFromMap(new IdentityHashMap<>()));
+            if (!activeTargets.add(associationTargetERDEntity)) {
                 return null;
             }
-            vEntity.persistConfiguration();
-            association = new ERDAssociation(vfk, associationSourceERDEntity, associationTargetERDEntity, true);
-            if (directionSwapped) {
-                // Keep undo/redo consistent with the direction of the created association.
-                this.sourceEntity = associationSourceERDEntity;
-                this.targetEntity = associationTargetERDEntity;
+            try {
+                DBVEntity vEntity = DBVUtils.getVirtualEntity(srcEntityObject, true);
+                assert vEntity != null;
+
+                DBVEntityForeignKey vfk = EditForeignKeyPage.createVirtualForeignKey(
+                    vEntity,
+                    targetEntityObject,
+                    new EditForeignKeyPage.FKType[] {
+                        EditForeignKeyPage.FK_TYPE_LOGICAL
+                    },
+                    srcAttrs,
+                    refAttrs);
+                if (vfk == null) {
+                    return null;
+                }
+                vEntity.persistConfiguration();
+                association = new ERDAssociation(vfk, associationSourceERDEntity, associationTargetERDEntity, true);
+                if (directionSwapped) {
+                    // Keep undo/redo consistent with the direction of the created association.
+                    this.sourceEntity = associationSourceERDEntity;
+                    this.targetEntity = associationTargetERDEntity;
+                }
+            } finally {
+                activeTargets.remove(associationTargetERDEntity);
+                if (activeTargets.isEmpty()) {
+                    activeAssociationCreations.remove(associationSourceERDEntity);
+                }
             }
         } else {
             if (sourceEntity != null && targetEntity != null) {
