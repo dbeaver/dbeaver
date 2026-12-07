@@ -111,10 +111,13 @@ public class DuckDBExecutionContext extends GenericExecutionContext {
         if (catalog == null) {
             return;
         }
+        if (schema != null) {
+            setActiveSchema(monitor, catalog, schema);
+            return;
+        }
 
         String newCatalogName = catalog.getName();
         if (CommonUtils.equalObjects(activeCatalogName, newCatalogName)) {
-            setActiveSchema(monitor, schema);
             return;
         }
 
@@ -130,7 +133,7 @@ public class DuckDBExecutionContext extends GenericExecutionContext {
             }
         }
 
-        super.setDefaultCatalog(monitor, catalog, schema);
+        super.setDefaultCatalog(monitor, catalog, null);
         // Read the schema only now: the JDBC catalog switch above resets it to the catalog's default schema
         try (JDBCSession session = openSession(monitor, DBCExecutionPurpose.UTIL, TASK_TITLE_SET_SCHEMA)) {
             activeSchemaName = session.getSchema();
@@ -139,38 +142,39 @@ public class DuckDBExecutionContext extends GenericExecutionContext {
         }
         resolveDefaultSchema(monitor);
         DBUtils.fireObjectSelectionChange(oldSchema, activeSchema, this);
-        setActiveSchema(monitor, schema);
     }
 
     @Override
     public void setDefaultSchema(@NotNull DBRProgressMonitor monitor, @Nullable GenericSchema schema) throws DBCException {
-        GenericCatalog catalog = schema == null ? null : schema.getCatalog();
-        if (catalog != null && !catalog.getName().equals(activeCatalogName)) {
-            // The schema belongs to another attached database, so switch the database first
-            setDefaultCatalog(monitor, catalog, schema);
-        } else {
-            setActiveSchema(monitor, schema);
+        if (schema != null) {
+            setActiveSchema(monitor, schema.getCatalog(), schema);
         }
     }
 
-    private void setActiveSchema(@NotNull DBRProgressMonitor monitor, @Nullable GenericSchema schema) throws DBCException {
-        if (schema == null) {
-            return;
-        }
+    private void setActiveSchema(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable GenericCatalog catalog,
+        @NotNull GenericSchema schema
+    ) throws DBCException {
         final GenericSchema oldSchema = activeSchema;
+        // With omit-catalog enabled, the model has no catalog object even though DuckDB has an active catalog.
+        String catalogName = catalog == null ? activeCatalogName : catalog.getName();
+        boolean catalogChanged = !CommonUtils.equalObjects(activeCatalogName, catalogName);
+        GenericCatalog oldCatalog = catalogChanged ? getDefaultCatalog() : null;
         try (JDBCSession session = openSession(monitor, DBCExecutionPurpose.UTIL, TASK_TITLE_SET_SCHEMA)) {
             // Apply the database too, because a USE in the SQL editor may have changed both without refreshing
             // the defaults. A single USE leaves the session as it was if the schema no longer exists.
-            GenericCatalog catalog = schema.getCatalog();
-            // With omit-catalog enabled, the model has no catalog object even though DuckDB has an active catalog.
-            String catalogName = catalog == null ? activeCatalogName : catalog.getName();
             String catalogPrefix = CommonUtils.isEmpty(catalogName) ? "" : quoteIdentifier(catalogName) + ".";
             JDBCUtils.executeSQL(session, "USE " + catalogPrefix + quoteIdentifier(schema.getName()));
         } catch (SQLException e) {
             throw new DBCException(e, this);
         }
+        activeCatalogName = catalogName;
         activeSchemaName = schema.getName();
         activeSchema = schema;
+        if (catalogChanged) {
+            DBUtils.fireObjectSelectionChange(oldCatalog, catalog, this);
+        }
         DBUtils.fireObjectSelectionChange(oldSchema, schema, this);
     }
 
