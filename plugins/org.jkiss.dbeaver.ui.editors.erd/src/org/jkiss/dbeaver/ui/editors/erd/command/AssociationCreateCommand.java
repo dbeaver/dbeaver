@@ -139,6 +139,10 @@ public class AssociationCreateCommand extends Command {
         // be updated on the UI thread, never from the background job.
         final ERDEditorPart initiatingEditor = editor;
         final var initiatingDiagram = editor.getDiagram();
+        final var initiatingControl = editor.getViewer().getControl();
+        if (initiatingControl == null || initiatingControl.isDisposed()) {
+            return;
+        }
         final ERDElement<?> originalSource = sourceEntity;
         final ERDElement<?> originalTarget = targetEntity;
         final List<DBSEntityAttribute> srcAttrs = ERDUtils.getObjectsFromERD(sourceAttributes);
@@ -172,7 +176,11 @@ public class AssociationCreateCommand extends Command {
                     // Undo/redo invalidates its generation explicitly; editor and
                     // diagram identity prevent applying results to a different view.
                     if (monitor.isCanceled() || undone || generation != directionLookupGeneration
-                        || editor != initiatingEditor || editor.getDiagram() != initiatingDiagram) {
+                        || editor != initiatingEditor || editor.getDiagram() != initiatingDiagram
+                        || initiatingControl.isDisposed()) {
+                        if (generation == directionLookupGeneration) {
+                            directionLookupJob = null;
+                        }
                         return;
                     }
                     directionLookupJob = null;

@@ -38,6 +38,8 @@ import org.jkiss.dbeaver.model.navigator.DBNUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.*;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.registry.expressions.ExpressionNamespaceDescriptor;
 import org.jkiss.dbeaver.registry.expressions.ExpressionRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -527,6 +529,13 @@ public abstract class DBVUtils {
                     if (matches) {
                         return true;
                     }
+                }
+            }
+        }
+        if (table instanceof DBSTable dbsTable) {
+            for (DBSTableIndex index : CommonUtils.safeCollection(dbsTable.getIndexes(monitor))) {
+                if (DBUtils.isIdentifierIndex(monitor, index) && DBUtils.referrerMatches(monitor, index, attributes)) {
+                    return true;
                 }
             }
         }
