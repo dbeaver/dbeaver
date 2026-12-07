@@ -123,7 +123,7 @@
     <extension point="org.eclipse.ui.editors.markerAnnotationSpecification">
         <specification
                 annotationType="org.jkisss.dbeaver.ui.occurrences.underCursor"
-                label="SQL - word (under cursor) occurrences"
+                label="%annotation.sql.occurrences.underCursor.label"
                 icon="platform:/plugin/org.jkiss.dbeaver.model/icons/tree/script.svg"
                 textPreferenceKey="occurrenceIndication"
                 textPreferenceValue="false"
@@ -148,7 +148,7 @@
         </specification>
         <specification
                 annotationType="org.jkisss.dbeaver.ui.occurrences.forSelection"
-                label="SQL - selected word occurrences"
+                label="%annotation.sql.occurrences.forSelection.label"
                 icon="platform:/plugin/org.jkiss.dbeaver.model/icons/tree/script.svg"
                 textPreferenceKey="writeOccurrenceIndication"
                 textPreferenceValue="false"
@@ -284,11 +284,13 @@
         <command id="org.jkiss.dbeaver.ui.editors.sql.show.log" name="%command.org.jkiss.dbeaver.ui.editors.sql.show.log.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.show.log.description" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.show.outline" name="%command.org.jkiss.dbeaver.ui.editors.sql.show.outline.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.show.outline.description" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.show.variables" name="%command.org.jkiss.dbeaver.ui.editors.sql.show.variables.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.show.variables.description" categoryId="org.jkiss.dbeaver.core.sql"/>
-        <command id="org.jkiss.dbeaver.ui.editors.sql.toggle.extraPanels" name="%command.org.jkiss.dbeaver.ui.editors.sql.toggle.extraPanel.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.toggle.extraPanel.description" categoryId="org.jkiss.dbeaver.core.sql"/>
+        <command id="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" name="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.name" categoryId="org.jkiss.dbeaver.core.sql">
+            <commandParameter id="location" name="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.location.name" optional="false"/>
+        </command>
         <command id="org.jkiss.dbeaver.ui.editors.sql.switch.presentation" name="%command.org.jkiss.dbeaver.ui.editors.sql.switch.presentation.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.switch.presentation.description" categoryId="org.jkiss.dbeaver.core.sql">
             <commandParameter
                     id="presentationId"
-                    name="Presentation"
+                    name="%command.org.jkiss.dbeaver.ui.editors.sql.switch.presentation.presentationId.name"
                     optional="false"
                     values="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerSwitchPresentation$ParameterValues"/>
         </command>
@@ -317,7 +319,7 @@
         <command id="org.jkiss.dbeaver.ui.editors.sql.gotoMatchingBracket" name="%command.org.jkiss.dbeaver.ui.editors.sql.gotoMatchingBracket.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.gotoMatchingBracket.description" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.selectToMatchingBracket" name="%command.org.jkiss.dbeaver.ui.editors.sql.selectToMatchingBracket.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.selectToMatchingBracket.description" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.text.content.format" name="%command.org.jkiss.dbeaver.ui.editors.text.content.format.name" description="%command.org.jkiss.dbeaver.ui.editors.text.content.format.description" categoryId="org.jkiss.dbeaver.core.sql"/>
-        <command id="org.jkiss.dbeaver.ui.editors.sql.toggleLayout" name="%command.org.jkiss.dbeaver.ui.editors.sql.toggleLayout.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.toggleLayout.description" categoryId="org.jkiss.dbeaver.core.sql"/>
+        <command id="org.jkiss.dbeaver.ui.editors.sql.toggleResultsLayout" name="%command.org.jkiss.dbeaver.ui.editors.sql.toggleResultsLayout.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.toggleResultsLayout.description" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.search.web" name="%command.org.jkiss.dbeaver.ui.editors.sql.web.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.web.description" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.refresh.current.schema" name="%command.org.jkiss.dbeaver.ui.editors.sql.refresh.current.schema.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.refresh.current.schema.description" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.refresh.all.schemas" name="%command.org.jkiss.dbeaver.ui.editors.sql.refresh.all.schemas.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.refresh.all.schemas.description" categoryId="org.jkiss.dbeaver.core.sql"/>
@@ -343,11 +345,11 @@
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.run.explain" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/sql_plan.svg"/>
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.multipleResultsPerTab" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/sql_multiple_results_per_tab_false.svg"/>
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.cancel.query" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/sql_cancel.svg"/>
-        <image commandId="org.jkiss.dbeaver.ui.editors.sql.load.plan" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/load.png"/>
+        <image commandId="org.jkiss.dbeaver.ui.editors.sql.load.plan" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/load.svg"/>
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.sync.connection" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sync_connection.svg"/>
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.export.data" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/table_export.svg"/>
 
-        <image commandId="org.jkiss.dbeaver.ui.editors.sql.open.file" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/load.png"/>
+        <image commandId="org.jkiss.dbeaver.ui.editors.sql.open.file" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/load.svg"/>
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.save.file" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/file/save_as.svg"/>
 
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.show.output" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/page_output.svg"/>
@@ -355,7 +357,7 @@
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.show.variables" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/variable.svg"/>
         <image commandId="org.jkiss.dbeaver.ui.editors.sql.show.outline" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/toggle_outline.svg"/>
 
-        <image commandId="org.jkiss.dbeaver.ui.editors.sql.toggleLayout" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/rotate.svg"/>
+        <image commandId="org.jkiss.dbeaver.ui.editors.sql.toggleResultsLayout" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/sql/results_below.svg"/>
     </extension>
 
     <extension point="org.eclipse.ui.handlers">
@@ -616,7 +618,7 @@
         <handler commandId="org.jkiss.dbeaver.ui.editors.sql.show.variables" class="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerSwitchPanel">
             <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor"/></enabledWhen>
         </handler>
-        <handler commandId="org.jkiss.dbeaver.ui.editors.sql.toggle.extraPanels" class="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerToggleExtraPanels">
+        <handler commandId="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" class="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerPlaceExtraPanels">
             <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor"/></enabledWhen>
         </handler>
 
@@ -667,7 +669,7 @@
         <handler commandId="org.jkiss.dbeaver.ui.editors.sql.toggle.pinned.tab" class="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerToggleTabPinned">
             <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor"/></enabledWhen>
         </handler>
-        <handler commandId="org.jkiss.dbeaver.ui.editors.sql.toggleLayout" class="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerToggleEditorLayout">
+        <handler commandId="org.jkiss.dbeaver.ui.editors.sql.toggleResultsLayout" class="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerToggleEditorLayout">
             <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor"/></enabledWhen>
         </handler>
         <handler commandId="org.jkiss.dbeaver.ui.editors.sql.navigate.object" class="org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerNavigateObject">
@@ -1012,12 +1014,7 @@
                     <activeWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor.base"/></activeWhen>
                     <visibleWhen>
                         <with variable="activeEditor">
-                            <and>
-                                <instanceof value="org.jkiss.dbeaver.ui.editors.sql.SQLEditor"/>
-                                <adapt type="org.jkiss.dbeaver.ui.editors.sql.SQLEditor">
-                                    <test property="org.jkiss.dbeaver.ui.editors.sql.canExecuteNative" value="script"/>
-                                </adapt>
-                            </and>
+                            <instanceof value="org.jkiss.dbeaver.ui.editors.sql.SQLEditor"/>
                         </with>
                     </visibleWhen>
                 </command>
@@ -1117,7 +1114,8 @@
                     <command commandId="org.jkiss.dbeaver.ui.editors.sql.show.variables"/>
                     <command commandId="org.jkiss.dbeaver.ui.editors.sql.show.outline" style="toggle"/>
                     <separator name="panels_config" visible="true"/>
-                    <command commandId="org.jkiss.dbeaver.ui.editors.sql.toggle.extraPanels" style="toggle"/>
+                    <command commandId="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" label="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.code.name" style="radio"><parameter name="location" value="right"/></command>
+                    <command commandId="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" label="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.results.name" style="radio"><parameter name="location" value="results"/></command>
                 </menu>
                 <menu label="%menu.org.jkiss.dbeaver.ui.editors.sql.SQLEditor.layout.label">
                     <dynamic id="org.jkiss.dbeaver.ui.editors.sql.SQLEditor.layout.resultSet.orientation" class="org.jkiss.dbeaver.ui.editors.sql.SQLEditor$ResultSetOrientationMenuContributor"/>
@@ -1231,7 +1229,8 @@
                 <command commandId="org.jkiss.dbeaver.ui.editors.sql.show.variables"/>
                 <command commandId="org.jkiss.dbeaver.ui.editors.sql.show.outline" style="toggle"/>
                 <separator name="panels_config" visible="true"/>
-                <command commandId="org.jkiss.dbeaver.ui.editors.sql.toggle.extraPanels" style="toggle"/>
+                <command commandId="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" label="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.code.name" style="radio"><parameter name="location" value="right"/></command>
+                <command commandId="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" label="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.results.name" style="radio"><parameter name="location" value="results"/></command>
             </menu>
         </menuContribution>
         <menuContribution allPopups="false" locationURI="popup:org.jkiss.dbeaver.ui.editors.sql.SQLEditor.EditorContext?after=group.copy">

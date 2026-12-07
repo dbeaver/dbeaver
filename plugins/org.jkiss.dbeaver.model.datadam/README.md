@@ -10,52 +10,60 @@ Imported project encryption keys are not prerequisites for the remote DAM sessio
 - Open the channel only while the existing authorization service reports `SIGNED_IN`, after login or session restoration.
   Initialization while signed out only registers observers; it does not open a socket or restore credentials.
 - Request the current access token before every socket attempt.
-- Send `hello` and wait for `ready` before accepting application messages or reporting a session.
-- Keep `clientDamId`, `appDeploymentId`, and `appInstanceId` across reconnects; use the new server-assigned `damSessionId` for each socket.
+- Keep one persistent Dam secret per `clientDamId` in secure storage. Do not replace an unreadable secret.
+- Send `hello` with the stored secret to start a new session. The server sends `ready` with a new `damSessionId` and
+  the authenticated `accountId`, not a secret.
+- After a transport interruption, open a new WebSocket and send `resume` with the existing `damSessionId` and the same
+  stored secret. Wait for `ready` with the same session ID before accepting application messages.
+- Retry the same `resume` after a temporary server failure or a lost `ready`. If the server confirms that the session
+  has expired, start a new session with `hello`. If it rejects recovery, stop instead of falling back to `hello`.
 - Retry transport failures with bounded backoff. Pause when authorization is unavailable or the upgrade is rejected with HTTP 401/403.
 - Close cached RPC endpoints and pause the current channel before changing the Desktop identity or signing out.
-  Resume only if authorization remains available.
+  Pausing forgets the session ID but keeps the stored Dam secret. The next authorized start sends `hello`.
 - The access service schedules token expiry using the same 30-second safety margin as its status checks. Expiry
   invalidates cached RPC endpoints and pauses the channel without starting login or clearing saved tokens and keys.
   A new access operation replaces the scheduled task, and stale tasks cannot invalidate a newer session.
 - Release the session and subscriptions when the platform deactivates plugin services.
 
-`DDRemoteDamDesktopSessionPluginService` owns activation and shutdown without Workbench, SWT or UI listeners. Repeated
-activation and deactivation are harmless, and shutdown never creates a new session service. `DDDesktopInitializer`
+`DBDamSessionPluginService` owns activation and shutdown without Workbench, SWT or UI listeners. Repeated
+activation and deactivation are harmless, and shutdown never creates a new session service. `DBDamInitializer`
 restores saved authorization and initializes project synchronization; the session lifecycle contribution does not load tokens.
 
 Messages use the shared contracts from the `com.dbeaver.datadam.dam.remote.api` bundle. Topic subscriptions survive reconnects,
 but outgoing messages are rejected while disconnected rather than buffered for later delivery.
-Service consumers obtain the channel from `DDRemoteDamDesktopSessionService` and release their subscriptions when no longer needed.
-The shared WebSocket client's 90-second idle timeout detects missing server traffic; Remote DAM must send its
+Service consumers obtain the channel from `DBDamSessionService` and release their subscriptions when no longer needed.
+The channel's 90-second idle timeout detects missing server traffic; Remote Dam must send its
 heartbeat more frequently than this timeout (the server default is 30 seconds). Desktop does not add another heartbeat protocol.
 
-## DAM identity
+## Dam identity
 
-The `hello` message includes `clientDamId`: unpadded URL-safe Base64 of the UTF-8 string `workspaceId + ':' + localHostId`.
-The workspace ID comes from the active workspace. The local host ID comes from `BaseWorkspaceImpl.getLocalHostId()`,
-reusing the existing MAC-derived host identity and its fallback values rather than selecting a network interface separately.
-The raw MAC address is not sent.
+The `hello` message includes `clientDamId`: unpadded URL-safe Base64 of the UTF-8 string `workspaceId + ':' + macHash`.
+The workspace ID comes from the active workspace. `RuntimeUtils.selectMacAddress()` prefers regular adapters over known
+virtual adapters, bridges, and tunnels, with peer interfaces such as `awdl` and `llw` as a last resort. It breaks ties by
+interface name, without relying on the active route or the operating system's enumeration order.
 
-`clientDamId` stays the same across reconnects and Desktop restarts while the workspace ID and local host ID remain unchanged.
-`appInstanceId` identifies the current Desktop process, and the server assigns a new `damSessionId` to each WebSocket connection.
-Neither replaces the stable DAM identity.
+`RuntimeUtils.hashMacAddress()` preserves the previous hash for the same MAC. When no usable MAC is found, Desktop uses
+`NOMACADDR`; if interface enumeration or hashing fails, it uses `XXXXXXXXXX`. The raw MAC address is not sent.
+
+Desktop reuses `clientDamId` across reconnects. Across restarts it stays the same as long as the workspace ID and MAC-derived
+value stay the same. If the new selector picks a different MAC after an upgrade, the server may register a new Dam.
+`appInstanceId` identifies the current Desktop process. `damSessionId` identifies one authorized Dam session and stays
+the same when `resume` replaces its WebSocket. A new session after sign-out or a Desktop restart gets a new ID.
+Neither ID replaces `clientDamId`.
 
 ## Channel state
 
 `channel.getStatus()` returns the current immutable state: `DISCONNECTED`, `CONNECTING`, `CONNECTED`, or `CLOSED`.
 The connected snapshot contains its `DDRemoteDamSessionInfo` through `status.session()`; `status.isReady()` reports readiness
-for application messages. Session metadata exposes `appDeploymentId()`, `appInstanceId()`, and `damSessionId()`.
+for application messages. Session metadata exposes `appDeploymentId()`, `appInstanceId()`, `damSessionId()`, and `accountId()`.
 Readiness is a local observation, so every send must still handle failure.
 
 `channel.observeState(observer)` delivers the current state and then subsequent changes in order, without a
-check-then-subscribe gap. Its returned `DDRemoteDamSubscription` unregisters only that observer. Existing
-`addSessionListener` callbacks remain transition-only and do not replay an earlier session.
+check-then-subscribe gap. Its returned `DDRemoteDamSubscription` unregisters only that observer.
 State observers may run on the subscribing or state-changing thread; keep them short and dispatch UI work to the UI thread.
-Session-listener callbacks and incoming messages share one channel-wide delivery job, outside the channel lock and
-WebSocket I/O callbacks. An old session's disconnect callbacks finish before a replacement session is announced,
-including across pause/resume. Keep listeners short: a blocked listener delays subsequent delivery rather than allowing
-callbacks from a replacement session to overtake it. Incoming queues remain bounded during that delay.
+Incoming messages use one channel-wide delivery job, outside the channel lock and WebSocket I/O callbacks.
+A blocked message listener delays subsequent message delivery, including replacement-session messages.
+Incoming queues remain bounded during that delay; queued frames from a disconnected session are discarded.
 
 ## RPC services
 
@@ -63,7 +71,7 @@ The session service owns one bidirectional RPC endpoint for the current Desktop 
 their topics and can use the default Gson codec or supply their own codec per proxy or implementation:
 
 ```java
-MessagingRpcEndpoint endpoint = DDRemoteDamDesktopSessionService.getInstance().getRpc();
+MessagingRpcEndpoint endpoint = DBDamSessionService.getInstance().getRpc();
 StorageService ordinaryFiles = endpoint.proxy("files", StorageService.class);
 DDRemoteDamGsonRpcCodec codec = new DDRemoteDamGsonRpcCodec(
     new GsonBuilder().registerTypeAdapter(FileInfo.class, fileInfoAdapter).create());

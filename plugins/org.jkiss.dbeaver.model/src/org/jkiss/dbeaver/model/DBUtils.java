@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model;
 
 import org.eclipse.core.runtime.IAdaptable;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
@@ -62,6 +63,7 @@ import org.jkiss.utils.Pair;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * DBUtils
@@ -86,6 +88,7 @@ public final class DBUtils {
                     }
                 } else {
                     log.debug("Path index item " + indexItem.index() + " is out of range for " + arg);
+                    return DBDVoid.INSTANCE;
                 }
             } else {
                 log.debug("Cannot apply path index item to " + arg);
@@ -700,7 +703,7 @@ public final class DBUtils {
         }
         if (!dataSourceContainer.isConnected()) {
             try {
-                dataSourceContainer.connect(monitor, true, true);
+                connectDataSourceIfNeeded(monitor, dataSourceContainer);
             } catch (DBException e) {
                 throw new DBException("Error connecting to datasource '" + dataSourceContainer.getName() + "'", e);
             }
@@ -875,9 +878,8 @@ public final class DBUtils {
      */
     @Nullable
     public static Object getRowValueByPath(@NotNull DBDValueRow row, @NotNull ResultSetValuePath valuePath) {
-        if (!(valuePath.pathItems().getFirst() instanceof ResultSetValuePath.PathAttributeItem rootAttr
-            && rootAttr.attribute() instanceof DBDAttributeBinding rootBinding)
-        ) {
+        DBDAttributeBinding rootBinding = getRootValueBinding(valuePath);
+        if (rootBinding == null) {
             log.debug("Root valuePath item expected to be an attribute binding.");
             return null;
         }
@@ -892,12 +894,74 @@ public final class DBUtils {
         int i = 1;
         while (value != null && i < valuePath.pathItems().size()) {
             value = valuePath.pathItems().get(i).apply(RSV_PATH_ITEM_VALUE_RESOLVER, value);
+            if (value == DBDVoid.INSTANCE) {
+                return value;
+            }
             i++;
         }
         if (i < valuePath.pathItems().size()) {
             log.debug("ResultSet value valuePath was not completely applied.");
         }
         return value;
+    }
+
+    @Nullable
+    public static DBDAttributeBinding getRootValueBinding(@Nullable ResultSetValuePath valuePath) {
+        if (valuePath != null && !valuePath.pathItems().isEmpty()
+            && valuePath.pathItems().getFirst() instanceof ResultSetValuePath.PathAttributeItem root
+            && root.attribute() instanceof DBDAttributeBinding binding) {
+            return binding;
+        }
+        return null;
+    }
+
+    /**
+     * Update a nested value using the same ordered attribute and index steps as {@link #getRowValueByPath}.
+     * The first step identifies the root attribute; the supplied root value is its already resolved value.
+     * Traverse the intermediate steps and set the last collection item or composite attribute.
+     * An invalid or missing intermediate step throws instead of silently returning null as a read can.
+     */
+    public static void updateValueByPath(
+        @NotNull DBDValue rootValue,
+        @NotNull ResultSetValuePath valuePath,
+        @Nullable Object newValue
+    ) throws DBCException {
+        List<ResultSetValuePath.PathItem> items = valuePath.pathItems();
+        if (items.size() < 2 || getRootValueBinding(valuePath) == null) {
+            throw new DBCException("Invalid nested value path");
+        }
+
+        Object parent = rootValue;
+        for (int i = 1; i < items.size() - 1; i++) {
+            ResultSetValuePath.PathItem item = items.get(i);
+            if (item instanceof ResultSetValuePath.PathIndexItem index && parent instanceof DBDCollection collection) {
+                checkValuePathIndex(index.index(), collection);
+                parent = collection.getItem(index.index());
+            } else if (item instanceof ResultSetValuePath.PathAttributeItem attribute && parent instanceof DBDComposite composite) {
+                parent = composite.getAttributeValue(attribute.attribute());
+            } else {
+                throw new DBCException("Cannot resolve nested value path");
+            }
+            if (parent == null) {
+                throw new DBCException("Nested value path contains a null intermediate value");
+            }
+        }
+
+        ResultSetValuePath.PathItem last = items.getLast();
+        if (last instanceof ResultSetValuePath.PathIndexItem index && parent instanceof DBDCollection collection) {
+            checkValuePathIndex(index.index(), collection);
+            collection.setItem(index.index(), newValue);
+        } else if (last instanceof ResultSetValuePath.PathAttributeItem attribute && parent instanceof DBDComposite composite) {
+            composite.setAttributeValue(attribute.attribute(), newValue);
+        } else {
+            throw new DBCException("Cannot update nested value path");
+        }
+    }
+
+    private static void checkValuePathIndex(int index, @NotNull DBDCollection collection) throws DBCException {
+        if (index < 0 || index >= collection.getItemCount()) {
+            throw new DBCException("Collection index out of range: " + index);
+        }
     }
 
     @Nullable
@@ -2789,6 +2853,44 @@ public final class DBUtils {
         return result;
     }
 
+    /**
+     * Connects through the UI service when available, or directly otherwise.
+     * Service connection errors are thrown; the result distinguishes cancellation
+     * from a direct connection that did not complete and provides an error for
+     * a service connection that did not report a failure.
+     */
+    @NotNull
+    public static ConnectionAttempt connectDataSourceIfNeeded(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSourceContainer dataSource
+    ) throws DBException {
+        if (dataSource.isConnected()) {
+            return new ConnectionAttempt(true, false, null);
+        }
+        DBServiceConnections serviceConnections = DBWorkbench.getService(DBServiceConnections.class);
+        if (serviceConnections == null) {
+            return new ConnectionAttempt(dataSource.connect(monitor, true, true), false, null);
+        }
+        AtomicReference<IStatus> connectionStatus = new AtomicReference<>();
+        serviceConnections.initConnection(monitor, dataSource, connectionStatus::set);
+        IStatus status = connectionStatus.get();
+        if (status != null && !status.isOK() && status.getSeverity() != IStatus.CANCEL) {
+            throw new DBException(status.getMessage(), status.getException());
+        }
+        if (dataSource.isConnected()) {
+            return new ConnectionAttempt(true, false, null);
+        }
+        if (status != null && status.getSeverity() == IStatus.CANCEL) {
+            return new ConnectionAttempt(false, true, null);
+        }
+        return new ConnectionAttempt(false, false, new DBException(
+            status == null ? "Connection to '" + dataSource.getName() + "' failed" : status.getMessage(),
+            status == null ? null : status.getException()));
+    }
+
+    public record ConnectionAttempt(boolean connected, boolean canceled, @Nullable DBException error) {
+    }
+
     public static boolean initDataSource(
         @Nullable DBRProgressMonitor monitor,
         @NotNull DBPDataSourceContainer dataSource,
@@ -2890,7 +2992,8 @@ public final class DBUtils {
         StringTokenizer st = new StringTokenizer(arrayString, ",", false);
         while (st.hasMoreTokens()) {
             String token = st.nextToken().trim();
-            if (token.startsWith("\"") && token.endsWith("\"")) {
+            // A lone quote (e.g. left after splitting a quoted element that contains a comma) must stay as is
+            if (token.length() > 1 && token.startsWith("\"") && token.endsWith("\"")) {
                 token = token.substring(1, token.length() - 1);
             }
             items.add(token);
