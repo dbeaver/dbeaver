@@ -30,11 +30,18 @@ import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** A preference-styled boolean column without permanent SWT controls above selected rows. */
 public final class McpBooleanColumn {
+    private Consumer<DBPDataSourceContainer> changeListener = connection -> {};
+
     private McpBooleanColumn() {
+    }
+
+    public void setChangeListener(@NotNull Consumer<DBPDataSourceContainer> changeListener) {
+        this.changeListener = changeListener;
     }
 
     @NotNull
@@ -117,6 +124,7 @@ public final class McpBooleanColumn {
                 if (element instanceof DBPDataSourceContainer connection && value instanceof Boolean checked
                     && visible.getAsBoolean() && editable.getAsBoolean()) {
                     setValue.accept(connection, checked);
+                    key.changeListener.accept(connection);
                     tree.redraw();
                 }
             }

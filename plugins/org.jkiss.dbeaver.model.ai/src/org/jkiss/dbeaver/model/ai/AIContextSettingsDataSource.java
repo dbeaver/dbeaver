@@ -67,6 +67,11 @@ public class AIContextSettingsDataSource extends AIContextSettings {
 
     protected void loadSettings() {
         try {
+            if (dataSourceContainer.getExtension(AI_DS_EXTENSION) instanceof String string) {
+                // The generic extension loader cannot read paths in flattened legacy settings.
+                loadSettingsFromString(string);
+                return;
+            }
             PersistentSettings model = dataSourceContainer.getExtensionModel(AI_DS_EXTENSION, PersistentSettings.class);
             if (model != null) {
                 // Settings editors must not modify the cached model before Apply/OK.

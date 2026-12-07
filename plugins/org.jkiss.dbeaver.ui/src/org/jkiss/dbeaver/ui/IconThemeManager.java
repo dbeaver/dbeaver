@@ -44,6 +44,7 @@ import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.ui.controls.VerticalButton;
 import org.osgi.service.event.EventHandler;
 
 import java.net.URL;
@@ -352,6 +353,11 @@ final class IconThemeManager {
             if (image != button.getImage()) {
                 button.setImage(image);
             }
+        } else if (control instanceof VerticalButton button) {
+            Image image = refreshedImage(button.getImage());
+            if (image != button.getImage()) {
+                button.setImage(image);
+            }
         } else if (control instanceof CLabel label) {
             Image image = refreshedImage(label.getImage());
             if (image != label.getImage()) {
@@ -408,14 +414,21 @@ final class IconThemeManager {
     private static void refreshToolbarIcons(@NotNull ToolBar toolbar) {
         for (ToolItem item : toolbar.getItems()) {
             Image image = refreshedModelImage(item, item.getImage());
-            if (image != item.getImage()) {
+            boolean imageChanged = image != item.getImage();
+            if (imageChanged) {
                 item.setImage(image);
             }
             image = refreshedImage(item.getHotImage());
             if (image != item.getHotImage()) {
                 item.setHotImage(image);
             }
-            image = refreshedImage(item.getDisabledImage());
+            image = item.getDisabledImage();
+            if (imageChanged && image != null && !trackedImages.containsKey(image)) {
+                // Eclipse-generated disabled images are untracked. Let SWT derive them from the themed image.
+                image = null;
+            } else {
+                image = refreshedImage(image);
+            }
             if (image != item.getDisabledImage()) {
                 item.setDisabledImage(image);
             }
