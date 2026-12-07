@@ -282,7 +282,7 @@ public class ComplexObjectEditor extends TreeViewer {
         if (value instanceof ComplexElement element) {
             return markAddedChildren(element);
         }
-        return isComparable(value) && isComparable(original) && !CommonUtils.equalObjects(original, value);
+        return isComparable(value) && isComparable(original) && !equalValues(original, value);
     }
 
     private boolean markItemChanges(@NotNull ComplexElementItem item, @Nullable Object original) {
@@ -344,7 +344,7 @@ public class ComplexObjectEditor extends TreeViewer {
             for (int offset = extra; offset >= 0; offset--) {
                 Object value = items.get(added ? pair + offset : pair).value;
                 Object previous = original[added ? pair : pair + offset];
-                if (isComparable(value) && isComparable(previous) && CommonUtils.equalObjects(previous, value)) {
+                if (isComparable(value) && isComparable(previous) && equalValues(previous, value)) {
                     matches[offset]++;
                 }
                 if (offset < extra && matches[offset] < matches[offset + 1]) {
@@ -366,7 +366,14 @@ public class ComplexObjectEditor extends TreeViewer {
 
     private static boolean isComparable(@Nullable Object value) {
         // Editor wrappers and cloned leaves need not implement value equality.
-        return !(value instanceof ComplexElement || value instanceof DBDValueCloneable);
+        return value instanceof DBDContentCached || !(value instanceof ComplexElement || value instanceof DBDValueCloneable);
+    }
+
+    private static boolean equalValues(@Nullable Object first, @Nullable Object second) {
+        if (first instanceof DBDContentCached left && second instanceof DBDContentCached right) {
+            return Objects.deepEquals(left.getCachedValue(), right.getCachedValue());
+        }
+        return CommonUtils.equalObjects(first, second);
     }
 
     private void showEditor(final TreeItem item, boolean advanced) {
