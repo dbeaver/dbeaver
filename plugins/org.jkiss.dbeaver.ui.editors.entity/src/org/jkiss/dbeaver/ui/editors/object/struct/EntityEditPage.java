@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.editors.object.struct;
 
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -38,7 +39,7 @@ public class EntityEditPage extends BaseObjectEditPage {
 
     public EntityEditPage(DBPDataSource dataSource, DBSEntityType entityType)
     {
-        super(ObjectEditorMessages.dialog_struct_create_entity_title + " " + entityType.getName());
+        super(NLS.bind(ObjectEditorMessages.dialog_struct_create_entity_title, entityType.getName()));
         this.dataSource = dataSource;
     }
 

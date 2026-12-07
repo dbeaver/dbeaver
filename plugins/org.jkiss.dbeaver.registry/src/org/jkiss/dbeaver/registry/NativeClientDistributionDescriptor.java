@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.registry;
 
 import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.SubMonitor;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
@@ -31,6 +33,7 @@ import org.jkiss.dbeaver.registry.driver.DriverLibraryRepository;
 import org.jkiss.dbeaver.registry.driver.DriverUtils;
 import org.jkiss.dbeaver.runtime.WebUtils;
 import org.jkiss.dbeaver.utils.ContentUtils;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.io.*;
 import java.net.URL;
@@ -88,7 +91,8 @@ public class NativeClientDistributionDescriptor {
         return resourcePath;
     }
 
-    public boolean downloadFiles(DBRProgressMonitor monitor, DBPNativeClientLocation location) throws DBException, InterruptedException {
+    public boolean downloadFiles(@NotNull DBRProgressMonitor monitor, @NotNull DBPNativeClientLocation location)
+        throws DBException, InterruptedException {
         File targetPath = location.getPath();
         List<NativeClientFileDescriptor> filesToDownload = new ArrayList<>();
         for (NativeClientFileDescriptor file : files) {
@@ -108,68 +112,75 @@ public class NativeClientDistributionDescriptor {
                 throw new DBException("Can't create target folder '" + targetPath.getAbsolutePath() + "'");
             }
         }
-        for (int i = 0; i < filesToDownload.size(); i++) {
-            if (monitor.isCanceled()) {
-                throw new InterruptedException();
+        IProgressMonitor progress = RuntimeUtils.getNestedMonitor(monitor);
+        SubMonitor batch = SubMonitor.convert(progress, location.getDisplayName(), filesToDownload.size());
+        try {
+            for (int i = 0; i < filesToDownload.size(); i++) {
+                if (monitor.isCanceled()) {
+                    throw new InterruptedException();
+                }
+                String fileName = filesToDownload.get(i).getName();
+                String taskName = "Download local client file '" + fileName + "' (" + (i + 1) + "/" + filesToDownload.size() + ")";
+                batch.setTaskName(taskName);
+                downloadFile(RuntimeUtils.makeMonitor(batch.newChild(1)), targetPath, fileName, taskName);
             }
-            NativeClientFileDescriptor file = filesToDownload.get(i);
-            String fileName = file.getName();
-            File targetFile = new File(targetPath, fileName);
+            batch.done();
+            return true;
+        } finally {
+            progress.done();
+        }
+    }
 
-            String fileRemotePath = remotePath + "/" + file.getName();
-            String localResourcePath = resourcePath + "/" + file.getName();
+    private void downloadFile(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull File targetPath,
+        @NotNull String fileName,
+        @NotNull String taskName
+    ) throws DBException, InterruptedException {
+        File targetFile = new File(targetPath, fileName);
+        String fileRemotePath = remotePath + "/" + fileName;
+        String localResourcePath = resourcePath + "/" + fileName;
 
-            {
-                // Try to extract local resource file
-                URL url = DataSourceProviderRegistry.getInstance().findResourceURL(localResourcePath);
-                if (url != null) {
-                    try {
-                        url = FileLocator.toFileURL(url);
-                        File localFile = new File(url.getFile());
-                        if (localFile.exists()) {
-                            try (InputStream is = new FileInputStream(localFile)) {
-                                try (OutputStream os = new FileOutputStream(targetFile)) {
-                                    ContentUtils.copyStreams(is, localFile.length(), os, monitor);
-                                }
-                                continue;
-                            } catch (IOException e) {
-                                if (targetFile.exists()) {
-                                    if (!targetFile.delete()) {
-                                        log.debug("Error deleting client file '" + targetFile.getAbsolutePath() + "'");
-                                    }
-                                }
-                                log.debug("IO error copying resource file '" + localResourcePath + "'", e);
+        // Try to extract local resource file
+        URL url = DataSourceProviderRegistry.getInstance().findResourceURL(localResourcePath);
+        if (url != null) {
+            try {
+                url = FileLocator.toFileURL(url);
+                File localFile = new File(url.getFile());
+                if (localFile.exists()) {
+                    try (InputStream is = new FileInputStream(localFile)) {
+                        try (OutputStream os = new FileOutputStream(targetFile)) {
+                            ContentUtils.copyStreams(is, localFile.length(), os, monitor);
+                        }
+                        return;
+                    } catch (IOException e) {
+                        if (targetFile.exists()) {
+                            if (!targetFile.delete()) {
+                                log.debug("Error deleting client file '" + targetFile.getAbsolutePath() + "'");
                             }
                         }
-                    } catch (IOException ex) {
-                        log.debug("Error locating resource file '" + localResourcePath + "'", ex);
+                        log.debug("IO error copying resource file '" + localResourcePath + "'", e);
                     }
                 }
-            }
-            // Try to download remote file
-            if (fileRemotePath.startsWith(DriverLibraryRepository.PATH_PREFIX)) {
-                // Repository file
-                fileRemotePath = fileRemotePath.substring(DriverLibraryRepository.PATH_PREFIX.length());
-                String primarySource = DriverDescriptor.getDriversPrimarySource();
-                if (!primarySource.endsWith("/") && !fileRemotePath.startsWith("/")) {
-                    primarySource += '/';
-                }
-                String externalURL = primarySource + fileRemotePath;
-                String taskName = "Download local client file '" + fileName + "'" + " (" + (i + 1) + "/" + filesToDownload.size() + ")";
-                monitor.beginTask(taskName, 1);
-                try {
-                    WebUtils.downloadRemoteFile(monitor,
-                        taskName,
-                        externalURL,
-                        targetFile.toPath(),
-                        null);
-                } catch (IOException e) {
-                    log.debug("Error downloading file '" + fileName + "'", e);
-                    throw new DBException("Error downloading file '" + fileName + "': " + e.getMessage());
-                }
+            } catch (IOException ex) {
+                log.debug("Error locating resource file '" + localResourcePath + "'", ex);
             }
         }
-        return true;
+        // Try to download remote file
+        if (fileRemotePath.startsWith(DriverLibraryRepository.PATH_PREFIX)) {
+            fileRemotePath = fileRemotePath.substring(DriverLibraryRepository.PATH_PREFIX.length());
+            String primarySource = DriverDescriptor.getDriversPrimarySource();
+            if (!primarySource.endsWith("/") && !fileRemotePath.startsWith("/")) {
+                primarySource += '/';
+            }
+            String externalURL = primarySource + fileRemotePath;
+            try {
+                WebUtils.downloadRemoteFile(monitor, taskName, externalURL, targetFile.toPath(), null);
+            } catch (IOException e) {
+                log.debug("Error downloading file '" + fileName + "'", e);
+                throw new DBException("Error downloading file '" + fileName + "': " + e.getMessage());
+            }
+        }
     }
 
     @Override
