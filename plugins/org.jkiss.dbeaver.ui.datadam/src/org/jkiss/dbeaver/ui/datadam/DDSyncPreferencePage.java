@@ -322,8 +322,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     }
 
     private void logOut() {
-        if (!UIUtils.confirmAction(getShell(), DDTrackingUIMessages.sync_preference_page_logout_confirm_title,
-            DDTrackingUIMessages.sync_preference_page_project_deletion_confirm_message)) {
+        if (!DDManagementActions.confirmSignOut(getShell())) {
             return;
         }
         try {
