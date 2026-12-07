@@ -41,19 +41,28 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeToolSettings<BASE_OBJECT>, BASE_OBJECT extends DBSObject, PROCESS_ARG>
+public abstract class MySQLNativeToolHandler<
+    SETTINGS extends AbstractNativeToolSettings<BASE_OBJECT>,
+    BASE_OBJECT extends DBSObject,
+    PROCESS_ARG>
     extends AbstractNativeToolHandler<SETTINGS, BASE_OBJECT, PROCESS_ARG> {
 
     private static final String DEFAULTS_FILE_OPTION = "--defaults-file=";
     private static final String DEFAULTS_EXTRA_FILE_OPTION = "--defaults-extra-file=";
     private static final String NO_DEFAULTS_OPTION = "--no-defaults";
     private static final String WINDOWS_APP_DATA_ENV = "APPDATA";
+    private static final String LOGIN_FILE_DIRECTORY = "MySQL";
     private static final String LOGIN_FILE_NAME = ".mylogin.cnf";
 
     private final List<Path> configFiles = new ArrayList<>();
 
     @Override
-    protected boolean doExecute(DBRProgressMonitor monitor, DBTTask task, SETTINGS settings, Log log) throws DBException, InterruptedException {
+    protected boolean doExecute(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBTTask task,
+        @NotNull SETTINGS settings,
+        @NotNull Log log
+    ) throws DBException, InterruptedException {
         try {
             return super.doExecute(monitor, task, settings, log);
         } finally {
@@ -78,7 +87,12 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
     }
 
     @Override
-    protected void setupProcessParameters(DBRProgressMonitor monitor, SETTINGS settings, PROCESS_ARG arg, ProcessBuilder process) {
+    protected void setupProcessParameters(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull SETTINGS settings,
+        @NotNull PROCESS_ARG arg,
+        @NotNull ProcessBuilder process
+    ) {
         if (!isOverrideCredentials(settings)) {
             String toolUserPassword = settings.getToolUserPassword();
             if (CommonUtils.isEmpty(toolUserPassword)) {
@@ -92,7 +106,8 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
     }
 
     @Override
-    protected List<String> getCommandLine(SETTINGS settings, PROCESS_ARG arg) throws IOException {
+    @NotNull
+    protected List<String> getCommandLine(@NotNull SETTINGS settings, @NotNull PROCESS_ARG arg) throws IOException {
         List<String> cmd = new ArrayList<>();
         fillProcessParameters(settings, arg, cmd);
 
@@ -155,7 +170,7 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
                 Path executableDirectory = Path.of(command.getFirst()).toAbsolutePath().getParent();
                 return Files.notExists(executableDirectory.resolve(loginFileOverride));
             }
-            return CommonUtils.isEmpty(appData) || Files.notExists(Path.of(appData, "MySQL", LOGIN_FILE_NAME));
+            return CommonUtils.isEmpty(appData) || Files.notExists(Path.of(appData, LOGIN_FILE_DIRECTORY, LOGIN_FILE_NAME));
         } catch (InvalidPathException e) {
             return false;
         }
@@ -203,7 +218,7 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
             .replace("\t", "\\t");
     }
 
-    private boolean isOverrideCredentials(SETTINGS settings) {
+    private boolean isOverrideCredentials(@NotNull SETTINGS settings) {
         if (settings instanceof MySQLNativeCredentialsSettings) {
             return ((MySQLNativeCredentialsSettings) settings).isOverrideCredentials();
         }
