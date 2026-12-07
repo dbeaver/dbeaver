@@ -112,7 +112,7 @@ public class IndexCache extends JDBCCompositeCache<GenericStructContainer, Gener
             indexName = parent.getName().toUpperCase(Locale.ENGLISH) + "_INDEX";
         }
 
-        return owner.getDataSource().getMetaModel().createIndexImpl(
+        GenericTableIndex index = owner.getDataSource().getMetaModel().createIndexImpl(
             parent,
             isNonUnique,
             indexQualifier,
@@ -120,6 +120,8 @@ public class IndexCache extends JDBCCompositeCache<GenericStructContainer, Gener
             indexName,
             indexType,
             true);
+        index.setFilterCondition(GenericUtils.safeGetString(indexObject, dbResult, JDBCConstants.FILTER_CONDITION));
+        return index;
     }
 
     @Nullable
@@ -137,11 +139,13 @@ public class IndexCache extends JDBCCompositeCache<GenericStructContainer, Gener
         String ascOrDesc = GenericUtils.safeGetStringTrimmed(indexObject, dbResult, JDBCConstants.ASC_OR_DESC);
 
         if (CommonUtils.isEmpty(columnName)) {
-            // Maybe a statistics index without column
+            // An expression or an unresolved column prevents us from identifying the complete key.
+            object.markIncompleteKey();
             return null;
         }
         GenericTableColumn tableColumn = parent.getAttribute(session.getProgressMonitor(), columnName);
         if (tableColumn == null) {
+            object.markIncompleteKey();
             log.debug("Column '" + columnName + "' not found in table '" + parent.getName() + "' for index '" + object.getName() + "'");
             return null;
         }

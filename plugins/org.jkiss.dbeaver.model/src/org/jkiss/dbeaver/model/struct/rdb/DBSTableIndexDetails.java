@@ -28,9 +28,11 @@ import java.util.List;
  */
 public interface DBSTableIndexDetails extends DBSTableIndex {
     @Nullable
-    String getPredicateExpression();
+    default String getPredicateExpression() {
+        return null;
+    }
 
-    default boolean isValidForIdentifier() {
+    default boolean isValidForIdentifier(@NotNull DBRProgressMonitor monitor) throws DBException {
         String predicate = getPredicateExpression();
         return predicate == null || predicate.isBlank();
     }

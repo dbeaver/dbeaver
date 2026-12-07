@@ -60,12 +60,13 @@ public class IdentifierIndexTest {
 
     @Test
     void disabledSqlServerIndexCannotIdentifyRows() throws Exception {
+        var monitor = mock(DBRProgressMonitor.class);
         var table = mock(SQLServerTableBase.class);
         var row = mock(ResultSet.class);
         when(row.getInt("is_unique")).thenReturn(1);
         when(row.getBoolean("is_disabled")).thenReturn(false, true);
-        Assertions.assertTrue(new SQLServerTableIndex(table, "idx", DBSIndexType.OTHER, row, false).isValidForIdentifier());
-        Assertions.assertFalse(new SQLServerTableIndex(table, "idx", DBSIndexType.OTHER, row, false).isValidForIdentifier());
+        Assertions.assertTrue(new SQLServerTableIndex(table, "idx", DBSIndexType.OTHER, row, false).isValidForIdentifier(monitor));
+        Assertions.assertFalse(new SQLServerTableIndex(table, "idx", DBSIndexType.OTHER, row, false).isValidForIdentifier(monitor));
     }
 
     @Test
@@ -119,7 +120,7 @@ public class IdentifierIndexTest {
         when(accountRef.getAttribute()).thenReturn(accountId);
         when(groupRef.getTableColumn()).thenReturn(groupId);
         when(index.isUnique()).thenReturn(true);
-        when(index.isValidForIdentifier()).thenReturn(true);
+        when(index.isValidForIdentifier(monitor)).thenReturn(true);
         doReturn(List.of(index)).when(table).getIndexes(monitor);
         doReturn(List.of(accountRef, groupRef)).when(index).getAttributeReferences(monitor);
         doReturn(List.of(accountRef, groupRef)).when(index).getKeyAttributeReferences(monitor);
@@ -135,7 +136,7 @@ public class IdentifierIndexTest {
         Assertions.assertFalse(DBVUtils.isIdentifyingAttributes(monitor, List.of(accountId)));
 
         when(accountId.isRequired()).thenReturn(true);
-        when(index.isValidForIdentifier()).thenReturn(false);
+        when(index.isValidForIdentifier(monitor)).thenReturn(false);
         Assertions.assertFalse(DBVUtils.isIdentifyingAttributes(monitor, List.of(accountId)));
     }
 }

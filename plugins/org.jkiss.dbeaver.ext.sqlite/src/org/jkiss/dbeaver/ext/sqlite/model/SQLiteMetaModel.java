@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityReferrer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyDeferability;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
+import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
@@ -59,6 +60,39 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
 
     public SQLiteMetaModel() {
         super();
+    }
+
+    @NotNull
+    @Override
+    public GenericTableIndex createIndexImpl(
+        @NotNull GenericTableBase table, boolean nonUnique, @Nullable String qualifier, long cardinality,
+        @NotNull String indexName, @NotNull DBSIndexType indexType, boolean persisted
+    ) {
+        return new GenericTableIndex(table, nonUnique, qualifier, cardinality, indexName, indexType, persisted) {
+            @Override
+            public boolean isValidForIdentifier(@NotNull DBRProgressMonitor monitor) throws DBException {
+                if (!super.isValidForIdentifier(monitor)) {
+                    return false;
+                }
+                // SQLite JDBC returns NULL for FILTER_CONDITION even for partial indexes.
+                try (JDBCSession session = DBUtils.openMetaSession(monitor, table, "Read SQLite index metadata")) {
+                    GenericSchema tableSchema = table.getSchema();
+                    String schema = tableSchema == null || DBUtils.isVirtualObject(tableSchema)
+                        ? "" : DBUtils.getQuotedIdentifier(tableSchema) + ".";
+                    String sql = "PRAGMA " + schema + "index_list('" + table.getName().replace("'", "''") + "')";
+                    try (JDBCStatement statement = session.createStatement(); JDBCResultSet rows = statement.executeQuery(sql)) {
+                        while (rows.next()) {
+                            if (getName().equals(rows.getString("name"))) {
+                                return !JDBCUtils.safeGetBoolean(rows, "partial", true);
+                            }
+                        }
+                    }
+                    return false;
+                } catch (SQLException e) {
+                    throw new DBDatabaseException(e, table.getDataSource());
+                }
+            }
+        };
     }
 
     public String getViewDDL(@NotNull DBRProgressMonitor monitor, @NotNull GenericView sourceObject, @NotNull Map<String, Object> options) throws DBException {

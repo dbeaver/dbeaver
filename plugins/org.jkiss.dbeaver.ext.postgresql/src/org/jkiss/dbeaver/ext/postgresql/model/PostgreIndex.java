@@ -205,8 +205,8 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
     }
 
     @Override
-    public boolean isValidForIdentifier() {
-        return isReady && isValid && DBSTableIndexDetails.super.isValidForIdentifier();
+    public boolean isValidForIdentifier(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return isReady && isValid && DBSTableIndexDetails.super.isValidForIdentifier(monitor);
     }
 
     public DBSIndexType getIndexType() {

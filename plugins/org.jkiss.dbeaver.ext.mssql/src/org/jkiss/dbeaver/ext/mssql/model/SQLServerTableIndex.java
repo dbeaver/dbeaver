@@ -163,8 +163,8 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
     }
 
     @Override
-    public boolean isValidForIdentifier() {
-        return !disabled && DBSTableIndexDetails.super.isValidForIdentifier();
+    public boolean isValidForIdentifier(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return !disabled && DBSTableIndexDetails.super.isValidForIdentifier(monitor);
     }
 
     public void setFilterDefinition(@Nullable String filterDefinition) {

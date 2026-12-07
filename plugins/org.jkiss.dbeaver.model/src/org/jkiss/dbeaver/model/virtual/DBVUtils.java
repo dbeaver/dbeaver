@@ -544,9 +544,6 @@ public abstract class DBVUtils {
                     continue;
                 }
                 DBSTableIndexDetails details = index instanceof DBSTableIndexDetails indexDetails ? indexDetails : null;
-                if (details != null && !details.isValidForIdentifier()) {
-                    continue;
-                }
                 List<? extends DBSTableIndexColumn> refs = details == null
                     ? index.getAttributeReferences(monitor) : details.getKeyAttributeReferences(monitor);
                 if (refs == null || refs.size() != attributes.size()) {
@@ -562,7 +559,7 @@ public abstract class DBVUtils {
                         break;
                     }
                 }
-                if (matches) {
+                if (matches && (details == null || details.isValidForIdentifier(monitor))) {
                     return true;
                 }
             }
