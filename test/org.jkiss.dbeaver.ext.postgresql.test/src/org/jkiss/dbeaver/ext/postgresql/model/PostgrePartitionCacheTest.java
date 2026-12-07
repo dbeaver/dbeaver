@@ -127,6 +127,34 @@ public class PostgrePartitionCacheTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void keepsCachedLeafPartitionsLinkedToTheCurrentParent() throws Exception {
+        PostgreTableRegular originalParent = new PostgreTableRegular(schema, tableRow(100));
+        PostgreTableRegular attachedParent = new PostgreTableRegular(schema, tableRow(100));
+        attachedParent.setPartition(true);
+        loaded = attachedParent;
+        cache.setCache(new ArrayList<>(List.of(originalParent)));
+
+        PostgreDatabase database = schema.getDatabase();
+        PostgreSchema leafSchema = new PostgreSchema(database, "leaf_schema");
+        database.schemaCache.cacheObject(leafSchema);
+        PostgreTablePartition leaf = new PostgreTablePartition(leafSchema, tableRow(101));
+        leaf.setName("leaf_partition");
+        leafSchema.getTableCache().cacheObject(leaf);
+        leaf.addSuperTableInheritance(originalParent, 1);
+        leaf.resolveParentTable(monitor);
+        assertSame(originalParent, leaf.getStructuralParent());
+
+        assertSame(attachedParent, cache.getInheritanceTable(monitor, CHILD_NAME, 100, true));
+        assertSame(attachedParent, leaf.getSuperInheritance(monitor).getFirst().getAssociatedEntity());
+        assertSame(attachedParent, leaf.getStructuralParent());
+
+        loaded = new PostgreTablePartition(schema, tableRow(102));
+        assertSame(loaded, cache.getInheritanceTable(monitor, CHILD_NAME, 102, true));
+        assertNull(leaf.getSuperInheritance(null));
+        assertSame(leafSchema, leaf.getStructuralParent());
+    }
+
+    @Test
     public void preservesCacheWhenTheReloadedOidDoesNotMatch() throws Exception {
         PostgreTableBase stale = new PostgreTablePartition(schema, tableRow(100));
         loaded = new PostgreTablePartition(schema, tableRow(102));

@@ -884,10 +884,10 @@ public class PostgreSchema implements
                 cacheObject(loaded);
             }
             if (cached != null) {
-                invalidateReplacedTable(cached);
+                refreshTableReferences(cached, loaded);
             }
             if (renamed != null) {
-                invalidateReplacedTable(renamed);
+                refreshTableReferences(renamed, loaded);
             }
             return loaded;
         }
@@ -896,16 +896,34 @@ public class PostgreSchema implements
             return table != null && table.getObjectId() == oid && (partition == null || table.isPartition() == partition);
         }
 
-        private void invalidateReplacedTable(@NotNull PostgreTableBase table) {
+        private void refreshTableReferences(@NotNull PostgreTableBase table, @NotNull PostgreTableBase replacement) {
             constraintCache.clearCache();
             if (indexCache != null) {
                 indexCache.clearObjectCache(table);
                 indexCache.setFullCache(false);
             }
+            PostgreTableBase sameRelation = table.getObjectId() == replacement.getObjectId() ? replacement : null;
+            refreshInheritanceReferences(table, sameRelation);
             // Foreign keys hold the referenced table, constraint and columns, including across schemas.
             for (PostgreSchema schema : database.schemaCache.getCachedObjects()) {
-                if (schema != PostgreSchema.this && schema.constraintCache.hasForeignKeysReferencing(table)) {
+                if (schema == PostgreSchema.this) {
+                    continue;
+                }
+                schema.tableCache.refreshInheritanceReferences(table, sameRelation);
+                if (schema.constraintCache.hasForeignKeysReferencing(table)) {
                     schema.constraintCache.clearCache();
+                }
+            }
+        }
+
+        private void refreshInheritanceReferences(@NotNull PostgreTableBase previous, @Nullable PostgreTableBase replacement) {
+            List<PostgreTableBase> tables;
+            synchronized (getCacheSync()) {
+                tables = new ArrayList<>(getCachedObjects());
+            }
+            for (PostgreTableBase table : tables) {
+                if (table instanceof PostgreTable child) {
+                    child.refreshInheritanceReferences(previous, replacement);
                 }
             }
         }

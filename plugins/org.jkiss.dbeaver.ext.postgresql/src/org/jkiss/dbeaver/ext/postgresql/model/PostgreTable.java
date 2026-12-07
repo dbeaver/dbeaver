@@ -368,6 +368,21 @@ public abstract class PostgreTable extends PostgreTableReal
         superTables = null;
     }
 
+    void refreshInheritanceReferences(@NotNull PostgreTableBase previous, @Nullable PostgreTableBase replacement) {
+        List<PostgreTableInheritance> parents = superTables;
+        if (parents != null && parents.stream().anyMatch(link -> link.getAssociatedEntity() == previous)) {
+            superTables = replacement == null ? null : parents.stream()
+                .map(link -> link.getAssociatedEntity() == previous
+                    ? new PostgreTableInheritance(this, replacement, link.getSequenceNum(), link.isPersisted())
+                    : link)
+                .collect(Collectors.toCollection(ArrayList::new));
+        }
+        List<PostgreTableInheritance> children = subTables;
+        if (children != null && children.stream().anyMatch(link -> link.getParentObject() == previous)) {
+            subTables = null;
+        }
+    }
+
     private List<PostgreTableInheritance> initSuperTables(DBRProgressMonitor monitor) throws DBException {
         List<PostgreTableInheritance> inheritanceList = new ArrayList<>();
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load table inheritance info")) {
