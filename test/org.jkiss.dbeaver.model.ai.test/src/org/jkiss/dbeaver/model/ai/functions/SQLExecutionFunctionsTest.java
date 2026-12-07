@@ -63,7 +63,6 @@ import org.mockito.Mockito;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -76,19 +75,20 @@ class SQLExecutionFunctionsTest {
     class ExecuteDqlMaxRowsTest {
         @Test
         void acceptsExplicitRowLimit() {
-            assertDqlRowLimitAccepted(Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7));
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(
+                Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7)));
         }
 
         @Test
         void acceptsRowLimitDeserializedFromToolCall() {
             Map<String, Object> arguments = JSONUtils.GSON.fromJson("{\"maxRows\":7}", JSONUtils.MAP_TYPE_TOKEN);
             Assertions.assertInstanceOf(Double.class, arguments.get(ExecuteDQLFunction.MAX_ROWS_PARAM));
-            assertDqlRowLimitAccepted(arguments);
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(arguments));
         }
 
         @Test
         void acceptsOmittedRowLimit() {
-            assertDqlRowLimitAccepted(Map.of());
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(Map.of()));
         }
 
         @ParameterizedTest(name = "rejects maxRows={0} before executing SQL")
@@ -101,14 +101,6 @@ class SQLExecutionFunctionsTest {
 
         private static Stream<Object> invalidRowLimits() {
             return Stream.of("1.5", "2147483648", "bad", 7.5, 2147483648.0, -1, 0);
-        }
-
-        private void assertDqlRowLimitAccepted(@NotNull Map<String, Object> arguments) {
-            Map<String, Object> parameters = new HashMap<>(arguments);
-            parameters.put(ExecuteDQLFunction.FORMAT_PARAM, "missing-dql-test-format");
-            DBException error = Assertions.assertThrows(DBException.class,
-                () -> new ExecuteDQLFunction().callFunction(Mockito.mock(AIFunctionContext.class), parameters));
-            Assertions.assertEquals("Can't find data exporter for format 'missing-dql-test-format'", error.getMessage());
         }
     }
 

@@ -46,7 +46,7 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
         return new AIFunctionResult(getResultType(), result.output());
     }
 
-    private int parseMaxRows(@NotNull Map<String, Object> parameters) throws DBException {
+    int parseMaxRows(@NotNull Map<String, Object> parameters) throws DBException {
         if (!parameters.containsKey(MAX_ROWS_PARAM)) {
             return 10;
         }
