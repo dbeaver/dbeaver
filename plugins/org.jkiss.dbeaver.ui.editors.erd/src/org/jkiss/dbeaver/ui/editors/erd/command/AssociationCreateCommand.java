@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui.editors.erd.command;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.gef.commands.Command;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -32,6 +33,7 @@ import org.jkiss.dbeaver.model.virtual.DBVEntityForeignKey;
 import org.jkiss.dbeaver.model.virtual.DBVUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.editors.erd.editor.ERDEditorPart;
+import org.jkiss.dbeaver.ui.editors.erd.internal.ERDUIMessages;
 import org.jkiss.dbeaver.ui.editors.object.struct.EditForeignKeyPage;
 import org.jkiss.utils.CommonUtils;
 
@@ -135,7 +137,7 @@ public class AssociationCreateCommand extends Command {
         final List<DBSEntityAttribute> refAttrs = ERDUtils.getObjectsFromERD(targetAttributes);
         final int generation = ++directionLookupGeneration;
 
-        directionLookupJob = new AbstractJob("Determine ERD foreign key direction") {
+        directionLookupJob = new AbstractJob(ERDUIMessages.erd_job_determine_foreign_key_direction) {
             @NotNull
             @Override
             protected IStatus run(@NotNull DBRProgressMonitor monitor) {
@@ -166,6 +168,11 @@ public class AssociationCreateCommand extends Command {
                         return;
                     }
                     directionLookupJob = null;
+                    // A table may have been removed while the metadata lookup ran.
+                    if (initiatingDiagram.getEntities().stream().noneMatch(entity -> entity == originalSource)
+                        || initiatingDiagram.getEntities().stream().noneMatch(entity -> entity == originalTarget)) {
+                        return;
+                    }
                     association = createAssociation(originalSource, originalTarget, true, shouldSwap);
                 });
                 return Status.OK_STATUS;

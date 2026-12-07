@@ -146,6 +146,7 @@ public class ERDUIMessages extends NLS {
 
     public static String erd_rearrange_diagram_job_title;
     public static String erd_job_set_diagram_palette;
+    public static String erd_job_determine_foreign_key_direction;
     public static String erd_job_rearrange_diagram;
     public static String erd_job_reset_element_position;
     public static String erd_job_repaint_diagram;
