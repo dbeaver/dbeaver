@@ -448,12 +448,6 @@ public class ComplexObjectEditor extends TreeViewer {
      * they don't provide value equality and would always be treated as different.
      */
     private static boolean isSameValue(@Nullable Object originalValue, @Nullable Object value) {
-        if (originalValue == value) {
-            return true;
-        }
-        if (originalValue == null || value == null) {
-            return false;
-        }
         if (originalValue instanceof ComplexElement || value instanceof ComplexElement) {
             // Complex values are editor wrappers, they cannot be compared with the original value
             return false;
