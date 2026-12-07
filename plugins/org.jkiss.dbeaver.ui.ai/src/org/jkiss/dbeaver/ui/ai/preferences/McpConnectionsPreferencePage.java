@@ -213,7 +213,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         ILabelProviderListener listener = event -> UIUtils.asyncExec(() -> {
             if (!tree.isDisposed()) {
                 snapshot.projects.values().forEach(project -> project.icon = null);
-                viewer.refresh();
+                // A full refresh deactivates the scope editor, including its open dropdown.
+                viewer.update(snapshot.projects.values().stream().map(ProjectEntry::project).toArray(), null);
             }
         });
         decorator.addListener(listener);
