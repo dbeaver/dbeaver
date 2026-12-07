@@ -95,6 +95,10 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
 
     @Override
     public boolean refreshTemporaryMetadata(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return verifyTemporaryTable(monitor, true);
+    }
+
+    boolean verifyTemporaryTable(@NotNull DBRProgressMonitor monitor, boolean loadMetadata) throws DBException {
         synchronized (context) {
             if (!context.isCurrentTemporaryTable(this)) {
                 return false;
@@ -103,13 +107,15 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                 if (!isTemporaryInSession(session)) {
                     return false;
                 }
-                String tableName = getFullyQualifiedName(DBPEvaluationContext.DML);
-                List<MySQLTableColumn> columns = readColumns(session, tableName);
-                List<MySQLTableConstraint> constraints = readKeys(session, tableName, columns);
-                if (!context.isCurrentTemporaryTable(this)) {
-                    return false;
+                if (loadMetadata) {
+                    String tableName = getFullyQualifiedName(DBPEvaluationContext.DML);
+                    List<MySQLTableColumn> columns = readColumns(session, tableName);
+                    List<MySQLTableConstraint> constraints = readKeys(session, tableName, columns);
+                    if (!context.isCurrentTemporaryTable(this)) {
+                        return false;
+                    }
+                    metadata = new Metadata(List.copyOf(columns), constraints);
                 }
-                metadata = new Metadata(List.copyOf(columns), constraints);
                 verification = Verification.CURRENT;
                 return true;
             } catch (SQLException e) {

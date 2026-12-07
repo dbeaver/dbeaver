@@ -4669,7 +4669,7 @@ public class SQLEditor extends SQLEditorBase implements
                 return false;
             }
             DBCTemporaryTableManager.TemporaryTable table = SQLMetadataRefreshTargetResolver.resolveTemporaryTable(
-                session, temporaryTables, operation, refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.NEVER
+                session, temporaryTables, operation, refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS
             );
             if (table == null) {
                 return operation.temporary();

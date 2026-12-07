@@ -57,8 +57,8 @@ public class MySQLExecutionContext extends JDBCExecutionContext
     // The editor may classify TRUNCATE as a function and report TABLE as the first keyword.
     private static final String SQL_TRIVIA = "(?:\\s++|/\\*.*?\\*/|(?:--|#)[^\\r\\n]*)*+";
     private static final Pattern SESSION_COMMAND = Pattern.compile(
-        "(?is)" + SQL_TRIVIA + "(USE|CALL|EXECUTE|TRUNCATE|DROP|(?<replace>CREATE\\b" + SQL_TRIVIA +
-        "OR\\b" + SQL_TRIVIA + "REPLACE\\b" + SQL_TRIVIA + "TEMPORARY\\b" + SQL_TRIVIA + "TABLE))\\b"
+        "(?is)" + SQL_TRIVIA + "(USE|TRUNCATE|DROP|(?<opaque>CALL|EXECUTE|SET\\b" + SQL_TRIVIA + "STATEMENT)|" +
+        "(?<replace>CREATE\\b" + SQL_TRIVIA + "OR\\b" + SQL_TRIVIA + "REPLACE\\b" + SQL_TRIVIA + "TEMPORARY\\b" + SQL_TRIVIA + "TABLE))\\b"
     );
 
     private String activeDatabaseName;
@@ -97,8 +97,7 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             affectedNames = failedOperations.stream()
                 .filter(op -> op.objectKind() == SQLObjectOperation.ObjectKind.TABLE)
                 .map(SQLObjectOperation::qualifiedNameParts).toList();
-        } else if (truncated || partialDdl || SQLConstants.KEYWORD_CALL.equalsIgnoreCase(keyword) ||
-            SQLConstants.KEYWORD_EXECUTE.equalsIgnoreCase(keyword)) {
+        } else if (truncated || partialDdl || command.group("opaque") != null) {
             return invalidateAllTemporaryTables(refreshOnLookup);
         } else {
             return List.of();
@@ -233,8 +232,8 @@ public class MySQLExecutionContext extends JDBCExecutionContext
         throws DBException
     {
         MySQLTemporaryTable table = findTemporaryTable(metadata);
-        if (table != null && table.isRefreshPending() && !monitor.isForceCacheUsage()) {
-            table.refreshTemporaryMetadata(monitor);
+        if (table != null && table.isUnverified() && !monitor.isForceCacheUsage()) {
+            table.verifyTemporaryTable(monitor, table.isRefreshPending());
             return findTemporaryTable(metadata);
         }
         return table;
