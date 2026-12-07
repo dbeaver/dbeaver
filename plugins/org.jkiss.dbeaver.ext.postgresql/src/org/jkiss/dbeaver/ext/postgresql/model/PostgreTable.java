@@ -432,7 +432,9 @@ public abstract class PostgreTable extends PostgreTableReal
 
     @Nullable
     public List<PostgreTableInheritance> getSubInheritance(@NotNull DBRProgressMonitor monitor) throws DBException {
-        if (isPersisted() && subTables == null && getDataSource().getServerType().supportsInheritance()) {
+        if (isPersisted() && subTables == null && !monitor.isForceCacheUsage() && !monitor.isCanceled()
+            && getDataSource().getServerType().supportsInheritance()
+        ) {
             List<PostgreTableInheritance> tables = new ArrayList<>();
             boolean readPartitionFlag = getDataSource().isServerVersionAtLeast(10, 0)
                 && getDataSource().getServerType().supportsPartitions();
@@ -444,29 +446,20 @@ public abstract class PostgreTable extends PostgreTableReal
                 try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
                     dbStat.setLong(1, getObjectId());
                     try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                        while (dbResult.next()) {
+                        while (!monitor.isCanceled() && dbResult.next()) {
                             final long subSchemaId = JDBCUtils.safeGetLong(dbResult, "relnamespace"); //$NON-NLS-1$
                             final long subTableId = JDBCUtils.safeGetLong(dbResult, "inhrelid"); //$NON-NLS-1$
                             final String subTableName = JDBCUtils.safeGetString(dbResult, "relname"); //$NON-NLS-1$
-                            final boolean subTableIsPartition = readPartitionFlag
-                                && JDBCUtils.safeGetBoolean(dbResult, "relispartition"); //$NON-NLS-1$
+                            final Boolean subTableIsPartition = readPartitionFlag
+                                ? JDBCUtils.safeGetBoolean(dbResult, "relispartition") : null; //$NON-NLS-1$
                             PostgreSchema schema = getDatabase().getSchema(monitor, subSchemaId);
                             if (schema == null) {
                                 log.warn("Can't find sub-table's schema '" + subSchemaId + "'");
                                 continue;
                             }
-                            PostgreTableBase subTable = schema.getTable(monitor, subTableId);
-                            if (subTable != null && subTableName != null && subTable.isPartition() != subTableIsPartition) {
-                                // ATTACH/DETACH PARTITION keeps the table OID but changes relispartition.
-                                // Drop the stale cached object so it is reloaded with the proper class and flags.
-                                schema.getTableCache().removeObject(subTable, false);
-                                subTable = null;
-                            }
-                            if (subTable == null && subTableName != null) {
-                                // The sub-table (e.g. a partition) can be created after the schema table cache was
-                                // loaded, so it may not be present there. Load such table separately and add it to the cache.
-                                subTable = loadSubTableByName(monitor, schema, subTableName, subTableId);
-                            }
+                            PostgreTableBase subTable = subTableName == null
+                                ? null
+                                : schema.getTableCache().getInheritanceTable(monitor, subTableName, subTableId, subTableIsPartition);
                             if (subTable == null) {
                                 log.warn("Can't find sub-table '" + subTableId + "' (" + subTableName + ") in '" + schema.getName() + "'");
                                 continue;
@@ -483,6 +476,9 @@ public abstract class PostgreTable extends PostgreTableReal
                     throw new DBCException(e, session.getExecutionContext());
                 }
             }
+            if (monitor.isCanceled()) {
+                return null;
+            }
             DBUtils.orderObjects(tables);
             if (!tables.isEmpty()) {
                 this.hasSubClasses = true;
@@ -490,30 +486,6 @@ public abstract class PostgreTable extends PostgreTableReal
             this.subTables = tables;
         }
         return subTables == null || subTables.isEmpty() ? null : subTables;
-    }
-
-    @Nullable
-    private static PostgreTableBase loadSubTableByName(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull PostgreSchema schema,
-        @NotNull String subTableName,
-        long subTableId
-    ) throws DBException {
-        PostgreSchema.TableCache tableCache = schema.getTableCache();
-        boolean wasFullyCached = tableCache.isFullyCached();
-        // The by-name lookup skips a fully cached list, so disable it temporarily and restore the prior state.
-        tableCache.setFullCache(false);
-        try {
-            PostgreTableBase subTable = tableCache.getObject(monitor, schema, subTableName);
-            if (subTable != null && subTable.getObjectId() != subTableId) {
-                log.debug("Sub-table name collision: expected OID " + subTableId
-                    + " but got " + subTable.getObjectId() + " for name '" + subTableName + "'");
-                return null;
-            }
-            return subTable;
-        } finally {
-            tableCache.setFullCache(wasFullyCached);
-        }
     }
 
     @Nullable

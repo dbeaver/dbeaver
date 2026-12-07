@@ -842,6 +842,74 @@ public class PostgreSchema implements
             setListOrderComparator(DBUtils.nameComparator());
         }
 
+        @Nullable
+        PostgreTableBase getInheritanceTable(
+            @NotNull DBRProgressMonitor monitor,
+            @NotNull String name,
+            long oid,
+            @Nullable Boolean partition
+        ) throws DBException {
+            if (!isFullyCached()) {
+                loadObjects(monitor, PostgreSchema.this);
+            }
+            PostgreTableBase cached = getCachedObject(name);
+            if (matchesInheritanceTable(cached, oid, partition)) {
+                return cached;
+            }
+            if (monitor.isCanceled() || monitor.isForceCacheUsage()) {
+                return null;
+            }
+
+            // A recreated table has a new OID, and attaching a partition changes its type without changing its OID.
+            // The inheritance query already confirmed this name exists, so bypass cached name misses.
+            PostgreTableBase loaded = reloadObject(monitor, PostgreSchema.this, null, name);
+            if (!matchesInheritanceTable(loaded, oid, partition) || monitor.isCanceled()) {
+                return null;
+            }
+            PostgreTableBase renamed;
+            synchronized (getCacheSync()) {
+                PostgreTableBase current = getCachedObject(name);
+                if (current != cached) {
+                    return matchesInheritanceTable(current, oid, partition) ? current : null;
+                }
+                renamed = getCachedObjects().stream()
+                    .filter(table -> table != current && table.getObjectId() == oid)
+                    .findFirst().orElse(null);
+                if (renamed != null) {
+                    removeObject(renamed, false);
+                }
+                if (current != null) {
+                    removeObject(current, false);
+                }
+                cacheObject(loaded);
+            }
+            if (cached != null) {
+                invalidateReplacedTable(cached);
+            }
+            if (renamed != null) {
+                invalidateReplacedTable(renamed);
+            }
+            return loaded;
+        }
+
+        private static boolean matchesInheritanceTable(@Nullable PostgreTableBase table, long oid, @Nullable Boolean partition) {
+            return table != null && table.getObjectId() == oid && (partition == null || table.isPartition() == partition);
+        }
+
+        private void invalidateReplacedTable(@NotNull PostgreTableBase table) {
+            constraintCache.clearCache();
+            if (indexCache != null) {
+                indexCache.clearObjectCache(table);
+                indexCache.setFullCache(false);
+            }
+            // Foreign keys hold the referenced table, constraint and columns, including across schemas.
+            for (PostgreSchema schema : database.schemaCache.getCachedObjects()) {
+                if (schema != PostgreSchema.this && schema.constraintCache.hasForeignKeysReferencing(table)) {
+                    schema.constraintCache.clearCache();
+                }
+            }
+        }
+
         @NotNull
         public List<PostgreTableColumn> readTemporaryTableColumns(@NotNull JDBCSession session, @NotNull String tableName)
                 throws SQLException, DBException {
@@ -974,6 +1042,15 @@ public class PostgreSchema implements
     public class ConstraintCache extends JDBCCompositeCache<PostgreTableContainer, PostgreTableBase, PostgreTableConstraintBase<?>, PostgreTableConstraintColumn> {
         protected ConstraintCache() {
             super(getTableCache(), PostgreTableBase.class, "tabrelname", "conname");
+        }
+
+        private boolean hasForeignKeysReferencing(@NotNull PostgreTableBase table) {
+            for (PostgreTableConstraintBase<?> constraint : getCachedObjects(null)) {
+                if (constraint instanceof PostgreTableForeignKey foreignKey && foreignKey.getAssociatedEntity() == table) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @NotNull
