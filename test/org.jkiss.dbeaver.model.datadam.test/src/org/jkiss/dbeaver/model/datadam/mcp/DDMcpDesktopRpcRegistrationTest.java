@@ -60,6 +60,11 @@ class DDMcpDesktopRpcRegistrationTest {
                         active.incrementAndGet();
                         return (MessagingSubscription) active::decrementAndGet;
                     });
+                Mockito.when(endpoint.register(Mockito.eq(DDMcpFunctionService.SERVICE_ID), Mockito.eq(DDMcpFunctionService.Authenticated.class),
+                    Mockito.any(DDMcpFunctionService.Authenticated.class), Mockito.any())).thenAnswer(call -> {
+                        active.incrementAndGet();
+                        return (MessagingSubscription) active::decrementAndGet;
+                    });
                 Mockito.when(endpoint.register(
                     Mockito.eq(DDMcpDatabaseAuthenticationService.SERVICE_ID), Mockito.eq(DDMcpDatabaseAuthenticationService.class),
                     Mockito.any(DDMcpDatabaseAuthenticationService.class), Mockito.any())).thenAnswer(call -> {
@@ -82,9 +87,9 @@ class DDMcpDesktopRpcRegistrationTest {
             statistics.verifyNoInteractions();
             var enabled = new DDRemoteDamSettings(Map.of(), Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "true"));
             registration.register(first, enabled);
-            var service = ArgumentCaptor.forClass(DDMcpFunctionService.class);
-            Mockito.verify(first, Mockito.times(2)).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID),
-                Mockito.eq(DDMcpFunctionService.class), service.capture(), Mockito.any());
+            var service = ArgumentCaptor.forClass(DDMcpFunctionService.Authenticated.class);
+            Mockito.verify(first).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID),
+                Mockito.eq(DDMcpFunctionService.Authenticated.class), service.capture(), Mockito.any());
             Assertions.assertInstanceOf(DDMcpTrackingFunctionService.class, service.getValue());
             Mockito.verify(first).register(
                 Mockito.eq(DDMcpDatabaseAuthenticationService.SERVICE_ID), Mockito.eq(DDMcpDatabaseAuthenticationService.class),
@@ -119,7 +124,7 @@ class DDMcpDesktopRpcRegistrationTest {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         Mockito.when(endpoint.isClosed()).thenAnswer(call -> closed.get());
-        Mockito.when(endpoint.register(Mockito.anyString(), Mockito.eq(DDMcpFunctionService.class), Mockito.any(), Mockito.any()))
+        Mockito.when(endpoint.register(Mockito.anyString(), Mockito.eq(DDMcpFunctionService.Authenticated.class), Mockito.any(), Mockito.any()))
             .thenAnswer(call -> {
                 entered.countDown();
                 Assertions.assertTrue(release.await(3, TimeUnit.SECONDS));
