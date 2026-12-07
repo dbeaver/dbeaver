@@ -23,7 +23,6 @@ import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -34,7 +33,6 @@ import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPConnectionType;
-import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.navigator.DBNBrowseSettings;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeDescriptor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
@@ -131,7 +129,7 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
 
         for (FilterInfo filterInfo : filters) {
             filterInfo.filter = dataSourceDescriptor.getObjectFilter(
-                getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
+                DBXTreeDescriptor.getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
                 null,
                 true
             );
@@ -348,7 +346,8 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
             connectionNameText.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
             connectionNameText.setText(CommonUtils.toString(connectionName));
             UIUtils.setDefaultTextControlWidthHint(connectionNameText);
-            UIUtils.createPushButton(nameGroup, null,
+            ToolBar nameToolBar = new ToolBar(nameGroup, SWT.FLAT | SWT.HORIZONTAL);
+            UIUtils.createToolItem(nameToolBar,
                 UIConnectionMessages.dialog_connection_name_pattern_settings, UIIcon.CONFIGURATION,
                 SelectionListener.widgetSelectedAdapter(e -> {
                     UIUtils.showPreferencesFor(getShell(), null, UIEditorsWorkbenchInitializer.MAIN_PAGE);
@@ -403,9 +402,9 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
                 }));
 
                 Composite ctGroup = connectionTypeCombo.getParent();
-                UIUtils.createPushButton(
-                    ctGroup,
-                    null,
+                ToolBar connectionTypeToolBar = new ToolBar(ctGroup, SWT.FLAT | SWT.HORIZONTAL);
+                UIUtils.createToolItem(
+                    connectionTypeToolBar,
                     UIConnectionMessages.dialog_connection_wizard_final_label_connection_types_edit,
                     UIIcon.CONFIGURATION,
                     SelectionListener.widgetSelectedAdapter(selectionEvent -> {
@@ -614,9 +613,9 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
             }
         }));
 
-        UIUtils.createPushButton(
-            ctGroup,
-            null,
+        ToolBar navigatorSettingsToolBar = new ToolBar(ctGroup, SWT.FLAT | SWT.HORIZONTAL);
+        UIUtils.createToolItem(
+            navigatorSettingsToolBar,
             UIConnectionMessages.dialog_connection_wizard_final_label_navigator_settings_customize,
             UIIcon.CONFIGURATION,
             SelectionListener.widgetSelectedAdapter(e ->
@@ -747,35 +746,12 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
         for (FilterInfo filterInfo : filters) {
             if (filterInfo.filter != null) {
                 dataSource.setObjectFilter(
-                    getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
+                    DBXTreeDescriptor.getDataSourceObjectType(dataSourceDescriptor, filterInfo.baseType),
                     null,
                     filterInfo.filter
                 );
             }
         }
-    }
-
-    @NotNull
-    public static Class<?> getDataSourceObjectType(
-        @NotNull DBPDataSourceContainer dataSourceDescriptor,
-        @NotNull Class<? extends DBSObject> baseType
-    ) {
-        DBPDriver driver = dataSourceDescriptor.getDriver();
-        Class<?> dataSourceClass = driver.getDataSourceProvider().getDataSourceClass();
-        DBXTreeDescriptor treeDescriptor = driver.getProviderDescriptor().getTreeDescriptor();
-        if (treeDescriptor != null) {
-            Class<?> type = DBXTreeDescriptor.findImplementorTypeInDataSourceTree(
-                treeDescriptor,
-                dataSourceClass,
-                baseType,
-                null
-            );
-            if (type != null) {
-                return type;
-            }
-        }
-
-        return baseType;
     }
 
     public void setDataSourceFolder(@Nullable DBPDataSourceFolder dataSourceFolder) {
