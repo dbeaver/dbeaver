@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.DBIcon;
+import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,34 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
     @Test
     public void anonymousAccountIsQuoted() {
         Assertions.assertEquals("``@`localhost`", user("", "localhost").getFullName());
+    }
+
+    @Test
+    public void lockFlagOfMySQLAndMariaDB() {
+        // MySQL: mysql.user.account_locked; MariaDB: JSON_VALUE(global_priv.Priv, '$.account_locked')
+        Assertions.assertTrue(MySQLUser.isLockedFlag("Y"));
+        Assertions.assertTrue(MySQLUser.isLockedFlag("true"));
+        Assertions.assertTrue(MySQLUser.isLockedFlag("1"));
+        Assertions.assertFalse(MySQLUser.isLockedFlag("N"));
+        Assertions.assertFalse(MySQLUser.isLockedFlag("false"));
+        Assertions.assertFalse(MySQLUser.isLockedFlag("0"));
+        Assertions.assertFalse(MySQLUser.isLockedFlag(""));
+        Assertions.assertFalse(MySQLUser.isLockedFlag(null));
+    }
+
+    @Test
+    public void lockedUserHasLockOverlay() {
+        MySQLUser user = user("app", "%");
+        Assertions.assertEquals(DBSObjectState.NORMAL, user.getObjectState());
+        user.setLocked(true);
+        Assertions.assertEquals(DBIcon.OVER_LOCK, user.getObjectState().getOverlayImage());
+    }
+
+    @Test
+    public void accountLockStatement() {
+        Assertions.assertEquals("ALTER USER `app`@`%` ACCOUNT LOCK", user("app", "%").getAccountLockStatement(true));
+        Assertions.assertEquals("ALTER USER `app`@`localhost` ACCOUNT UNLOCK", user("app", "localhost").getAccountLockStatement(false));
+        Assertions.assertEquals("ALTER USER `a``b`@`10.0.%` ACCOUNT LOCK", user("a`b", "10.0.%").getAccountLockStatement(true));
     }
 
     @Test

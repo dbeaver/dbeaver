@@ -180,6 +180,13 @@ public final class MySQLUIMessages extends NLS {
     public static String controls_privilege_table_push_button_check_all;
     public static String controls_privilege_table_push_button_clear_all;
 
+    public static String user_lock_confirm_title;
+    public static String user_lock_confirm_message;
+    public static String user_unlock_confirm_title;
+    public static String user_unlock_confirm_message;
+    public static String user_lock_error_title;
+    public static String user_lock_command_with_count;
+
     private MySQLUIMessages() {
     }
 }
