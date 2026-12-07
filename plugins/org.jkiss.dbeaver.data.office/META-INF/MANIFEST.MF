@@ -8,6 +8,6 @@ Bundle-Release-Date: 20261221
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.jkiss.dbeaver.data.transfer,
- org.jkiss.bundle.fastexcel
+ org.jkiss.bundle.fastexcel;bundle-version="0.20.3.1"
 Automatic-Module-Name: org.jkiss.dbeaver.data.office
 Export-Package: org.jkiss.dbeaver.data.office.export
