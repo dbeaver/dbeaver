@@ -520,6 +520,18 @@ public class PostgreUtils {
         @NotNull String fullTypeName
     ) throws DBException {
         final String identifier = DBUtils.getTypeModifiers(fullTypeName).getFirst();
+        String sqlTypeName = identifier.toLowerCase(Locale.ROOT);
+        String catalogTypeName = PostgreConstants.DATA_TYPE_ALIASES.get(sqlTypeName);
+        if (catalogTypeName != null
+            && (PostgreConstants.TYPE_CHARACTER.equals(sqlTypeName)
+                || sqlTypeName.equals(PostgreConstants.DATA_TYPE_CANONICAL_NAMES.get(catalogTypeName)))
+            && dataSource.getServerType() instanceof PostgreServerPostgreSQL) {
+            // Unquoted SQL type names rendered by DBeaver denote catalog types in PostgreSQL.
+            PostgreDataType catalogAlias = database.getLocalDataType(sqlTypeName);
+            if (catalogAlias != null && catalogAlias.getParentObject() != null && catalogAlias.getParentObject().isCatalogSchema()) {
+                return catalogAlias;
+            }
+        }
         String[] parts = splitTypeNameIdentifier(dataSource, fullTypeName);
 
         // Try to get cashed data type from specified schema

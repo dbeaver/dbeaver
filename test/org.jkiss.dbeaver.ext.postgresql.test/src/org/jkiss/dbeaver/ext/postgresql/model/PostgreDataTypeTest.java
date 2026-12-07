@@ -128,6 +128,27 @@ public class PostgreDataTypeTest extends DBeaverUnitTest {
         Assertions.assertEquals(customType.getFullyQualifiedName(DBPEvaluationContext.DDL), column.getFullTypeName());
     }
 
+    @Test
+    public void changingCharacterLengthKeepsTheCatalogTypeWithASameNamedCustomType() throws Exception {
+        PostgreSchema schema = new PostgreSchema(testDataSource.getDefaultInstance(), testSchema.getName());
+        PostgreDataType customType = new PostgreDataType(schema, Types.OTHER, PostgreConstants.TYPE_CHARACTER);
+        schema.getDataTypeCache().cacheObject(customType);
+        PostgreDataType catalogAlias = testDataSource.getLocalDataType(PostgreConstants.TYPE_CHARACTER);
+        Assertions.assertNotNull(catalogAlias);
+        catalogAlias.setTypeId(PostgreOid.BPCHAR);
+        PostgreTableRegular table = new PostgreTableRegular(schema);
+        table.setName("test_table");
+        PostgreTableColumn column = PostgreTestUtils.addColumn(table, "column1", "bpchar", 1);
+        setBpcharDataType(column);
+        column.setTypeMod(14);
+        Assertions.assertEquals("character(10)", column.getFullTypeName());
+
+        column.setFullTypeName("character(20)");
+
+        Assertions.assertSame(catalogAlias, column.getDataType());
+        Assertions.assertEquals("character(20)", column.getFullTypeName());
+    }
+
     private void setBpcharDataType(@NotNull PostgreTableColumn column) {
         PostgreDataType dataType = testDataSource.getLocalDataType(PostgreConstants.TYPE_BPCHAR);
         Assertions.assertNotNull(dataType);
