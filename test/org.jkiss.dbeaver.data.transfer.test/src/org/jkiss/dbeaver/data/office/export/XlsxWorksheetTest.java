@@ -67,6 +67,51 @@ class XlsxWorksheetTest {
         Assertions.assertEquals(205, zip.get("xl/worksheets/sheet2.xml").split("<row ", -1).length - 1);
         Assertions.assertTrue(zip.get("xl/worksheets/sheet1.xml").contains(">a204</t>"));
         Assertions.assertTrue(zip.get("xl/worksheets/sheet2.xml").contains(">b204</t>"));
+        assertDimension(zip.get("xl/worksheets/sheet1.xml"), "A1:A205");
+        assertDimension(zip.get("xl/worksheets/sheet2.xml"), "A1:A205");
+    }
+
+    @Test
+    void writesFinalDimensionBeforeFlushingRows() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (XlsxWorksheet sheet = new XlsxWorksheet("Dimension")) {
+            sheet.addRow(0, new Object[] {"Header"}, null, null, true);
+            for (int row = 1; row <= 205; row++) {
+                sheet.addRow(row, new Object[] {row}, null, null, false);
+            }
+            // New columns, including an empty cell, appear only after two row windows have been flushed.
+            sheet.addRow(206, new Object[] {206, null, ""}, null, null, false);
+            try (Workbook workbook = new Workbook(output, "Test", null)) {
+                sheet.write(workbook, "thin", "BOLD");
+            }
+        }
+        String xml = entries(output.toByteArray()).get("xl/worksheets/sheet1.xml");
+        assertDimension(xml, "A1:C207");
+        Assertions.assertEquals(207, xml.split("<row ", -1).length - 1);
+        Assertions.assertTrue(xml.contains("r=\"C207\""));
+    }
+
+    @Test
+    void writesDimensionsForSparseRowsAndEmptySheets() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (XlsxWorksheet sparse = new XlsxWorksheet("Sparse");
+             XlsxWorksheet empty = new XlsxWorksheet("Empty");
+             XlsxWorksheet emptyRows = new XlsxWorksheet("Empty rows")) {
+            sparse.addRow(0, new Object[0], null, null, false);
+            sparse.addRow(2, new Object[] {"Value"}, null, null, false);
+            sparse.addRow(7, new Object[] {null, null}, null, null, false);
+            sparse.addRow(9, new Object[0], null, null, false);
+            emptyRows.addRow(7, new Object[0], null, null, false);
+            try (Workbook workbook = new Workbook(output, "Test", null)) {
+                sparse.write(workbook, "thin", "BOLD");
+                empty.write(workbook, "thin", "BOLD");
+                emptyRows.write(workbook, "thin", "BOLD");
+            }
+        }
+        Map<String, String> zip = entries(output.toByteArray());
+        assertDimension(zip.get("xl/worksheets/sheet1.xml"), "A3:B8");
+        assertDimension(zip.get("xl/worksheets/sheet2.xml"), "A1");
+        assertDimension(zip.get("xl/worksheets/sheet3.xml"), "A1");
     }
 
     @Test
@@ -139,9 +184,11 @@ class XlsxWorksheetTest {
         Assertions.assertTrue(first.contains(">first</t>"));
         Assertions.assertTrue(first.contains(">last</t>"));
         Assertions.assertTrue(first.contains(">yes</t>"));
+        assertDimension(first, "A1:C3");
         String second = zip.get("xl/worksheets/sheet2.xml");
         Assertions.assertTrue(second.contains(">NULL</t>"));
         Assertions.assertTrue(second.contains(">no</t>"));
+        assertDimension(second, "A1:C2");
         Assertions.assertTrue(zip.get("xl/workbook.xml").contains("Report1"));
     }
 
@@ -179,6 +226,9 @@ class XlsxWorksheetTest {
         }
         Map<String, String> zip = entries(output.toByteArray());
         Assertions.assertEquals(3, zip.keySet().stream().filter(n -> n.startsWith("xl/worksheets/sheet")).count());
+        assertDimension(zip.get("xl/worksheets/sheet1.xml"), "A1:C3");
+        assertDimension(zip.get("xl/worksheets/sheet2.xml"), "A1:C3");
+        assertDimension(zip.get("xl/worksheets/sheet3.xml"), "A1:C2");
         output.reset();
         exporter = exporter(output, Map.of());
         try {
@@ -186,7 +236,9 @@ class XlsxWorksheetTest {
         } finally {
             exporter.dispose();
         }
-        Assertions.assertTrue(entries(output.toByteArray()).get("xl/worksheets/sheet1.xml").contains(">Column1</t>"));
+        String xml = entries(output.toByteArray()).get("xl/worksheets/sheet1.xml");
+        Assertions.assertTrue(xml.contains(">Column1</t>"));
+        assertDimension(xml, "A1:C2");
     }
 
     @NotNull
@@ -224,6 +276,10 @@ class XlsxWorksheetTest {
         Assertions.assertEquals("Report1", XlsxWorksheetUtils.makeUniqueSheetName(List.of("report"), "Report"));
         Assertions.assertEquals("a_b", XlsxWorksheetUtils.makeUniqueSheetName(List.of(), "a/b"));
         Assertions.assertEquals("CustomQuery", XlsxWorksheetUtils.makeUniqueSheetName(List.of(), "History"));
+    }
+
+    private void assertDimension(@NotNull String xml, @NotNull String dimension) {
+        Assertions.assertTrue(xml.contains("<dimension ref=\"" + dimension + "\"/>"), "Worksheet dimension must be " + dimension);
     }
 
     @NotNull

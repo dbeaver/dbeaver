@@ -3313,7 +3313,7 @@ public class SQLEditor extends SQLEditorBase implements
                     ) {
                         curQueryProcessor.getFirstResults().dispose();
                     }
-                    createQueryProcessor(true, isSingleQuery, false);
+                    createQueryProcessor(true, isSingleQueryNotScript, false);
                 }
             }
 
@@ -3336,7 +3336,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         if (curQueryProcessor == null || (newTab
             && useTabPerQuery(isSingleQueryNotScript) == (curQueryProcessor instanceof SingleTabQueryProcessor))) {
-            createQueryProcessor(true, isSingleQuery, true);
+            createQueryProcessor(true, isSingleQueryNotScript, true);
         }
 
         return curQueryProcessor.processQueries(
@@ -4728,7 +4728,10 @@ public class SQLEditor extends SQLEditorBase implements
                             if (CommonUtils.isEmpty(resultSetName)) {
                                 resultSetName = owner.getResultsTabName(results.resultSetNumber, queryIndex, executeResult.getResultSetName());
                                 results.updateResultsName(resultSetName, null);
-                                owner.setResultTabSelection(results.getResultsTab());
+                                // Selecting every script result activates its deferred filters and toolbars.
+                                if (!scriptMode) {
+                                    owner.setResultTabSelection(results.getResultsTab());
+                                }
                             }
                             ResultSetViewer resultSetViewer = results.getResultSetController();
                             if (resultSetViewer != null) {
