@@ -119,6 +119,8 @@ public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
             recognizeAll(BasicSQLDialect.INSTANCE, "CREATE TEMPORARY TABLE IF NOT EXISTS `test`.`temp_table` (id INT PRIMARY KEY)")
         );
         for (String sql : List.of(
+            "CREATE TEMPORARY TABLE example (id INT PRIMARY KEY, v INT, INDEX (v))",
+            "CREATE TEMPORARY TABLE example (id INT PRIMARY KEY, v INT, KEY by_value (v DESC, id))",
             "CREATE TEMPORARY TABLE example (id INT NOT NULL, UNIQUE KEY uk(id))",
             "CREATE TEMPORARY TABLE example (id INT NOT NULL, UNIQUE INDEX uk(id))",
             "CREATE TEMPORARY TABLE example LIKE original",

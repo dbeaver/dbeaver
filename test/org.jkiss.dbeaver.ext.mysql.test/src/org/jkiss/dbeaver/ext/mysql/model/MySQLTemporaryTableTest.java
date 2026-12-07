@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
@@ -126,6 +127,28 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     }
 
     @Test
+    void failedMariaDbReplaceInvalidatesTheOldGridBeforeIfNotExists() throws Exception {
+        var context = createContext();
+        var session = Mockito.mock(JDBCSession.class);
+        var info = Mockito.mock(DBPDataSourceInfo.class);
+        Mockito.when(context.getDataSource().getInfo()).thenReturn(info);
+        Mockito.when(info.getDatabaseProductVersion()).thenReturn("10.9.8-MariaDB");
+        var name = List.of("test", "t");
+        var original = context.registerTemporaryTable(session, name, false);
+        var other = context.registerTemporaryTable(session, List.of("test", "other"), false);
+        var create = new SQLObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, name, true);
+        context.handleSessionQuery(new SQLQuery(null, "CREATE TEMPORARY TABLE test.t (id INT)"), false, true, List.of(create));
+        Assertions.assertTrue(original.isCurrentTemporaryTable());
+
+        var replace = new SQLQuery(null, "CREATE /* old */ OR REPLACE TEMPORARY TABLE test.t (PRIMARY KEY(id)) AS SELECT 1 AS id");
+        var targets = context.handleSessionQuery(replace, false, false, List.of(create));
+        Assertions.assertFalse(original.isCurrentTemporaryTable());
+        Assertions.assertEquals(List.of(context.registerTemporaryTable(session, name, true)), targets);
+        Assertions.assertTrue(other.isCurrentTemporaryTable());
+        Mockito.verifyNoInteractions(session);
+    }
+
+    @Test
     void loadsAnInvisibleKeyWithAQuotedColumnName() throws Exception {
         var context = createContext();
         var session = Mockito.mock(JDBCSession.class);
@@ -140,6 +163,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         Mockito.when(columns.next()).thenReturn(true, true, false);
         Mockito.when(columns.getString("Field")).thenReturn("v", "k`id");
         Mockito.when(columns.getString("Type")).thenReturn("int");
+        Mockito.when(columns.getString("Default")).thenReturn("7", null);
         var projection = queryResult(session, "SELECT `v`, `k``id` FROM " + name + " LIMIT 0");
         var jdbc = Mockito.mock(ResultSetMetaData.class);
         Mockito.when(projection.getMetaData()).thenReturn(jdbc);
@@ -147,12 +171,16 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         Mockito.when(jdbc.getColumnName(1)).thenReturn("v");
         Mockito.when(jdbc.getColumnName(2)).thenReturn("k`id");
         Mockito.when(jdbc.getColumnTypeName(Mockito.anyInt())).thenReturn("INT");
+        Mockito.when(jdbc.getColumnType(Mockito.anyInt())).thenReturn(java.sql.Types.INTEGER);
+        Mockito.when(context.getDataSource().resolveDataKind("INT", java.sql.Types.INTEGER)).thenReturn(DBPDataKind.NUMERIC);
         var index = queryResult(session, "SHOW INDEX FROM " + name + " WHERE Non_unique = 0");
         Mockito.when(index.next()).thenReturn(true, false);
         Mockito.when(index.getString("Key_name")).thenReturn("PRIMARY");
         Mockito.when(index.getString("Null")).thenReturn("");
         Mockito.when(index.getString("Column_name")).thenReturn("k`id");
         Assertions.assertTrue(table.refreshTemporaryMetadata(monitor));
+        Assertions.assertEquals("7", table.getAttribute(monitor, "v").getDefaultValue());
+        Assertions.assertNull(table.getAttribute(monitor, "k`id").getDefaultValue());
         Assertions.assertSame(table.getAttribute(monitor, "k`id"),
             table.getConstraints(monitor).getFirst().getAttributeReferences(monitor).getFirst().getAttribute());
     }

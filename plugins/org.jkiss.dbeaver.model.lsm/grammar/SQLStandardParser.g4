@@ -512,7 +512,7 @@ createTableStatement: createTableHead (tableName? createTableExtraHead
 createTableHead: CREATE (OR REPLACE)? (GLOBAL|LOCAL)? (TEMPORARY|TEMP)? TABLE (IF NOT EXISTS)? ;// here orReplace is MariaDB-specific only
 createTableExtraHead: (OF identifier)?;
 tableElementList: LeftParen tableElement (Comma tableElement)* RightParen;
-tableElement: (columnDefinition|tableConstraintDefinition) anyUnexpected??;
+tableElement: (columnDefinition|tableConstraintDefinition|(INDEX|KEY) identifier? LeftParen sortSpecificationList RightParen) anyUnexpected??;
 createTableTail: ddlStatementTail?;
 //                 createTableTailForValues? createTableTailOther*
 //                 createTableTailPartition? createTableTailOther*

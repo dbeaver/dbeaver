@@ -122,11 +122,11 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
     private List<MySQLTableColumn> readColumns(@NotNull JDBCSession session, @NotNull String tableName)
         throws SQLException, DBException
     {
-        Map<String, String> declarations = new LinkedHashMap<>();
+        Map<String, ColumnDeclaration> declarations = new LinkedHashMap<>();
         try (JDBCPreparedStatement statement = session.prepareStatement("SHOW COLUMNS FROM " + tableName);
              JDBCResultSet result = statement.executeQuery()) {
             while (result.next()) {
-                declarations.put(result.getString("Field"), result.getString("Type"));
+                declarations.put(result.getString("Field"), new ColumnDeclaration(result.getString("Type"), result.getString("Default")));
             }
         }
         // SELECT * omits invisible columns, including explicitly selectable primary keys.
@@ -142,11 +142,15 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                 column.setName(columns.getColumnName(position));
                 column.setOrdinalPosition(position);
                 column.setFullTypeName(columns.getColumnTypeName(position));
-                String type = declarations.get(column.getName());
-                if (type != null && (type.startsWith("enum(") || type.startsWith("set("))) {
-                    column.loadEnumValues(type);
-                }
                 column.setValueType(columns.getColumnType(position));
+                ColumnDeclaration declaration = declarations.get(column.getName());
+                if (declaration != null) {
+                    column.loadDefaultValue(declaration.defaultValue());
+                    String type = declaration.type();
+                    if (type.startsWith("enum(") || type.startsWith("set(")) {
+                        column.loadEnumValues(type);
+                    }
+                }
                 column.setPrecision(columns.getPrecision(position));
                 column.setMaxLength(columns.getPrecision(position));
                 column.setScale(columns.getScale(position));
@@ -329,6 +333,9 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         } catch (SQLException e) {
             throw new DBCException("Could not verify the temporary table before saving changes", e);
         }
+    }
+
+    private record ColumnDeclaration(@NotNull String type, @Nullable String defaultValue) {
     }
 
     private record Metadata(@NotNull List<MySQLTableColumn> columns, @NotNull List<MySQLTableConstraint> constraints) {

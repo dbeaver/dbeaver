@@ -55,8 +55,10 @@ public class MySQLExecutionContext extends JDBCExecutionContext
     private static final Log log = Log.getLog(MySQLExecutionContext.class);
 
     // The editor may classify TRUNCATE as a function and report TABLE as the first keyword.
+    private static final String SQL_TRIVIA = "(?:\\s++|/\\*.*?\\*/|(?:--|#)[^\\r\\n]*)*+";
     private static final Pattern SESSION_COMMAND = Pattern.compile(
-        "(?is)(?:\\s++|/\\*.*?\\*/|(?:--|#)[^\\r\\n]*)*+(USE|CALL|EXECUTE|TRUNCATE|DROP)\\b"
+        "(?is)" + SQL_TRIVIA + "(USE|CALL|EXECUTE|TRUNCATE|DROP|(?<replace>CREATE\\b" + SQL_TRIVIA +
+        "OR\\b" + SQL_TRIVIA + "REPLACE\\b" + SQL_TRIVIA + "TEMPORARY\\b" + SQL_TRIVIA + "TABLE))\\b"
     );
 
     private String activeDatabaseName;
@@ -84,18 +86,18 @@ public class MySQLExecutionContext extends JDBCExecutionContext
             return List.of();
         }
         boolean truncated = successful && SQLConstants.KEYWORD_TRUNCATE.equalsIgnoreCase(keyword);
-        boolean failedDrop = !successful && "DROP".equalsIgnoreCase(keyword);
+        boolean partialDdl = !successful && ("DROP".equalsIgnoreCase(keyword) || command.group("replace") != null && isMariaDBServer());
         List<List<String>> affectedNames;
         // Keep block comments as token separators and preserve comment markers in quoted names.
         if (truncated && new SQLQuery(null, SQLUtils.maskDialectLineComments(getDataSource().getSQLDialect(), query.getText()))
             .getStatement() instanceof Truncate truncate) {
             affectedNames = List.of(truncate.getTable().getNameParts().reversed());
-        } else if (failedDrop && !failedOperations.isEmpty()) {
-            // MariaDB can drop some tables even when the whole statement reports an error.
+        } else if (partialDdl && !failedOperations.isEmpty()) {
+            // A failed multi-table DROP or CREATE OR REPLACE can already have removed the original table.
             affectedNames = failedOperations.stream()
                 .filter(op -> op.objectKind() == SQLObjectOperation.ObjectKind.TABLE)
                 .map(SQLObjectOperation::qualifiedNameParts).toList();
-        } else if (truncated || failedDrop || SQLConstants.KEYWORD_CALL.equalsIgnoreCase(keyword) ||
+        } else if (truncated || partialDdl || SQLConstants.KEYWORD_CALL.equalsIgnoreCase(keyword) ||
             SQLConstants.KEYWORD_EXECUTE.equalsIgnoreCase(keyword)) {
             return invalidateAllTemporaryTables(refreshOnLookup);
         } else {
@@ -192,11 +194,14 @@ public class MySQLExecutionContext extends JDBCExecutionContext
         @NotNull DBCSession session, @NotNull List<String> source, @NotNull List<String> destination
     ) throws DBException {
         // Connector/J can connect to either server, independently of the configured driver.
-        if (temporaryTables.isEmpty() ||
-            !CommonUtils.notEmpty(getDataSource().getInfo().getDatabaseProductVersion()).toLowerCase(Locale.ROOT).contains("mariadb")) {
+        if (temporaryTables.isEmpty() || !isMariaDBServer()) {
             return null;
         }
         return temporaryTableChanged(session, source, false, destination);
+    }
+
+    private boolean isMariaDBServer() {
+        return CommonUtils.notEmpty(getDataSource().getInfo().getDatabaseProductVersion()).toLowerCase(Locale.ROOT).contains("mariadb");
     }
 
     @Nullable

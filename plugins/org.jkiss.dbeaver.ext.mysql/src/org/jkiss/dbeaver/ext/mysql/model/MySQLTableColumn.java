@@ -154,25 +154,7 @@ public class MySQLTableColumn
         this.required = !"YES".equals(JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_IS_NULLABLE));
         this.setScale(JDBCUtils.safeGetInteger(dbResult, MySQLConstants.COL_NUMERIC_SCALE));
         this.setPrecision(JDBCUtils.safeGetInteger(dbResult, MySQLConstants.COL_NUMERIC_PRECISION));
-        String defaultValue = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_COLUMN_DEFAULT);
-        if (defaultValue != null) {
-            switch (getDataKind()) {
-                case STRING:
-                    // Escape if it is not NULL (#1913)
-                    // Although I didn't reproduce that locally - perhaps depends on server config.
-                    if (!SQLConstants.NULL_VALUE.equals(defaultValue) && !SQLUtils.isStringQuoted(getDataSource(), defaultValue)) {
-                        defaultValue = SQLUtils.quoteString(getDataSource(), defaultValue);
-                    }
-                    break;
-                case DATETIME:
-                    if (!defaultValue.isEmpty() && Character.isDigit(defaultValue.charAt(0))) {
-                        defaultValue = "'" + defaultValue + "'";
-                    }
-                    break;
-
-            }
-            setDefaultValue(defaultValue);
-        }
+        loadDefaultValue(JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_COLUMN_DEFAULT));
         this.collation = getDataSource().getCollation(JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_COLLATION_NAME));
 
         this.extraInfo = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_COLUMN_EXTRA);
@@ -254,6 +236,27 @@ public class MySQLTableColumn
     public void setFullTypeName(@NotNull String fullTypeName) throws DBException {
         super.setFullTypeName(fullTypeName);
         this.fullTypeName = fullTypeName;
+    }
+
+    void loadDefaultValue(@Nullable String defaultValue) {
+        if (defaultValue != null) {
+            switch (getDataKind()) {
+                case STRING:
+                    // Escape if it is not NULL (#1913)
+                    // Although I didn't reproduce that locally - perhaps depends on server config.
+                    if (!SQLConstants.NULL_VALUE.equals(defaultValue) && !SQLUtils.isStringQuoted(getDataSource(), defaultValue)) {
+                        defaultValue = SQLUtils.quoteString(getDataSource(), defaultValue);
+                    }
+                    break;
+                case DATETIME:
+                    if (!defaultValue.isEmpty() && Character.isDigit(defaultValue.charAt(0))) {
+                        defaultValue = "'" + defaultValue + "'";
+                    }
+                    break;
+
+            }
+            setDefaultValue(defaultValue);
+        }
     }
 
     void loadEnumValues(@NotNull String declaration) {
