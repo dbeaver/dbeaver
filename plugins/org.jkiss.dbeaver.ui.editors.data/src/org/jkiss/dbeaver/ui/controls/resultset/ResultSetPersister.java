@@ -588,7 +588,7 @@ class ResultSetPersister extends DBDResultSetDataUpdater<ResultSetPersister.Data
                 // Refresh panels (e.g. value panel) so they stop showing stale pending changes highlighting.
                 // In auto-commit mode reflectChanges() advances the baseline for successfully executed statements
                 // even if a later statement of the same batch failed, so refresh is needed regardless of the error.
-                viewer.updatePanelsContent(true);
+                viewer.updatePanelsContentAfterSave();
                 if (error == null && hasZeroRowChanges) {
                     viewer.setStatus(ResultSetMessages.controls_resultset_viewer_status_save_zero_rows, DBPMessageType.WARNING);
                 } else if (error == null) {

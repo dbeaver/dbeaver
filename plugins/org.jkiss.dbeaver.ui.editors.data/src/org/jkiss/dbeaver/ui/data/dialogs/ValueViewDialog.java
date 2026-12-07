@@ -316,6 +316,7 @@ public abstract class ValueViewDialog extends BaseDialog implements IValueEditor
             return valueController.getValue();
         }
 
+        @Nullable
         @Override
         public Object getOriginalValue() {
             return valueController.getOriginalValue();

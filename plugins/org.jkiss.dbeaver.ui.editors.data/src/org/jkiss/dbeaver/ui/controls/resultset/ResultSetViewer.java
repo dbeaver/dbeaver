@@ -103,6 +103,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.colors.ResetRowColorAction;
 import org.jkiss.dbeaver.ui.controls.resultset.handler.*;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelDescriptor;
+import org.jkiss.dbeaver.ui.controls.resultset.panel.valueviewer.ValueViewerPanel;
 import org.jkiss.dbeaver.ui.controls.resultset.valuefilter.FilterValueEditPopup;
 import org.jkiss.dbeaver.ui.controls.resultset.view.EmptyPresentation;
 import org.jkiss.dbeaver.ui.controls.resultset.view.ErrorPresentation;
@@ -4131,6 +4132,15 @@ public class ResultSetViewer extends Viewer
 //                panel.refresh(forceRefresh);
 //            }
 //        }
+    }
+
+    void updatePanelsContentAfterSave() {
+        if (getVisiblePanel() instanceof ValueViewerPanel valuePanel) {
+            updateEditControls();
+            valuePanel.refreshAfterSave();
+        } else {
+            updatePanelsContent(true);
+        }
     }
 
     @Override

@@ -233,7 +233,7 @@ public class ComplexObjectEditor extends TreeViewer {
         control.addDisposeListener(e -> menuMgr.dispose());
     }
 
-    public void setModel(DBCExecutionContext executionContext, final Object value)
+    public void setModel(@Nullable DBCExecutionContext executionContext, @Nullable Object value)
     {
         setModel(executionContext, value, null);
     }
@@ -247,8 +247,8 @@ public class ComplexObjectEditor extends TreeViewer {
      *                         or {@code null} if the value has no pending changes
      */
     public void setModel(
-        DBCExecutionContext executionContext,
-        final Object value,
+        @Nullable DBCExecutionContext executionContext,
+        @Nullable Object value,
         @Nullable Object originalValue
     ) {
         getTree().setRedraw(false);
