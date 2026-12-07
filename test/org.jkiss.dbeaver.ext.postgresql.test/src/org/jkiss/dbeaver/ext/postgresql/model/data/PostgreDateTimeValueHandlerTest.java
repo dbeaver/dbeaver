@@ -40,7 +40,7 @@ public class PostgreDateTimeValueHandlerTest extends DBeaverUnitTest {
     private final PostgreDateTimeValueHandler handler = new PostgreDateTimeValueHandler(mock(DBDFormatSettings.class));
 
     @Test
-    public void getValueDisplayString_whenTimestamptzInNativeFormat_thenKeepsOffset() {
+    public void nativeFormatKeepsTimestamptzOffset() {
         // PgJDBC reports timestamptz columns as Types.TIMESTAMP
         when(column.getTypeID()).thenReturn(Types.TIMESTAMP);
         when(column.getTypeName()).thenReturn(PostgreConstants.TYPE_TIMESTAMPTZ);
@@ -60,7 +60,7 @@ public class PostgreDateTimeValueHandlerTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void getValueDisplayString_whenTimestampInNativeFormat_thenNoOffset() {
+    public void nativeFormatOmitsOffsetForTimestamp() {
         when(column.getTypeID()).thenReturn(Types.TIMESTAMP);
         when(column.getTypeName()).thenReturn(PostgreConstants.TYPE_TIMESTAMP);
 
