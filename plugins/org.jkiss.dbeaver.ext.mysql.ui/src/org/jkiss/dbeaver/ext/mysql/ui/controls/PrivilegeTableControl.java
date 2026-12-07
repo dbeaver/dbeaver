@@ -40,12 +40,16 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 
 /**
  * Privilege table control
  */
 public class PrivilegeTableControl extends Composite {
+    // MySQL 8 has dozens of dynamic privileges: list them alphabetically, as the server reports them unordered
+    static final Comparator<MySQLPrivilege> PRIVILEGE_NAME_ORDER =
+        Comparator.comparing(MySQLPrivilege::getName, String.CASE_INSENSITIVE_ORDER);
 
     private final boolean isStatic;
 
@@ -84,13 +88,11 @@ public class PrivilegeTableControl extends Composite {
         columnsController.addColumn(
             MySQLUIMessages.controls_privilege_table_column_privilege_name,
             MySQLUIMessages.controls_privilege_table_column_privilege_name_tip,
-            SWT.LEFT, true, true, new CellLabelProvider() {
+            SWT.LEFT, true, true, new ColumnLabelProvider() {
+                @Nullable
                 @Override
-                public void update(@NotNull ViewerCell cell) {
-                    Object element = cell.getElement();
-                    if (element instanceof MySQLObjectPrivilege) {
-                        cell.setText(((MySQLObjectPrivilege) element).privilege.getName());
-                    }
+                public String getText(@Nullable Object element) {
+                    return element instanceof MySQLObjectPrivilege priv ? priv.privilege.getName() : null;
                 }
             });
 
@@ -150,17 +152,17 @@ public class PrivilegeTableControl extends Composite {
         columnsController.addColumn(
             MySQLUIMessages.controls_privilege_table_column_privilege_description,
             MySQLUIMessages.controls_privilege_table_column_privilege_description_tip,
-            SWT.LEFT, true, true, new CellLabelProvider() {
+            SWT.LEFT, true, true, new ColumnLabelProvider() {
+                @Nullable
                 @Override
-                public void update(@NotNull ViewerCell cell) {
-                    Object element = cell.getElement();
-                    if (element instanceof MySQLObjectPrivilege) {
-                        cell.setText(((MySQLObjectPrivilege) element).privilege.getDescription());
-                    }
+                public String getText(@Nullable Object element) {
+                    return element instanceof MySQLObjectPrivilege priv ? priv.privilege.getDescription() : null;
                 }
             });
 
         columnsController.createColumns(false);
+        // Lets a click on the Privilege or Description header sort the rows
+        tableViewer.setComparator(new ViewerColumnController.DefaultComparator());
 
         tableViewer.setContentProvider(new ListContentProvider());
 
@@ -233,6 +235,7 @@ public class PrivilegeTableControl extends Composite {
         if (!showGrantOption) {
             privileges.removeIf(p -> p.getName().equalsIgnoreCase(MySQLConstants.PRIVILEGE_GRANT_OPTION_NAME));
             privileges.removeIf(p -> p.getName().equals(MySQLConstants.PRIVILEGE_USAGE_NAME));
+            privileges.sort(PRIVILEGE_NAME_ORDER);
             return;
         }
         boolean hasGrantOption = false;
@@ -257,6 +260,7 @@ public class PrivilegeTableControl extends Composite {
         }
         // Remove the "Usage" privilege - it has no real privileges.
         privileges.removeIf(p -> p.getName().equals(MySQLConstants.PRIVILEGE_USAGE_NAME));
+        privileges.sort(PRIVILEGE_NAME_ORDER);
     }
 
     public void fillGrants(@Nullable List<MySQLGrant> grants, boolean editable) {
