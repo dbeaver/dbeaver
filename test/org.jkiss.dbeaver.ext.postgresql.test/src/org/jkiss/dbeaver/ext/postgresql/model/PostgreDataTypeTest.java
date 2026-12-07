@@ -78,6 +78,20 @@ public class PostgreDataTypeTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void getFullTypeNameOfCockroachInt4ColumnPreservesTypeWidth() {
+        DBPDataSourceContainer container = configureTestContainer("postgres-cockroach-jdbc");
+        PostgreDataSource dataSource = new PostgreDataSource(container, "CockroachDB Test", "defaultdb");
+        PostgreDataType dataType = dataSource.getLocalDataType(PostgreConstants.TYPE_INT4);
+        Assertions.assertNotNull(dataType);
+
+        PostgreTableRegular table = new PostgreTableRegular(dataType.getParentObject());
+        PostgreTableColumn column = new PostgreTableColumn(table);
+        column.setDataType(dataType);
+
+        Assertions.assertEquals("int4", column.getFullTypeName());
+    }
+
+    @Test
     public void getFullTypeNameOfColumnWithBareBpcharKeepsTypeName() throws Exception {
         PostgreTableRegular table = new PostgreTableRegular(testSchema);
         table.setName("test_table");
@@ -97,6 +111,21 @@ public class PostgreDataTypeTest extends DBeaverUnitTest {
         column.setTypeMod(14);
 
         Assertions.assertEquals("character(10)", column.getFullTypeName());
+    }
+
+    @Test
+    public void getFullTypeNameAfterChangingVarcharToCustomBpcharKeepsQualifiedName() throws Exception {
+        PostgreDataType customType = new PostgreDataType(testSchema, Types.OTHER, PostgreConstants.TYPE_BPCHAR);
+        testSchema.getDataTypeCache().cacheObject(customType);
+        PostgreTableRegular table = new PostgreTableRegular(testSchema);
+        table.setName("test_table");
+        PostgreTableColumn column = PostgreTestUtils.addColumn(table, "column1", "varchar", 1);
+        column.setTypeMod(14);
+
+        column.setFullTypeName(PostgreConstants.TYPE_BPCHAR);
+
+        Assertions.assertSame(customType, column.getDataType());
+        Assertions.assertEquals(customType.getFullyQualifiedName(DBPEvaluationContext.DDL), column.getFullTypeName());
     }
 
     private void setBpcharDataType(@NotNull PostgreTableColumn column) {

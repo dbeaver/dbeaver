@@ -476,7 +476,9 @@ public class PostgreUtils {
     @NotNull
     public static String getFullTypeName(@NotNull PostgreDataType dataType, int typeMod) {
         String typeName = dataType.getFullyQualifiedName(DBPEvaluationContext.DDL);
-        if (PostgreConstants.TYPE_BPCHAR.equals(dataType.getName()) && typeMod > 0) {
+        if (dataType.getObjectId() == PostgreOid.BPCHAR
+            && PostgreConstants.TYPE_BPCHAR.equals(dataType.getName())
+            && typeMod > 0) {
             typeName = PostgreConstants.TYPE_CHARACTER;
         }
         @Nullable PostgreTypeHandler handler = PostgreTypeHandlerProvider.getTypeHandler(dataType);
