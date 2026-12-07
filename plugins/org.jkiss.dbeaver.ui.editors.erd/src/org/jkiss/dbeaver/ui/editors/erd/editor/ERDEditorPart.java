@@ -1500,6 +1500,15 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
      */
     @Nullable
     public EntityDiagram visuallize(@NotNull DBRProgressMonitor monitor, @Nullable EntityDiagram entityDiagram) {
+        return visuallize(monitor, entityDiagram, true);
+    }
+
+    @Nullable
+    protected EntityDiagram visuallize(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable EntityDiagram entityDiagram,
+        boolean preserveVisualSettings
+    ) {
         if (monitor.isCanceled()) {
             return entityDiagram;
         }
@@ -1519,19 +1528,15 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
         } else {
             monitor.worked(1);
         }
-        UIUtils.syncExec(() -> getCommandStack().flush());
         if (entityDiagram != null) {
-            if (entityDiagram.isDirty()) {
-                // Associated connections were changed during the loading process
-                getCommandStack().execute(new MarkDirtyCommand());
-            }
             if (monitor.isCanceled()) {
                 return entityDiagram;
             } else {
                 monitor.worked(1);
             }
             EditPart oldContents = getGraphicalViewer().getContents();
-            if ((oldContents instanceof DiagramPart diagramPart) &&
+            // Reverting a file-backed diagram must retain its saved layout, not the current unsaved positions.
+            if (preserveVisualSettings && (oldContents instanceof DiagramPart diagramPart) &&
                 restoreVisualSettings(diagramPart, entityDiagram)
             ) {
                 entityDiagram.setLayoutManualAllowed(true);
@@ -1542,7 +1547,17 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
             } else {
                 monitor.worked(1);
             }
-            UIUtils.syncExec(() -> getGraphicalViewer().setContents(entityDiagram));
+            UIUtils.syncExec(() -> {
+                if (monitor.isCanceled() || control.isDisposed()) {
+                    return;
+                }
+                getGraphicalViewer().setContents(entityDiagram);
+                getCommandStack().flush();
+                if (entityDiagram.isDirty()) {
+                    // Associated connections were changed during the loading process
+                    getCommandStack().execute(new MarkDirtyCommand());
+                }
+            });
         }
         if (monitor.isCanceled()) {
             return entityDiagram;

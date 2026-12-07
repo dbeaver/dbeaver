@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,9 @@ import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.part.EditorPart;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPContextProvider;
+import org.jkiss.dbeaver.ui.workbench.WorkbenchUtils;
 
 /**
  * AbstractDatabaseEditor
@@ -33,13 +35,17 @@ public abstract class AbstractDatabaseEditor<INPUT_TYPE extends IEditorInput> ex
     private Image editorImage;
 
     @Override
-    public void init(IEditorSite site, IEditorInput input)
+    public void init(@NotNull IEditorSite site, @NotNull IEditorInput input)
         throws PartInitException
     {
+        if (input instanceof DatabaseLazyEditorInput lazyInput) {
+            lazyInput.restoreIconLocation(site);
+        }
         super.setSite(site);
         super.setInput(input);
         this.setPartName(input.getName());
         editorImage = input.getImageDescriptor().createImage();
+        WorkbenchUtils.persistEditorIcon(site, input.getImageDescriptor());
         this.setTitleImage(editorImage);
 
         if (listener == null) {

@@ -419,7 +419,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
             return false;
         }
         try {
-            if (!AIUtils.hasValidConfiguration()) {
+            if (!AIUtils.hasValidConfiguration(profile)) {
                 AIUIUtils.showPreferences(getShell());
                 return false;
             }
@@ -485,7 +485,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     }
 
     public void deleteActiveConversationWithConfirmation() {
-        if (isBusy() || !chatSession.getStorage().canPersist()) {
+        if (isBusy()) {
             return;
         }
         if (DBWorkbench.getPlatformUI().confirmAction(

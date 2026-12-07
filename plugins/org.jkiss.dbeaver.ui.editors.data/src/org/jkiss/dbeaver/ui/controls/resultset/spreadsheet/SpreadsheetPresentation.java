@@ -3551,7 +3551,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
         public String getText(@NotNull IGridItem item) {
             if (item instanceof IGridColumn && controller.isRecordMode()) {
                 final ResultSetRow rsr = (ResultSetRow) item.getElement();
-                return ResultSetMessages.controls_resultset_viewer_status_row + " #" + (rsr.getVisualNumber() + 1);
+                return NLS.bind(ResultSetMessages.controls_resultset_viewer_row_header, rsr.getVisualNumber() + 1);
             }
 
             if (item instanceof IGridRow row && !controller.isRecordMode()) {

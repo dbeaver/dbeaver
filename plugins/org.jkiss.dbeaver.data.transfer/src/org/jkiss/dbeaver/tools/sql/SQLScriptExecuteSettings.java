@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -40,6 +40,8 @@ import java.util.Map;
  */
 public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
+    public static final String PROP_SCRIPT_FILES = "scriptFiles";
+
     private static final Log log = Log.getLog(SQLScriptExecuteSettings.class);
 
     private List<DBPDataSourceContainer> dataSources = new ArrayList<>();
@@ -51,19 +53,21 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
     private boolean ignoreErrors;
     private boolean dumpQueryResultsToLog;
 
+    @NotNull
     public List<String> getScriptFiles() {
         return scriptFiles;
     }
 
-    public void setScriptFiles(List<String> scriptFiles) {
+    public void setScriptFiles(@NotNull List<String> scriptFiles) {
         this.scriptFiles = scriptFiles;
     }
 
+    @NotNull
     public List<DBPDataSourceContainer> getDataSources() {
         return dataSources;
     }
 
-    public void setDataSources(List<DBPDataSourceContainer> dataSources) {
+    public void setDataSources(@NotNull List<DBPDataSourceContainer> dataSources) {
         this.dataSources = dataSources;
     }
 
@@ -91,11 +95,12 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
         this.autoCommit = autoCommit;
     }
 
+    @Nullable
     public DBPTransactionIsolation getTransactionIsolation() {
         return transactionIsolation;
     }
 
-    public void setTransactionIsolation(DBPTransactionIsolation transactionIsolation) {
+    public void setTransactionIsolation(@Nullable DBPTransactionIsolation transactionIsolation) {
         this.transactionIsolation = transactionIsolation;
     }
 
@@ -132,7 +137,7 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
                 }
             }
         }
-        scriptFiles = JSONUtils.deserializeStringList(config, "scriptFiles");
+        scriptFiles = JSONUtils.deserializeStringList(config, PROP_SCRIPT_FILES);
 
         ignoreErrors = JSONUtils.getBoolean(config, "ignoreErrors");
         dumpQueryResultsToLog = JSONUtils.getBoolean(config, "dumpQueryResultsToLog");
@@ -154,8 +159,8 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
         return null;
     }
 
-    public void saveConfiguration(Map<String, Object> config) {
-        config.put("scriptFiles", scriptFiles);
+    public void saveConfiguration(@NotNull Map<String, Object> config) {
+        config.put(PROP_SCRIPT_FILES, scriptFiles);
         List<Map<String, Object>> dsConfig = new ArrayList<>();
         config.put("dataSources", dsConfig);
         for (DBPDataSourceContainer ds : dataSources) {

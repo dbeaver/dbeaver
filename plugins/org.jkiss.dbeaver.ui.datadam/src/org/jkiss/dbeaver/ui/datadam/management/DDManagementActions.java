@@ -22,7 +22,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.model.impl.GlobalPropertyTester;
@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectSyncPropertyTester;
+import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.lang.reflect.InvocationTargetException;
 
@@ -51,6 +52,7 @@ public final class DDManagementActions {
 
     public static void setIntegrationEnabled(boolean enabled) {
         DDProductConfig.setIntegrationEnabled(enabled);
+        PrefUtils.savePreferenceStore(DBWorkbench.getPlatform().getPreferenceStore());
         ActionUtils.evaluatePropertyState(GlobalPropertyTester.NAMESPACE + "." + GlobalPropertyTester.PROP_HAS_PREFERENCE);
         DDProjectSyncPropertyTester.firePropertyChange();
         AbstractJob job = new AbstractJob(DDTrackingUIMessages.integration_enabled) {
@@ -61,7 +63,7 @@ public final class DDManagementActions {
                     DBDamSessionService.getInstance();
                     boolean active = DDProductConfig.isIntegrationEnabled();
                     if (active) {
-                        DBDamAccessService.getInstance().load();
+                        DBDamTokenManager.getInstance().load();
                     }
                     return Status.OK_STATUS;
                 } catch (DBException e) {
@@ -75,7 +77,7 @@ public final class DDManagementActions {
     }
 
     public static void toggleLogin() {
-        boolean signedIn = DBDamAccessService.getInstance().getStatus() == DBDamAccessService.Status.SIGNED_IN;
+        boolean signedIn = DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN;
         if (signedIn && !UIUtils.confirmAction(
             UIUtils.getActiveWorkbenchShell(), DDTrackingUIMessages.sync_preference_page_logout_confirm_title,
             DDTrackingUIMessages.sync_preference_page_project_deletion_confirm_message
@@ -105,8 +107,7 @@ public final class DDManagementActions {
                     return;
                 }
                 try {
-                    var access = DBDamAccessService.getInstance();
-                    access.signIn(monitor);
+                    DBDamTokenManager.getInstance().signIn(monitor);
                 } catch (DBException e) {
                     throw new InvocationTargetException(e);
                 }

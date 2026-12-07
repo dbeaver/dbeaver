@@ -243,6 +243,7 @@ public class MySQLConstants {
 
     public static final String PRIVILEGE_USAGE_NAME = "Usage";
     public static final String PRIVILEGE_GRANT_OPTION_NAME = "Grant option";
+    public static final String PRIVILEGE_EVENT_NAME = "Event";
 
     // https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html
     public static final int ER_ACCESS_DENIED_ERROR = 1045;
