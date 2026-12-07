@@ -40,6 +40,7 @@ import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexWithPredicate;
 import org.jkiss.dbeaver.registry.expressions.ExpressionNamespaceDescriptor;
 import org.jkiss.dbeaver.registry.expressions.ExpressionRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -534,6 +535,11 @@ public abstract class DBVUtils {
         }
         if (table instanceof DBSTable dbsTable) {
             for (DBSTableIndex index : CommonUtils.safeCollection(dbsTable.getIndexes(monitor))) {
+                // A partial unique index cannot identify every row in the table.
+                if (index instanceof DBSTableIndexWithPredicate predicateIndex
+                    && !CommonUtils.isEmpty(predicateIndex.getPredicateExpression())) {
+                    continue;
+                }
                 if (DBUtils.isIdentifierIndex(monitor, index) && DBUtils.referrerMatches(monitor, index, attributes)) {
                     return true;
                 }

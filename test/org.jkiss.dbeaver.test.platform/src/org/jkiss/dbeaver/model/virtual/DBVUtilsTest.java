@@ -21,8 +21,8 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableColumn;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexWithPredicate;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -39,7 +39,7 @@ public class DBVUtilsTest extends DBeaverUnitTest {
         DBSTable table = mock(DBSTable.class);
         DBSTableColumn accountId = mock(DBSTableColumn.class);
         DBSTableColumn groupId = mock(DBSTableColumn.class);
-        DBSTableIndex index = mock(DBSTableIndex.class);
+        DBSTableIndexWithPredicate index = mock(DBSTableIndexWithPredicate.class);
         DBSTableIndexColumn accountRef = mock(DBSTableIndexColumn.class);
         DBSTableIndexColumn groupRef = mock(DBSTableIndexColumn.class);
 
@@ -60,6 +60,10 @@ public class DBVUtilsTest extends DBeaverUnitTest {
         Assertions.assertTrue(DBVUtils.isIdentifyingAttributes(monitor, List.of(accountId)));
 
         when(accountId.isRequired()).thenReturn(false);
+        Assertions.assertFalse(DBVUtils.isIdentifyingAttributes(monitor, List.of(accountId)));
+
+        when(accountId.isRequired()).thenReturn(true);
+        when(index.getPredicateExpression()).thenReturn("active");
         Assertions.assertFalse(DBVUtils.isIdentifyingAttributes(monitor, List.of(accountId)));
     }
 
