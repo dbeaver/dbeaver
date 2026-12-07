@@ -16,12 +16,13 @@
  */
 package org.jkiss.dbeaver.ui.datadam;
 
-import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -32,6 +33,8 @@ import java.util.function.Consumer;
 
 /** Inline connection status shared by DataDam preference pages. */
 public final class DDServerUnavailableControl {
+    private static final Log log = Log.getLog(DDServerUnavailableControl.class);
+
     private final Control label;
     private final DBDamSessionService session;
     private final DDRemoteDamSubscription observation;
@@ -46,7 +49,7 @@ public final class DDServerUnavailableControl {
         int horizontalSpan,
         @NotNull Runnable onConnected,
         @NotNull Consumer<Boolean> onUnavailableChanged
-    ) {
+    ) throws DBException {
         this.session = session;
         this.onConnected = onConnected;
         this.onUnavailableChanged = onUnavailableChanged;
@@ -55,9 +58,9 @@ public final class DDServerUnavailableControl {
         layout.horizontalSpan = horizontalSpan;
         layout.exclude = true;
         label.setVisible(false);
-        observation = session.getChannel().observeState(status -> UIUtils.asyncExec(() -> {
+        observation = DDUIUtils.observeConnectionStatus(() -> UIUtils.asyncExec(() -> {
             if (!label.isDisposed()) {
-                update(status, true);
+                update(true);
             }
         }));
     }
@@ -65,7 +68,7 @@ public final class DDServerUnavailableControl {
     public void setActive(boolean active) {
         boolean wasActive = this.active;
         this.active = active;
-        update(session.getChannel().getStatus(), wasActive);
+        update(wasActive);
     }
 
     public void dispose() {
@@ -76,12 +79,21 @@ public final class DDServerUnavailableControl {
         return ready;
     }
 
-    private void update(@NotNull DDRemoteDamChannelStatus status, boolean notifyConnected) {
+    private void update(boolean notifyConnected) {
+        DDUIUtils.ConnectionStatus status;
+        try {
+            status = DDUIUtils.getConnectionStatus();
+        } catch (DBException e) {
+            log.debug("Cannot read DataDam connection status", e);
+            ready = false;
+            show(false);
+            return;
+        }
         boolean wasReady = ready;
-        ready = status.isReady();
+        ready = status == DDUIUtils.ConnectionStatus.CONNECTED;
         boolean failed = session.getMonitor().snapshot().error() != null
             && session.getMonitor().getRegistrationRejection() == null;
-        show(active && !ready && (wasReady || failed));
+        show(active && !ready && (wasReady || status == DDUIUtils.ConnectionStatus.RECONNECTING || failed));
         if (active && ready && !wasReady && notifyConnected) {
             onConnected.run();
         }

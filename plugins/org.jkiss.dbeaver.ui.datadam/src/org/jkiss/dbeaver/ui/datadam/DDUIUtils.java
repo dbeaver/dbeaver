@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.datadam;
 
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
@@ -65,13 +66,19 @@ public class DDUIUtils {
 
     /** Distinguishes an initial connection from a retry after a recorded channel failure. */
     @NotNull
-    public static ConnectionStatus getConnectionStatus(@NotNull DDConnectionMonitor.Snapshot snapshot) {
+    public static ConnectionStatus getConnectionStatus() throws DBException {
+        DDConnectionMonitor.Snapshot snapshot = DBDamSessionService.getInstance().getMonitor().snapshot();
         return switch (snapshot.state()) {
             case DISCONNECTED -> ConnectionStatus.DISCONNECTED;
             case CONNECTING -> snapshot.error() == null ? ConnectionStatus.CONNECTING : ConnectionStatus.RECONNECTING;
             case CONNECTED -> ConnectionStatus.CONNECTED;
             case CLOSED -> ConnectionStatus.CLOSED;
         };
+    }
+
+    @NotNull
+    public static DDRemoteDamSubscription observeConnectionStatus(@NotNull Runnable onChange) throws DBException {
+        return DBDamSessionService.getInstance().getChannel().observeState(ignored -> onChange.run());
     }
 
     @FunctionalInterface

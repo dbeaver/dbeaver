@@ -569,7 +569,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
     private boolean isServerReady() {
         try {
-            return DBDamSessionService.getInstance().getChannel().getStatus().isReady();
+            return DDUIUtils.getConnectionStatus() == DDUIUtils.ConnectionStatus.CONNECTED;
         } catch (DBException e) {
             log.debug("Cannot read DataDam server status", e);
             return false;

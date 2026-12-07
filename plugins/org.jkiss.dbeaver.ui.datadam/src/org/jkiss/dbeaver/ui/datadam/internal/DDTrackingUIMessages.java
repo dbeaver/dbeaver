@@ -207,6 +207,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String status_connected;
     public static String status_disconnected;
     public static String status_connecting;
+    public static String status_reconnecting;
     public static String status_disabled;
     public static String status_unknown;
     public static String status_not_logged_in;
