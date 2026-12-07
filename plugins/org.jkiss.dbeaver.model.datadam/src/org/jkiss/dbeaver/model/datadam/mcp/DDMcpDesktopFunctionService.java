@@ -49,9 +49,10 @@ import org.jkiss.utils.CommonUtils;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpDatabaseAuthenticationService, AutoCloseable {
+public class DDMcpDesktopFunctionService implements DDMcpFunctionService.Authenticated, DDMcpDatabaseAuthenticationService, AutoCloseable {
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
@@ -67,10 +68,26 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
     @NotNull
     @Override
     public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+        return callFunction(call, null);
+    }
+
+    @Override
+    @NotNull
+    public DDMcpFunctionResult callAuthenticatedFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+        UUID session = DDMcpDesktopFunctionCodec.requiredDatabaseSession(call);
+        if (session == null) {
+            throw authenticatedSessionUnavailable();
+        }
+        return callFunction(call, session);
+    }
+
+    @NotNull
+    private DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call, @Nullable UUID requiredSession)
+        throws DDMcpFunctionException {
         log.debug("Calling DataDam MCP function " + call.functionId());
         AIFunctionDescriptor aiFunction = catalog.getFunction(call.functionId());
         if (aiFunction != null) {
-            return callAiFunction(aiFunction, call);
+            return callAiFunction(aiFunction, call, requiredSession);
         }
         throw new DDMcpFunctionException(DDMcpFunctionErrorCode.FUNCTION_NOT_FOUND, "Function '" + call.functionId() + "' not found");
     }
@@ -90,7 +107,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
 
     @NotNull
     private DDMcpFunctionResult callAiFunction(
-        @NotNull AIFunctionDescriptor function, @NotNull DDMcpFunctionCall call
+        @NotNull AIFunctionDescriptor function, @NotNull DDMcpFunctionCall call, @Nullable UUID requiredSession
     ) throws DDMcpFunctionException {
         Map<String, Object> arguments = new LinkedHashMap<>(call.arguments());
         var worker = Thread.currentThread();
@@ -102,6 +119,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
         });
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
             if (function.getPurpose() == AIFunctionPurpose.DAM) {
+                if (requiredSession != null) {
+                    throw authenticatedSessionUnavailable();
+                }
                 return invoke(function, arguments, monitor, null);
             }
             String projectId = requiredString(arguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER);
@@ -109,7 +129,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
             var source = connections.getAllowedConnection(projectId, datasourceId).connection();
             String binding = DDMcpDesktopFunctionCodec.clientBinding(call);
             if (binding != null) {
-                var session = databaseSessions.find(binding, source);
+                var session = databaseSessions.find(binding, source, requiredSession);
                 if (session != null) {
                     synchronized (session) {
                         var isolated = session.getConnection();
@@ -124,6 +144,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
                         databaseSessions.remove(session);
                     }
                 }
+            }
+            if (requiredSession != null) {
+                throw authenticatedSessionUnavailable();
             }
             boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
             // Checking the saved credentials resolves the source's network secrets before it is copied.
@@ -155,6 +178,11 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
     }
 
     @NotNull
+    private static DDMcpFunctionException authenticatedSessionUnavailable() {
+        return new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "The authenticated database session is unavailable");
+    }
+
+    @NotNull
     private DDMcpFunctionResult authenticationRequired(
         @NotNull String binding, @NotNull String functionId, @NotNull String projectId, @NotNull DBPDataSourceContainer source
     ) throws DDMcpFunctionException {
@@ -162,7 +190,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpD
         if (id == null) {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR, "Database authentication is temporarily unavailable");
         }
-        return new DDMcpFunctionResult(new DDMcpDatabaseAuthentication.Challenge(id), true);
+        return new DDMcpFunctionResult(new DDMcpDatabaseAuthentication.Challenge(id, true), true);
     }
 
     private static boolean isAuthenticationFailure(@NotNull DBPDataSourceContainer source, @NotNull DBException error) {

@@ -27,6 +27,7 @@ import org.jkiss.code.Nullable;
 import java.lang.reflect.Type;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
     private final DDRemoteDamGsonRpcCodec delegate;
@@ -51,7 +52,19 @@ final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
                 if (!(binding instanceof String text) || text.isBlank() || call.arguments() == null) {
                     throw new JsonParseException("Invalid MCP client binding");
                 }
-                return new DDMcpFunctionCall(call.functionId(), new BoundArguments(call.arguments(), text));
+                Object required = fields.get(DDMcpDatabaseAuthentication.REQUIRED_SESSION_FIELD);
+                UUID requiredSession = null;
+                if (required != null) {
+                    if (!(required instanceof String id)) {
+                        throw new JsonParseException("Invalid database session ID");
+                    }
+                    try {
+                        requiredSession = UUID.fromString(id);
+                    } catch (IllegalArgumentException ignored) {
+                        throw new JsonParseException("Invalid database session ID");
+                    }
+                }
+                return new DDMcpFunctionCall(call.functionId(), new BoundArguments(call.arguments(), text, requiredSession));
             }
         }
         return decoded;
@@ -62,13 +75,21 @@ final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
         return call.arguments() instanceof BoundArguments bound ? bound.binding : null;
     }
 
+    @Nullable
+    static UUID requiredDatabaseSession(@NotNull DDMcpFunctionCall call) {
+        return call.arguments() instanceof BoundArguments bound ? bound.requiredSession : null;
+    }
+
     // The binding belongs to the RPC call and is never exposed as a tool argument.
     private static final class BoundArguments extends LinkedHashMap<String, Object> {
         private final String binding;
+        @Nullable
+        private final UUID requiredSession;
 
-        private BoundArguments(@NotNull Map<String, Object> arguments, @NotNull String binding) {
+        private BoundArguments(@NotNull Map<String, Object> arguments, @NotNull String binding, @Nullable UUID requiredSession) {
             super(arguments);
             this.binding = binding;
+            this.requiredSession = requiredSession;
         }
     }
 }

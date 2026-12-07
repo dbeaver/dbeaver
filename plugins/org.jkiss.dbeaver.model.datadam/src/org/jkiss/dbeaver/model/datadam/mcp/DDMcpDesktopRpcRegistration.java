@@ -89,13 +89,16 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
             .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
             .create());
         DDMcpDesktopFunctionService execution = enableExecution ? new DDMcpDesktopFunctionService() : null;
-        DDMcpFunctionService service = execution == null ? new CatalogOnly() : new DDMcpTrackingFunctionService(execution);
         MessagingSubscription registered = null;
         MessagingSubscription registeredAuthentication = null;
         try {
-            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service,
-                new DDMcpDesktopFunctionCodec(codec));
-            if (execution != null) {
+            var functionCodec = new DDMcpDesktopFunctionCodec(codec);
+            if (execution == null) {
+                registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class,
+                    new CatalogOnly(), functionCodec);
+            } else {
+                registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.Authenticated.class,
+                    new DDMcpTrackingFunctionService(execution), functionCodec);
                 registeredAuthentication = endpoint.register(
                     DDMcpDatabaseAuthenticationService.SERVICE_ID, DDMcpDatabaseAuthenticationService.class, execution, codec);
             }

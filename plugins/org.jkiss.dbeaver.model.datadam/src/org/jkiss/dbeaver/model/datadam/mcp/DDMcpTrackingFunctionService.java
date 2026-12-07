@@ -20,6 +20,7 @@ import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import org.jkiss.code.NotNull;
@@ -35,7 +36,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Records MCP requests and responses for the desktop monitoring view. */
-public final class DDMcpTrackingFunctionService implements DDMcpFunctionService {
+public final class DDMcpTrackingFunctionService implements DDMcpFunctionService.Authenticated {
     private static final Log log = Log.getLog(DDMcpTrackingFunctionService.class);
 
     private final DDMcpFunctionService delegate;
@@ -61,6 +62,16 @@ public final class DDMcpTrackingFunctionService implements DDMcpFunctionService 
     @NotNull
     public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
         return track("callFunction: " + call.functionId(), call.arguments(), () -> delegate.callFunction(call));
+    }
+
+    @Override
+    @NotNull
+    public DDMcpFunctionResult callAuthenticatedFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+        if (delegate instanceof DDMcpFunctionService.Authenticated authenticated) {
+            return track("callAuthenticatedFunction: " + call.functionId(), call.arguments(),
+                () -> authenticated.callAuthenticatedFunction(call));
+        }
+        throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "The authenticated database session is unavailable");
     }
 
     @NotNull

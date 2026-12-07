@@ -151,6 +151,15 @@ class DDMcpDesktopFunctionServiceTest {
                 var request = new DDMcpDatabaseAuthentication.Request("db_executeDQL", requestId, "db-user", "db-password");
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(request).status());
                 Assertions.assertNull(configuration.getUserPassword());
+
+                var resumed = (DDMcpFunctionCall) codec.decode(Map.of("functionId", "db_executeDQL", "arguments", arguments,
+                    DDMcpDatabaseAuthentication.CLIENT_BINDING_FIELD, "client",
+                    DDMcpDatabaseAuthentication.REQUIRED_SESSION_FIELD, requestId.toString()), DDMcpFunctionCall.class);
+                Mockito.when(source.isConnected()).thenReturn(true);
+                Mockito.clearInvocations(source);
+                var unavailable = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callAuthenticatedFunction(resumed));
+                Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, unavailable.getCode());
+                Mockito.verify(source, Mockito.never()).getDataSource();
             }
         }
     }

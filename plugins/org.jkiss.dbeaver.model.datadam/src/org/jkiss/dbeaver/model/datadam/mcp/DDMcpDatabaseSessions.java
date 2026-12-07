@@ -90,8 +90,16 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
 
     @Nullable
     synchronized Session find(@NotNull String clientBinding, @NotNull DBPDataSourceContainer source) {
+        return find(clientBinding, source, null);
+    }
+
+    @Nullable
+    synchronized Session find(
+        @NotNull String clientBinding, @NotNull DBPDataSourceContainer source, @Nullable UUID requiredSession
+    ) {
         return sessions.values().stream()
-            .filter(session -> session.matches(clientBinding, source) && session.connection != null && !session.hasExpired())
+            .filter(session -> (requiredSession == null || requiredSession.equals(session.id))
+                && session.matches(clientBinding, source) && session.connection != null && !session.hasExpired())
             .findFirst().orElse(null);
     }
 
