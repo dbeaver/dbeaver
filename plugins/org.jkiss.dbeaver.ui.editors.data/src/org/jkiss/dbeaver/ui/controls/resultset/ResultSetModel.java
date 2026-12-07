@@ -418,6 +418,10 @@ public class ResultSetModel implements DBDResultSetModel {
         return this.filteredRows != null ? this.filteredRows.size() : this.curRows.size();
     }
 
+    public int getFetchedRowCount() {
+        return curRows.size();
+    }
+
     @Override
     @NotNull
     public List<ResultSetRow> getAllRows() {
@@ -1105,6 +1109,9 @@ public class ResultSetModel implements DBDResultSetModel {
 
     void releaseAllData() {
         final List<ResultSetRow> oldRows = curRows;
+        if (oldRows.isEmpty()) {
+            return;
+        }
         // Cleanup in separate job.
         // Sometimes model cleanup takes much time (e.g. freeing LOB values)
         // So let's do it in separate job to avoid UI locking
