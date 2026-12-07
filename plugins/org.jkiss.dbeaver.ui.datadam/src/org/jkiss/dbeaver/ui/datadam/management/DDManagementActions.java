@@ -18,10 +18,12 @@ package org.jkiss.dbeaver.ui.datadam.management;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
@@ -78,10 +80,7 @@ public final class DDManagementActions {
 
     public static void toggleLogin() {
         boolean signedIn = DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN;
-        if (signedIn && !UIUtils.confirmAction(
-            UIUtils.getActiveWorkbenchShell(), DDTrackingUIMessages.sync_preference_page_logout_confirm_title,
-            DDTrackingUIMessages.sync_preference_page_project_deletion_confirm_message
-        )) {
+        if (signedIn && !confirmSignOut(UIUtils.getActiveWorkbenchShell())) {
             return;
         }
         if (signedIn) {
@@ -116,6 +115,14 @@ public final class DDManagementActions {
             DBWorkbench.getPlatformUI().showError(DDTrackingUIMessages.sync_preference_page_title,
                 DDTrackingUIMessages.sync_preference_page_login_failed, e.getTargetException());
         }
+    }
+
+    public static boolean confirmSignOut(@NotNull Shell shell) {
+        return UIUtils.confirmAction(shell,
+            DDTrackingUIMessages.sync_preference_page_logout_confirm_title,
+            DBDamKeyBundleService.getInstance().getBundle().bundle() == null
+                ? DDTrackingUIMessages.sync_preference_page_logout_confirm_message
+                : DDTrackingUIMessages.sync_preference_page_project_deletion_confirm_message);
     }
 
     @Nullable
