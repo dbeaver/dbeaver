@@ -26,10 +26,7 @@ import com.google.gson.JsonObject;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyStore;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamDesktopLifecycle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.*;
 import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.junit.jupiter.api.*;
@@ -246,14 +243,14 @@ class DBDamSessionServiceTest {
         try (var lifecycle = lifecycle(tokens)) {
             lifecycle.start();
             var listener = tokenListener(tokens);
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
             Assertions.assertTrue(channel.getMonitor().getEvents().isEmpty());
 
             current.set(DBDamTokenManager.Status.SIGNED_IN);
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
             current.set(DBDamTokenManager.Status.SIGNED_OUT);
-            listener.accessChanged();
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
+            listener.accessChanged(tokens.getStatus());
             Assertions.assertEquals(
                 List.of(DDConnectionMonitor.EventType.SIGNED_IN, DDConnectionMonitor.EventType.SIGNED_OUT),
                 channel.getMonitor().getEvents().stream().map(DDConnectionMonitor.Event::type).toList());
@@ -272,12 +269,12 @@ class DBDamSessionServiceTest {
         try (var lifecycle = lifecycle(tokens)) {
             lifecycle.start();
             var listener = tokenListener(tokens);
-            listener.accessChanged();
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
+            listener.accessChanged(tokens.getStatus());
             Assertions.assertEquals(1, channel.getMonitor().getEvents().size());
             Assertions.assertEquals("user@example.com", channel.getMonitor().getEvents().getFirst().details());
 
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
             Assertions.assertEquals(2, channel.getMonitor().getEvents().size());
             Assertions.assertEquals("other@example.com", channel.getMonitor().getEvents().getLast().details());
         }
@@ -285,15 +282,16 @@ class DBDamSessionServiceTest {
 
     @NotNull
     private DBDamDesktopLifecycle lifecycle(@NotNull DBDamTokenManager tokens) {
+        DBDamAccountIdHolder accountHolder = Mockito.mock(DBDamAccountIdHolder.class);
         return new DBDamDesktopLifecycle(tokens,
-            new DBDamKeyBundleService(Mockito.mock(DDKeyStore.class)), () -> service,
+            new DBDamKeyBundleService(Mockito.mock(DDKeyStore.class), accountHolder), () -> service,
             URI.create("https://storage.example.invalid"));
     }
 
     @NotNull
     private static DBDamAccessListener tokenListener(@NotNull DBDamTokenManager tokens) {
         var listener = ArgumentCaptor.forClass(DBDamAccessListener.class);
-        Mockito.verify(tokens).addAccessListener(listener.capture());
+        Mockito.verify(tokens, Mockito.times(2)).addAccessListener(listener.capture());
         return listener.getValue();
     }
 
@@ -305,13 +303,13 @@ class DBDamSessionServiceTest {
         try (var lifecycle = lifecycle(tokens)) {
             lifecycle.start();
             var listener = tokenListener(tokens);
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
             Mockito.verify(channel, Mockito.never()).start();
 
             service.setConnectionEnabled(true);
             Mockito.verify(channel).start();
             service.setConnectionEnabled(false);
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
             Mockito.verify(channel, Mockito.times(1)).start();
             Mockito.verify(channel, Mockito.atLeastOnce()).pause();
         }
@@ -324,7 +322,7 @@ class DBDamSessionServiceTest {
         Mockito.when(tokens.getStatus()).thenReturn(status);
         try (var lifecycle = lifecycle(tokens)) {
             lifecycle.start();
-            tokenListener(tokens).accessChanged();
+            tokenListener(tokens).accessChanged(tokens.getStatus());
             Mockito.verify(channel, Mockito.never()).start();
             Assertions.assertThrows(DBException.class, service::getRpc);
         }
@@ -340,9 +338,9 @@ class DBDamSessionServiceTest {
             var listener = tokenListener(tokens);
             listener.accessChanging();
             current.set(DBDamTokenManager.Status.SIGNED_OUT);
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
             current.set(DBDamTokenManager.Status.SIGNED_IN);
-            listener.accessChanged();
+            listener.accessChanged(tokens.getStatus());
 
             Mockito.verify(channel, Mockito.times(2)).start();
             Assertions.assertEquals(

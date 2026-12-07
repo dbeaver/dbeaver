@@ -39,8 +39,11 @@ import org.jkiss.dbeaver.tools.transfer.ui.wizard.DataTransferWizard;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 
@@ -61,6 +64,17 @@ public class SQLPragmaExport implements SQLPragmaHandler {
         @NotNull DBSDataContainer container,
         @NotNull Map<String, Object> parameters
     ) throws DBException {
+        return processPragma(monitor, Collections.singleton(container), parameters);
+    }
+
+    public int processPragma(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull Collection<? extends DBSDataContainer> containers,
+        @NotNull Map<String, Object> parameters
+    ) throws DBException {
+        if (containers.isEmpty()) {
+            throw new DBException("No tables to export");
+        }
         final String type = JSONUtils.getString(parameters, PARAMETER_TYPE);
         final boolean includePipes = JSONUtils.getBoolean(parameters, PARAMETER_INCLUDE_PIPES, false);
         final boolean searchSimilar = JSONUtils.getBoolean(parameters, PARAMETER_SEARCH_SIMILAR, false);
@@ -77,9 +91,16 @@ public class SQLPragmaExport implements SQLPragmaHandler {
             throw new DBException("Can't find processor of type '" + type + "'");
         }
 
+        List<DatabaseTransferProducer> producers = new ArrayList<>(containers.size());
+        List<StreamTransferConsumer> consumers = new ArrayList<>(containers.size());
+        for (DBSDataContainer container : containers) {
+            producers.add(new DatabaseTransferProducer(container, null));
+            consumers.add(new StreamTransferConsumer());
+        }
+
         final DataTransferSettings settings = new DataTransferSettings(
-            Collections.singleton(new DatabaseTransferProducer(container, null)),
-            Collections.singleton(new StreamTransferConsumer()),
+            producers,
+            consumers,
             Map.of(
                 DTConstants.PROP_PRODUCER_TYPE, producerNode.getId(),
                 DTConstants.PROP_CONSUMER_TYPE, consumerNode.getId(),
