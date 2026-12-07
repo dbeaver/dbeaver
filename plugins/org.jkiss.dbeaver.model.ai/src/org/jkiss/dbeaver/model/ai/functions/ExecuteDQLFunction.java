@@ -38,10 +38,26 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {
+        int maxRows = parseMaxRows(parameters);
         ExecutionResult result = executeQueries(context, parameters,
             AIDataExportUtils.getProcessor(CommonUtils.toString(parameters.get(FORMAT_PARAM), "csv")),
-            CommonUtils.toInt(parameters.get(MAX_ROWS_PARAM), 10));
+            maxRows);
         return new AIFunctionResult(getResultType(), result.output());
+    }
+
+    private int parseMaxRows(@NotNull Map<String, Object> parameters) throws DBException {
+        if (!parameters.containsKey(MAX_ROWS_PARAM)) {
+            return 10;
+        }
+        try {
+            int maxRows = Integer.parseInt(String.valueOf(parameters.get(MAX_ROWS_PARAM)));
+            if (maxRows <= 0) {
+                throw new DBException("Maximum row count must be greater than zero");
+            }
+            return maxRows;
+        } catch (NumberFormatException e) {
+            throw new DBException("Parameter '" + MAX_ROWS_PARAM + "' must be a valid integer", e);
+        }
     }
 
     @Override

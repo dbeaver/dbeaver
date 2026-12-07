@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.utils.AIDataExportUtils;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
@@ -52,7 +53,10 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
 import java.sql.SQLException;
@@ -62,8 +66,47 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 class SQLExecutionFunctionsTest {
+
+    @Nested
+    class ExecuteDqlMaxRowsTest {
+        @Test
+        void appliesExplicitRowLimit() throws DBException {
+            assertDqlMaxRows(Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7), 7);
+        }
+
+        @Test
+        void appliesDefaultRowLimitWhenOmitted() throws DBException {
+            assertDqlMaxRows(Map.of(), 10);
+        }
+
+        @ParameterizedTest(name = "rejects maxRows={0} before executing SQL")
+        @MethodSource("invalidRowLimits")
+        void rejectsInvalidRowLimitsBeforeExecutingSql(@NotNull Object value) {
+            AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
+            Assertions.assertThrows(DBException.class,
+                () -> new ExecuteDQLFunction().callFunction(context, Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, value)));
+        }
+
+        private static Stream<Object> invalidRowLimits() {
+            return Stream.of("1.5", "2147483648", "bad", -1, 0);
+        }
+
+        private void assertDqlMaxRows(@NotNull Map<String, Object> arguments, int expectedMaxRows) throws DBException {
+            DataTransferProcessorDescriptor processor = Mockito.mock(DataTransferProcessorDescriptor.class);
+            ExecuteDQLFunction function = Mockito.spy(new ExecuteDQLFunction());
+            try (var export = Mockito.mockStatic(AIDataExportUtils.class)) {
+                export.when(() -> AIDataExportUtils.getProcessor("csv")).thenReturn(processor);
+                Mockito.doReturn(new ExecuteSQLFunction.ExecutionResult("", new DBCStatistics()))
+                    .when(function).executeQueries(Mockito.any(), Mockito.anyMap(), Mockito.eq(processor), Mockito.eq(expectedMaxRows));
+
+                Assertions.assertDoesNotThrow(() -> function.callFunction(Mockito.mock(AIFunctionContext.class), arguments));
+            }
+        }
+    }
+
     @Test
     void connectionScriptRestrictionStopsEverySqlFunctionBeforeOpeningAContext() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
