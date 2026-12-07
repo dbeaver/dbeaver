@@ -31,7 +31,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBStructUtils;
 import org.jkiss.dbeaver.model.task.DBTTask;
 import org.jkiss.dbeaver.model.task.DBTTaskInfoCollector;
-import org.jkiss.dbeaver.model.task.DBTTaskSettings;
+import org.jkiss.dbeaver.model.task.DBTTaskOutputFiles;
 import org.jkiss.dbeaver.model.task.DBTaskUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferProducer;
@@ -40,16 +40,18 @@ import org.jkiss.dbeaver.tools.transfer.registry.DataTransferNodeDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferRegistry;
 import org.jkiss.dbeaver.tools.transfer.serialize.SerializerContext;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Path;
 import java.util.*;
 
 /**
  * DataTransferSettings
  */
-public class DataTransferSettings implements DBTTaskSettings {
+public class DataTransferSettings implements DBTTaskOutputFiles {
     private static final Log log = Log.getLog(DataTransferSettings.class);
 
     public static final int DEFAULT_THREADS_NUM = 1;
@@ -563,6 +565,17 @@ public class DataTransferSettings implements DBTTaskSettings {
     @NotNull
     public List<DataTransferPipe> getDataPipes() {
         return dataPipes;
+    }
+
+    @NotNull
+    @Override
+    public List<Path> getOutputFiles() {
+        return getDataPipes().stream()
+            .map(DataTransferPipe::getConsumer)
+            .filter(StreamTransferConsumer.class::isInstance)
+            .map(StreamTransferConsumer.class::cast)
+            .flatMap(consumer -> consumer.getOutputFiles().stream())
+            .toList();
     }
 
     public void sortDataPipes(@NotNull DBRProgressMonitor monitor) {

@@ -16,8 +16,6 @@
  */
 package org.jkiss.dbeaver.ext.postgresql.tools;
 
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Status;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
@@ -35,12 +33,13 @@ import org.jkiss.dbeaver.ext.postgresql.tasks.PostgreBackupRestoreSettings;
 import org.jkiss.dbeaver.ext.postgresql.tasks.PostgreDatabaseBackupSettings;
 import org.jkiss.dbeaver.ext.postgresql.tasks.PostgreDumpVersion;
 import org.jkiss.dbeaver.model.connection.DBPNativeClientLocation;
-import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.DBRRunnableWithResult;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 
 
 class PostgreBackupWizardPageSettings extends PostgreToolWizardPageSettings<PostgreBackupWizard> {
@@ -58,7 +57,6 @@ class PostgreBackupWizardPageSettings extends PostgreToolWizardPageSettings<Post
     private Button dropObjects;
     private Button createDatabase;
     private DBPNativeClientLocation checkedClientHome;
-    private int versionCheckId;
     private boolean supportsMultipleRowsPerInsert;
 
     PostgreBackupWizardPageSettings(PostgreBackupWizard wizard)
@@ -208,53 +206,37 @@ class PostgreBackupWizardPageSettings extends PostgreToolWizardPageSettings<Post
         checkedClientHome = clientHome;
         supportsMultipleRowsPerInsert = false;
         updateRowsPerInsertState();
-        int checkId = ++versionCheckId;
         if (clientHome == null) {
             return;
         }
-        new AbstractJob("Check pg_dump version") {
-            {
-                setSystem(true);
-            }
-
-            @NotNull
+        var versionCheck = new DBRRunnableWithResult<Boolean>() {
             @Override
-            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-                boolean supported = false;
-                boolean versionResolved = false;
+            public void run(@NotNull DBRProgressMonitor monitor) throws InvocationTargetException, InterruptedException {
                 try {
                     if (!clientHome.validateFilesPresence(monitor)) {
                         throw new IOException("PostgreSQL native client files are not available");
                     }
-                    supported = PostgreDumpVersion.getMajorVersion(clientHome) >= PostgreDumpVersion.MIN_ROWS_PER_INSERT_VERSION;
-                    versionResolved = true;
+                    result = PostgreDumpVersion.getMajorVersion(clientHome) >= PostgreDumpVersion.MIN_ROWS_PER_INSERT_VERSION;
                 } catch (IOException | DBException e) {
-                    log.debug("Could not determine pg_dump version", e);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    log.debug("Interrupted while checking pg_dump version", e);
+                    throw new InvocationTargetException(e);
                 }
-                boolean versionSupported = supported;
-                boolean versionChecked = versionResolved;
-                UIUtils.asyncExec(() -> {
-                    if (rowsPerInsertSpinner.isDisposed() || versionCheckId != checkId
-                        || wizard.getSettings().getClientHome() != clientHome) {
-                        return;
-                    }
-                    if (!versionChecked) {
-                        // Retry on the next activation or settings change if downloading the client failed.
-                        checkedClientHome = null;
-                    }
-                    supportsMultipleRowsPerInsert = versionSupported;
-                    if (versionChecked && !versionSupported && rowsPerInsertSpinner.getSelection() > 1) {
-                        rowsPerInsertSpinner.setSelection(1);
-                        wizard.getSettings().setRowsPerInsert(1);
-                    }
-                    updateRowsPerInsertState();
-                });
-                return Status.OK_STATUS;
             }
-        }.schedule();
+        };
+        try {
+            // Validation may download the client. Keep Finish from starting a second download.
+            UIUtils.run(getContainer(), true, true, versionCheck);
+            supportsMultipleRowsPerInsert = versionCheck.getResult();
+            if (!supportsMultipleRowsPerInsert && rowsPerInsertSpinner.getSelection() > 1) {
+                rowsPerInsertSpinner.setSelection(1);
+                wizard.getSettings().setRowsPerInsert(1);
+            }
+            updateRowsPerInsertState();
+        } catch (InvocationTargetException e) {
+            checkedClientHome = null;
+            log.debug("Could not determine pg_dump version", e.getTargetException());
+        } catch (InterruptedException e) {
+            checkedClientHome = null;
+        }
     }
 
     private void updateRowsPerInsertState() {

@@ -91,7 +91,6 @@ public class ContextComposite extends Composite {
 
     private IAction changeScopeAction;
     private IAction addConversationAction;
-    @Nullable
     private IAction deleteConversationAction;
 
     public ContextComposite(@NotNull AIChatControl chat, @NotNull Composite parent) {
@@ -525,9 +524,7 @@ public class ContextComposite extends Composite {
         boolean busy = chat.isBusy();
         changeScopeAction.setEnabled(!busy);
         addConversationAction.setEnabled(!busy);
-        if (deleteConversationAction != null) {
-            deleteConversationAction.setEnabled(!busy && chat.getChatSession().getStorage().canPersist());
-        }
+        deleteConversationAction.setEnabled(!busy && chat.getChatSession().getStorage().canPersist());
     }
 
     private void contributeContextActions(@NotNull IContributionManager manager) {
@@ -584,16 +581,17 @@ public class ContextComposite extends Composite {
         };
         setToolTipWithShortcut(addConversationAction, AIChatController.CMD_NEW_CONVERSATION);
         manager.add(addConversationAction);
-        if (chat.getChatSession().getStorage().canPersist()) {
-            deleteConversationAction = new Action(AIChatMessagesUI.ai_chat_conversation_delete_label, DBeaverIcons.getImageDescriptor(UIIcon.CLOSE)) {
-                @Override
-                public void run() {
-                    chat.deleteActiveConversationWithConfirmation();
-                }
-            };
-            setToolTipWithShortcut(deleteConversationAction, AIChatController.CMD_DELETE_CONVERSATION);
-            manager.add(deleteConversationAction);
-        }
+        deleteConversationAction = new Action(
+            AIChatMessagesUI.ai_chat_conversation_delete_label,
+            DBeaverIcons.getImageDescriptor(UIIcon.DELETE)
+        ) {
+            @Override
+            public void run() {
+                chat.deleteActiveConversationWithConfirmation();
+            }
+        };
+        setToolTipWithShortcut(deleteConversationAction, AIChatController.CMD_DELETE_CONVERSATION);
+        manager.add(deleteConversationAction);
     }
 
     private static class SettingsToggleAction extends Action {

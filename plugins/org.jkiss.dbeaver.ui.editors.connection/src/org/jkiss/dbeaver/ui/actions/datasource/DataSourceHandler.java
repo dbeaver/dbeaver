@@ -84,8 +84,19 @@ public class DataSourceHandler {
                 IStatus lastResult = null;
                 if (monitor != null && connectJobs.length == 1) {
                     try {
-                        connectJobs[0].join(0, monitor.getNestedMonitor());
-                        lastResult = connectJobs[0].getResult();
+                        Job job = connectJobs[0];
+                        job.join(0, monitor.getNestedMonitor());
+                        // Connection jobs return OK as their job result, regardless of the actual connection status.
+                        if (job instanceof ConnectJob connectJob) {
+                            lastResult = connectJob.getConnectStatus();
+                        } else if (job instanceof DisconnectJob disconnectJob) {
+                            lastResult = disconnectJob.getConnectStatus();
+                        } else {
+                            lastResult = job.getResult();
+                        }
+                        if (lastResult != null && lastResult.isOK() && !dataSourceContainer.isConnected()) {
+                            lastResult = Status.CANCEL_STATUS;
+                        }
                     } catch (InterruptedException e) {
                         log.debug(e);
                     }

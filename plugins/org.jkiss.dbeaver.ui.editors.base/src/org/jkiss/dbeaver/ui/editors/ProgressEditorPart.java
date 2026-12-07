@@ -115,8 +115,11 @@ public class ProgressEditorPart extends EditorPart {
     }
 
     public synchronized boolean scheduleEditorLoad() {
-        if (pendingJob != null) {
+        if (pendingJob != null || parentControl == null || parentControl.isDisposed()) {
             return false;
+        }
+        for (Control child : progressCanvas.getChildren()) {
+            child.dispose();
         }
         InitNodeService loadingService = new InitNodeService();
         pendingJob = LoadingJob.createService(
@@ -130,12 +133,7 @@ public class ProgressEditorPart extends EditorPart {
         final Button button = new Button(progressCanvas, SWT.PUSH);
         button.setText(EditorsMessages.progress_editor_uninitialized_text);
         button.setImage(DBeaverIcons.getImage(UIIcon.SQL_CONNECT));
-        button.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-            for (Control child : progressCanvas.getChildren()) {
-                child.dispose();
-            }
-            scheduleEditorLoad();
-        }));
+        button.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> scheduleEditorLoad()));
 
         final Point buttonSize = button.computeSize(SWT.DEFAULT, SWT.DEFAULT);
         final ControlEditor progressOverlay = new ControlEditor(progressCanvas);
@@ -197,6 +195,9 @@ public class ProgressEditorPart extends EditorPart {
         @Override
         public void completeLoading(@Nullable IDatabaseEditorInput result) {
             super.completeLoading(result);
+            if (parentControl == null || parentControl.isDisposed()) {
+                return;
+            }
             super.visualizeLoading();
             if (!progressCanvas.isDisposed()) {
                 progressCanvas.removePaintListener(this);
