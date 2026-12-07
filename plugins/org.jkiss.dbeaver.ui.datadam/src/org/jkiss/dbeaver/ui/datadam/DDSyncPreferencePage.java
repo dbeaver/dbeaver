@@ -77,7 +77,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         }
 
         @Override
-        public void accessChanged() {
+        public void accessChanged(@NotNull DBDamTokenManager.Status status) {
             UIUtils.asyncExec(() -> {
                 if (content != null && !content.isDisposed()) {
                     refresh();
@@ -159,7 +159,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         }));
         Label description = DDUIUtils.create(
             content, DDTrackingUIMessages.sync_preference_page_description,
-            DDTrackingUIMessages.sync_preference_page_about_link, DDUIConstants.DATADAM_DOCS_URL
+            DDTrackingUIMessages.sync_preference_page_about_link, DDEndpoints.DATADAM_DOCS_URL
         );
         Composite descriptionRow = description.getParent();
         descriptionRow.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));

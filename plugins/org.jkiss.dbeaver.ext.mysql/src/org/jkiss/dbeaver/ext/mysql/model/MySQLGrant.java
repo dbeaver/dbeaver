@@ -370,7 +370,7 @@ public class MySQLGrant implements DBSObject, DBAPrivilegeGrant {
 
     public boolean hasNonAdminPrivileges() {
         for (MySQLPrivilege priv : privileges) {
-            if (priv.getKind() != MySQLPrivilege.Kind.ADMIN) {
+            if (priv.isApplicableToDatabase()) {
                 return true;
             }
         }

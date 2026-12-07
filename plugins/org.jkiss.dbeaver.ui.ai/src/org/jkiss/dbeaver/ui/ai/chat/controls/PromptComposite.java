@@ -34,10 +34,11 @@ import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IWorkbenchPartSite;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.ai.AIChatConversation;
@@ -66,8 +67,8 @@ public class PromptComposite extends Composite {
     // A stroke used to submit the prompt
     private final AIChatControl chat;
     private final StyledText promptText;
-    private final Button sendButton;
-    private final Button attachButton;
+    private final ToolItem sendButton;
+    private final ToolItem attachButton;
     private final AIImageAttachmentsComposite imageAttachments;
     private final List<AIImageAttachment> images = new ArrayList<>();
     private final Map<UUID, Draft> drafts = new HashMap<>();
@@ -109,7 +110,7 @@ public class PromptComposite extends Composite {
                     attachButton.setEnabled(!busy);
 
                     if (!busy) {
-                        sendButton.setToolTipText(AIChatMessagesUI.ai_chat_send_button_tip);
+                        sendButton.setToolTipText(getSendButtonToolTip());
                         sendButton.setImage(DBeaverIcons.getImage(AIChatIcons.SEND));
                         if (getShell() == getDisplay().getActiveShell() && site.getPage().getActivePart() == site.getPart()) {
                             setFocusOnPrompt();
@@ -149,11 +150,11 @@ public class PromptComposite extends Composite {
         attachmentData.exclude = true;
         imageAttachments.setLayoutData(attachmentData);
         imageAttachments.setVisible(false);
-        Composite leftControls = UIUtils.createComposite(this, 1);
+        ToolBar leftControls = new ToolBar(this, SWT.FLAT | SWT.HORIZONTAL);
+        leftControls.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false));
         String shortcut1 = ActionUtils.findCommandDescription(AIChatController.CMD_ATTACH, site, true);
-        attachButton = UIUtils.createPushButton(
+        attachButton = UIUtils.createToolItem(
             leftControls,
-            null,
             CommonUtils.isEmpty(shortcut1) ? AIChatMessagesUI.ai_chat_attach_button_tip
                 : AIChatMessagesUI.ai_chat_attach_button_tip + " (" + shortcut1 + ")",
             AIChatIcons.ATTACH,
@@ -198,23 +199,27 @@ public class PromptComposite extends Composite {
 
         new CompositeBorderPainter(promptBorder);
 
-        Composite rightControls = UIUtils.createComposite(this, 1);
-        {
-            // Toolbar
-            Composite buttonsBar = UIUtils.createComposite(rightControls, 1);
-            buttonsBar.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_CENTER));
-            String shortcut = ActionUtils.findCommandDescription(AIChatController.CMD_SEND_PROMPT, site, true);
-            sendButton = UIUtils.createPushButton(
-                buttonsBar,
-                null,
-                CommonUtils.isEmpty(shortcut) ? AIChatMessagesUI.ai_chat_send_button_tip
-                    : AIChatMessagesUI.ai_chat_send_button_tip + " (" + shortcut + ")",
-                AIChatIcons.SEND,
-                SelectionListener.widgetSelectedAdapter(e -> submitPrompt())
-            );
-        }
+        ToolBar rightControls = new ToolBar(this, SWT.FLAT | SWT.HORIZONTAL);
+        rightControls.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, false, false));
+        sendButton = UIUtils.createToolItem(
+            rightControls,
+            getSendButtonToolTip(),
+            AIChatIcons.SEND,
+            SelectionListener.widgetSelectedAdapter(e -> submitPrompt())
+        );
 
         setTabList(new Control[]{promptBorder, leftControls, rightControls, imageAttachments});
+    }
+
+    @NotNull
+    private String getSendButtonToolTip() {
+        String shortcut = ActionUtils.findCommandDescription(
+            AIChatController.CMD_SEND_PROMPT,
+            chat.getController().getSite(),
+            true
+        );
+        return CommonUtils.isEmpty(shortcut) ? AIChatMessagesUI.ai_chat_send_button_tip
+            : AIChatMessagesUI.ai_chat_send_button_tip + " (" + shortcut + ")";
     }
 
     @NotNull

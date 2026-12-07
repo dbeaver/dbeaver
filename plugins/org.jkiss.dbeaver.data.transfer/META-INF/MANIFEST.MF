@@ -23,5 +23,5 @@ Export-Package: org.jkiss.dbeaver.data.office.export,
  org.jkiss.dbeaver.tools.transfer.task
 Require-Bundle: org.jkiss.dbeaver.model.sql;visibility:=reexport,
  org.jkiss.dbeaver.registry;visibility:=reexport,
- org.jkiss.bundle.fastexcel
+ org.jkiss.bundle.fastexcel;bundle-version="0.20.3.1"
 Automatic-Module-Name: org.jkiss.dbeaver.data.transfer
