@@ -95,9 +95,12 @@ import org.jkiss.utils.CommonUtils;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.regex.Pattern;
 
 public abstract class ExecuteSQLFunction implements AIFunction {
     private static final Log log = Log.getLog(ExecuteSQLFunction.class);
+
+    private static final Pattern EXECUTABLE_COMMENT_MARKER = Pattern.compile("/\\*[Mm]?!");
 
     public static final String SQL_PARAM = "sqlQuery";
 
@@ -116,7 +119,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull SQLQuery query
     ) throws DBException {
         // Some dialects execute special comments that JSQLParser otherwise ignores.
-        if (query.getText().contains("/*!") || query.getText().contains("/*M!") || query.getText().contains("/*m!")) {
+        if (EXECUTABLE_COMMENT_MARKER.matcher(query.getText()).find()) {
             tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
         }
         if (query.getStatement() == null || query.getParseError() != null || query.getStatement() instanceof UnsupportedStatement) {
@@ -167,7 +170,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
     static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
         // Inspect raw text before splitting the script. Quoting rules may depend on the server session.
-        if (dialect.getExecutableCommentPrefixes().stream().anyMatch(sql::contains)) {
+        if (dialect.supportsExecutableComments() && EXECUTABLE_COMMENT_MARKER.matcher(sql).find()) {
             throw new DBException("AI SQL execution does not support executable comment markers");
         }
     }
@@ -813,8 +816,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             while (true) {
                 Token token = lexer.getNextToken();
                 for (Token comment = token.specialToken; comment != null; comment = comment.specialToken) {
-                    String text = comment.image.toUpperCase(Locale.ROOT);
-                    if (text.startsWith("/*!") || text.startsWith("/*M!")) {
+                    if (EXECUTABLE_COMMENT_MARKER.matcher(comment.image).lookingAt()) {
                         throw new DBException("Cannot verify executable SQL comments");
                     }
                 }

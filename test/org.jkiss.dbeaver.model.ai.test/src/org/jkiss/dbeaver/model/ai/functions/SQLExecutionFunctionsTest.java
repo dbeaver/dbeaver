@@ -383,6 +383,17 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
+    void genericDialectChecksExecutableMarkersOnlyAtTheStartOfCommentTokens() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
+            fixture.assertRestricted(function, "SELECT 1 " + prefix + " + 1 */");
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT '" + prefix + "'"));
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT 1 /* mentions " + prefix + " */"));
+        }
+    }
+
+    @Test
     void executableCommentsAndUnterminatedStringsCannotBypassTextChecks() throws Exception {
         ScopeFixture fixture = new ScopeFixture();
         Assertions.assertThrows(DBException.class,

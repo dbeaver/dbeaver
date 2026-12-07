@@ -463,10 +463,9 @@ public interface SQLDialect {
      */
     String[] getSingleLineComments();
 
-    /** Prefixes of block comments whose contents the server may execute. */
-    @NotNull
-    default List<String> getExecutableCommentPrefixes() {
-        return List.of();
+    /** Whether the server may execute SQL inside MySQL-style executable comments. */
+    default boolean supportsExecutableComments() {
+        return false;
     }
 
     /**

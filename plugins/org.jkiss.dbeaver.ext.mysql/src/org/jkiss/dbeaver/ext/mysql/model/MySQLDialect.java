@@ -384,10 +384,9 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         return new String[] { "-- ", "--\t", "#" };
     }
 
-    @NotNull
     @Override
-    public List<String> getExecutableCommentPrefixes() {
-        return List.of("/*!", "/*M!", "/*m!");
+    public boolean supportsExecutableComments() {
+        return true;
     }
 
     @Override
