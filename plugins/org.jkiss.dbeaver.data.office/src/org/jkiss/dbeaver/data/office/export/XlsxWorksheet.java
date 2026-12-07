@@ -44,6 +44,9 @@ public class XlsxWorksheet implements AutoCloseable {
     private final Map<Integer, Double> widths = new HashMap<>();
     private int currentRow;
     private int rowCount;
+    private int firstCellRow = Worksheet.MAX_ROWS;
+    private int lastCellRow;
+    private int columnCount;
 
     public XlsxWorksheet(@NotNull String name) throws IOException {
         this.name = name;
@@ -111,6 +114,11 @@ public class XlsxWorksheet implements AutoCloseable {
                 widths.merge(c, Math.min(255, Math.max(10, value.toString().length() + 2.0)), Math::max);
             }
         }
+        if (values.length > 0) {
+            firstCellRow = Math.min(firstCellRow, row);
+            lastCellRow = Math.max(lastCellRow, row);
+            columnCount = Math.max(columnCount, values.length);
+        }
         currentRow = Math.max(currentRow, row + 1);
         rowCount++;
     }
@@ -118,6 +126,10 @@ public class XlsxWorksheet implements AutoCloseable {
     public void write(@NotNull Workbook workbook, @NotNull String border, @NotNull String headerFont) throws IOException {
         output.close();
         Worksheet sheet = workbook.newWorksheet(name);
+        if (columnCount > 0) {
+            // FastExcel writes the dimension in the header on the first flush, before all rows have been replayed.
+            sheet.setDimension(firstCellRow, 0, lastCellRow, columnCount - 1);
+        }
         widths.forEach(sheet::width);
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(spool)))) {
             for (int n = 0; n < rowCount; n++) {
