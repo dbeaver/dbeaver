@@ -271,11 +271,13 @@ intervalFractionalSecondsPrecision: UnsignedInteger;
 singleDatetimeField: (nonSecondDatetimeField (LeftParen intervalLeadingFieldPrecision RightParen)?|SECOND (LeftParen intervalLeadingFieldPrecision (Comma intervalFractionalSecondsPrecision)? RightParen)?);
 
 // column definition
-columnDefinition: columnName dataType typeModifier* defaultClause? columnConstraintDefinition* anyWordWithAnyValue?;
+columnDefinition: columnName dataType typeModifier* columnAttribute* anyWordWithAnyValue?;
 columnName: identifier;
+columnAttribute: defaultClause|onUpdateClause|columnConstraintDefinition;
 
-// default
+// column values
 defaultClause: DEFAULT valueExpression;
+onUpdateClause: ON UPDATE valueExpression;
 
 // column constraints
 columnConstraintDefinition: (constraintNameDefinition)? columnConstraint (constraintAttributes)?;
@@ -355,7 +357,8 @@ queryName: identifier;
 
 // select, subquery
 scalarSubquery: subquery;
-subquery: LeftParen queryExpression RightParen;
+subquery: LeftParen directSubqueryExpression RightParen;
+directSubqueryExpression: withClause? queryExpression;
 unionTerm: UNION (ALL)? (correspondingSpec)? queryTerm;
 exceptTerm: EXCEPT (ALL)? (correspondingSpec)? queryTerm;
 nonJoinQueryExpression: nonJoinQueryTerm|queryExpression;
@@ -590,8 +593,9 @@ topExpression: TOP anyValue PERCENT? (WITH TIES)?;
 updateStatement: UPDATE anyWordsWithProperty?? tableReference? (SET setClauseList? fromClause? whereClause? orderByClause? limitClause? anyWordsWithProperty??)?;
 setClauseList: setClause (Comma setClause)*;
 setClause: ((setTarget | setTargetList) (EqualsOperator updateSource?)?)|anyUnexpected??;
-setTarget: columnName;
-setTargetList: LeftParen columnNameList? RightParen?;
+// Keep columnName for bare-target completion predictions alongside qualified value references.
+setTarget: valueReference|columnName|variableExpression;
+setTargetList: LeftParen (setTarget (Comma setTarget?)*)? RightParen?;
 updateSource: updateValue | (LeftParen updateValue (Comma updateValue)* RightParen?);
 updateValue: valueExpression|DEFAULT;
 
@@ -628,7 +632,7 @@ anyProperty: LeftParen (anyValue (Comma anyValue)*) RightParen;
 anyWordsWithProperty: anyWord+ anyProperty?;
 functionCallExpression: functionCallTargetName LeftParen (functionCallOperand ((Comma|anyWord) functionCallOperand)*)? RightParen overClause?;
 functionCallTargetName: qualifiedName|IF;
-functionCallOperand: anyValue;
+functionCallOperand: anyValue|directSubqueryExpression;
 
 aggregateExpression: actualIdentifier LeftParen aggregateExprParam+ orderByClause? separatorClause? RightParen (WITHIN GROUP LeftParen orderByClause RightParen)? (FILTER LeftParen WHERE searchCondition RightParen)?;
 aggregateExprParam: DISTINCT|ALL|LIMIT|SEPARATOR|OFFSET|Comma|rowValueConstructor;
@@ -730,7 +734,7 @@ proceduralLoop: {isGenericProceduralSyntax()}? LOOP proceduralStatements END LOO
 proceduralExceptionSection: EXCEPTION (WHEN proceduralCondition THEN proceduralStatements)+;
 proceduralCondition: (~(THEN|DO|LOOP|Semicolon|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|EXCEPTION))+;
 // Structured statement starts must not also enter the unknown-statement fallback.
-proceduralStatementTokens: ~(Semicolon|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION|
+proceduralStatementTokens: ~(Semicolon|Period|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION|
     SELECT|WITH|INSERT|UPDATE|DELETE|CALL|EXEC|EXECUTE|OPEN|FETCH|CLOSE|DEALLOCATE|FUNCTION|PROCEDURE|PROC)
     (~(Semicolon|BEGIN|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION))*;
 

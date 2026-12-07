@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.auth;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.impl.app.SecurePreferencesSecretController;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.model.secret.DBSSecretObject;
@@ -29,8 +30,9 @@ import java.util.List;
 
 /** Selects an OS-backed provider for DataDam without changing the application's default controller. */
 public final class DDSecretStorage implements DBSSecretController {
+    private static final Log log = Log.getLog(DDSecretStorage.class);
     private static final String NODE = "datadam";
-    private static final DDSecretStorage INSTANCE = new DDSecretStorage();
+    static final DDSecretStorage INSTANCE = new DDSecretStorage();
 
     private final SecurePreferencesSecretController defaultController = SecurePreferencesSecretController.create(NODE, null);
 
@@ -39,12 +41,21 @@ public final class DDSecretStorage implements DBSSecretController {
 
     private DDSecretStorage() {
         String nativeProviderId = DBSecurityUtils.findNativeOSProvider();
-        nativeController = nativeProviderId == null ? null : SecurePreferencesSecretController.create(NODE, nativeProviderId);
+        nativeController = nativeProviderId == null ? null
+            : SecurePreferencesSecretController.createWithoutEquinoxPrompts(NODE, nativeProviderId);
+        if (nativeController == null) {
+            log.debug("DataDam native secure storage provider not found; using the configured default provider");
+        }
     }
 
     @NotNull
     public static DBSSecretController getInstance() {
         return INSTANCE;
+    }
+
+    /** Checks the secure-storage index without decrypting a value. */
+    public static boolean hasStoredSecret(@NotNull String secretId) throws DBException {
+        return INSTANCE.defaultController.listSecrets(null).stream().anyMatch(secret -> secretId.equals(secret.getName()));
     }
 
     @Nullable
@@ -53,16 +64,48 @@ public final class DDSecretStorage implements DBSSecretController {
         return defaultController.getPrivateSecretValue(secretId);
     }
 
+    @Nullable
+    String getEncryptedSecretValue(@NotNull String secretId) throws DBException {
+        String value = getPrivateSecretValue(secretId);
+        if (value != null && !defaultController.isPrivateSecretEncrypted(secretId)) {
+            throw new DBException("Stored Dam secret is not encrypted");
+        }
+        return value;
+    }
+
+    void setEncryptedSecretValue(@NotNull String secretId, @NotNull String value) throws DBException {
+        setPrivateSecretValue(secretId, value);
+        if (nativeController == null) {
+            boolean encrypted = false;
+            try {
+                encrypted = defaultController.isPrivateSecretEncrypted(secretId);
+            } finally {
+                if (!encrypted) {
+                    defaultController.setPrivateSecretValue(secretId, null);
+                }
+            }
+            if (!encrypted) {
+                throw new DBException("Secure storage did not encrypt the Dam secret");
+            }
+        }
+    }
+
     @Override
     public void setPrivateSecretValue(@NotNull String secretId, @Nullable String secretValue) throws DBException {
         if (nativeController != null && secretValue != null) {
+            log.debug("Writing DataDam secret with native secure storage provider");
             nativeController.setPrivateSecretValue(secretId, secretValue);
             if (nativeController.isPrivateSecretEncrypted(secretId)) {
+                log.debug("DataDam secret encrypted with native secure storage provider");
                 return;
             }
             // Equinox can silently store plaintext when the OS provider cannot supply a password.
             nativeController.setPrivateSecretValue(secretId, null);
+            log.debug("DataDam native secure storage did not encrypt the secret; unencrypted value removed");
             throw new DBException("Native secure storage did not encrypt DataDam secret");
+        }
+        if (secretValue != null) {
+            log.debug("Writing DataDam secret with configured default provider");
         }
         defaultController.setPrivateSecretValue(secretId, secretValue);
     }

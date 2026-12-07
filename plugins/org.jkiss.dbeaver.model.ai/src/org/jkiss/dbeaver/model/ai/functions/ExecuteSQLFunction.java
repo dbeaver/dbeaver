@@ -44,6 +44,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
@@ -64,10 +65,12 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
+import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.data.SQLQueryDataContainer;
 import org.jkiss.dbeaver.model.sql.exec.SQLScriptProcessor;
 import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
+import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraint;
@@ -94,6 +97,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLFeatureNotSupportedException;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -148,7 +152,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @Nullable DataTransferProcessorDescriptor processor,
         int maxRows
     ) throws DBException {
-        AIDatabaseContext databaseContext = requireDatabaseContext(context);
+        checkConnectionPermission(context, DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS);
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
             throw new DBException("Parameter '" + SQL_PARAM + "' not specified");
@@ -156,6 +160,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         if (processor != null && maxRows <= 0) {
             throw new DBException("Maximum row count must be greater than zero");
         }
+        AIDatabaseContext databaseContext = requireDatabaseContext(context);
         DBCExecutionContext originalContext = databaseContext.getExecutionContext();
         DBCExecutionContext executionContext = openExecutionContext(context,
             CommonUtils.toString(parameters.get(AIFunctionParams.CATALOG_PARAM), null));
@@ -175,6 +180,15 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
+    protected final void checkConnectionPermission(
+        @NotNull AIFunctionContext context,
+        @NotNull DBPDataSourcePermission permission
+    ) throws DBException {
+        if (!requireDatabaseContext(context).getDataSource().getDataSourceContainer().hasModifyPermission(permission)) {
+            throw new DBException("SQL execution is restricted by connection settings");
+        }
+    }
+
     protected final void verifyQueries(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
@@ -186,6 +200,18 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
         if (processor != null && queries.size() > 1 && !processor.isAppendable()) {
             throw new DBException("Format '" + processor.getAIFormatId() + "' supports only one statement per call");
+        }
+        DBPDataSource dataSource = executionContext.getDataSource();
+        if (dataSource.getContainer().isConnectionReadOnly()) {
+            SQLSyntaxManager syntaxManager = new SQLSyntaxManager(dataSource.getContainer().getPreferenceStore());
+            syntaxManager.init(dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore());
+            for (SQLQuery query : queries) {
+                if (query.isMutatingStatement() || query.mayBeDDLStatement()
+                    && (!SQLObjectOperationRecognizer.recognizeAll(dataSource, dataSource.getSQLDialect(), syntaxManager, query).isEmpty()
+                        || query.getObjectOperation() != null)) {
+                    throw new DBException("SQL execution is restricted by read-only connection settings");
+                }
+            }
         }
         for (SQLQuery query : queries) {
             verifyQuery(context, executionContext, query);
@@ -340,6 +366,10 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
         if (!creation && Set.of("FUNCTION", "PROCEDURE", "ROUTINE").contains(type)) {
             Set<DBSObject> routines = findRoutines(context, executionContext, name);
+            if (routines == null) {
+                verifyDatasourceScope(context);
+                return;
+            }
             if (!routines.isEmpty()) {
                 for (DBSObject routine : routines) {
                     checkObjectScope(context, routine);
@@ -495,6 +525,10 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
     ) throws DBException {
         Set<DBSObject> routines = findRoutines(context, executionContext, name);
+        if (routines == null) {
+            verifyDatasourceScope(context);
+            return;
+        }
         if (routines.isEmpty()) {
             throw new DBException("Database routine '" + name + "' not found");
         }
@@ -503,7 +537,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
-    @NotNull
+    @Nullable
     private Set<DBSObject> findRoutines(
         @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
     ) throws DBException {
@@ -511,27 +545,37 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         if (parts.length == 0 || parts.length > 3) {
             throw new DBException("Cannot verify this qualified routine name");
         }
-        DBSObject namespace = resolveNamespace(context, executionContext, parts, "FUNCTION", false);
-        DBSProcedureContainer procedures = DBUtils.getAdapter(DBSProcedureContainer.class, namespace);
-        String routineName = DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1]);
-        Set<DBSObject> routines = new LinkedHashSet<>();
-        DBSObject procedure = procedures == null ? null : procedures.getProcedure(context.getMonitor(), routineName);
-        if (procedure != null && namespace != null && isWithin(procedure, namespace)) {
-            routines.add(procedure);
-        }
-        if (procedures != null) {
-            // Overloaded routines may use a signature rather than the display name as their unique cache key.
-            SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
-            boolean exactName = identifiers.isQuoted(parts[parts.length - 1]) || namespace == null || !coversNamespace(context, namespace);
-            for (DBSProcedure candidate : CommonUtils.safeCollection(procedures.getProcedures(context.getMonitor()))) {
-                boolean matches = exactName ? candidate.getName().equals(routineName)
-                    : candidate.getName().equalsIgnoreCase(routineName);
-                if (matches && namespace != null && isWithin(candidate, namespace)) {
-                    routines.add(candidate);
+        try {
+            DBSObject namespace = resolveNamespace(context, executionContext, parts, "FUNCTION", false);
+            DBSProcedureContainer procedures = DBUtils.getAdapter(DBSProcedureContainer.class, namespace);
+            String routineName = DBUtils.getUnQuotedNormalizedIdentifier(
+                executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1]);
+            Set<DBSObject> routines = new LinkedHashSet<>();
+            DBSObject procedure = procedures == null ? null : procedures.getProcedure(context.getMonitor(), routineName);
+            if (procedure != null && namespace != null && isWithin(procedure, namespace)) {
+                routines.add(procedure);
+            }
+            if (procedures != null) {
+                // Overloaded routines may use a signature rather than the display name as their unique cache key.
+                SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
+                boolean exactName = identifiers.isQuoted(parts[parts.length - 1])
+                    || namespace == null || !coversNamespace(context, namespace);
+                for (DBSProcedure candidate : CommonUtils.safeCollection(procedures.getProcedures(context.getMonitor()))) {
+                    boolean matches = exactName ? candidate.getName().equals(routineName)
+                        : candidate.getName().equalsIgnoreCase(routineName);
+                    if (matches && namespace != null && isWithin(candidate, namespace)) {
+                        routines.add(candidate);
+                    }
                 }
             }
+            return routines;
+        } catch (DBException e) {
+            if (CommonUtils.hasCause(e, SQLFeatureNotSupportedException.class)) {
+                // A routine can be executable even when the driver cannot expose its metadata.
+                return null;
+            }
+            throw e;
         }
-        return routines;
     }
 
     private void verifyFunctionReference(
@@ -542,7 +586,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             verifyRoutine(context, executionContext, name);
         } else {
             Set<DBSObject> routines = findRoutines(context, executionContext, name);
-            if (!routines.isEmpty()) {
+            if (routines != null && !routines.isEmpty()) {
                 for (DBSObject routine : routines) {
                     checkObjectScope(context, routine);
                 }

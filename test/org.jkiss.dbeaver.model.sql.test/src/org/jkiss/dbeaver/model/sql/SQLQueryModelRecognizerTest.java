@@ -39,9 +39,13 @@ import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryVariableClause;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryVariableStatementModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryColumnConstraintKind;
+import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryColumnConstraintSpec;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableAlterModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableCreateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTargetReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.*;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsLocalTableModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
@@ -602,6 +606,158 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
             "EXPLAIN PLAN FOR CREATE TABLE Album (id integer)");
         Assertions.assertNotNull(create);
         Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, create.getQueryModel());
+    }
+
+    @Test
+    public void recognizesAutomaticTimestampColumnAttributes() {
+        String sql = """
+            CREATE TABLE audit_log (
+                updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                precise_at datetime(6) ON UPDATE CURRENT_TIMESTAMP(6) DEFAULT NOW(6),
+                touched_at timestamp ON UPDATE NOW(),
+                id int NOT NULL DEFAULT 0,
+                PRIMARY KEY (id)
+            ) ENGINE=InnoDB
+            """;
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        var table = Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, model.getQueryModel());
+        var columns = table.getColumns();
+        Assertions.assertEquals(List.of("updated_at", "precise_at", "touched_at", "id"),
+            columns.stream().map(column -> column.getColumnName().getRawName()).toList());
+        Assertions.assertEquals(1, table.getConstraints().size());
+
+        var updated = columns.get(0);
+        Assertions.assertEquals(List.of(SQLQueryColumnConstraintKind.NOT_NULL),
+            updated.getConstraints().stream().map(SQLQueryColumnConstraintSpec::getKind).toList());
+        Assertions.assertNotNull(updated.getDefaultValueExpression());
+        Assertions.assertNotNull(updated.getUpdateValueExpression());
+        Assertions.assertEquals("CURRENT_TIMESTAMP", updated.getUpdateValueExpression().getExprContent());
+        Assertions.assertTrue(updated.getSyntaxNode().getTextContent().endsWith("COMMENT '更新时间'"));
+
+        var precise = columns.get(1);
+        Assertions.assertNotNull(precise.getDefaultValueExpression());
+        Assertions.assertNotNull(precise.getUpdateValueExpression());
+        Assertions.assertEquals("NOW(6)", precise.getDefaultValueExpression().getExprContent());
+        Assertions.assertEquals("CURRENT_TIMESTAMP(6)", precise.getUpdateValueExpression().getExprContent());
+        Assertions.assertNull(columns.get(2).getDefaultValueExpression());
+        Assertions.assertNotNull(columns.get(2).getUpdateValueExpression());
+        Assertions.assertNotNull(columns.get(3).getDefaultValueExpression());
+        Assertions.assertNull(columns.get(3).getUpdateValueExpression());
+    }
+
+    @Test
+    public void keepsForeignKeyUpdateActionSeparateFromColumnAttributes() {
+        String sql = "CREATE TABLE child_table (parent_id int REFERENCES parent_table (id) ON UPDATE CASCADE, id int)";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        var table = Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, model.getQueryModel());
+        Assertions.assertEquals(2, table.getColumns().size());
+        var column = table.getColumns().getFirst();
+        Assertions.assertNull(column.getUpdateValueExpression());
+        Assertions.assertEquals(List.of(SQLQueryColumnConstraintKind.REFERENCES),
+            column.getConstraints().stream().map(SQLQueryColumnConstraintSpec::getKind).toList());
+        Assertions.assertTrue(column.getConstraints().getFirst().getSyntaxNode().getTextContent().endsWith("ON UPDATE CASCADE"));
+    }
+
+    @Test
+    public void recognizesQualifiedUpdateTargets() {
+        String sql = "UPDATE app.foo a \rSET a.BAT=789   \r\nWHERE a.ROWID='rowid_value'";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        SQLQueryUpdateModel update = Assertions.assertInstanceOf(SQLQueryUpdateModel.class, model.getQueryModel());
+        Assertions.assertEquals(1, update.getSetClauseList().size());
+        Assertions.assertEquals(1, update.getSetClauseList().getFirst().sources.size());
+        SQLQueryValueReferenceExpression target = Assertions.assertInstanceOf(SQLQueryValueReferenceExpression.class,
+            update.getSetClauseList().getFirst().targets.getFirst());
+        Assertions.assertEquals(List.of("a", "BAT"), target.getName().parts.stream()
+            .map(SQLQuerySymbolEntry::getRawName).toList());
+        Assertions.assertNotNull(update.getWhereClause());
+    }
+
+    @Test
+    public void recognizesUpdateTargetLists() {
+        String sql = "UPDATE tab SET (id, t.value) = (1, 2)";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        SQLQueryUpdateModel update = Assertions.assertInstanceOf(SQLQueryUpdateModel.class, model.getQueryModel());
+        Assertions.assertEquals(2, update.getSetClauseList().getFirst().targets.size());
+        Assertions.assertInstanceOf(SQLQueryValueTargetReferenceExpression.class,
+            update.getSetClauseList().getFirst().targets.getFirst());
+        SQLQueryValueReferenceExpression qualified = Assertions.assertInstanceOf(SQLQueryValueReferenceExpression.class,
+            update.getSetClauseList().getFirst().targets.get(1));
+        Assertions.assertEquals(List.of("t", "value"), qualified.getName().parts.stream()
+            .map(SQLQuerySymbolEntry::getRawName).toList());
+        Assertions.assertEquals(2, update.getSetClauseList().getFirst().sources.size());
+    }
+
+    @Test
+    public void updateAssignmentGapsHaveSeparateTargetAndSourceOrigins() {
+        for (String sql : List.of("UPDATE tab SET ", "UPDATE tab SET a = 1, ", "UPDATE tab SET a=1,")) {
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+            Assertions.assertNotNull(model);
+            Assertions.assertInstanceOf(SQLQuerySymbolOrigin.UpdateTarget.class,
+                model.findLexicalContext(sql.length()).symbolsOrigin(), sql);
+        }
+        String withFrom = "UPDATE tab SET a = 1,  FROM other_table";
+        SQLQueryModel fromModel = SQLQueryModelRecognizer.recognizeQuery(
+            createContext(new VoidProgressMonitor()), withFrom);
+        Assertions.assertNotNull(fromModel);
+        Assertions.assertInstanceOf(SQLQuerySymbolOrigin.UpdateTarget.class,
+            fromModel.findLexicalContext(withFrom.indexOf("FROM") - 2).symbolsOrigin());
+        Assertions.assertInstanceOf(SQLQuerySymbolOrigin.UpdateTarget.class,
+            fromModel.findLexicalContext(withFrom.indexOf("FROM") - 1).symbolsOrigin());
+        Assertions.assertFalse(fromModel.findLexicalContext(withFrom.indexOf("FROM")).symbolsOrigin()
+            instanceof SQLQuerySymbolOrigin.UpdateTarget);
+        String withNextTarget = "UPDATE tab SET a=1,  b=2";
+        SQLQueryModel nextModel = SQLQueryModelRecognizer.recognizeQuery(
+            createContext(new VoidProgressMonitor()), withNextTarget);
+        Assertions.assertNotNull(nextModel);
+        Assertions.assertNull(nextModel.findLexicalContext(withNextTarget.indexOf("b=2") - 1).symbolsOrigin());
+        for (String sql : List.of("UPDATE tab SET a = ", "UPDATE tab SET a=", "UPDATE tab SET a = 1, b = ")) {
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+            Assertions.assertNotNull(model);
+            SQLQuerySymbolOrigin origin = model.findLexicalContext(sql.length()).symbolsOrigin();
+            Assertions.assertInstanceOf(SQLQuerySymbolOrigin.RowsDataRef.class, origin, sql);
+            Assertions.assertFalse(origin instanceof SQLQuerySymbolOrigin.UpdateTarget, sql);
+        }
+    }
+
+    @Test
+    public void updateAssignmentsShareTargetAndSourceOrigins() {
+        String sql = "UPDATE tab SET a=1, b=2 WHERE ";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        SQLQueryUpdateModel update = Assertions.assertInstanceOf(SQLQueryUpdateModel.class, model.getQueryModel());
+        Assertions.assertEquals(2, update.getSetClauseList().size());
+        var first = update.getSetClauseList().getFirst();
+        var second = update.getSetClauseList().getLast();
+        Assertions.assertSame(first.getTargetScope().getSymbolsOrigin(), second.getTargetScope().getSymbolsOrigin());
+        Assertions.assertSame(first.getSourceScope().getSymbolsOrigin(), second.getSourceScope().getSymbolsOrigin());
+        Assertions.assertSame(first.getSourceScope().getSymbolsOrigin(), model.findLexicalContext(sql.length()).symbolsOrigin());
+    }
+
+    @Test
+    public void updateClausesKeepTheirOriginThroughTheFollowingComma() {
+        String sourceSql = "UPDATE tab SET a=   , b=2";
+        SQLQueryModel sourceModel = SQLQueryModelRecognizer.recognizeQuery(
+            createContext(new VoidProgressMonitor()), sourceSql);
+        Assertions.assertNotNull(sourceModel);
+        SQLQuerySymbolOrigin sourceOrigin = sourceModel.findLexicalContext(sourceSql.indexOf(", b")).symbolsOrigin();
+        Assertions.assertInstanceOf(SQLQuerySymbolOrigin.RowsDataRef.class, sourceOrigin);
+        Assertions.assertFalse(sourceOrigin instanceof SQLQuerySymbolOrigin.UpdateTarget);
+
+        for (String sql : List.of("UPDATE tab SET a=1, b  , c=3", "UPDATE tab SET a=1,  , c=3")) {
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+            Assertions.assertNotNull(model);
+            SQLQueryUpdateModel update = Assertions.assertInstanceOf(SQLQueryUpdateModel.class, model.getQueryModel());
+            Assertions.assertNull(update.getSetClauseList().get(1).getSourceScope());
+            int secondComma = sql.lastIndexOf(',');
+            Assertions.assertInstanceOf(SQLQuerySymbolOrigin.UpdateTarget.class,
+                model.findLexicalContext(secondComma).symbolsOrigin(), sql);
+            Assertions.assertFalse(model.findLexicalContext(secondComma + 1).symbolsOrigin()
+                instanceof SQLQuerySymbolOrigin.RowsDataRef, sql);
+        }
     }
 
     @Test

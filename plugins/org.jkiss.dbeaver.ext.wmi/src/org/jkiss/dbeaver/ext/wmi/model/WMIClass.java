@@ -57,8 +57,8 @@ public class WMIClass extends WMIContainer
     private static final DBPImage IMG_ASSOCIATION;
     private static final DBPImage IMG_ASSOCIATION_ABSTRACT;
 
-    private static final DBIcon IMG_ABSTRACT_OVR = new DBIcon(ICON_LOCATION_PREFIX + "ovr_abstract.png");
-    private static final DBIcon IMG_FINAL_OVR = new DBIcon(ICON_LOCATION_PREFIX + "ovr_final.png");
+    private static final DBIcon IMG_ABSTRACT_OVR = new DBIcon(ICON_LOCATION_PREFIX + "ovr_abstract.svg");
+    private static final DBIcon IMG_FINAL_OVR = new DBIcon(ICON_LOCATION_PREFIX + "ovr_final.svg");
 
     static {
         IMG_CLASS = DBIcon.TREE_CLASS;

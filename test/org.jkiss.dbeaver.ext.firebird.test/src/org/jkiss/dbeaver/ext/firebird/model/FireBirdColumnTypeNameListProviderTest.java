@@ -47,6 +47,25 @@ public class FireBirdColumnTypeNameListProviderTest extends DBeaverUnitTest {
         Assertions.assertArrayEquals(new String[] {"INTEGER", "NEW_DOMAIN", "VARCHAR"}, typeNames);
     }
 
+    @Test
+    public void excludesFlaggedSystemDomainsButKeepsUserDomainsContainingDollarSigns() {
+        FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
+        FireBirdDataType systemDomain = new FireBirdDataType(
+            dataSource, FireBirdFieldType.CHAR, 0, "MON$NAME", null, 0, 0);
+        systemDomain.setSystemDomain(true);
+        FireBirdDataType userDomain = new FireBirdDataType(
+            dataSource, FireBirdFieldType.CHAR, 0, "DOM$USD", null, 0, 0);
+        Mockito.doReturn(List.of(systemDomain, userDomain)).when(dataSource).getLocalDataTypes();
+        Mockito.when(dataSource.getLocalDataType(systemDomain.getName())).thenReturn(systemDomain);
+        Mockito.when(dataSource.getLocalDataType(userDomain.getName())).thenReturn(userDomain);
+        FireBirdTableColumn column = Mockito.mock(FireBirdTableColumn.class);
+        Mockito.when(column.getDataSource()).thenReturn(dataSource);
+
+        Object[] typeNames = new FireBirdTableColumn.FireBirdColumnTypeNameListProvider().getPossibleValues(column);
+
+        Assertions.assertArrayEquals(new String[] {"DOM$USD"}, typeNames);
+    }
+
     @NotNull
     private static DBSDataType dataType(@NotNull String name, @NotNull DBPDataKind dataKind) {
         DBSDataType dataType = Mockito.mock(DBSDataType.class);
