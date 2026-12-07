@@ -54,6 +54,8 @@ import org.jkiss.dbeaver.ui.data.editors.ContentPanelEditor;
 import org.jkiss.dbeaver.ui.data.editors.ReferenceValueEditor;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.Arrays;
+
 /**
  * RSV value view panel
  */
@@ -230,7 +232,7 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
 
     private boolean isSameValueBinding(@NotNull ResultSetCellLocation cellLocation) {
         return previewController.getBinding() == cellLocation.getAttribute()
-            && CommonUtils.equalObjects(cellLocation.getRowIndexes(), previewController.getRowIndexes())
+            && Arrays.equals(cellLocation.getRowIndexes(), previewController.getRowIndexes())
             && CommonUtils.equalObjects(cellLocation.getValuePath(), previewController.getValuePath());
     }
 
