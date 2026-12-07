@@ -16,17 +16,17 @@
  */
 package org.jkiss.dbeaver.ui.ai;
 
-import org.eclipse.osgi.util.NLS;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
-import org.jkiss.dbeaver.model.ai.AIIcons;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.ai.controls.AIPermissionsDialog;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.ai.preferences.AIPreferencePageEngines;
 
@@ -43,11 +43,15 @@ public class AIUIUtils {
             return true;
         }
 
-        if (UIUtils.confirmAction(UIUtils.getActiveWorkbenchShell(),
-            AIUIMessages.confirm_meta_transfer_usage_title,
-            NLS.bind(AIUIMessages.confirm_meta_transfer_usage_message, settings.getDataSourceContainer().getName()),
-            AIIcons.AI
-        )) {
+        boolean[] confirmed = {false};
+        UIUtils.syncExec(() -> {
+            AIPermissionsDialog dialog = new AIPermissionsDialog(UIUtils.getActiveWorkbenchShell(), settings);
+            if (dialog.open() == IDialogConstants.OK_ID) {
+                settings.setDataReadingAllowed(dialog.getDataReadingAllowed());
+                confirmed[0] = true;
+            }
+        });
+        if (confirmed[0]) {
             settings.setMetaTransferConfirmed(true);
             try {
                 settings.saveSettings();

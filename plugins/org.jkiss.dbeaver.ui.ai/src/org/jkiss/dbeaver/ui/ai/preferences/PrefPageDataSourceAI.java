@@ -59,6 +59,7 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
     private AIContextSettingsDataSource settings;
     private Button enableAiCheck;
     private Combo metadataScopeCombo;
+    private Combo dataReadingCombo;
     private IObjectPropertyConfigurator<AIContextSettingsDataSource, PrefPageDataSourceAI> aiConfigurator;
     private Composite aiSettingsContent;
     private ControlEnableState aiConfiguratorEnableState;
@@ -195,7 +196,25 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
             SelectionListener.widgetSelectedAdapter(selectionEvent -> configureCustomScope(connection))
         );
         scopeItem.setEnabled(connection.getRegistry().getDataSource(connection.getId()) != null);
+        dataReadingCombo = UIUtils.createLabelCombo(
+            settingsGroup,
+            AIUIMessages.ai_data_reading_label,
+            AIUIMessages.ai_data_reading_tip,
+            SWT.DROP_DOWN | SWT.READ_ONLY
+        );
+        dataReadingCombo.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false, 2, 1));
+        dataReadingCombo.setItems(
+            AIUIMessages.ai_data_reading_default,
+            AIUIMessages.ai_data_reading_enabled,
+            AIUIMessages.ai_data_reading_disabled
+        );
+        updateDataReadingSelection();
         updateScopeSelection();
+    }
+
+    private void updateDataReadingSelection() {
+        Boolean allowed = settings.getDataReadingAllowed();
+        dataReadingCombo.select(allowed == null ? 0 : allowed ? 1 : 2);
     }
 
     private void configureCustomScope(@NotNull DBPDataSourceContainer connection) {
@@ -237,6 +256,11 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
             return;
         }
         settings.setMetaTransferConfirmed(enableAiCheck.getSelection());
+        settings.setDataReadingAllowed(switch (dataReadingCombo.getSelectionIndex()) {
+            case 1 -> Boolean.TRUE;
+            case 2 -> Boolean.FALSE;
+            default -> null;
+        });
         if (aiConfigurator != null) {
             aiConfigurator.saveSettings(this);
         }
@@ -254,6 +278,7 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
         }
         settings.loadSettingsFromMap(Map.of());
         enableAiCheck.setSelection(settings.isMetaTransferConfirmed());
+        updateDataReadingSelection();
         updateScopeSelection();
         if (aiConfigurator != null) {
             restoreConfiguratorEnablement(aiSettingsContent);
