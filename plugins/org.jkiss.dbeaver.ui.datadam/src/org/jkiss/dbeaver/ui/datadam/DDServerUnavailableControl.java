@@ -91,9 +91,9 @@ public final class DDServerUnavailableControl {
     private void update(@NotNull DDUIUtils.ConnectionStatus status, boolean notifyConnected) {
         boolean wasReady = ready;
         ready = status == DDUIUtils.ConnectionStatus.CONNECTED;
-        boolean failed = session.getMonitor().snapshot().error() != null
-            && session.getMonitor().getRegistrationRejection() == null;
-        show(active && !ready && (wasReady || status == DDUIUtils.ConnectionStatus.RECONNECTING || failed));
+        boolean failed = session.getMonitor().snapshot().error() != null;
+        show(active && !ready && session.getMonitor().getRegistrationRejection() == null
+            && (wasReady || status == DDUIUtils.ConnectionStatus.RECONNECTING || failed));
         if (active && ready && !wasReady && notifyConnected) {
             onConnected.run();
         }

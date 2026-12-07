@@ -49,6 +49,7 @@ import org.jkiss.dbeaver.ui.BaseEditorColors;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.CInfoLabel;
 import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.management.DDManagementActions;
@@ -228,14 +229,13 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         UIUtils.fixReadonlyTextBackground(userText);
         GridData statusLayout = new GridData(SWT.BEGINNING, SWT.CENTER, false, false);
         userText.setLayoutData(statusLayout);
-        damRegistrationWarning = UIUtils.createPlaceholder(authenticationGroup, 2);
-        GridData warningLayout = new GridData(SWT.FILL, SWT.CENTER, true, false);
+        CInfoLabel rejectionWarning = new CInfoLabel(authenticationGroup, "", DBIcon.SMALL_WARNING, 480);
+        damRegistrationWarning = rejectionWarning;
+        GridData warningLayout = (GridData) rejectionWarning.getLayoutData();
         warningLayout.exclude = true;
         damRegistrationWarning.setLayoutData(warningLayout);
         damRegistrationWarning.setVisible(false);
-        new Label(damRegistrationWarning, SWT.NONE).setImage(DBeaverIcons.getImage(DBIcon.STATUS_WARNING));
-        damRegistrationWarningText = new Label(damRegistrationWarning, SWT.WRAP);
-        damRegistrationWarningText.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        damRegistrationWarningText = rejectionWarning.getTextLabel();
         try {
             serverStatus = new DDServerUnavailableControl(authenticationGroup, DBDamSessionService.getInstance(), 1,
                 this::loadMcpStatus, unavailable -> showDamNameRow(!unavailable

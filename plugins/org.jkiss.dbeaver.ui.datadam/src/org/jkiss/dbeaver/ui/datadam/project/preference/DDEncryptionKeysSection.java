@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.datadam.project.preference;
 import com.dbeaver.datadam.dam.remote.api.model.DDAccountInfo;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDGatewayKeyService;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.jobs.Job;
@@ -34,6 +35,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamEncryptionKeyService;
@@ -43,6 +45,7 @@ import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRRunnable;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.CInfoLabel;
 import org.jkiss.dbeaver.ui.datadam.DDImportKeyDialog;
 import org.jkiss.dbeaver.ui.datadam.DDServerUnavailableControl;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
@@ -79,6 +82,11 @@ final class DDEncryptionKeysSection {
     private final Control noManagePermission;
     private final Button statusRetryButton;
     private final Composite content;
+    private final CInfoLabel registrationWarning;
+    @Nullable
+    private final DBDamSessionService session;
+    @Nullable
+    private final DDRemoteDamSubscription registrationObservation;
     @Nullable
     private final DDServerUnavailableControl serverStatus;
     private final Consumer<DBDamKeyBundleService.Status> bundleListener;
@@ -131,13 +139,24 @@ final class DDEncryptionKeysSection {
         );
         GridData keysGroupLayout = (GridData) keysGroup.getParent().getLayoutData();
         keysGroupLayout.verticalIndent = 5;
+        registrationWarning = new CInfoLabel(keysGroup, "", DBIcon.SMALL_WARNING, 480);
+        GridData registrationLayout = (GridData) registrationWarning.getLayoutData();
+        registrationLayout.horizontalSpan = 2;
+        registrationLayout.exclude = true;
+        registrationWarning.setVisible(false);
         DDServerUnavailableControl status = null;
+        DBDamSessionService currentSession = null;
+        DDRemoteDamSubscription observation = null;
         try {
-            status = new DDServerUnavailableControl(keysGroup, DBDamSessionService.getInstance(), 2,
+            currentSession = DBDamSessionService.getInstance();
+            status = new DDServerUnavailableControl(keysGroup, currentSession, 2,
                 onServerConnected, unavailable -> updateControls());
+            observation = DDUIUtils.observeConnectionStatus(ignored -> refreshRegistrationWarning());
         } catch (DBException e) {
             log.debug("Cannot observe DataDam server status", e);
         }
+        session = currentSession;
+        registrationObservation = observation;
         serverStatus = status;
         accountRow = UIUtils.createComposite(keysGroup, 2);
         bundleListener = ignored -> UIUtils.asyncExec(() -> {
@@ -215,6 +234,7 @@ final class DDEncryptionKeysSection {
             serverStatus.setActive(DDProductConfig.isIntegrationEnabled()
                 && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN);
         }
+        refreshRegistrationWarning();
         accountInfo = null;
         accountLoadingFlag = false;
         accountUnavailableFlag = false;
@@ -231,10 +251,27 @@ final class DDEncryptionKeysSection {
     void dispose() {
         keyBundles.removeListener(bundleListener);
         tokens.removeAccessListener(accessListener);
+        if (registrationObservation != null) {
+            registrationObservation.close();
+        }
         if (serverStatus != null) {
             serverStatus.dispose();
         }
         cancelJobs();
+    }
+
+    private void refreshRegistrationWarning() {
+        String reason = session == null || !DDProductConfig.isIntegrationEnabled()
+            || tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN
+            ? null : session.getMonitor().getRegistrationRejection();
+        boolean visible = reason != null;
+        if (registrationWarning.getVisible() != visible
+            || !registrationWarning.getTextLabel().getText().equals(visible ? reason : "")) {
+            registrationWarning.setText(visible ? reason : "");
+            registrationWarning.setVisible(visible);
+            ((GridData) registrationWarning.getLayoutData()).exclude = !visible;
+            content.layout(true, true);
+        }
     }
 
     private void cancelJobs() {
