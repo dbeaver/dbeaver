@@ -19,6 +19,7 @@ import org.eclipse.swt.accessibility.AccessibleEvent;
 import org.eclipse.swt.events.ControlAdapter;
 import org.eclipse.swt.events.ControlEvent;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
@@ -26,6 +27,9 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.forms.events.HyperlinkAdapter;
 import org.eclipse.ui.forms.events.HyperlinkEvent;
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ui.BaseThemeSettings;
+import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.utils.CommonUtils;
 
@@ -46,8 +50,24 @@ public class DBeaverNotificationPopup extends AbstractWorkbenchNotificationPopup
 
     private Composite parent;
 
-    DBeaverNotificationPopup(Shell parent) {
-        super(parent.getDisplay());
+    DBeaverNotificationPopup(@NotNull Display display) {
+        super(display);
+        IWorkbenchWindow window = UIUtils.findActiveWorkbenchWindow();
+        Shell shell = window == null ? null : window.getShell();
+        if (shell != null && !shell.isDisposed() && shell.isVisible() && !shell.getMinimized()) {
+            setParentShell(shell);
+        }
+    }
+
+    @Override
+    protected void configureShell(@NotNull Shell shell) {
+        super.configureShell(shell);
+        // Paint only the border so the accent doesn't show through the title during fade-out.
+        shell.addPaintListener(event -> {
+            Rectangle area = shell.getClientArea();
+            event.gc.setForeground(BaseThemeSettings.instance.colorAccent);
+            event.gc.drawRectangle(area.x, area.y, area.width - 1, area.height - 1);
+        });
     }
 
     @Override
