@@ -3981,7 +3981,8 @@ public class SQLEditor extends SQLEditorBase implements
 
     /**
      * Formats the whole script with the SQL formatter. The selection and the caret are kept
-     * and formatting is a single undo step.
+     * and formatting is a single undo step. If the formatter fails, the error is logged
+     * and the script is saved as it is.
      */
     private void formatScript() {
         ISourceViewer viewer = getSourceViewer();
@@ -4006,6 +4007,17 @@ public class SQLEditor extends SQLEditorBase implements
         setFormatWholeScript(true);
         try {
             target.doOperation(ISourceViewer.FORMAT);
+        } catch (RuntimeException e) {
+            // A formatter failure must not prevent the script from being saved
+            log.error("Error formatting the script on save", e);
+            if (text.equals(viewer.getDocument().get())) {
+                if (caretAtStart) {
+                    viewer.setSelectedRange(selection.x + selection.y, -selection.y);
+                } else {
+                    viewer.setSelectedRange(selection.x, selection.y);
+                }
+            }
+            return;
         } finally {
             setFormatWholeScript(false);
         }
