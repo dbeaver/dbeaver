@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableConstraintWithIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
@@ -533,6 +534,11 @@ public abstract class DBVUtils {
                         }
                     }
                     if (matches) {
+                        if (constraint instanceof DBSTableConstraintWithIndex tableConstraint
+                            && tableConstraint.getIndex() instanceof DBSTableIndexDetails backingIndex
+                            && !backingIndex.isValidForIdentifier(monitor)) {
+                            continue;
+                        }
                         return true;
                     }
                 }

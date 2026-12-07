@@ -18,6 +18,9 @@ package org.jkiss.dbeaver.model.virtual;
 
 import org.jkiss.dbeaver.ext.mssql.model.SQLServerTableBase;
 import org.jkiss.dbeaver.ext.mssql.model.SQLServerTableIndex;
+import org.jkiss.dbeaver.ext.mssql.model.SQLServerTableIndexColumn;
+import org.jkiss.dbeaver.ext.mssql.model.SQLServerTableColumn;
+import org.jkiss.dbeaver.ext.mssql.model.SQLServerTableUniqueKey;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreIndex;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreIndexColumn;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreTableBase;
@@ -67,6 +70,30 @@ public class IdentifierIndexTest {
         when(row.getBoolean("is_disabled")).thenReturn(false, true);
         Assertions.assertTrue(new SQLServerTableIndex(table, "idx", DBSIndexType.OTHER, row, false).isValidForIdentifier(monitor));
         Assertions.assertFalse(new SQLServerTableIndex(table, "idx", DBSIndexType.OTHER, row, false).isValidForIdentifier(monitor));
+    }
+
+    @Test
+    void uniqueConstraintUsesItsBackingIndexState() throws Exception {
+        var monitor = mock(DBRProgressMonitor.class);
+        var table = mock(SQLServerTableBase.class);
+        var column = mock(SQLServerTableColumn.class);
+        var ref = mock(SQLServerTableIndexColumn.class);
+        var index = mock(SQLServerTableIndex.class);
+        var constraint = new SQLServerTableUniqueKey(table, "uq", null, DBSEntityConstraintType.UNIQUE_KEY, index, true);
+        when(column.getParentObject()).thenReturn(table);
+        when(column.isRequired()).thenReturn(true);
+        when(ref.getAttribute()).thenReturn(column);
+        when(ref.getTableColumn()).thenReturn(column);
+        when(index.isUnique()).thenReturn(true);
+        when(index.getAttributeReferences(monitor)).thenReturn(List.of(ref));
+        when(index.getKeyAttributeReferences(monitor)).thenReturn(List.of(ref));
+        doReturn(List.of(constraint)).when(table).getConstraints(monitor);
+        when(table.getIndexes(monitor)).thenReturn(List.of(index));
+
+        when(index.isValidForIdentifier(monitor)).thenReturn(false);
+        Assertions.assertFalse(DBVUtils.isIdentifyingAttributes(monitor, List.of(column)));
+        when(index.isValidForIdentifier(monitor)).thenReturn(true);
+        Assertions.assertTrue(DBVUtils.isIdentifyingAttributes(monitor, List.of(column)));
     }
 
     @Test

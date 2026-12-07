@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.struct.DBSEntityConstraint;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableColumn;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableConstraintColumn;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableConstraintWithIndex;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -37,7 +38,7 @@ import java.util.List;
 /**
  * SQLServerTableUniqueKey
  */
-public class SQLServerTableUniqueKey extends JDBCTableConstraint<SQLServerTableBase, DBSTableConstraintColumn> {
+public class SQLServerTableUniqueKey extends JDBCTableConstraint<SQLServerTableBase, DBSTableConstraintColumn> implements DBSTableConstraintWithIndex {
     private final SQLServerTableIndex index;
     private final List<SQLServerTableUniqueKeyColumn> columns = new ArrayList<>();
 
@@ -52,6 +53,8 @@ public class SQLServerTableUniqueKey extends JDBCTableConstraint<SQLServerTableB
         this.index = table.getIndex(monitor, source.getName());
     }
 
+    @Nullable
+    @Override
     @Property(viewable = true, order = 10)
     public SQLServerTableIndex getIndex() {
         return index;
