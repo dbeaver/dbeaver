@@ -227,6 +227,14 @@ public class SQLUtilsTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void makeLikePatternTrailingBackslashWithContainingWildcardsMatchesLiteral() {
+        Pattern pattern = Pattern.compile(".*" + SQLUtils.makeLikePattern("trail\\") + ".*");
+        Assertions.assertTrue(pattern.matcher("trail\\").matches());
+        Assertions.assertTrue(pattern.matcher("prefixtrail\\suffix").matches());
+        Assertions.assertFalse(pattern.matcher("trail%").matches());
+    }
+
+    @Test
     public void makeLikePatternBackslashBDoesNotActAsWordBoundary() {
         // a\b must match the literal string "a\b", not act as regex \b (word boundary)
         String pattern = SQLUtils.makeLikePattern("a\\b");
