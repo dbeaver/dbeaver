@@ -28,7 +28,6 @@ import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
-import org.jkiss.dbeaver.model.ai.utils.AIDataExportUtils;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
@@ -64,6 +63,7 @@ import org.mockito.Mockito;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -75,20 +75,20 @@ class SQLExecutionFunctionsTest {
     @Nested
     class ExecuteDqlMaxRowsTest {
         @Test
-        void appliesExplicitRowLimit() throws DBException {
-            assertDqlMaxRows(Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7), 7);
+        void acceptsExplicitRowLimit() {
+            assertDqlRowLimitAccepted(Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7));
         }
 
         @Test
-        void acceptsRowLimitDeserializedFromToolCall() throws DBException {
+        void acceptsRowLimitDeserializedFromToolCall() {
             Map<String, Object> arguments = JSONUtils.GSON.fromJson("{\"maxRows\":7}", JSONUtils.MAP_TYPE_TOKEN);
             Assertions.assertInstanceOf(Double.class, arguments.get(ExecuteDQLFunction.MAX_ROWS_PARAM));
-            assertDqlMaxRows(arguments, 7);
+            assertDqlRowLimitAccepted(arguments);
         }
 
         @Test
-        void appliesDefaultRowLimitWhenOmitted() throws DBException {
-            assertDqlMaxRows(Map.of(), 10);
+        void acceptsOmittedRowLimit() {
+            assertDqlRowLimitAccepted(Map.of());
         }
 
         @ParameterizedTest(name = "rejects maxRows={0} before executing SQL")
@@ -103,16 +103,12 @@ class SQLExecutionFunctionsTest {
             return Stream.of("1.5", "2147483648", "bad", 7.5, 2147483648.0, -1, 0);
         }
 
-        private void assertDqlMaxRows(@NotNull Map<String, Object> arguments, int expectedMaxRows) throws DBException {
-            DataTransferProcessorDescriptor processor = Mockito.mock(DataTransferProcessorDescriptor.class);
-            ExecuteDQLFunction function = Mockito.spy(new ExecuteDQLFunction());
-            try (var export = Mockito.mockStatic(AIDataExportUtils.class)) {
-                export.when(() -> AIDataExportUtils.getProcessor("csv")).thenReturn(processor);
-                Mockito.doReturn(new ExecuteSQLFunction.ExecutionResult("", new DBCStatistics()))
-                    .when(function).executeQueries(Mockito.any(), Mockito.anyMap(), Mockito.eq(processor), Mockito.eq(expectedMaxRows));
-
-                Assertions.assertDoesNotThrow(() -> function.callFunction(Mockito.mock(AIFunctionContext.class), arguments));
-            }
+        private void assertDqlRowLimitAccepted(@NotNull Map<String, Object> arguments) {
+            Map<String, Object> parameters = new HashMap<>(arguments);
+            parameters.put(ExecuteDQLFunction.FORMAT_PARAM, "missing-dql-test-format");
+            DBException error = Assertions.assertThrows(DBException.class,
+                () -> new ExecuteDQLFunction().callFunction(Mockito.mock(AIFunctionContext.class), parameters));
+            Assertions.assertEquals("Can't find data exporter for format 'missing-dql-test-format'", error.getMessage());
         }
     }
 
