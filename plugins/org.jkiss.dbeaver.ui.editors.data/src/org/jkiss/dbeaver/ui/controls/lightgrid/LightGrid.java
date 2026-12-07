@@ -650,17 +650,16 @@ public abstract class LightGrid extends Canvas {
 
             scrollValuesObsolete = true;
 
-            if (getColumnCount() == 1 && (fitValue || getGridController().isMaximizeSingleColumn())) {
+            recalculateSizes(true);
+            int availableWidth = getAvailableColumnsWidth();
+            if (getColumnCount() == 1 && !fitValue && getGridController().isMaximizeSingleColumn()) {
                 // Here we going to maximize single column to entire grid's width
                 // Sometimes (when new grid created and filled with data very fast our client area size is zero
                 // So let's add a workaround for it and use column's width in this case
-                recalculateSizes(true);
                 GridColumn column = getColumn(0);
                 int columnWidth = column.computeHeaderWidth(sizingGC);
-                int gridWidth = getCurrentOrLastClientArea().width - getRowHeaderWidth()
-                    - getHScrollSelectionInPixels() - getNativeVerticalBarWidth();
-                if (gridWidth > columnWidth) {
-                    columnWidth = gridWidth;
+                if (availableWidth > columnWidth) {
+                    columnWidth = availableWidth;
                 }
                 column.setWidth(columnWidth);
             } else {
@@ -671,12 +670,11 @@ public abstract class LightGrid extends Canvas {
                 }
                 if (!fitValue) {
                     // If grid width more than screen - lets narrow too long columns
-                    int clientWidth = getCurrentOrLastClientArea().width;
-                    if (totalWidth > clientWidth && clientWidth != 0) {
+                    if (totalWidth > availableWidth && availableWidth > 0) {
                         int normalWidth = 0;
                         List<GridColumn> fatColumns = new ArrayList<>();
                         for (GridColumn curColumn : columns) {
-                            int curColumnWidthPercent = (int)((curColumn.getWidth() / (double)  clientWidth) * 100);
+                            int curColumnWidthPercent = (int) ((curColumn.getWidth() / (double) availableWidth) * 100);
                             if (CommonUtils.isEmpty(curColumn.getChildren()) && curColumnWidthPercent > maxColumnDefWidth) {
                                 fatColumns.add(curColumn);
                             } else {
@@ -684,13 +682,18 @@ public abstract class LightGrid extends Canvas {
                             }
                         }
                         if (!fatColumns.isEmpty()) {
-                            // Narrow fat columns on decWidth
-                            int freeSpace = (clientWidth - normalWidth - getBorderWidth() - rowHeaderWidth - getNativeVerticalBarWidth())
-                                / fatColumns.size();
-                            int freeSpacePercent = (int) (((double) freeSpace / clientWidth) * 100);
-                            int newFatWidth = (freeSpacePercent > maxColumnDefWidth ? freeSpace : (int) ((double) maxColumnDefWidth / 100 * clientWidth));
-                            for (GridColumn curColumn : fatColumns) {
-                                curColumn.setWidth(newFatWidth);
+                            // Keep shorter columns at their content width and give the remaining space to longer ones.
+                            fatColumns.sort(Comparator.comparingInt(GridColumn::getWidth));
+                            int remainingWidth = availableWidth - normalWidth;
+                            int minAutoWidth = (int) ((double) maxColumnDefWidth / 100 * availableWidth);
+                            for (int i = 0; i < fatColumns.size(); i++) {
+                                GridColumn column = fatColumns.get(i);
+                                int columnWidth = Math.min(
+                                    column.getWidth(),
+                                    Math.max(minAutoWidth, remainingWidth / (fatColumns.size() - i))
+                                );
+                                column.setWidth(columnWidth, false);
+                                remainingWidth -= columnWidth;
                             }
                         }
                     }
@@ -714,6 +717,7 @@ public abstract class LightGrid extends Canvas {
         bottomIndex = -1;
         recalculateSizes(true);
         updateScrollbars();
+        redraw();
 
         // Restore state
         if (savedFocus != null) {
@@ -755,6 +759,7 @@ public abstract class LightGrid extends Canvas {
      * If Grid controls are stacked then only the top is visible and has real client area.
      * So we cache it - all stack has the same client area
      */
+    @NotNull
     private Rectangle getCurrentOrLastClientArea() {
         Rectangle clientArea = getClientArea();
         if (clientArea.width == 0) {
@@ -765,6 +770,49 @@ public abstract class LightGrid extends Canvas {
         }
         lastClientArea = clientArea;
         return clientArea;
+    }
+
+    protected void expandColumnsToFit() {
+        int availableWidth = getAvailableColumnsWidth();
+        int totalWidth = 0;
+        for (GridColumn column : columns) {
+            totalWidth += column.getWidth();
+        }
+        if (totalWidth <= 0 || totalWidth >= availableWidth) {
+            return;
+        }
+        // Scale cumulative edges so rounding cannot leave a gap or overflow the last column.
+        long packedWidth = 0;
+        int previousEdge = 0;
+        for (GridColumn column : columns) {
+            packedWidth += column.getWidth();
+            int edge = (int) (packedWidth * availableWidth / totalWidth);
+            column.setWidth(edge - previousEdge, false);
+            previousEdge = edge;
+        }
+        scrollValuesObsolete = true;
+        updateScrollbars();
+        redraw();
+    }
+
+    private int getAvailableColumnsWidth() {
+        Rectangle clientArea = getCurrentOrLastClientArea();
+        if (clientArea.width <= 0) {
+            return 0;
+        }
+        // Client bounds already exclude visible native scrollbars and borders. The parent layout
+        // reserves the sibling slider gutter regardless of scrollbar visibility.
+        int nativeVerticalBarWidth = getNativeVerticalBarWidth();
+        int width = clientArea.width + (vScroll.getVisible() ? nativeVerticalBarWidth : 0);
+        // Check whether the new rows need the native vertical bar without an old horizontal bar.
+        int height = clientArea.height;
+        if (hScroll.getVisible() && getHorizontalBar() != null) {
+            height += getHorizontalBar().getSize().y;
+        }
+        if (getTableSize().y > height) {
+            width -= nativeVerticalBarWidth;
+        }
+        return Math.max(0, width - (rowHeaderVisible ? rowHeaderWidth : 0));
     }
 
     private void createChildColumns(GridColumn parent) {

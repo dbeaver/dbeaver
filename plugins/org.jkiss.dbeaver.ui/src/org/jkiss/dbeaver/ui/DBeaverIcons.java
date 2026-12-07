@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBIconComposite;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.utils.ResourceUtils;
 
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -106,6 +107,10 @@ public class DBeaverIcons {
     @NotNull
     public static ImageDescriptor getImageDescriptor(@Nullable DBPImage image) {
         return getIconDescriptor(image, true).imageDescriptor; 
+    }
+
+    public static boolean isImageAvailable(@Nullable String location) {
+        return ResourceUtils.isLocalResourceAvailable(location);
     }
 
     @NotNull
@@ -222,6 +227,9 @@ public class DBeaverIcons {
             @Nullable
             @Override
             public <T> T getAdapter(@NotNull Class<T> adapter) {
+                if (adapter == DBPImage.class) {
+                    return adapter.cast(icon);
+                }
                 // Eclipse command renderers recover the icon URI from its image descriptor.
                 // Only plain icons have a source URI; adapting composites would discard their overlays.
                 if (icon instanceof DBIcon) {

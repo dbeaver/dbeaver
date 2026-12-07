@@ -593,6 +593,9 @@ public class Spreadsheet extends LightGrid implements Listener {
 
     public void packColumns(boolean fitValue) {
         refreshData(true, false, fitValue);
+        if (!fitValue) {
+            expandColumnsToFit();
+        }
     }
 
     private void hookAccessibility() {

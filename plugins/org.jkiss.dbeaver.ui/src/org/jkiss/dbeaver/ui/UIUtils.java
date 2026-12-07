@@ -2603,7 +2603,6 @@ public class UIUtils {
 
         gc.fillRectangle(centerX - 2, centerY - 2, size.x + 4, size.y + 4);
         gc.drawText(text, centerX, centerY, true);
-        gc.drawRoundRectangle(centerX - 3, centerY - 3, size.x + 5, size.y + 5, 5, 5);
     }
 
     /**
