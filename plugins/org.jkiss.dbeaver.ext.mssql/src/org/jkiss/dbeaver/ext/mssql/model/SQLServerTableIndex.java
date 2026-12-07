@@ -36,7 +36,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableConstraint;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexWithPredicate;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -48,7 +48,7 @@ import java.util.Map;
  * SQLServerTableIndex
  */
 public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServerTableBase>
-    implements SQLServerObject, DBSTableConstraint, DBPNamedObject2, DBSObjectWithScript, DBSTableIndexWithPredicate
+    implements SQLServerObject, DBSTableConstraint, DBPNamedObject2, DBSObjectWithScript, DBSTableIndexDetails
 {
     private boolean unique;
     private boolean primary;
@@ -181,6 +181,12 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
     public List<SQLServerTableIndexColumn> getAttributeReferences(@Nullable DBRProgressMonitor monitor)
     {
         return columns;
+    }
+
+    @Nullable
+    @Override
+    public List<SQLServerTableIndexColumn> getKeyAttributeReferences(@NotNull DBRProgressMonitor monitor) {
+        return columns == null ? null : columns.stream().filter(column -> !column.isIncluded()).toList();
     }
 
     public SQLServerTableIndexColumn getColumn(String columnName)

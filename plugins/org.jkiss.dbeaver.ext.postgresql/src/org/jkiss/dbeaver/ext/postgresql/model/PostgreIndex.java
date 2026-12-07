@@ -32,7 +32,7 @@ import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexWithPredicate;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
 import org.jkiss.utils.ByteNumberFormat;
 import org.jkiss.utils.CommonUtils;
 
@@ -46,7 +46,7 @@ import java.util.Map;
  * PostgreIndex
  */
 public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase>
-        implements PostgreObject, PostgreScriptObject, DBPHiddenObject, DBPNamedObject2, DBSTableIndexWithPredicate {
+        implements PostgreObject, PostgreScriptObject, DBPHiddenObject, DBPNamedObject2, DBSTableIndexDetails {
     private long indexId;
     private boolean isUnique;
     private boolean isPrimary; // Primary index - implicit
@@ -196,6 +196,11 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
     @Property(viewable = false, order = 26)
     public boolean isReady() {
         return isReady;
+    }
+
+    @Override
+    public boolean isValidForIdentifier() {
+        return isReady && isValid && DBSTableIndexDetails.super.isValidForIdentifier();
     }
 
     public DBSIndexType getIndexType() {

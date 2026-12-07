@@ -40,7 +40,8 @@ import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexWithPredicate;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
 import org.jkiss.dbeaver.registry.expressions.ExpressionNamespaceDescriptor;
 import org.jkiss.dbeaver.registry.expressions.ExpressionRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -512,6 +513,10 @@ public abstract class DBVUtils {
             // Check constraints
             Collection<? extends DBSEntityConstraint> constraints = getAllConstraints(monitor, table);
             for (DBSEntityConstraint constraint : constraints) {
+                if (constraint instanceof DBSTableIndex && table instanceof DBSTable) {
+                    // Some databases also expose indexes as constraints. Check their key columns below.
+                    continue;
+                }
                 if (DBUtils.isIdentifierConstraint(monitor, constraint)) {
                     List<? extends DBSEntityAttributeRef> attrRefs = ((DBSEntityReferrer) constraint).getAttributeReferences(monitor);
                     if (attrRefs == null) {
@@ -535,12 +540,29 @@ public abstract class DBVUtils {
         }
         if (table instanceof DBSTable dbsTable) {
             for (DBSTableIndex index : CommonUtils.safeCollection(dbsTable.getIndexes(monitor))) {
-                // A partial unique index cannot identify every row in the table.
-                if (index instanceof DBSTableIndexWithPredicate predicateIndex
-                    && !CommonUtils.isEmpty(predicateIndex.getPredicateExpression())) {
+                if (!index.isUnique()) {
                     continue;
                 }
-                if (DBUtils.isIdentifierIndex(monitor, index) && DBUtils.referrerMatches(monitor, index, attributes)) {
+                DBSTableIndexDetails details = index instanceof DBSTableIndexDetails indexDetails ? indexDetails : null;
+                if (details != null && !details.isValidForIdentifier()) {
+                    continue;
+                }
+                List<? extends DBSTableIndexColumn> refs = details == null
+                    ? index.getAttributeReferences(monitor) : details.getKeyAttributeReferences(monitor);
+                if (refs == null || refs.size() != attributes.size()) {
+                    continue;
+                }
+                boolean matches = true;
+                for (int i = 0; i < refs.size(); i++) {
+                    DBSTableIndexColumn ref = refs.get(i);
+                    if (ref.getTableColumn() == null || !ref.getTableColumn().isRequired()
+                        || ref.getAttribute() == null
+                        || !CommonUtils.equalObjects(ref.getAttribute().getName(), attributes.get(i).getName())) {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches) {
                     return true;
                 }
             }

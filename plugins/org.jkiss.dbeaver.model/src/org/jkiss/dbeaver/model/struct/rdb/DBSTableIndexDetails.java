@@ -16,12 +16,27 @@
  */
 package org.jkiss.dbeaver.model.struct.rdb;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+
+import java.util.List;
 
 /**
- * An index that can apply to only a subset of its table's rows.
+ * Index details needed to determine whether its key identifies every row.
  */
-public interface DBSTableIndexWithPredicate extends DBSTableIndex {
+public interface DBSTableIndexDetails extends DBSTableIndex {
     @Nullable
     String getPredicateExpression();
+
+    default boolean isValidForIdentifier() {
+        String predicate = getPredicateExpression();
+        return predicate == null || predicate.isBlank();
+    }
+
+    @Nullable
+    default List<? extends DBSTableIndexColumn> getKeyAttributeReferences(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getAttributeReferences(monitor);
+    }
 }
