@@ -4030,7 +4030,8 @@ public class SQLEditor extends SQLEditorBase implements
      * tokens (e.g. statement delimiters), so the non-whitespace characters of both texts are
      * matched with a diff. An offset is placed relative to the matched characters around it:
      * right before a token it stays before that token, inside whitespace it keeps its distance
-     * from the start of the whitespace run, limited by the length of the formatted run.
+     * from the start of the whitespace run, limited by the length of the formatted run,
+     * and never ends up inside a CRLF line delimiter.
      * If the formatter left the text unchanged, offsets are kept as they are.
      */
     static final class FormatOffsetMapper {
@@ -4078,7 +4079,19 @@ public class SQLEditor extends SQLEditorBase implements
                 runStart--;
             }
             int gap = offset - (count == 0 ? 0 : originalPos[count - 1] + 1);
-            return runStart + Math.min(gap, next - runStart);
+            return outsideLineDelimiter(runStart + Math.min(gap, next - runStart));
+        }
+
+        /**
+         * Moves an offset that falls between the characters of a CRLF line delimiter
+         * to the start of the next line: the text widget rejects such offsets.
+         */
+        private int outsideLineDelimiter(int offset) {
+            if (offset > 0 && offset < formatted.length()
+                && formatted.charAt(offset - 1) == '\r' && formatted.charAt(offset) == '\n') {
+                return offset + 1;
+            }
+            return offset;
         }
 
         @NotNull
