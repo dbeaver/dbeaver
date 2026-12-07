@@ -129,7 +129,7 @@
                 id="value-view"
                 label="%panel.value-view.label"
                 description="%panel.value-view.description"
-                icon="icons/panel_value.png"
+                icon="icons/panel_value.svg"
                 default="true"
                 class="org.jkiss.dbeaver.ui.controls.resultset.panel.valueviewer.ValueViewerPanel">
             <supports type="columns"/>

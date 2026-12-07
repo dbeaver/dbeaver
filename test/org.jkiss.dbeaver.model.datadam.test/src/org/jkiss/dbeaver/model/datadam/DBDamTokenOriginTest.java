@@ -17,7 +17,7 @@
 package org.jkiss.dbeaver.model.datadam;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,7 +47,7 @@ class DBDamTokenOriginTest {
     @BeforeEach
     @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
     void setUp() throws ReflectiveOperationException {
-        String desktopPackage = DBDamAccessService.class.getPackageName();
+        String desktopPackage = DBDamTokenManager.class.getPackageName();
         Class<?> tokenType = Class.forName(desktopPackage + ".DBDamUserToken");
         tokenConstructor = tokenType.getDeclaredConstructor(String.class, String.class, Set.class, Set.class);
         tokenConstructor.setAccessible(true);

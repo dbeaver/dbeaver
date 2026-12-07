@@ -32,6 +32,9 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_account_signed_in;
     public static String sync_preference_page_account_signed_in_as;
     public static String sync_preference_page_account_not_signed_in;
+    public static String sync_preference_page_account_loading;
+    public static String sync_preference_page_account_unavailable;
+    public static String sync_preference_page_server_unavailable;
     public static String sync_preference_page_desktop_sign_in;
     public static String sync_preference_page_desktop_sign_out;
     public static String sync_preference_page_logout_confirm_title;
@@ -52,6 +55,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_mcp_unavailable;
     public static String sync_preference_page_mcp_globally_disabled;
     public static String sync_preference_page_mcp_settings_link;
+    public static String sync_preference_page_mcp_docs_link;
     public static String sync_preference_page_mcp_update_failed;
     public static String sync_preference_page_import_keys_button;
     public static String sync_preference_page_generate_keys_button;
@@ -204,6 +208,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String status_connected;
     public static String status_disconnected;
     public static String status_connecting;
+    public static String status_reconnecting;
     public static String status_disabled;
     public static String status_unknown;
     public static String status_not_logged_in;

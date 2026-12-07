@@ -203,7 +203,7 @@
 
     <extension point="org.eclipse.ui.menus">
         <menuContribution locationURI="toolbar:org.eclipse.ui.trim.command2?before=dbeaver-version-update">
-            <toolbar id="dbeaver-datadam-monitor" label="DataDam"/>
+            <toolbar id="dbeaver-datadam-monitor" label="%command.datadam.category.name"/>
         </menuContribution>
         <menuContribution class="org.jkiss.dbeaver.ui.datadam.management.DDStatusContribution$Factory"
                           locationURI="toolbar:dbeaver-datadam-monitor"/>

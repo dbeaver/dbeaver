@@ -52,6 +52,8 @@ public class SQLQueryColumnSpec extends SQLQueryNodeModel {
     private SQLQueryExprType declaredType;
     @Nullable
     private final SQLQueryValueExpression defaultValueExpression;
+    @Nullable
+    private final SQLQueryValueExpression updateValueExpression;
     @NotNull
     private final List<SQLQueryColumnConstraintSpec> constraints;
 
@@ -60,12 +62,14 @@ public class SQLQueryColumnSpec extends SQLQueryNodeModel {
         @Nullable SQLQuerySymbolEntry columnName,
         @Nullable SQLQueryModelRecognizer.TypeReference typeReference,
         @Nullable SQLQueryValueExpression defaultValueExpression,
+        @Nullable SQLQueryValueExpression updateValueExpression,
         @NotNull List<SQLQueryColumnConstraintSpec> constraints
     ) {
-        super(syntaxNode.getRealInterval(), syntaxNode, defaultValueExpression);
+        super(syntaxNode.getRealInterval(), syntaxNode, defaultValueExpression, updateValueExpression);
         this.columnName = columnName;
         this.typeReference = typeReference;
         this.defaultValueExpression = defaultValueExpression;
+        this.updateValueExpression = updateValueExpression;
         this.constraints = List.copyOf(constraints);
 
         this.constraints.forEach(this::registerSubnode);
@@ -118,6 +122,11 @@ public class SQLQueryColumnSpec extends SQLQueryNodeModel {
         return this.defaultValueExpression;
     }
 
+    @Nullable
+    public SQLQueryValueExpression getUpdateValueExpression() {
+        return this.updateValueExpression;
+    }
+
     @NotNull
     public List<SQLQueryColumnConstraintSpec> getConstraints() {
         return this.constraints;
@@ -136,11 +145,11 @@ public class SQLQueryColumnSpec extends SQLQueryNodeModel {
         @Nullable SQLQueryRowsDataContext tableDataContext,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        if (this.defaultValueExpression != null && tableDataContext != null) {
-            this.defaultValueExpression.resolveRowSources(tableDataContext.getRowsSources(), statistics);
-            if (!this.defaultValueExpression.tryResolveValueRelations(tableDataContext, statistics)) {
-                return false;
-            }
+        if (tableDataContext != null && (
+            !resolveValueRelations(this.defaultValueExpression, tableDataContext, statistics) ||
+            !resolveValueRelations(this.updateValueExpression, tableDataContext, statistics)
+        )) {
+            return false;
         }
         for (SQLQueryColumnConstraintSpec constraintSpec : this.constraints) {
             if (!constraintSpec.tryResolveRelations(rowsContext, tableDataContext, statistics)) {
@@ -150,20 +159,53 @@ public class SQLQueryColumnSpec extends SQLQueryNodeModel {
         return true;
     }
 
-    public static SQLQueryColumnSpec recognize(SQLQueryModelRecognizer recognizer, STMTreeNode node) {
+    private static boolean resolveValueRelations(
+        @Nullable SQLQueryValueExpression expression,
+        @NotNull SQLQueryRowsDataContext tableDataContext,
+        @NotNull SQLQueryRecognitionContext statistics
+    ) {
+        if (expression == null) {
+            return true;
+        }
+        expression.resolveRowSources(tableDataContext.getRowsSources(), statistics);
+        return expression.tryResolveValueRelations(tableDataContext, statistics);
+    }
+
+    @NotNull
+    public static SQLQueryColumnSpec recognize(@NotNull SQLQueryModelRecognizer recognizer, @NotNull STMTreeNode node) {
         SQLQuerySymbolEntry columnName = Optional.ofNullable(node.findFirstChildOfName(STMKnownRuleNames.columnName))
             .map(n -> recognizer.collectIdentifier(n, null))
             .orElse(null);
         SQLQueryModelRecognizer.TypeReference typeReference = node.findFirstChildOfName(STMKnownRuleNames.dataType) == null
             ? null : recognizer.collectTypeReference(node);
 
-        STMTreeNode defaultValueNode = node.findFirstChildOfName(STMKnownRuleNames.defaultClause);
-        SQLQueryValueExpression defaultValueExpr = defaultValueNode == null
-            ? null
-            : recognizer.collectValueExpression(defaultValueNode, null);
-
+        SQLQueryValueExpression defaultValueExpr = null;
+        SQLQueryValueExpression updateValueExpr = null;
         LinkedList<SQLQueryColumnConstraintSpec> constraints = new LinkedList<>();
-        for (STMTreeNode subnode : node.findChildrenOfName(STMKnownRuleNames.columnConstraintDefinition)) {
+        for (STMTreeNode attribute : node.findChildrenOfName(STMKnownRuleNames.columnAttribute)) {
+            STMTreeNode subnode = attribute.findFirstNonErrorChild();
+            if (subnode == null) {
+                continue;
+            }
+            String ruleName = subnode.getNodeName();
+            if (ruleName.equals(STMKnownRuleNames.defaultClause)) {
+                STMTreeNode expression = subnode.findFirstChildOfName(STMKnownRuleNames.valueExpression);
+                if (defaultValueExpr == null && expression != null) {
+                    defaultValueExpr = recognizer.collectValueExpression(expression, null);
+                }
+                continue;
+            }
+            if (ruleName.equals(STMKnownRuleNames.onUpdateClause)) {
+                STMTreeNode expression = subnode.findFirstChildOfName(STMKnownRuleNames.valueExpression);
+                if (updateValueExpr == null && expression != null) {
+                    updateValueExpr = recognizer.collectValueExpression(expression, null);
+                }
+                continue;
+            }
+            if (!ruleName.equals(STMKnownRuleNames.columnConstraintDefinition)) {
+                continue;
+            }
+
             SQLQueryComplexName constraintName = Optional.ofNullable(
                 subnode.findFirstChildOfName(STMKnownRuleNames.constraintNameDefinition)
             ).map(n -> n.findFirstChildOfName(STMKnownRuleNames.constraintName))
@@ -195,7 +237,7 @@ public class SQLQueryColumnSpec extends SQLQueryNodeModel {
             constraints.addLast(new SQLQueryColumnConstraintSpec(subnode, constraintName, constraintKind, referencedTable, referencedColumns, checkExpression));
         }
 
-        return new SQLQueryColumnSpec(node, columnName, typeReference, defaultValueExpr, constraints);
+        return new SQLQueryColumnSpec(node, columnName, typeReference, defaultValueExpr, updateValueExpr, constraints);
     }
 
 }

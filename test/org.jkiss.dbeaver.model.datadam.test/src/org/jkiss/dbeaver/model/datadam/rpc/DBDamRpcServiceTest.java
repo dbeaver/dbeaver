@@ -35,9 +35,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.AIBaseFeatures;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DDLoggedUserView;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.mcp.DDMcpDesktopFunctionService;
 import org.jkiss.dbeaver.model.datadam.mcp.DDMcpDesktopRpcRegistration;
 import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
@@ -48,15 +46,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.lang.reflect.Type;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,6 +59,7 @@ import java.util.function.Consumer;
 class DBDamRpcServiceTest {
     private static final String TOPIC = "desktop/echo";
     private static final String OTHER_TOPIC = "desktop/storage";
+    private static final UUID ACCOUNT_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     @Test
     void oneLazyEndpointUsesExactDeveloperTopicsInBothDirections() throws Exception {
@@ -769,20 +763,17 @@ class DBDamRpcServiceTest {
     }
 
     private static final class Desktop implements AutoCloseable {
-        private final DBDamAccessService access = Mockito.mock(DBDamAccessService.class);
         private final DBDamChannel channel = Mockito.mock(DBDamChannel.class);
         private final DBDamSessionService session;
 
         private Desktop(@NotNull MemoryChannel messages) {
             Mockito.when(channel.getMonitor()).thenReturn(new DDConnectionMonitor());
-            Mockito.when(access.getLoggedUserIdentity()).thenReturn(new DDLoggedUserView(null, null, null, null));
             Mockito.when(channel.getStatus()).thenAnswer(invocation -> messages.getStatus());
             Mockito.when(channel.observeState(Mockito.any())).thenAnswer(invocation ->
                 messages.observeState(invocation.getArgument(0)));
             Mockito.when(channel.subscribe(Mockito.anyString(), Mockito.any())).thenAnswer(invocation ->
                 messages.subscribe(invocation.getArgument(0), invocation.getArgument(1)));
             Mockito.when(channel.send(Mockito.any())).thenAnswer(invocation -> messages.send(invocation.getArgument(0)));
-            Mockito.when(access.getStatus()).thenReturn(DBDamAccessService.Status.SIGNED_IN);
             Mockito.doAnswer(invocation -> {
                 messages.disconnected();
                 return null;
@@ -791,7 +782,10 @@ class DBDamRpcServiceTest {
                 messages.close();
                 return null;
             }).when(channel).close();
-            session = new DBDamSessionService(access, channel, Mockito.mock(DBDamRpcRegistrationRegistry.class));
+            DBDamTokenManager tokens = Mockito.mock(DBDamTokenManager.class);
+            Mockito.when(tokens.getStatus()).thenReturn(DBDamTokenManager.Status.SIGNED_IN);
+            session = new DBDamSessionService(tokens, channel,
+                Mockito.mock(DBDamRpcRegistrationRegistry.class));
         }
 
         private void start() {
@@ -799,23 +793,16 @@ class DBDamRpcServiceTest {
         }
 
         private void suspend() {
-            listener().accessChanging();
+            session.setConnectionEnabled(false);
         }
 
         private void resume() {
-            listener().accessChanged();
+            session.setConnectionEnabled(true);
         }
 
         @NotNull
         private MessagingRpcEndpoint getRpc() throws DBException {
             return session.getRpc();
-        }
-
-        @NotNull
-        private DBDamAccessListener listener() {
-            ArgumentCaptor<DBDamAccessListener> listener = ArgumentCaptor.forClass(DBDamAccessListener.class);
-            Mockito.verify(access).addAccessListener(listener.capture());
-            return listener.getValue();
         }
 
         @Override
@@ -892,15 +879,10 @@ class DBDamRpcServiceTest {
             };
         }
 
-        @Override
-        @NotNull
-        public DDRemoteDamSubscription addSessionListener(@NotNull DDRemoteDamSessionListener listener) {
-            throw new UnsupportedOperationException();
-        }
-
         private void ready(@NotNull String damSessionId) {
             setStatus(new DDRemoteDamChannelStatus(
-                DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", damSessionId)));
+                DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", damSessionId,
+                    DDRemoteDamSettings.EMPTY, ACCOUNT_ID)));
         }
 
         private void disconnected() {

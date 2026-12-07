@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.datadam.transport;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.google.gson.JsonParser;
@@ -25,9 +26,63 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 class DDConnectionMonitorTest {
+    private static final UUID ACCOUNT_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
+    @Test
+    void loadingAnExistingNameDoesNotReportARename() {
+        var monitor = new DDConnectionMonitor();
+        monitor.damNameLoaded("Saved desktop");
+        monitor.damNameLoaded("Saved desktop");
+        monitor.stateChanged(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null), false);
+        monitor.stateChanged(new DDRemoteDamChannelStatus(
+            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", "session",
+                DDRemoteDamSettings.EMPTY, ACCOUNT_ID)), false);
+        monitor.damNameLoaded("Saved desktop");
+        Assertions.assertTrue(monitor.getEvents().isEmpty());
+
+        monitor.damNameChanged("Renamed desktop");
+        Assertions.assertEquals(1, monitor.getEvents().size());
+        Assertions.assertEquals(DDConnectionMonitor.EventType.NAME_CHANGED, monitor.getEvents().getFirst().type());
+        Assertions.assertEquals("Renamed desktop", monitor.getEvents().getFirst().details());
+    }
+
+    @Test
+    void loadingAnotherAccountsNameIsSilentButRenamingItIsRecorded() {
+        var monitor = new DDConnectionMonitor();
+        monitor.damNameLoaded("First account desktop");
+        monitor.damNameLoaded("Second account desktop");
+        Assertions.assertTrue(monitor.getEvents().isEmpty());
+
+        monitor.damNameChanged("Renamed desktop");
+        monitor.damNameLoaded("Renamed desktop");
+        Assertions.assertEquals(1, monitor.getEvents().size());
+        Assertions.assertEquals(DDConnectionMonitor.EventType.NAME_CHANGED, monitor.getEvents().getFirst().type());
+        Assertions.assertEquals("Renamed desktop", monitor.getEvents().getFirst().details());
+    }
+
+    @Test
+    void aNewAccountCanConfirmAssignmentOfTheSameEnvironmentName() {
+        var monitor = new DDConnectionMonitor();
+        monitor.damNameChanged("DBeaver: workstation");
+        monitor.damNameLoaded(null);
+        monitor.damNameChanged("DBeaver: workstation");
+        Assertions.assertEquals(2, monitor.getEvents().size());
+    }
+
+    @Test
+    void assigningTheFirstNameToAnUnnamedDamReportsARename() {
+        var monitor = new DDConnectionMonitor();
+        monitor.damNameChanged("Desktop");
+        monitor.damNameLoaded("Desktop");
+        Assertions.assertEquals(1, monitor.getEvents().size());
+        Assertions.assertEquals(DDConnectionMonitor.EventType.NAME_CHANGED, monitor.getEvents().getFirst().type());
+        Assertions.assertEquals("Desktop", monitor.getEvents().getFirst().details());
+    }
+
     @Test
     void silentStateUpdatesKeepSnapshotAndOriginalFailureWithoutAddingEvents() {
         var monitor = new DDConnectionMonitor();
@@ -38,7 +93,8 @@ class DDConnectionMonitorTest {
         Assertions.assertEquals("Offline", monitor.snapshot().error());
         Assertions.assertEquals(events, monitor.getEvents());
         monitor.stateChanged(new DDRemoteDamChannelStatus(
-            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", "session")));
+            DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", "session",
+                DDRemoteDamSettings.EMPTY, ACCOUNT_ID)));
         Assertions.assertNull(monitor.snapshot().error());
         Assertions.assertEquals(DDConnectionMonitor.EventType.CONNECTED, monitor.getEvents().getLast().type());
     }
@@ -221,7 +277,7 @@ class DDConnectionMonitorTest {
         Assertions.assertEquals(0, monitor.snapshot().bytesReceived());
         Assertions.assertEquals("Connection lost", monitor.snapshot().error());
         monitor.stateChanged(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.CONNECTED,
-            new DDRemoteDamSessionInfo("deployment", "instance", "session")));
+            new DDRemoteDamSessionInfo("deployment", "instance", "session", DDRemoteDamSettings.EMPTY, ACCOUNT_ID)));
         Assertions.assertNull(monitor.snapshot().error());
     }
 

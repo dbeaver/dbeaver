@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.altibase.data;
 
+import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.altibase.AltibaseConstants;
@@ -125,7 +126,7 @@ public class AltibaseCLOBValueHandler extends JDBCContentValueHandler {
         } else if (value instanceof JDBCContentCLOB contentCLOB) {
             contentCLOB.bindParameter(session, statement, paramType, paramIndex);
         } else {
-            throw new DBCException(ModelMessages.model_jdbc_unsupported_value_type_ + value);
+            throw new DBCException(NLS.bind(ModelMessages.model_jdbc_unsupported_value_type_, value));
         }
     }
 
