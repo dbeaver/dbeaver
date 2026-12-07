@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,13 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
     @Test
     public void anonymousAccountIsQuoted() {
         Assertions.assertEquals("``@`localhost`", user("", "localhost").getFullName());
+    }
+
+    @Test
+    public void ddlSupportsOnlyPermissionsOption() {
+        MySQLUser user = user("app", "%");
+        Assertions.assertTrue(user.supportsObjectDefinitionOption(DBPScriptObject.OPTION_INCLUDE_PERMISSIONS));
+        Assertions.assertFalse(user.supportsObjectDefinitionOption(DBPScriptObject.OPTION_INCLUDE_COMMENTS));
     }
 
     @Test
