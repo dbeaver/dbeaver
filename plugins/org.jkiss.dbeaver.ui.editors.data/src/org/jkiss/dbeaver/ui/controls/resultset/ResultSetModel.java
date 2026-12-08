@@ -838,6 +838,29 @@ public class ResultSetModel implements DBDResultSetModel {
                 CommonUtils.equalObjects(ent1.getEntityName(), ent2.getEntityName());
     }
 
+    boolean bindTemporaryTable(@NotNull DBRProgressMonitor monitor, @NotNull DBCTemporaryTableManager.TemporaryTable table)
+        throws DBException
+    {
+        if (!table.isCurrentTemporaryTable()) {
+            return false;
+        }
+        List<DBDAttributeBinding> rebound = new ArrayList<>();
+        for (var attribute : attributes) {
+            if (attribute instanceof DBDAttributeBindingMeta binding && binding.bindTemporaryColumn(monitor, table)) {
+                rebound.add(binding);
+            }
+        }
+        if (rebound.isEmpty()) {
+            return false;
+        }
+        var bindings = rebound.toArray(DBDAttributeBinding[]::new);
+        for (var identifier : DBExecUtils.bindUniqueIdentifiers(bindings, monitor).values()) {
+            identifier.reloadAttributes(monitor, bindings);
+        }
+        singleSourceEntity = DBExecUtils.detectSingleSourceTable(visibleAttributes.toArray(DBDAttributeBinding[]::new));
+        return true;
+    }
+
     void resetMetaData() {
         this.attributes = new DBDAttributeBinding[0];
         this.visibleAttributes.clear();

@@ -122,6 +122,8 @@ final class SQLMetadataRefreshCoordinator {
             if (target instanceof RefreshTarget.TemporaryTable temporaryTable) {
                 if (temporaryTable.table().refreshTemporaryMetadata(monitor)) {
                     directlyRefreshedTargets.add(target);
+                    dataSourceContainer.fireEvent(new DBPEvent(
+                        DBPEvent.Action.OBJECT_UPDATE, temporaryTable.table(), DBPEvent.METADATA_REFRESH));
                 }
                 continue;
             }

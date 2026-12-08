@@ -27,47 +27,18 @@ import org.jkiss.dbeaver.model.struct.DBSEntity;
 import java.util.List;
 
 public interface DBCTemporaryTableManager {
-    /** Track catalog switches and statements that can execute unobservable DDL on this connection. */
+    /** Track a completed statement and return temporary tables and remaining navigator operations. */
     @NotNull
-    default List<? extends TemporaryTable> handleSessionQuery(
-        @NotNull SQLQuery query, boolean successful, boolean refreshOnLookup, @NotNull List<SQLObjectOperation> failedOperations
-    ) {
-        return List.of();
-    }
+    Changes handleSessionQuery(
+        @NotNull DBCSession session, @NotNull SQLQuery query, boolean successful,
+        boolean autoRefresh, @NotNull List<SQLObjectOperation> operations
+    );
 
-    /** Resolve a name for bookkeeping when metadata queries on the user's connection are disabled. */
-    @NotNull
-    default List<String> getCachedQualifiedName(@NotNull List<String> name) {
-        return name;
+    record Changes(@NotNull List<? extends TemporaryTable> tables, @NotNull List<SQLObjectOperation> navigatorOperations) {
     }
 
     @Nullable
-    TemporaryTable registerTemporaryTable(@NotNull DBCSession session, @NotNull List<String> qualifiedName, boolean ifNotExists)
-        throws DBException;
-
-    @Nullable
-    TemporaryTable temporaryTableChanged(
-        @NotNull DBCSession session, @NotNull List<String> qualifiedName, boolean dropped, @NotNull List<String> newName
-    )
-        throws DBException;
-
-    /** Track a standalone RENAME TABLE when this server applies it to temporary tables. */
-    @Nullable
-    default TemporaryTable renameTemporaryTable(
-        @NotNull DBCSession session, @NotNull List<String> source, @NotNull List<String> destination
-    ) throws DBException {
-        return null;
-    }
-
-    @Nullable
-    TemporaryTable findTemporaryTable(@NotNull DBCEntityMetaData metadata);
-
-    @Nullable
-    default TemporaryTable resolveTemporaryTable(@NotNull DBRProgressMonitor monitor, @NotNull DBCEntityMetaData metadata)
-        throws DBException
-    {
-        return findTemporaryTable(metadata);
-    }
+    TemporaryTable resolveTemporaryTable(@NotNull DBRProgressMonitor monitor, @NotNull DBCEntityMetaData metadata) throws DBException;
 
     interface TemporaryTable extends DBSEntity {
         /** Whether this metadata still represents the table in its original physical session. */

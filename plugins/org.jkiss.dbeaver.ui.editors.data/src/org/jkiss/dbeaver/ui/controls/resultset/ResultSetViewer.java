@@ -3767,6 +3767,18 @@ public class ResultSetViewer extends Viewer
 
     @Override
     public void handleDataSourceEvent(@NotNull DBPEvent event) {
+        if (event.getData() == DBPEvent.METADATA_REFRESH && event.getObject() instanceof DBCTemporaryTableManager.TemporaryTable table) {
+            UIUtils.asyncExec(() -> {
+                try {
+                    if (!getControl().isDisposed() && model.bindTemporaryTable(new VoidProgressMonitor(), table)) {
+                        redrawData(true, false);
+                        updateEditControls();
+                    }
+                } catch (DBException e) {
+                    log.debug("Error binding refreshed temporary table", e);
+                }
+            });
+        }
         if (event.getObject() instanceof DBVEntity &&
             event.getObject() == model.getVirtualEntity(false) &&
             event.getData() != null) {

@@ -24,8 +24,10 @@ import org.antlr.v4.runtime.UnbufferedCharStream;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.mysql.MySQLUtils;
 import org.jkiss.dbeaver.model.exec.DBCEntityMetaData;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBCTemporaryTableManager;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -39,9 +41,11 @@ import org.jkiss.utils.CommonUtils;
 
 import java.io.StringReader;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -49,7 +53,11 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
     // Keep the prefix tokens' text after the streaming lexer releases their source characters.
     private static final CommonTokenFactory TOKEN_FACTORY = new CommonTokenFactory(true);
 
+    private static final Log log = Log.getLog(MySQLTemporaryTableManager.class);
     private final MySQLExecutionContext context;
+    // Opaque SQL can create new tables. Probe each result table on demand until its kind is known.
+    private volatile boolean discoverOnLookup;
+    private final Set<TemporaryTableName> nonTemporaryTables = ConcurrentHashMap.newKeySet();
     private volatile String scriptDatabaseName;
     private final Map<TemporaryTableName, MySQLTemporaryTable> temporaryTables = new ConcurrentHashMap<>();
 
@@ -59,6 +67,8 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
 
     void clear() {
         temporaryTables.clear();
+        nonTemporaryTables.clear();
+        discoverOnLookup = false;
         scriptDatabaseName = null;
     }
 
@@ -68,7 +78,44 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
 
     @Override
     @NotNull
-    public List<? extends TemporaryTable> handleSessionQuery(
+    public Changes handleSessionQuery(
+        @NotNull DBCSession session, @NotNull SQLQuery query, boolean successful,
+        boolean autoRefresh, @NotNull List<SQLObjectOperation> operations
+    ) {
+        var invalidated = trackSessionCommand(query, successful, autoRefresh, operations);
+        if (!successful || operations.isEmpty()) {
+            return new Changes(invalidated, List.of());
+        }
+        List<TemporaryTable> tables = new ArrayList<>(invalidated);
+        List<SQLObjectOperation> remaining = new ArrayList<>();
+        for (var operation : operations) {
+            try {
+                var table = applyOperation(session, operation, !autoRefresh);
+                if (table != null) {
+                    if (operation.operation() == SQLObjectOperation.Operation.DROP &&
+                        operation.objectKind() == SQLObjectOperation.ObjectKind.TABLE) {
+                        continue;
+                    }
+                    if (!autoRefresh) {
+                        tables.add(table);
+                        continue;
+                    }
+                    if (table.refreshTemporaryMetadata(session.getProgressMonitor())) {
+                        continue;
+                    }
+                }
+            } catch (DBException e) {
+                log.debug("Error updating temporary table metadata", e);
+            }
+            if (!operation.temporary()) {
+                remaining.add(operation);
+            }
+        }
+        return new Changes(tables, remaining);
+    }
+
+    @NotNull
+    private List<? extends TemporaryTable> trackSessionCommand(
         @NotNull SQLQuery query, boolean successful, boolean refreshOnLookup, @NotNull List<SQLObjectOperation> failedOperations
     ) {
         // Read just the command prefix. The editor's first keyword hint can be TABLE for TRUNCATE TABLE.
@@ -77,6 +124,15 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
         var tokens = new CommonTokenStream(lexer);
         if (successful && startsWith(tokens, SQLConstants.KEYWORD_USE) && query.getStatement() instanceof UseStatement use) {
             scriptDatabaseName = context.getDataSource().getSQLDialect().getUnquotedIdentifier(use.getName(), true);
+        }
+        if (startsWith(tokens, SQLConstants.KEYWORD_CALL) || startsWith(tokens, SQLConstants.KEYWORD_EXECUTE) ||
+            startsWith(tokens, SQLConstants.KEYWORD_SET, "STATEMENT") || startsWith(tokens, "BEGIN", "NOT", "ATOMIC")) {
+            discoverOnLookup = refreshOnLookup;
+            nonTemporaryTables.clear();
+            return invalidateAllTemporaryTables(refreshOnLookup);
+        }
+        if (!refreshOnLookup) {
+            discoverOnLookup = false;
         }
         if (temporaryTables.isEmpty()) {
             return List.of();
@@ -94,8 +150,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
             affectedNames = failedOperations.stream()
                 .filter(op -> op.objectKind() == SQLObjectOperation.ObjectKind.TABLE)
                 .map(SQLObjectOperation::qualifiedNameParts).toList();
-        } else if (truncated || partialDdl || startsWith(tokens, SQLConstants.KEYWORD_CALL) ||
-            startsWith(tokens, SQLConstants.KEYWORD_EXECUTE) || startsWith(tokens, SQLConstants.KEYWORD_SET, "STATEMENT")) {
+        } else if (truncated || partialDdl) {
             return invalidateAllTemporaryTables(refreshOnLookup);
         } else {
             return List.of();
@@ -133,9 +188,38 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
         return List.copyOf(temporaryTables.values());
     }
 
+    @Nullable
+    private TemporaryTable applyOperation(@NotNull DBCSession session, @NotNull SQLObjectOperation operation, boolean cacheOnly)
+        throws DBException
+    {
+        boolean indexOperation = operation.objectKind() == SQLObjectOperation.ObjectKind.INDEX && !operation.tableNameParts().isEmpty();
+        if ((!indexOperation && operation.objectKind() != SQLObjectOperation.ObjectKind.TABLE) ||
+            (!indexOperation && operation.operation() == SQLObjectOperation.Operation.CREATE && !operation.temporary()) ||
+            (operation.operation() == SQLObjectOperation.Operation.RENAME && operation.newName().isEmpty())) {
+            return null;
+        }
+        var name = qualifiedName(indexOperation ? operation.tableNameParts() : operation.qualifiedNameParts(), cacheOnly);
+        var newName = qualifiedName(operation.newName(), cacheOnly);
+        if (name.isEmpty() || (!operation.newName().isEmpty() && newName.isEmpty())) {
+            return null;
+        }
+        boolean removed = !indexOperation && operation.operation() == SQLObjectOperation.Operation.DROP;
+        if (operation.standaloneTableRename() && (temporaryTables.isEmpty() || !isMariaDBServer())) {
+            return null;
+        }
+        return operation.temporary() ? registerTemporaryTable(session, name, operation.ifNotExists()) :
+            temporaryTableChanged(session, name, removed, newName);
+    }
+
     @NotNull
-    @Override
-    public List<String> getCachedQualifiedName(@NotNull List<String> name) {
+    private List<String> qualifiedName(@NotNull List<String> parts, boolean cacheOnly) {
+        var name = parts.stream()
+            .map(part -> SQLUtils.identifierToCanonicalForm(context.getDataSource().getSQLDialect(), part, true, false)).toList();
+        return cacheOnly ? getCachedQualifiedName(name) : name;
+    }
+
+    @NotNull
+    private List<String> getCachedQualifiedName(@NotNull List<String> name) {
         if (name.size() != 1) {
             return name;
         }
@@ -144,8 +228,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
     }
 
     @Nullable
-    @Override
-    public TemporaryTable registerTemporaryTable(
+    TemporaryTable registerTemporaryTable(
         @NotNull DBCSession session, @NotNull List<String> qualifiedName, boolean ifNotExists
     ) throws DBException {
         Connection connection = context.getConnectionOrNull();
@@ -157,20 +240,24 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
         if (ifNotExists && existing != null && existing.getConnection() == connection) {
             return existing;
         }
+        var table = newTable(connection, name, qualifiedName.getLast());
+        temporaryTables.put(name, table);
+        return table;
+    }
+
+    @NotNull
+    private MySQLTemporaryTable newTable(@NotNull Connection connection, @NotNull TemporaryTableName name, @NotNull String tableName) {
         MySQLCatalog catalog = context.getDataSource().getCatalog(name.catalog());
         if (catalog == null) {
             catalog = new MySQLCatalog(context.getDataSource(), null);
             catalog.setName(name.catalog());
             catalog.setPersisted(true);
         }
-        MySQLTemporaryTable table = new MySQLTemporaryTable(context, connection, catalog, qualifiedName.getLast());
-        temporaryTables.put(name, table);
-        return table;
+        return new MySQLTemporaryTable(context, connection, catalog, tableName);
     }
 
     @Nullable
-    @Override
-    public TemporaryTable temporaryTableChanged(
+    TemporaryTable temporaryTableChanged(
         @NotNull DBCSession session, @NotNull List<String> qualifiedName, boolean dropped, @NotNull List<String> newName
     )
         throws DBException
@@ -194,29 +281,23 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
             new MySQLTemporaryTable(context, table.getConnection(), table.getContainer(), table.getName()));
     }
 
-    @Nullable
-    @Override
-    public TemporaryTable renameTemporaryTable(
-        @NotNull DBCSession session, @NotNull List<String> source, @NotNull List<String> destination
-    ) throws DBException {
-        // Connector/J can connect to either server, independently of the configured driver.
-        if (temporaryTables.isEmpty() || !isMariaDBServer()) {
-            return null;
-        }
-        return temporaryTableChanged(session, source, false, destination);
-    }
-
     private boolean isMariaDBServer() {
         String version = context.getDataSource().getInfo().getDatabaseProductVersion();
         return CommonUtils.notEmpty(version).toLowerCase(Locale.ROOT).contains("mariadb");
     }
 
     @Nullable
-    @Override
-    public MySQLTemporaryTable findTemporaryTable(@NotNull DBCEntityMetaData metadata) {
+    MySQLTemporaryTable findTemporaryTable(@NotNull DBCEntityMetaData metadata) {
         if (temporaryTables.isEmpty()) {
             return null;
         }
+        var name = metadataName(metadata);
+        var table = name == null ? null : temporaryTables.get(name);
+        return table != null && table.getConnection() == context.getConnectionOrNull() ? table : null;
+    }
+
+    @Nullable
+    private TemporaryTableName metadataName(@NotNull DBCEntityMetaData metadata) {
         String catalogName = CommonUtils.isEmpty(metadata.getCatalogName()) ? metadata.getSchemaName() : metadata.getCatalogName();
         if (CommonUtils.isEmpty(catalogName)) {
             catalogName = scriptDatabaseName;
@@ -225,8 +306,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
         if (CommonUtils.isEmpty(catalogName) || CommonUtils.isEmpty(tableName)) {
             return null;
         }
-        MySQLTemporaryTable table = temporaryTables.get(temporaryTableName(catalogName, tableName));
-        return table != null && table.getConnection() == context.getConnectionOrNull() ? table : null;
+        return temporaryTableName(catalogName, tableName);
     }
 
     boolean isCurrentTemporaryTable(@NotNull MySQLTemporaryTable table) {
@@ -240,11 +320,48 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
         throws DBException
     {
         MySQLTemporaryTable table = findTemporaryTable(metadata);
+        if (table == null && discoverOnLookup && !monitor.isForceCacheUsage()) {
+            return discoverTemporaryTable(monitor, metadata);
+        }
         if (table != null && table.isUnverified() && !monitor.isForceCacheUsage()) {
             table.verifyTemporaryTable(monitor, table.isRefreshPending());
             return findTemporaryTable(metadata);
         }
         return table;
+    }
+
+    @Nullable
+    private MySQLTemporaryTable discoverTemporaryTable(@NotNull DBRProgressMonitor monitor, @NotNull DBCEntityMetaData metadata)
+        throws DBException
+    {
+        var name = metadataName(metadata);
+        synchronized (context) {
+            var connection = context.getConnectionOrNull();
+            if (!discoverOnLookup || name == null || connection == null || nonTemporaryTables.contains(name)) {
+                return null;
+            }
+            var cached = temporaryTables.get(name);
+            if (cached != null) {
+                return cached;
+            }
+            var table = newTable(connection, name, metadata.getEntityName());
+            try (var session = context.openSession(monitor, DBCExecutionPurpose.META, "Identify temporary table")) {
+                if (!table.isTemporaryInSession(session)) {
+                    nonTemporaryTables.add(name);
+                    return null;
+                }
+                try {
+                    table.readMetadata(session);
+                } catch (SQLException e) {
+                    throw new DBException("Could not read temporary table metadata", e);
+                }
+                var existing = temporaryTables.putIfAbsent(name, table);
+                return existing == null ? table : existing;
+            } catch (SQLException e) {
+                log.debug("Could not identify temporary table", e);
+                return null;
+            }
+        }
     }
 
     void forgetTemporaryTable(@NotNull MySQLTemporaryTable table) {

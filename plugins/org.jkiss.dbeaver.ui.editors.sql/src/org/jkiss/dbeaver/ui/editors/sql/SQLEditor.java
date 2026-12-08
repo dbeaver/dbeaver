@@ -4563,32 +4563,23 @@ public class SQLEditor extends SQLEditorBase implements
                     );
                     SQLQuery query = result.getStatement();
                     var temporaryTables = DBUtils.getAdapter(DBCTemporaryTableManager.class, session.getExecutionContext());
+                    boolean refreshEnabled = refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER;
+                    List<SQLObjectOperation> objectOperations = (temporaryTables != null || refreshEnabled && !result.hasError()) &&
+                        query.mayBeDDLStatement() ? owner.recognizeObjectOperations(query) : List.of();
+                    var refreshOperations = objectOperations;
                     if (temporaryTables != null) {
-                        var invalidated = temporaryTables.handleSessionQuery(
-                            query, !result.hasError(), refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS,
-                            result.hasError() && query.mayBeDDLStatement() ? owner.recognizeObjectOperations(query) : List.of()
-                        );
+                        var changes = temporaryTables.handleSessionQuery(session, query, !result.hasError(),
+                            refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS, objectOperations);
+                        refreshOperations = changes.navigatorOperations();
                         if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
-                            for (var table : invalidated) {
+                            for (var table : changes.tables()) {
                                 temporaryTableRefreshTargets.add(new RefreshTarget.TemporaryTable(table));
                             }
                         }
                     }
-                    if (!result.hasError() && (refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER ||
-                        (temporaryTables != null && query.mayBeDDLStatement()))) {
-                        List<SQLObjectOperation> objectOperations = query.mayBeDDLStatement()
-                            ? owner.recognizeObjectOperations(query)
-                            : List.of();
-                        List<SQLObjectOperation> refreshOperations = new ArrayList<>();
-                        for (SQLObjectOperation objectOperation : objectOperations) {
-                            if (temporaryTables == null ||
-                                !handleTemporaryTableOperation(session, temporaryTables, objectOperation, refreshBehavior)) {
-                                refreshOperations.add(objectOperation);
-                            }
-                        }
+                    if (!result.hasError() && refreshEnabled) {
                         // Keep the generic refresh for unrecognized DDL, but handle known temporary tables only in their session.
-                        if (refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER &&
-                            ((query.getType() == SQLQueryType.DDL && objectOperations.isEmpty()) || !refreshOperations.isEmpty())) {
+                        if ((query.getType() == SQLQueryType.DDL && objectOperations.isEmpty()) || !refreshOperations.isEmpty()) {
                             metadataChanged = true;
                             if (metadataRefreshHandling == null || !metadataRefreshHandling.acceptsTargets()) {
                                 metadataRefreshHandling = SQLMetadataRefreshTransactionCoordinator.begin(
@@ -4660,35 +4651,6 @@ public class SQLEditor extends SQLEditorBase implements
                     }
                 }
             }
-        }
-
-        private boolean handleTemporaryTableOperation(
-            @NotNull DBCSession session,
-            @NotNull DBCTemporaryTableManager temporaryTables,
-            @NotNull SQLObjectOperation operation,
-            @NotNull SQLPreferenceConstants.MetadataRefreshBehavior refreshBehavior
-        ) {
-            DBCTemporaryTableManager.TemporaryTable table = SQLMetadataRefreshTargetResolver.resolveTemporaryTable(
-                session, temporaryTables, operation, refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS
-            );
-            if (table == null) {
-                return operation.temporary();
-            }
-            try {
-                RefreshTarget.TemporaryTable target = new RefreshTarget.TemporaryTable(table);
-                if (operation.objectKind() == SQLObjectOperation.ObjectKind.TABLE &&
-                    operation.operation() == SQLObjectOperation.Operation.DROP) {
-                    temporaryTableRefreshTargets.remove(target);
-                } else if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
-                    temporaryTableRefreshTargets.add(target);
-                } else if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS) {
-                    return table.refreshTemporaryMetadata(session.getProgressMonitor()) || operation.temporary();
-                }
-            } catch (DBException e) {
-                log.debug("Error refreshing temporary table metadata", e);
-                return operation.temporary();
-            }
-            return true;
         }
 
         private void rememberMetadataRefreshTarget(

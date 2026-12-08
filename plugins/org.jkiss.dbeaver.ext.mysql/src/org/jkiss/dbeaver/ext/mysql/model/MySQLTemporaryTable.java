@@ -108,13 +108,10 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                     return false;
                 }
                 if (loadMetadata) {
-                    String tableName = getFullyQualifiedName(DBPEvaluationContext.DML);
-                    List<MySQLTableColumn> columns = readColumns(session, tableName);
-                    List<MySQLTableConstraint> constraints = readKeys(session, tableName, columns);
+                    readMetadata(session);
                     if (!isCurrentTemporaryTable()) {
                         return false;
                     }
-                    metadata = new Metadata(List.copyOf(columns), constraints);
                 }
                 verification = Verification.CURRENT;
                 return true;
@@ -122,6 +119,12 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                 throw new DBCException("Could not read metadata for temporary table " + getName(), e);
             }
         }
+    }
+
+    void readMetadata(@NotNull JDBCSession session) throws SQLException, DBException {
+        String name = getFullyQualifiedName(DBPEvaluationContext.DML);
+        var columns = readColumns(session, name);
+        metadata = new Metadata(List.copyOf(columns), readKeys(session, name, columns));
     }
 
     @NotNull
@@ -209,7 +212,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         return keys;
     }
 
-    private boolean isTemporaryInSession(@NotNull JDBCSession session) throws SQLException {
+    boolean isTemporaryInSession(@NotNull JDBCSession session) throws SQLException {
         String tableName = getFullyQualifiedName(DBPEvaluationContext.DML);
         try (JDBCPreparedStatement statement = session.prepareStatement("SHOW CREATE TABLE " + tableName);
              JDBCResultSet result = statement.executeQuery()) {
