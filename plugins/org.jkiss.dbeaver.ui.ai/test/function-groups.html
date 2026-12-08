@@ -31,8 +31,12 @@ frame.addEventListener('load', () => {
         theme.setProperty('--background-color', '#ffffff');
         ui.setBusy({busy: true});
         addCall(1, 'List schemas');
+        check(!header() && !rows()[0].hidden, 'A single call stays visible');
         addCall(2, 'List schemas');
-        check(!header() && rows().every(row => !row.hidden), 'Two calls should stay visible');
+        check(header().textContent === 'Calls: 2 · List schemas' && rows().every(row => row.hidden), 'Two calls collapse');
+        header().click();
+        check(rows().every(row => !row.hidden), 'The pair expands');
+        header().click();
         addCall(3, 'Read table');
         check(header().textContent === 'Calls: 3 · List schemas, Read table', 'Collapsed summary');
         check(rows().every(row => !row.getClientRects().length), 'Grouped calls should be hidden');
@@ -67,7 +71,9 @@ frame.addEventListener('load', () => {
         ui.removeMessage({id: 'answer'});
         check(header().textContent.startsWith('Calls: 7 · Failed: 2'), 'Deleting the separator reunites the run');
         for (const id of [1, 2, 3, 4, 5]) ui.removeMessage({id});
-        check(!header() && rows().length === 2 && rows().every(row => !row.hidden), 'Shortened run unfolds');
+        check(header().textContent.startsWith('Calls: 2 · Failed: 1') && rows().every(row => row.hidden), 'Pair stays grouped');
+        ui.removeMessage({id: 6});
+        check(!header() && rows().length === 1 && !rows()[0].hidden, 'Last remaining call unfolds');
         ui.clearChat();
         check(!header() && !rows().length, 'Clear chat removes the group');
         const tools = [...Array(11).fill('List schemas'), 'List tables', 'Get details', 'Read data', 'Read data'];

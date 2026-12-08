@@ -374,7 +374,7 @@ function updateFunctionResult(args) {
     });
 }
 
-const MIN_GROUPED_CALLS = 3;
+const MIN_GROUPED_CALLS = 2;
 const MAX_SUMMARY_TOOL_NAMES = 3;
 const FUNCTION_GROUP_ROWS = '.confirmation-result, .fn-group';
 
