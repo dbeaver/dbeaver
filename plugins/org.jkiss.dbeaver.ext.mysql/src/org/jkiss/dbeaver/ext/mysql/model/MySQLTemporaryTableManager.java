@@ -25,6 +25,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
 import org.jkiss.dbeaver.ext.mysql.MySQLUtils;
 import org.jkiss.dbeaver.model.exec.DBCEntityMetaData;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
@@ -358,7 +359,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
                 return cached;
             }
             var table = new MySQLTemporaryTable(context, connection, catalog(name), metadata.getEntityName());
-            try (var session = context.openSession(monitor, DBCExecutionPurpose.META, "Identify temporary table")) {
+            try (var session = context.openSession(monitor, DBCExecutionPurpose.META, MySQLMessages.task_read_temporary_table_metadata)) {
                 if (!table.isTemporaryInSession(session)) {
                     nonTemporaryTables.add(name);
                     return null;

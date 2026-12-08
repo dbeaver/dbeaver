@@ -25,6 +25,7 @@ public class MySQLMessages extends NLS {
     public static String create_foreign_key_myisam_error;
 
     public static String exception_direct_database_rename;
+    public static String task_read_temporary_table_metadata;
 
     static {
         NLS.initializeMessages(BUNDLE_NAME, MySQLMessages.class);

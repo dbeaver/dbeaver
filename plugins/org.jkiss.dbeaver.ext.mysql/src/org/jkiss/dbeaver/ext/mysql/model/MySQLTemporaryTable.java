@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.data.DBDAttributeBindingMeta;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
@@ -110,7 +111,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
             if (!isCurrentTemporaryTable()) {
                 return false;
             }
-            try (JDBCSession session = context.openSession(monitor, DBCExecutionPurpose.META, "Read temporary table metadata")) {
+            try (JDBCSession session = context.openSession(monitor, DBCExecutionPurpose.META, MySQLMessages.task_read_temporary_table_metadata)) {
                 if (!isTemporaryInSession(session)) {
                     return false;
                 }
