@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.ui.datadam.project.DDProjectConflictResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectListing;
+import org.jkiss.dbeaver.ui.datadam.project.event.actions.ProjectDeletedAction;
 
 import java.util.List;
 
@@ -55,11 +56,40 @@ public class DDProjectSyncAllHandler extends AbstractHandler {
             @Override
             protected IStatus run(@NotNull DBRProgressMonitor monitor) {
                 try {
-                    List<DBPProject> projects = loadBoundProjects(monitor);
-                    if (projects == null || projects.isEmpty()) {
+                    List<ProjectListing> listings = uiManager.loadProjectListings(monitor);
+                    if (listings == null || monitor.isCanceled()) {
                         return Status.CANCEL_STATUS;
                     }
-                    return synchronizeProjects(projects, monitor, shell);
+                    List<DBPProject> projects = listings.stream()
+                        .filter(listing -> listing.localProject() != null && listing.remoteProject() != null)
+                        .map(listing -> listing.localProject().project())
+                        .toList();
+                    if (!projects.isEmpty()) {
+                        IStatus result = synchronizeProjects(projects, monitor, shell);
+                        if (!result.isOK()) {
+                            return result;
+                        }
+                    }
+                    List<ProjectListing> current = projects.isEmpty() ? listings : uiManager.loadProjectListings(monitor);
+                    if (current == null || monitor.isCanceled()) {
+                        return Status.CANCEL_STATUS;
+                    }
+                    boolean missing = false;
+                    for (ProjectListing listing : current) {
+                        if (monitor.isCanceled()) {
+                            return Status.CANCEL_STATUS;
+                        }
+                        if (listing.localProject() != null && listing.localProject().remoteProjectId() != null
+                            && listing.remoteProject() == null) {
+                            missing = true;
+                            IStatus result = new ProjectDeletedAction(uiManager, listing.localProject().remoteProjectId())
+                                .runDirectly(monitor);
+                            if (result.getSeverity() == IStatus.ERROR) {
+                                return result;
+                            }
+                        }
+                    }
+                    return projects.isEmpty() && !missing ? Status.CANCEL_STATUS : Status.OK_STATUS;
                 } catch (DBException e) {
                     UIUtils.asyncExec(() -> DDUIUtils.showNotification(
                         DDTrackingUIMessages.project_sync_title, DDTrackingUIMessages.projects_sync_all_load_failed,
@@ -71,18 +101,6 @@ public class DDProjectSyncAllHandler extends AbstractHandler {
         job.setUser(true);
         job.schedule();
         return null;
-    }
-
-    @Nullable
-    private List<DBPProject> loadBoundProjects(@NotNull DBRProgressMonitor monitor) throws DBException {
-        List<ProjectListing> listings = uiManager.loadProjectListings(monitor);
-        if (listings == null || monitor.isCanceled()) {
-            return null;
-        }
-        return listings.stream()
-            .filter(listing -> listing.localProject() != null && listing.remoteProject() != null)
-            .map(listing -> listing.localProject().project())
-            .toList();
     }
 
     @NotNull

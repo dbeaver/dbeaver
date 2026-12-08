@@ -73,6 +73,7 @@ import org.jkiss.dbeaver.ui.datadam.project.DDProjectEditDialog;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectView;
+import org.jkiss.dbeaver.ui.datadam.project.event.actions.ProjectDeletedAction;
 import org.jkiss.dbeaver.ui.dialogs.StandardErrorDialog;
 import org.jkiss.dbeaver.ui.preferences.AbstractPrefPage;
 import org.jkiss.dbeaver.utils.PrefUtils;
@@ -83,6 +84,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -382,7 +384,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean hasRemote = false;
         for (var item : viewer.getTable().getItems()) {
             DDProjectView view = (DDProjectView) item.getData();
-            hasLocal |= canSynchronize(view);
+            hasLocal |= canSynchronize(view) || isMissingOnServer(view);
             hasRemote |= canImport(view);
         }
         syncAllAction.setEnabled(available && hasLocal);
@@ -730,7 +732,25 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void syncProjects(@NotNull List<DBPProject> projects) {
-        ProjectJobBatchResult<?> result = runOperation(monitor -> uiManager.synchronizeProjects(projects, monitor));
+        syncProjects(projects, List.of());
+    }
+
+    private void syncProjects(@NotNull List<DBPProject> projects, @NotNull List<UUID> missingProjectIds) {
+        ProjectJobBatchResult<?> result = runOperation(monitor -> {
+            ProjectJobBatchResult<?> synced = uiManager.synchronizeProjects(projects, monitor);
+            if (!synced.canceled()) {
+                for (UUID projectId : missingProjectIds) {
+                    if (monitor.isCanceled()) {
+                        break;
+                    }
+                    IStatus status = new ProjectDeletedAction(uiManager, projectId).runDirectly(monitor);
+                    if (status.getSeverity() == IStatus.ERROR) {
+                        break;
+                    }
+                }
+            }
+            return synced;
+        });
         if (result != null) {
             List<DBPProject> conflicts = getConflictedProjects(result);
             if (conflicts.size() == 1) {
@@ -796,7 +816,19 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void syncAll() {
         List<DBPProject> projects = getProjectViews(this::canSynchronize).stream()
             .map(DDProjectView::localProject).toList();
-        syncProjects(projects);
+        List<UUID> missingProjectIds = new ArrayList<>();
+        try {
+            for (DDProjectView view : getProjectViews(this::isMissingOnServer)) {
+                UUID projectId = uiManager.getProjectManager().getLocalProject(view.localProject()).remoteProjectId();
+                if (projectId != null) {
+                    missingProjectIds.add(projectId);
+                }
+            }
+        } catch (DBException e) {
+            showError(DDTrackingUIMessages.project_sync_deleted_failed, e);
+            return;
+        }
+        syncProjects(projects, missingProjectIds);
     }
 
     private void importAll() {
@@ -820,6 +852,10 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private boolean canSynchronize(@NotNull DDProjectView view) {
         return view.localProject() != null && view.status() != ProjectStatus.NOT_SYNC
             && view.status() != ProjectStatus.MISSING_ON_SERVER;
+    }
+
+    private boolean isMissingOnServer(@NotNull DDProjectView view) {
+        return view.localProject() != null && view.status() == ProjectStatus.MISSING_ON_SERVER;
     }
 
     private boolean canImport(@NotNull DDProjectView view) {
