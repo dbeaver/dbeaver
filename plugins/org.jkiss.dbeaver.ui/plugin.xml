@@ -121,6 +121,10 @@
         <colorDefinition id="org.jkiss.dbeaver.ui.icons.accent.source.legacy" isEditable="false"
                          label="%colorDefinition.org.jkiss.dbeaver.ui.icons.accent.label" value="51,136,198"/>
 
+        <!-- Cocoa menus can use the dark fill while the workbench uses a light theme. -->
+        <colorDefinition id="org.jkiss.dbeaver.ui.icons.background.dark" isEditable="false"
+                         label="%colorDefinition.org.jkiss.dbeaver.ui.icons.background.label" value="67,67,73"/>
+
         <!-- Explicit values are required: Eclipse CSS theme resets do not resolve defaultsTo aliases. -->
         <colorDefinition id="org.jkiss.dbeaver.ui.icons.default" categoryId="org.jkiss.dbeaver.ui.icons"
                          label="%colorDefinition.org.jkiss.dbeaver.ui.icons.default.label"

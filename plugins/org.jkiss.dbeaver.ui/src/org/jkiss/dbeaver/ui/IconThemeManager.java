@@ -18,9 +18,6 @@ package org.jkiss.dbeaver.ui;
 
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.core.services.events.IEventBroker;
-import org.eclipse.e4.ui.css.core.impl.dom.CSSStyleRuleImpl;
-import org.eclipse.e4.ui.css.core.impl.parser.CssParser;
-import org.eclipse.e4.ui.css.swt.helpers.CSSSWTColorHelper;
 import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
 import org.eclipse.e4.ui.model.application.ui.MUILabel;
@@ -60,7 +57,6 @@ import org.osgi.service.event.EventHandler;
 
 import java.io.IOException;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -546,7 +542,11 @@ final class IconThemeManager {
         if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
             boolean systemDark = Display.isSystemDarkTheme();
             if (systemDark != UIStyles.isDarkTheme()) {
-                fill = systemDark ? MenuBackgrounds.DARK : MenuBackgrounds.LIGHT;
+                String colorId = BaseThemeSettings.ICON_BACKGROUND + (systemDark ? ".dark" : ".source");
+                RGB background = UIUtils.getColorRegistry().getRGB(colorId);
+                if (background != null) {
+                    fill = SVGUtils.toHex(background);
+                }
             }
         }
         for (MenuItem item : menu.getItems()) {
@@ -558,31 +558,6 @@ final class IconThemeManager {
                 item.setImage(image);
             }
             refreshMenu(item.getMenu());
-        }
-    }
-
-    // The workbench registry exposes only the active theme. Read the bundled defaults once for native menus.
-    private static final class MenuBackgrounds {
-        private static final @Nullable String LIGHT = readBackground("/css/e4-dbeaver-widgets.css");
-        private static final @Nullable String DARK = readBackground("/css/e4-dark-dbeaver-widgets.css");
-
-        @Nullable
-        private static String readBackground(@NotNull String stylesheet) {
-            String selector = "ColorDefinition#" + BaseThemeSettings.ICON_BACKGROUND.replace('.', '-');
-            try (var stream = IconThemeManager.class.getResourceAsStream(stylesheet)) {
-                if (stream != null) {
-                    var css = CssParser.parseStyleSheet(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-                    for (var rule : css.getRules()) {
-                        if (rule instanceof CSSStyleRuleImpl style && selector.equals(style.getSelectorText())) {
-                            var color = CSSSWTColorHelper.getRGBA(style.getStyle().getPropertyCSSValue("color"));
-                            return color == null ? null : SVGUtils.toHex(color.rgb);
-                        }
-                    }
-                }
-            } catch (IOException e) {
-                Log.getLog(IconThemeManager.class).debug("Cannot read menu icon background from " + stylesheet, e);
-            }
-            return null;
         }
     }
 
