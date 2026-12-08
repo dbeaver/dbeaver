@@ -21,6 +21,7 @@ import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.Platform;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.meta.ForTest;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -42,7 +43,9 @@ import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
@@ -64,6 +67,8 @@ public final class AIModelCatalog {
     private volatile Map<String, Provider> providers = Map.of();
     private long nextRefreshAt;
     private volatile boolean initialized;
+    private boolean hasModelTypes;
+    private boolean legacyProfileRefreshAttempted;
 
     @ForTest
     public AIModelCatalog(
@@ -106,6 +111,7 @@ public final class AIModelCatalog {
         models.forEach((id, entries) -> providers.put(id, new Provider(Map.copyOf(entries))));
         catalog.providers = Map.copyOf(providers);
         catalog.initialized = true;
+        catalog.hasModelTypes = true;
         catalog.nextRefreshAt = Long.MAX_VALUE;
         return useForTests(catalog);
     }
@@ -121,27 +127,68 @@ public final class AIModelCatalog {
         loadCache();
         long now = clock.millis();
         if (now >= nextRefreshAt) {
-            try {
-                Map<String, Provider> downloaded = readProviders(loader.apply(monitor));
-                checkCanceled(monitor);
-                providers = downloaded;
-                nextRefreshAt = clock.millis() + REFRESH_INTERVAL.toMillis();
-            } catch (OperationCanceledException e) {
-                throw e;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.debug("AI model catalog download interrupted", e);
-                return providerModels(providerId);
-            } catch (Exception e) {
-                checkCanceled(monitor);
-                // Cancellation must not postpone a subsequent attempt or overwrite the disk cache.
-                nextRefreshAt = now + RETRY_INTERVAL.toMillis();
-                log.debug("Unable to refresh AI model catalog; using cached metadata", e);
-            }
-            checkCanceled(monitor);
-            saveCache();
+            refresh(monitor, now, false);
         }
         return providerModels(providerId);
+    }
+
+    @NotNull
+    public synchronized List<AIModel> getProfileModels(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String providerId,
+        boolean forceRefresh
+    ) throws DBException {
+        checkCanceled(monitor);
+        loadCache();
+        long now = clock.millis();
+        // Older snapshots have no model types. They can enrich native models, but cannot safely populate the selector.
+        boolean refreshLegacy = !hasModelTypes && !providers.isEmpty() && !legacyProfileRefreshAttempted;
+        if (forceRefresh || refreshLegacy || now >= nextRefreshAt) {
+            Exception failure = refresh(monitor, now, forceRefresh);
+            if (refreshLegacy && !(failure instanceof InterruptedException)) {
+                legacyProfileRefreshAttempted = true;
+            }
+            if (forceRefresh && failure != null) {
+                throw new DBException("Unable to refresh the public AI model catalog", failure);
+            }
+        }
+        if (!hasModelTypes) {
+            return List.of();
+        }
+        return providerModels(providerId).entrySet().stream()
+            .filter(entry -> entry.getValue().isTextChatModel())
+            .map(entry -> entry.getValue().enrich(new AIModel(entry.getKey(), null, Set.of(AIModelFeature.CHAT))))
+            .toList();
+    }
+
+    @Nullable
+    private Exception refresh(@NotNull DBRProgressMonitor monitor, long now, boolean forceRefresh) {
+        Exception failure = null;
+        try {
+            Map<String, Provider> downloaded = readProviders(loader.apply(monitor));
+            checkCanceled(monitor);
+            providers = downloaded;
+            hasModelTypes = true;
+            nextRefreshAt = clock.millis() + REFRESH_INTERVAL.toMillis();
+        } catch (OperationCanceledException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.debug("AI model catalog download interrupted", e);
+            return e;
+        } catch (Exception e) {
+            checkCanceled(monitor);
+            // A failed manual refresh must not invalidate a still-current snapshot.
+            if (forceRefresh && now < nextRefreshAt) {
+                return e;
+            }
+            nextRefreshAt = now + RETRY_INTERVAL.toMillis();
+            log.debug("Unable to refresh AI model catalog; using cached metadata", e);
+            failure = e;
+        }
+        checkCanceled(monitor);
+        saveCache();
+        return failure;
     }
 
     @NotNull
@@ -174,6 +221,7 @@ public final class AIModelCatalog {
             }
             providers = immutableProviders(snapshot.providers());
             nextRefreshAt = snapshot.nextRefreshAt();
+            hasModelTypes = snapshot.hasModelTypes();
         } catch (Exception e) {
             log.debug("Unable to read AI model catalog cache", e);
         } finally {
@@ -190,7 +238,7 @@ public final class AIModelCatalog {
             Files.createDirectories(directory);
             Path temporaryFile = Files.createTempFile(directory, "ai-model-catalog-", ".tmp");
             try {
-                Files.writeString(temporaryFile, GSON.toJson(new CacheSnapshot(nextRefreshAt, providers)));
+                Files.writeString(temporaryFile, GSON.toJson(new CacheSnapshot(nextRefreshAt, providers, hasModelTypes)));
                 try {
                     Files.move(temporaryFile, cacheFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 } catch (AtomicMoveNotSupportedException e) {
@@ -295,7 +343,7 @@ public final class AIModelCatalog {
     private record CatalogSnapshot(@Nullable Map<String, Provider> api) {
     }
 
-    private record CacheSnapshot(long nextRefreshAt, @NotNull Map<String, Provider> providers) {
+    private record CacheSnapshot(long nextRefreshAt, @NotNull Map<String, Provider> providers, boolean hasModelTypes) {
     }
 
     private static class InstanceHolder {

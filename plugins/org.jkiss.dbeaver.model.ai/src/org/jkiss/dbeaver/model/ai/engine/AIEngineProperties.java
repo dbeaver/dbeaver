@@ -60,6 +60,21 @@ public interface AIEngineProperties {
         return true;
     }
 
+    /**
+     * The public catalog provider for model suggestions in the profile editor, or {@code null} if none is available.
+     */
+    @Nullable
+    default String getProfileModelCatalogProviderId() {
+        return null;
+    }
+
+    /**
+     * Whether the profile editor may explicitly request models from a saved endpoint instead of the public catalog.
+     */
+    default boolean supportsProfileModelDiscoveryFromEndpoint() {
+        return false;
+    }
+
     default void setModel(@NotNull String model) throws DBException {
         throw new DBException("This AI engine does not support model selection");
     }
