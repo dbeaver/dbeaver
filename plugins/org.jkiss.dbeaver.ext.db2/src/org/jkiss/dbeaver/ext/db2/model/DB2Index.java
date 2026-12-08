@@ -21,7 +21,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.db2.DB2Constants;
-import org.jkiss.dbeaver.ext.db2.model.dict.DB2IndexColOrder;
 import org.jkiss.dbeaver.ext.db2.model.dict.DB2IndexPageSplit;
 import org.jkiss.dbeaver.ext.db2.model.dict.DB2IndexType;
 import org.jkiss.dbeaver.ext.db2.model.dict.DB2UniqueRule;
@@ -36,7 +35,6 @@ import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -48,7 +46,7 @@ import java.util.List;
  * 
  * @author Denis Forveille
  */
-public class DB2Index extends JDBCTableIndex<DB2Schema, DB2TableBase> implements DBSTableIndexDetails {
+public class DB2Index extends JDBCTableIndex<DB2Schema, DB2TableBase> {
 
     private static final Log  LOG = Log.getLog(DB2Index.class);
 
@@ -163,13 +161,6 @@ public class DB2Index extends JDBCTableIndex<DB2Schema, DB2TableBase> implements
             LOG.error("DBException swallowed during getAttributeReferences", e);
             return null;
         }
-    }
-
-    @Nullable
-    @Override
-    public List<DB2IndexColumn> getKeyAttributeReferences(@NotNull DBRProgressMonitor monitor) {
-        List<DB2IndexColumn> columns = getAttributeReferences(monitor);
-        return columns == null ? null : columns.stream().filter(column -> column.getColOrder() != DB2IndexColOrder.I).toList();
     }
 
     public void addColumn(DB2IndexColumn ixColumn)

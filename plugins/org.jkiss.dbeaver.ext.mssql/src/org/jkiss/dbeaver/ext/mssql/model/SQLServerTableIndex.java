@@ -36,8 +36,6 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableConstraint;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
-import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -49,12 +47,10 @@ import java.util.Map;
  * SQLServerTableIndex
  */
 public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServerTableBase>
-    implements SQLServerObject, DBSTableConstraint, DBPNamedObject2, DBSObjectWithScript, DBSTableIndexDetails
+    implements SQLServerObject, DBSTableConstraint, DBPNamedObject2, DBSObjectWithScript
 {
     private boolean unique;
     private boolean primary;
-    private boolean disabled;
-    private boolean hasFilter;
     private String indexComment;
     private List<SQLServerTableIndexColumn> columns;
     private long objectId;
@@ -109,8 +105,6 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
             indexType,
             true);
         this.isColumnStore = isColumnStore;
-        this.hasFilter = JDBCUtils.safeGetBoolean(dbResult, "has_filter");
-        this.disabled = JDBCUtils.safeGetBoolean(dbResult, "is_disabled");
         this.objectId = JDBCUtils.safeGetLong(dbResult, "index_id");
         this.unique = JDBCUtils.safeGetInt(dbResult, "is_unique") != 0;
         this.primary = JDBCUtils.safeGetInt(dbResult, "is_primary_key") != 0;
@@ -159,20 +153,8 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
         return filterDefinition;
     }
 
-    @Nullable
-    @Override
-    public String getPredicateExpression() {
-        return filterDefinition;
-    }
-
-    @Override
-    public boolean isValidForIdentifier(@NotNull DBRProgressMonitor monitor) throws DBException {
-        return !disabled && !hasFilter && DBSTableIndexDetails.super.isValidForIdentifier(monitor);
-    }
-
     public void setFilterDefinition(@Nullable String filterDefinition) {
         this.filterDefinition = filterDefinition;
-        this.hasFilter = !CommonUtils.isEmpty(filterDefinition);
     }
 
     @Nullable
@@ -192,12 +174,6 @@ public class SQLServerTableIndex extends JDBCTableIndex<SQLServerSchema, SQLServ
     public List<SQLServerTableIndexColumn> getAttributeReferences(@Nullable DBRProgressMonitor monitor)
     {
         return columns;
-    }
-
-    @Nullable
-    @Override
-    public List<SQLServerTableIndexColumn> getKeyAttributeReferences(@NotNull DBRProgressMonitor monitor) {
-        return columns == null ? null : columns.stream().filter(column -> !column.isIncluded()).toList();
     }
 
     public SQLServerTableIndexColumn getColumn(String columnName)

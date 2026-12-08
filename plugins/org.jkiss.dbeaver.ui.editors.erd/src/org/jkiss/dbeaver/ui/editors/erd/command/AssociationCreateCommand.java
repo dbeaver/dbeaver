@@ -16,15 +16,12 @@
  */
 package org.jkiss.dbeaver.ui.editors.erd.command;
 
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Status;
 import org.eclipse.gef.commands.Command;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.erd.*;
-import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityAttribute;
@@ -33,15 +30,11 @@ import org.jkiss.dbeaver.model.virtual.DBVEntityForeignKey;
 import org.jkiss.dbeaver.model.virtual.DBVUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.editors.erd.editor.ERDEditorPart;
-import org.jkiss.dbeaver.ui.editors.erd.internal.ERDUIMessages;
 import org.jkiss.dbeaver.ui.editors.object.struct.EditForeignKeyPage;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /**
  * Command to create association
@@ -49,9 +42,6 @@ import java.util.Set;
 public class AssociationCreateCommand extends Command {
 
     private static final Log log = Log.getLog(AssociationCreateCommand.class);
-    // The FK editor runs a nested SWT event loop. Track pairs by diagram entity identity
-    // so another deferred command cannot open the same relationship dialog meanwhile.
-    private static final Map<ERDEntity, Set<ERDEntity>> activeAssociationCreations = new IdentityHashMap<>();
 
     protected ERDAssociation association;
     protected ERDElement<?> sourceEntity;
@@ -60,10 +50,6 @@ public class AssociationCreateCommand extends Command {
     protected List<ERDEntityAttribute> sourceAttributes;
     protected List<ERDEntityAttribute> targetAttributes;
     private ERDEditorPart editor;
-    private AbstractJob directionLookupJob;
-    private int directionLookupGeneration;
-    private boolean undone;
-    private boolean retryDirectionLookupOnRedo;
 
     public AssociationCreateCommand() {
     }
@@ -89,28 +75,19 @@ public class AssociationCreateCommand extends Command {
         if (sourceEntity == null || targetEntity == null || sourceEntity.equals(targetEntity)) {
             return false;
         }
-        return !isAssociationExists();
+        // Attribute drags are checked once the final FK direction is known.
+        return (!CommonUtils.isEmpty(sourceAttributes) && !CommonUtils.isEmpty(targetAttributes)) || !isAssociationExists();
     }
 
     protected boolean isAssociationExists() {
-        if (sourceEntity instanceof ERDEntity && targetEntity instanceof ERDEntity &&
-            !CommonUtils.isEmpty(sourceAttributes) && !CommonUtils.isEmpty(targetAttributes)) {
-            // GEF calls canExecute() on the UI thread. Determining FK direction
-            // may load database metadata and must not happen here with a
-            // non-cancellable VoidProgressMonitor.
-            // If only one direction already exists, the other may still be
-            // valid. Check the final direction during execute() instead.
-            return isAssociationExists(sourceEntity, targetEntity) &&
-                isAssociationExists(targetEntity, sourceEntity);
-        }
-
         return isAssociationExists(sourceEntity, targetEntity);
     }
 
-    private boolean isAssociationExists(@NotNull ERDElement<?> source, @NotNull ERDElement<?> target) {
-        // Check for an existing relationship in the final FK -> PK direction.
-        for (ERDAssociation currentRelationship : target.getReferences()) {
-            if (currentRelationship.getSourceEntity().equals(source)) {
+    private boolean isAssociationExists(@NotNull ERDElement<?> sourceEntity, @NotNull ERDElement<?> targetEntity) {
+        // Check for existence of relationship already
+        List<ERDAssociation> relationships = targetEntity.getReferences();
+        for (ERDAssociation currentRelationship : relationships) {
+            if (currentRelationship.getSourceEntity().equals(sourceEntity)) {
                 return true;
             }
         }
@@ -119,87 +96,7 @@ public class AssociationCreateCommand extends Command {
 
     @Override
     public void execute() {
-        undone = false;
-        retryDirectionLookupOnRedo = false;
-        if (sourceEntity instanceof ERDEntity && targetEntity instanceof ERDEntity
-            && !CommonUtils.isEmpty(sourceAttributes) && !CommonUtils.isEmpty(targetAttributes)) {
-            resolveAssociationDirectionInBackground();
-        } else {
-            association = createAssociation(sourceEntity, targetEntity, true);
-        }
-    }
-
-    private void resolveAssociationDirectionInBackground() {
-        if (editor == null || editor.getDiagram() == null) {
-            log.error("Cannot create ERD association without an active diagram");
-            return;
-        }
-
-        // Capture the drag endpoints before scheduling; GEF models must only
-        // be updated on the UI thread, never from the background job.
-        final ERDEditorPart initiatingEditor = editor;
-        final var initiatingDiagram = editor.getDiagram();
-        final long saveGeneration = editor.getSaveGeneration();
-        final var initiatingControl = editor.getViewer().getControl();
-        if (initiatingControl == null || initiatingControl.isDisposed()) {
-            return;
-        }
-        final ERDElement<?> originalSource = sourceEntity;
-        final ERDElement<?> originalTarget = targetEntity;
-        final List<DBSEntityAttribute> srcAttrs = ERDUtils.getObjectsFromERD(sourceAttributes);
-        final List<DBSEntityAttribute> refAttrs = ERDUtils.getObjectsFromERD(targetAttributes);
-        final int generation = ++directionLookupGeneration;
-
-        directionLookupJob = new AbstractJob(ERDUIMessages.erd_job_determine_foreign_key_direction) {
-            @NotNull
-            @Override
-            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-                if (monitor.isCanceled()) {
-                    return Status.CANCEL_STATUS;
-                }
-
-                boolean swap = false;
-                try {
-                    swap = needToSwapForeignKeyDirection(monitor, srcAttrs, refAttrs);
-                } catch (DBException e) {
-                    // Metadata lookup may fail even when the FK editor can work.
-                    // Preserve the original drag direction as the fallback.
-                    log.error("Cannot determine ERD foreign key direction; using drag direction", e);
-                }
-                if (monitor.isCanceled()) {
-                    return Status.CANCEL_STATUS;
-                }
-
-                final boolean shouldSwap = swap;
-                UIUtils.asyncExec(() -> {
-                    // A later command may become the undo-stack head while this
-                    // lookup runs. That does not invalidate the earlier creation.
-                    // Undo/redo invalidates its generation explicitly; editor and
-                    // diagram identity prevent applying results to a different view.
-                    if (monitor.isCanceled() || undone || generation != directionLookupGeneration
-                        || editor != initiatingEditor || editor.getDiagram() != initiatingDiagram
-                        || initiatingControl.isDisposed()) {
-                        if (generation == directionLookupGeneration) {
-                            directionLookupJob = null;
-                        }
-                        return;
-                    }
-                    directionLookupJob = null;
-                    // A table may have been removed while the metadata lookup ran.
-                    if (initiatingDiagram.getEntities().stream().noneMatch(entity -> entity == originalSource)
-                        || initiatingDiagram.getEntities().stream().noneMatch(entity -> entity == originalTarget)) {
-                        return;
-                    }
-                    association = createAssociation(originalSource, originalTarget, true, shouldSwap);
-                    if (association != null) {
-                        initiatingEditor.deferredCommandCompleted(saveGeneration);
-                    }
-                });
-                return Status.OK_STATUS;
-            }
-        };
-        directionLookupJob.setUser(true);
-        directionLookupJob.schedule();
+        association = createAssociation(sourceEntity, targetEntity, true);
     }
 
     @NotNull
@@ -231,24 +128,14 @@ public class AssociationCreateCommand extends Command {
 
     @Override
     public void redo() {
-        undone = false;
         if (association != null) {
             sourceEntity.addAssociation(association, true);
             targetEntity.addReferenceAssociation(association, true);
-        } else if (retryDirectionLookupOnRedo) {
-            execute();
         }
     }
 
     @Override
     public void undo() {
-        undone = true;
-        ++directionLookupGeneration;
-        retryDirectionLookupOnRedo = association == null && directionLookupJob != null && !directionLookupJob.isCanceled();
-        if (directionLookupJob != null) {
-            directionLookupJob.cancel();
-            directionLookupJob = null;
-        }
         if (association != null) {
             sourceEntity.removeAssociation(association, true);
             targetEntity.removeReferenceAssociation(association, true);
@@ -261,89 +148,55 @@ public class AssociationCreateCommand extends Command {
         @Nullable ERDElement<?> targetEntity,
         boolean reflect
     ) {
-        return createAssociation(sourceEntity, targetEntity, reflect, false);
-    }
-
-    @Nullable
-    private ERDAssociation createAssociation(
-        @Nullable ERDElement<?> sourceEntity,
-        @Nullable ERDElement<?> targetEntity,
-        boolean reflect,
-        boolean shouldSwap
-    ) {
         ERDAssociation association = null;
         if (sourceEntity instanceof ERDEntity sourceERDEntity && targetEntity instanceof ERDEntity targetERDEntity) {
-            // Metadata was resolved in a cancellable background job before
-            // reaching this UI-only model/dialog creation path.
-            if (editor == null || editor.getDiagram() == null) {
-                log.error("Cannot create ERD association without an active diagram");
-                return null;
-            }
-
-            DBSEntity srcEntityObject = sourceERDEntity.getObject();
-            DBSEntity targetEntityObject = targetERDEntity.getObject();
-            ERDEntity associationSourceERDEntity = sourceERDEntity;
-            ERDEntity associationTargetERDEntity = targetERDEntity;
-            boolean directionSwapped = false;
-
             List<DBSEntityAttribute> srcAttrs = ERDUtils.getObjectsFromERD(sourceAttributes);
             List<DBSEntityAttribute> refAttrs = ERDUtils.getObjectsFromERD(targetAttributes);
 
-            // Swap only after the background lookup has determined the final direction.
-            if (shouldSwap) {
-                directionSwapped = true;
-                ERDEntity tmpERDEntity = associationSourceERDEntity;
-                associationSourceERDEntity = associationTargetERDEntity;
-                associationTargetERDEntity = tmpERDEntity;
-
-                DBSEntity tmpEntity = targetEntityObject;
-                targetEntityObject = srcEntityObject;
-                srcEntityObject = tmpEntity;
-
-                List<DBSEntityAttribute> tmpAttrs = refAttrs;
-                refAttrs = srcAttrs;
-                srcAttrs = tmpAttrs;
-            }
-
-            if (isAssociationExists(associationSourceERDEntity, associationTargetERDEntity)) {
-                // The final direction is known only after reading the attributes.
-                // Reject duplicates even if canExecute() allowed the opposite drag.
-                return null;
-            }
-
-            Set<ERDEntity> activeTargets = activeAssociationCreations.computeIfAbsent(
-                associationSourceERDEntity, key -> Collections.newSetFromMap(new IdentityHashMap<>()));
-            if (!activeTargets.add(associationTargetERDEntity)) {
-                return null;
-            }
-            try {
-                DBVEntity vEntity = DBVUtils.getVirtualEntity(srcEntityObject, true);
-                assert vEntity != null;
-
-                DBVEntityForeignKey vfk = EditForeignKeyPage.createVirtualForeignKey(
-                    vEntity,
-                    targetEntityObject,
-                    new EditForeignKeyPage.FKType[] {
-                        EditForeignKeyPage.FK_TYPE_LOGICAL
-                    },
-                    srcAttrs,
-                    refAttrs);
-                if (vfk == null) {
+            boolean reverse = false;
+            if (!CommonUtils.isEmpty(srcAttrs) && !CommonUtils.isEmpty(refAttrs)) {
+                // Read metadata off the UI thread, but finish creation within this undoable command.
+                try {
+                    Boolean swap = UIUtils.runWithMonitor(monitor -> {
+                        boolean shouldSwap = needToSwapForeignKeyDirection(monitor, srcAttrs, refAttrs);
+                        return monitor.isCanceled() ? null : shouldSwap;
+                    });
+                    if (swap == null) {
+                        return null;
+                    }
+                    reverse = swap;
+                    if (reverse) {
+                        var tmpEntity = sourceERDEntity;
+                        sourceERDEntity = targetERDEntity;
+                        targetERDEntity = tmpEntity;
+                    }
+                } catch (DBException e) {
+                    log.error("Error reading constraints", e);
+                }
+                if (isAssociationExists(sourceERDEntity, targetERDEntity)) {
                     return null;
                 }
-                vEntity.persistConfiguration();
-                association = new ERDAssociation(vfk, associationSourceERDEntity, associationTargetERDEntity, true);
-                if (directionSwapped) {
-                    // Keep undo/redo consistent with the direction of the created association.
-                    this.sourceEntity = associationSourceERDEntity;
-                    this.targetEntity = associationTargetERDEntity;
-                }
-            } finally {
-                activeTargets.remove(associationTargetERDEntity);
-                if (activeTargets.isEmpty()) {
-                    activeAssociationCreations.remove(associationSourceERDEntity);
-                }
             }
+            DBSEntity srcEntityObject = sourceERDEntity.getObject();
+            DBSEntity targetEntityObject = targetERDEntity.getObject();
+            DBVEntity vEntity = DBVUtils.getVirtualEntity(srcEntityObject, true);
+            assert vEntity != null;
+
+            DBVEntityForeignKey vfk = EditForeignKeyPage.createVirtualForeignKey(
+                vEntity,
+                targetEntityObject,
+                new EditForeignKeyPage.FKType[] {
+                    EditForeignKeyPage.FK_TYPE_LOGICAL
+                },
+                reverse ? refAttrs : srcAttrs,
+                reverse ? srcAttrs : refAttrs);
+            if (vfk == null) {
+                return null;
+            }
+            this.sourceEntity = sourceERDEntity;
+            this.targetEntity = targetERDEntity;
+            vEntity.persistConfiguration();
+            association = new ERDAssociation(vfk, sourceERDEntity, targetERDEntity, true);
         } else {
             if (sourceEntity != null && targetEntity != null) {
                 association = new ERDAssociation(sourceEntity, targetEntity, true);
@@ -365,16 +218,8 @@ public class AssociationCreateCommand extends Command {
     }
 
     protected boolean needToSwapForeignKeyDirection(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull List<DBSEntityAttribute> srcAttrs,
-        @NotNull List<DBSEntityAttribute> targetAttrs
+        @NotNull DBRProgressMonitor monitor, @NotNull List<DBSEntityAttribute> srcAttrs, @NotNull List<DBSEntityAttribute> targetAttrs
     ) throws DBException {
-        // The reference must point to an identifying key, not originate from one.
-        // Reverse the drag only when its source is unique and its target is not.
-        return !CommonUtils.isEmpty(srcAttrs) &&
-            !CommonUtils.isEmpty(targetAttrs) &&
-            DBVUtils.isIdentifyingAttributes(monitor, srcAttrs) &&
-            !DBVUtils.isReferenceableKey(monitor, targetAttrs);
+        return DBVUtils.shouldSwapVirtualForeignKeyDirection(monitor, srcAttrs, targetAttrs);
     }
 }
-

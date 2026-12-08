@@ -170,8 +170,6 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
      * the dirty state
      */
     private boolean isDirty;
-    private long saveGeneration;
-    private boolean savedDiagramChanged;
 
     private boolean isLoaded;
 
@@ -337,11 +335,8 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
         ActionUtils.evaluatePropertyState(ERDEditorPropertyTester.NAMESPACE + "." + ERDEditorPropertyTester.PROP_CAN_UNDO);
         ActionUtils.evaluatePropertyState(ERDEditorPropertyTester.NAMESPACE + "." + ERDEditorPropertyTester.PROP_CAN_REDO);
 
-        if (event.getDetail() == CommandStack.POST_MARK_SAVE || event.getDetail() == CommandStack.POST_FLUSH) {
-            saveGeneration++;
-            savedDiagramChanged = false;
-        }
-        UIUtils.asyncExec(() -> setDirty(savedDiagramChanged || getCommandStack().isDirty()));
+        // Update actions
+        UIUtils.asyncExec(() -> setDirty(getCommandStack().isDirty()));
 
         super.stackChanged(event);
     }
@@ -424,18 +419,6 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
     @Override
     public boolean isDirty() {
         return !isReadOnly() && isDirty;
-    }
-
-    public long getSaveGeneration() {
-        return saveGeneration;
-    }
-
-    public void deferredCommandCompleted(long initialSaveGeneration) {
-        // A save during lookup recorded the command's stack position before its change existed.
-        if (initialSaveGeneration != saveGeneration) {
-            savedDiagramChanged = true;
-            setDirty(true);
-        }
     }
 
     public abstract boolean isReadOnly();

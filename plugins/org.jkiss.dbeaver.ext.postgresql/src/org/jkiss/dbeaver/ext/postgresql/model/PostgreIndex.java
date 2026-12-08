@@ -32,7 +32,6 @@ import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
 import org.jkiss.utils.ByteNumberFormat;
 import org.jkiss.utils.CommonUtils;
 
@@ -46,7 +45,7 @@ import java.util.Map;
  * PostgreIndex
  */
 public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase>
-        implements PostgreObject, PostgreScriptObject, DBPHiddenObject, DBPNamedObject2, DBSTableIndexDetails {
+        implements PostgreObject, PostgreScriptObject, DBPHiddenObject, DBPNamedObject2 {
     private long indexId;
     private boolean isUnique;
     private boolean isPrimary; // Primary index - implicit
@@ -58,8 +57,6 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
     private boolean isReady;
     private String description;
     private List<PostgreIndexColumn> columns = new ArrayList<>();
-    // PostgreSQL 11 introduced INCLUDE and the count of columns preceding it in indkey.
-    private Integer keyColumnCount;
     private long amId;
     private long tablespaceId;
     private String predicateExpression;
@@ -86,9 +83,6 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
         this.isCheckXMin = JDBCUtils.safeGetBoolean(dbResult, "indcheckxmin");
         this.isReady = JDBCUtils.safeGetBoolean(dbResult, "indisready");
 
-        if (getDataSource().isServerVersionAtLeast(11, 0)) {
-            this.keyColumnCount = JDBCUtils.safeGetInteger(dbResult, "indnkeyatts");
-        }
         this.description = JDBCUtils.safeGetString(dbResult, "description");
         this.amId = JDBCUtils.safeGetLong(dbResult, "relam");
         this.tablespaceId = JDBCUtils.safeGetLong(dbResult, "reltablespace");
@@ -125,7 +119,6 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
         this.isValid = srcIndex.isValid;
         this.isCheckXMin = srcIndex.isCheckXMin;
         this.isReady = srcIndex.isReady;
-        this.keyColumnCount = srcIndex.keyColumnCount;
         this.description = srcIndex.description;
 
         // Make index name unique
@@ -204,17 +197,10 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
         return isReady;
     }
 
-    @Override
-    public boolean isValidForIdentifier(@NotNull DBRProgressMonitor monitor) throws DBException {
-        return isReady && isValid && DBSTableIndexDetails.super.isValidForIdentifier(monitor);
-    }
-
     public DBSIndexType getIndexType() {
         return super.getIndexType();
     }
 
-    @Nullable
-    @Override
     @Property(viewable = true, order = 27)
     public String getPredicateExpression() {
         return predicateExpression;
@@ -259,15 +245,6 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
     @Override
     public List<PostgreIndexColumn> getAttributeReferences(@Nullable DBRProgressMonitor monitor) {
         return columns;
-    }
-
-    @Nullable
-    @Override
-    public List<PostgreIndexColumn> getKeyAttributeReferences(@NotNull DBRProgressMonitor monitor) {
-        if (columns == null || keyColumnCount == null) {
-            return columns;
-        }
-        return keyColumnCount >= 0 && keyColumnCount <= columns.size() ? columns.subList(0, keyColumnCount) : null;
     }
 
     public PostgreIndexColumn getColumn(String columnName) {

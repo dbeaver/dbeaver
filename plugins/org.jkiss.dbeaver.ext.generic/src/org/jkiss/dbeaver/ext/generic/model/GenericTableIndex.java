@@ -25,7 +25,6 @@ import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexDetails;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,9 +32,7 @@ import java.util.List;
 /**
  * GenericTable
  */
-public class GenericTableIndex extends JDBCTableIndex<GenericStructContainer, GenericTableBase> implements DBSTableIndexDetails {
-    private String filterCondition;
-    private boolean incompleteKey;
+public class GenericTableIndex extends JDBCTableIndex<GenericStructContainer, GenericTableBase> {
     private boolean nonUnique;
     private final String qualifier;
     private final long cardinality;
@@ -65,8 +62,6 @@ public class GenericTableIndex extends JDBCTableIndex<GenericStructContainer, Ge
         super(source);
         this.nonUnique = source.nonUnique;
         this.qualifier = source.qualifier;
-        this.filterCondition = source.filterCondition;
-        this.incompleteKey = source.incompleteKey;
         this.cardinality = source.cardinality;
         if (source.columns != null) {
             this.columns = new ArrayList<>(source.columns.size());
@@ -93,26 +88,6 @@ public class GenericTableIndex extends JDBCTableIndex<GenericStructContainer, Ge
     @Property(viewable = true, order = 4)
     public boolean isUnique() {
         return !nonUnique;
-    }
-
-    @Nullable
-    @Override
-    public String getPredicateExpression() {
-        return filterCondition;
-    }
-
-    void setFilterCondition(@Nullable String filterCondition) {
-        this.filterCondition = filterCondition;
-    }
-
-    void markIncompleteKey() {
-        incompleteKey = true;
-    }
-
-    @Nullable
-    @Override
-    public List<GenericTableIndexColumn> getKeyAttributeReferences(@NotNull DBRProgressMonitor monitor) {
-        return incompleteKey ? null : getAttributeReferences(monitor);
     }
 
     public void setUnique(boolean unique) {
