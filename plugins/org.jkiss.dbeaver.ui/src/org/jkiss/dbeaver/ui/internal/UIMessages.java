@@ -148,7 +148,6 @@ public class UIMessages extends NLS {
     public static String dialog_policy_data_export_msg;
     public static String dialog_policy_data_export_title;
 
-    public static String popup_open_browser_open_external_browser;
 
     public static String dialog_auth_code_title;
     public static String dialog_auth_code_browser_label;
@@ -157,6 +156,7 @@ public class UIMessages extends NLS {
     public static String dialog_auth_code_copy_link_label;
     public static String dialog_oauth_browser_message;
     public static String dialog_oauth_browser_open_label;
+    public static String dialog_oauth_browser_launch_failed;
 
 
     public static String holiday_decorations_disable_label;

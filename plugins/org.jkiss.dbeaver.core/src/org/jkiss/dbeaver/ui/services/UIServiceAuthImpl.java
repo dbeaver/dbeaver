@@ -19,7 +19,6 @@ package org.jkiss.dbeaver.ui.services;
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.runtime.ui.UIServiceAuth;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
@@ -33,13 +32,18 @@ import java.util.function.Function;
 
 public class UIServiceAuthImpl implements UIServiceAuth {
     @Override
+    public boolean hasAuthBrowserOverride() {
+        return BrowserLauncher.hasOverride();
+    }
+
+    @Override
     public void openAuthBrowser(@NotNull URI browserUrl) throws IOException {
-        BrowserLauncher.open(browserUrl);
+        BrowserLauncher.open(browserUrl, null);
     }
 
     @Override
     public void showBrowserPopup(@NotNull URI browserUrl, @NotNull CompletableFuture<Void> future) {
-        showPopup(future, shell -> new OAuthBrowserAuthDialog(shell, browserUrl, future), browserUrl);
+        showPopup(future, shell -> new OAuthBrowserAuthDialog(shell, browserUrl, future, true));
     }
 
     @Override
@@ -48,13 +52,12 @@ public class UIServiceAuthImpl implements UIServiceAuth {
         @NotNull String userCode,
         @NotNull CompletableFuture<Void> future
     ) {
-        showPopup(future, shell -> new CodeAuthDialog(shell, browserUrl, userCode, future), null);
+        showPopup(future, shell -> new CodeAuthDialog(shell, browserUrl, userCode, future));
     }
 
     private static void showPopup(
         @NotNull CompletableFuture<Void> future,
-        @NotNull Function<Shell, Dialog> dialogFactory,
-        @Nullable URI browserUrl
+        @NotNull Function<Shell, Dialog> dialogFactory
     ) {
         UIUtils.asyncExec(() -> {
             if (future.isDone()) {
@@ -71,9 +74,6 @@ public class UIServiceAuthImpl implements UIServiceAuth {
                 UIUtils.asyncExec(dialog::close);
                 return null;
             });
-            if (browserUrl != null) {
-                BrowserLauncher.openExternal(browserUrl.toString());
-            }
             if (!future.isDone()) {
                 dialog.open();
             }

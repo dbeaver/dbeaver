@@ -227,6 +227,7 @@ public class CoreMessages extends NLS {
     public static String pref_page_ui_browser_profile_name;
     public static String pref_page_ui_browser_profile_executable;
     public static String pref_page_ui_browser_profile_arguments;
+    public static String pref_page_ui_browser_profile_arguments_tip;
     public static String pref_page_ui_browser_profile_name_required;
     public static String pref_page_ui_browser_profile_name_duplicate;
     public static String pref_page_ui_browser_profile_executable_invalid;

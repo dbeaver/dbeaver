@@ -82,7 +82,13 @@ public class DBeaverActivator extends AbstractUIPlugin {
         if (!AWTUtils.isDesktopSupported()) {
             return;
         }
-        new ProxyInjector().injectBrowseInteraction(BrowserLauncher::browseFromAwt);
+        new ProxyInjector().injectBrowseInteraction((uri, nativeBrowseSupported) -> {
+            if (!BrowserLauncher.isWebUri(uri) || nativeBrowseSupported && !BrowserLauncher.hasOverride()) {
+                return false;
+            }
+            BrowserLauncher.open(uri, null);
+            return true;
+        });
     }
 
     @Override

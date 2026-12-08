@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.core.CoreMessages;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.browser.BrowserProfile;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -76,6 +77,7 @@ final class BrowserProfileDialog extends StatusDialog {
             fields, CoreMessages.pref_page_ui_browser_profile_arguments, profile == null ? "" : profile.arguments());
         GridDataFactory.fillDefaults().grab(true, false).span(2, 1).applyTo(argumentsText);
         argumentsText.setMessage("--profile-directory=\"Profile 1\""); //$NON-NLS-1$
+        argumentsText.setToolTipText(CoreMessages.pref_page_ui_browser_profile_arguments_tip);
 
         ModifyListener clearError = e -> updateStatus(Status.OK_STATUS);
         nameText.addModifyListener(clearError);
@@ -87,11 +89,23 @@ final class BrowserProfileDialog extends StatusDialog {
     private void browseForExecutable() {
         FileDialog dialog = new FileDialog(getShell(), SWT.OPEN);
         dialog.setText(CoreMessages.pref_page_ui_browser_profile_executable);
+        if (RuntimeUtils.isMacOS()) {
+            // Cocoa SWT treats .app packages as directories with a wildcard filter, but not without a filter.
+            dialog.setFilterExtensions("*"); //$NON-NLS-1$
+        }
         try {
             Path current = Path.of(executableText.getText().strip());
-            if (current.isAbsolute() && current.getParent() != null) {
-                dialog.setFilterPath(current.getParent().toString());
-                dialog.setFileName(current.getFileName().toString());
+            if (current.isAbsolute()) {
+                Path directory = current;
+                while (directory != null && !Files.isDirectory(directory)) {
+                    directory = directory.getParent();
+                }
+                if (directory != null) {
+                    dialog.setFilterPath(directory.toString());
+                    if (Files.isRegularFile(current)) {
+                        dialog.setFileName(current.getFileName().toString());
+                    }
+                }
             }
         } catch (InvalidPathException ignored) {
             // An invalid manually entered path should not prevent opening the chooser.

@@ -121,10 +121,8 @@ final class BrowserPreferences {
         refreshProfiles(defaultId);
 
         if (engineCombo != null) {
+            // Keep the chosen default even when unavailable; the launcher falls back to the system browser.
             engineCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                if (!isEmbeddedBrowserAvailable() && BrowserProfiles.EMBEDDED_ID.equals(defaultId)) {
-                    defaultId = BrowserProfiles.SYSTEM_ID;
-                }
                 refreshProfiles(getSelectedId());
             }));
         }

@@ -16,11 +16,11 @@
  */
 package org.jkiss.dbeaver.ui.browser;
 
+import org.eclipse.swt.SWTException;
+import org.eclipse.swt.widgets.Composite;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.ShellUtils;
-import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.internal.UIMessages;
 
 import java.io.IOException;
 import java.net.URI;
@@ -30,85 +30,51 @@ public final class BrowserLauncher {
     private BrowserLauncher() {
     }
 
-    public static boolean openExternal(@NotNull String url) {
-        try {
-            if (!isWebUrl(url)) {
-                return ShellUtils.launchProgram(url);
-            }
-            openWebUrl(url, false);
-            return true;
-        } catch (IOException e) {
-            UIUtils.runInUIThread(() -> DBWorkbench.getPlatformUI().showError(
-                UIMessages.external_program_open_error_title, UIMessages.external_program_open_error_message, e));
-            return false;
-        }
+    /** Whether a provider with its own opener needs to delegate to DBeaver. */
+    public static boolean hasOverride() {
+        return !BrowserProfiles.SYSTEM_ID.equals(BrowserProfiles.getSettings().defaultId());
     }
 
-    public static void openExternal(@NotNull URI uri) throws IOException {
-        open(uri, false);
-    }
-
-    /** Opens an authorization link using the selected profile, including Embedded. */
-    public static void open(@NotNull URI uri) throws IOException {
-        open(uri, true);
-    }
-
-    private static void open(@NotNull URI uri, boolean allowEmbedded) throws IOException {
-        String url = uri.toString();
-        if (!isWebUrl(url)) {
+    /** Opens an authorization link using the selected profile. The optional parent hosts an embedded browser. */
+    public static void open(@NotNull URI uri, @Nullable Composite embeddedParent) throws IOException {
+        if (!isWebUri(uri)) {
             throw new IOException("Expected an HTTP or HTTPS browser URL");
         }
-        openWebUrl(url, allowEmbedded);
-    }
-
-    /** Returns false to let the original AWT peer handle the request. */
-    public static boolean browseFromAwt(@NotNull URI uri, boolean nativeBrowseSupported) throws IOException {
-        String url = uri.toString();
-        if (!isWebUrl(url)) {
-            return false;
-        }
         BrowserProfiles.Settings settings = BrowserProfiles.getSettings();
-        if (nativeBrowseSupported && BrowserProfiles.SYSTEM_ID.equals(settings.defaultId())) {
-            return false;
-        }
-        openWebUrl(url, true, settings);
-        return true;
-    }
-
-    private static void openWebUrl(@NotNull String url, boolean allowEmbedded) throws IOException {
-        openWebUrl(url, allowEmbedded, BrowserProfiles.getSettings());
-    }
-
-    private static void openWebUrl(
-        @NotNull String url,
-        boolean allowEmbedded,
-        @NotNull BrowserProfiles.Settings settings
-    ) throws IOException {
         BrowserProfile profile = settings.customDefault();
         if (profile != null) {
-            try {
-                if (!Path.of(profile.executable()).isAbsolute()) {
-                    throw new IOException("The browser executable path must be absolute");
-                }
-                new ProcessBuilder(profile.command(url))
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD)
-                    .start();
-            } catch (IOException | IllegalArgumentException | SecurityException e) {
-                throw new IOException("Could not start browser profile " + profile.name(), e);
-            }
-            return;
-        }
-        if (allowEmbedded && BrowserProfiles.EMBEDDED_ID.equals(settings.defaultId())
-            && BrowsePeerMethods.browseInSWTBrowser(URI.create(url))) {
-            return;
-        }
-        if (!ShellUtils.launchProgram(url)) {
-            throw new IOException("Could not open the system browser");
+            launchCustom(uri, profile);
+        } else if (!BrowserProfiles.EMBEDDED_ID.equals(settings.defaultId()) || !BrowsePeerMethods.openEmbedded(uri, embeddedParent)) {
+            launchSystem(uri);
         }
     }
 
-    private static boolean isWebUrl(@NotNull String url) {
-        return url.regionMatches(true, 0, "http://", 0, 7) || url.regionMatches(true, 0, "https://", 0, 8);
+    private static void launchCustom(@NotNull URI uri, @NotNull BrowserProfile profile) throws IOException {
+        try {
+            if (!Path.of(profile.executable()).isAbsolute()) {
+                throw new IOException("The browser executable path must be absolute");
+            }
+            new ProcessBuilder(profile.command(uri.toString()))
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+        } catch (IOException | IllegalArgumentException | SecurityException e) {
+            throw new IOException("Could not start browser profile " + profile.name(), e);
+        }
+    }
+
+    private static void launchSystem(@NotNull URI uri) throws IOException {
+        try {
+            if (!ShellUtils.launchProgram(uri.toString())) {
+                throw new IOException("Could not open the system browser");
+            }
+        } catch (SWTException e) {
+            throw new IOException("Could not open the system browser", e);
+        }
+    }
+
+    public static boolean isWebUri(@NotNull URI uri) {
+        return uri.getHost() != null
+            && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()));
     }
 }

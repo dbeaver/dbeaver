@@ -24,6 +24,11 @@ import java.util.concurrent.CompletableFuture;
 
 public interface UIServiceAuth {
 
+    /** Whether the desktop browser preference overrides the authentication provider's native opener. */
+    default boolean hasAuthBrowserOverride() {
+        return false;
+    }
+
     /** Opens the authorization URL using desktop browser preferences without waiting for authentication to finish. */
     default void openAuthBrowser(@NotNull URI browserUrl) throws IOException {
         throw new UnsupportedOperationException("Opening an authorization browser is not supported");

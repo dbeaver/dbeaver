@@ -16,15 +16,22 @@
  */
 package org.jkiss.dbeaver.ui.browser;
 
+import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.SWTError;
+import org.eclipse.swt.SWTException;
+import org.eclipse.swt.browser.Browser;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.preferences.UIPreferences;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 
-import java.net.MalformedURLException;
+import java.io.IOException;
 import java.net.URI;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -32,26 +39,24 @@ public class BrowsePeerMethods {
     private static final Log log = Log.getLog(BrowsePeerMethods.class);
 
     /**
-     * Checks if request can be opened in SWT browser
-     *
-     * @return true if request is redirectable
+     * @deprecated Use {@link BrowserLauncher#open(URI, Composite)} to honor browser preferences.
      */
+    @Deprecated
     public static boolean canBrowseInSWTBrowser() {
-        if (!PlatformUI.isWorkbenchRunning() || !isEmbeddedAuthEngineAllowed()) {
+        if (!BrowserProfiles.EMBEDDED_ID.equals(BrowserProfiles.getSettings().defaultId())
+            || !PlatformUI.isWorkbenchRunning() || !isEmbeddedAuthEngineAllowed()) {
             return false;
         }
         AtomicBoolean result = new AtomicBoolean(false);
-        UIUtils.syncExec(() -> {
-            result.set(isInternalBrowserAvailable());
-        });
+        UIUtils.syncExec(() -> result.set(isInternalBrowserAvailable()));
         return result.get();
     }
 
-    public static boolean isEmbeddedAuthEngineAllowed() {
+    private static boolean isEmbeddedAuthEngineAllowed() {
         return !RuntimeUtils.isWindows() || !"IE".equalsIgnoreCase(System.getProperty(UIPreferences.SWT_BROWSER_DEFAULT_TYPE_PROPERTY));
     }
 
-    public static int getEmbeddedAuthBrowserStyle() {
+    static int getEmbeddedAuthBrowserStyle() {
         // SWT caches its default engine; use Edge explicitly for authentication on Windows.
         return RuntimeUtils.isWindows() ? SWT.EDGE : SWT.NONE;
     }
@@ -62,26 +67,51 @@ public class BrowsePeerMethods {
     }
 
     /**
-     * Open URI via SWT browser API
-     *
-     * @param uri uri to open
-     * @return was it opened successfully
+     * @deprecated Use {@link BrowserLauncher#open(URI, Composite)} to honor browser preferences and fallback.
      */
+    @Deprecated
     public static boolean browseInSWTBrowser(@NotNull URI uri) {
-        if (!PlatformUI.isWorkbenchRunning() || !isEmbeddedAuthEngineAllowed()) {
+        if (!BrowserProfiles.EMBEDDED_ID.equals(BrowserProfiles.getSettings().defaultId())) {
+            return false;
+        }
+        try {
+            BrowserLauncher.open(uri, null);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static boolean openEmbedded(@NotNull URI uri, @Nullable Composite parent) {
+        if (!isEmbeddedAuthEngineAllowed()) {
             return false;
         }
         AtomicBoolean result = new AtomicBoolean();
         UIUtils.syncExec(() -> {
-            if (UIUtils.getActiveWorkbenchShell() == null || !isInternalBrowserAvailable()) {
-                return;
-            }
-            try {
-                result.set(BrowserPopup.openBrowser("redirect.auth", uri.toURL()).isNavigating());
-            } catch (MalformedURLException e) {
-                log.warn("Error redirecting request to embedded browser");
+            if (parent != null) {
+                result.set(!parent.isDisposed() && openInline(uri, parent));
+            } else if (PlatformUI.isWorkbenchRunning() && isInternalBrowserAvailable()) {
+                Shell shell = UIUtils.getActiveShell();
+                result.set(shell != null && BrowserPopup.openAuthBrowser(shell, uri));
             }
         });
         return result.get();
+    }
+
+    private static boolean openInline(@NotNull URI uri, @NotNull Composite parent) {
+        Browser browser = null;
+        try {
+            browser = new Browser(parent, getEmbeddedAuthBrowserStyle());
+            GridDataFactory.fillDefaults().grab(true, true).hint(700, 500).applyTo(browser);
+            if (browser.setUrl(uri.toString())) {
+                return true;
+            }
+        } catch (SWTError | SWTException e) {
+            log.debug("Embedded sign-in browser is unavailable", e);
+        }
+        if (browser != null && !browser.isDisposed()) {
+            browser.dispose();
+        }
+        return false;
     }
 }
