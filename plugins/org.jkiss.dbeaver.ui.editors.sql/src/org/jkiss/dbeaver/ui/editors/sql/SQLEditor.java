@@ -19,7 +19,10 @@ package org.jkiss.dbeaver.ui.editors.sql;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.core.commands.ExecutionException;
 import org.eclipse.core.commands.IExecutionListener;
+import org.eclipse.core.commands.IExecutionListenerWithChecks;
+import org.eclipse.core.commands.NotEnabledException;
 import org.eclipse.core.commands.NotHandledException;
+import org.eclipse.core.commands.common.NotDefinedException;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.resources.*;
@@ -3755,7 +3758,8 @@ public class SQLEditor extends SQLEditorBase implements
 
     @Override
     public void dispose() {
-        ICommandService commandService = getSite().getService(ICommandService.class);
+        IWorkbenchPartSite site = getSite();
+        ICommandService commandService = site == null ? null : site.getService(ICommandService.class);
         if (commandService != null) {
             commandService.removeExecutionListener(saveCommandListener);
         }
@@ -3950,10 +3954,6 @@ public class SQLEditor extends SQLEditorBase implements
             return;
         }
 
-        if (isSaveCommandTarget && getActivePreferenceStore().getBoolean(SQLPreferenceConstants.FORMAT_ON_SAVE)) {
-            formatScript();
-        }
-
         if (!EditorUtils.isInAutoSaveJob()) {
             monitor.beginTask("Save data changes...", 1);
             try {
@@ -3975,9 +3975,20 @@ public class SQLEditor extends SQLEditorBase implements
         if (extraPresentationManager.activePresentation instanceof ISaveablePart) {
             ((ISaveablePart) extraPresentationManager.activePresentation).doSave(monitor);
         }
+        // Format only the save requested by the Save command, once, and only if the script text was changed
+        boolean formatOnSave = isSaveCommandTarget;
+        isSaveCommandTarget = false;
+        if (formatOnSave && isScriptDirty() && getActivePreferenceStore().getBoolean(SQLPreferenceConstants.FORMAT_ON_SAVE)) {
+            formatScript();
+        }
         super.doSave(monitor);
 
         updateDataSourceContainer();
+    }
+
+    private boolean isScriptDirty() {
+        IDocumentProvider provider = getDocumentProvider();
+        return provider != null && provider.canSaveDocument(getEditorInput());
     }
 
     /**
@@ -5110,15 +5121,21 @@ public class SQLEditor extends SQLEditorBase implements
     /**
      * Tracks Save and Save All commands, so the script is formatted only on saves started by the user.
      * Other saves (on query execution, on editor close, on disconnect) call doSave directly.
-     * Save marks only the active editor: other editors may save on their own while it is running.
+     * Save marks only the active editor and Save All only the editors of its window: other editors
+     * may save on their own while the command is running. The mark is used by one save at most.
      */
-    private class SaveCommandListener implements IExecutionListener {
+    private class SaveCommandListener implements IExecutionListenerWithChecks {
         @Override
         public void preExecute(@NotNull String commandId, @NotNull ExecutionEvent event) {
             if (IWorkbenchCommandConstants.FILE_SAVE_ALL.equals(commandId)) {
-                isSaveCommandTarget = true;
+                IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
+                isSaveCommandTarget = window == null || window == getSite().getWorkbenchWindow();
             } else if (IWorkbenchCommandConstants.FILE_SAVE.equals(commandId)) {
-                isSaveCommandTarget = HandlerUtil.getActiveEditor(event) == SQLEditor.this;
+                IEditorPart activeEditor = HandlerUtil.getActiveEditor(event);
+                if (activeEditor == null) {
+                    activeEditor = getSite().getPage().getActiveEditor();
+                }
+                isSaveCommandTarget = activeEditor == SQLEditor.this;
             }
         }
 
@@ -5134,6 +5151,16 @@ public class SQLEditor extends SQLEditorBase implements
 
         @Override
         public void notHandled(@NotNull String commandId, @NotNull NotHandledException exception) {
+            finishCommand(commandId);
+        }
+
+        @Override
+        public void notDefined(@NotNull String commandId, @NotNull NotDefinedException exception) {
+            finishCommand(commandId);
+        }
+
+        @Override
+        public void notEnabled(@NotNull String commandId, @NotNull NotEnabledException exception) {
             finishCommand(commandId);
         }
 
