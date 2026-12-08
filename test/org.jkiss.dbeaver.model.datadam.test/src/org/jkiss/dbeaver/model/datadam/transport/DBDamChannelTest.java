@@ -116,6 +116,32 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void stopsWithoutRetryingOnProtocolMismatch(boolean closedByServer) throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.start();
+            Peer peer = clients.next();
+            peer.open();
+            expectHello(peer.nextSent());
+            if (closedByServer) {
+                peer.listener.onClose(peer.socket, DDRemoteDamProtocol.PROTOCOL_ERROR, "Update your client");
+            } else {
+                peer.text("""
+                    {"type":"ready","payload":{"damSessionId":"session","accountId":"%s"}}
+                    """.formatted(ACCOUNT_ID));
+            }
+
+            Mockito.verify(peer.client, Mockito.timeout(1_000)).close();
+            Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            Assertions.assertNotNull(channel.getMonitor().getRegistrationRejection());
+            Assertions.assertTrue(events.connected.isEmpty());
+        }
+    }
+
     @Test
     void heartbeatsKeepQuietConnectionAliveButSilentTransportFailureIsDetected() throws Exception {
         Clients clients = new Clients();
@@ -994,7 +1020,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"not-json", "{}", "{\"type\":\"ready\",\"payload\":{}}"})
+    @ValueSource(strings = {"not-json", "{}", "{\"type\":\"ready\",\"payload\":{\"protocolVersion\":"
+        + DDRemoteDamProtocol.PROTOCOL_VERSION + "}}"})
     void malformedHandshakeRetriesWithoutReportingConnected(@NotNull String text) throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
