@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.lsm.test;
 
 import org.antlr.v4.runtime.Token;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.stm.STMSource;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -24,8 +25,10 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.Reader;
 import java.io.StringReader;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class STMSourceTest extends DBeaverUnitTest {
 
@@ -50,7 +53,21 @@ public class STMSourceTest extends DBeaverUnitTest {
         }
     }
 
-    private static void assertTokenOffsetsMatchText(String text, STMSource source) {
+    @Test
+    public void readerSourceClosesReader() throws IOException {
+        AtomicBoolean closed = new AtomicBoolean();
+        Reader reader = new StringReader("select 1") {
+            @Override
+            public void close() {
+                closed.set(true);
+                super.close();
+            }
+        };
+        STMSource.fromReader(reader);
+        Assertions.assertTrue(closed.get());
+    }
+
+    private static void assertTokenOffsetsMatchText(@NotNull String text, @NotNull STMSource source) {
         SQLStandardLexer lexer = new SQLStandardLexer(source.getStream());
         for (Token token : lexer.getAllTokens()) {
             Assertions.assertEquals(
