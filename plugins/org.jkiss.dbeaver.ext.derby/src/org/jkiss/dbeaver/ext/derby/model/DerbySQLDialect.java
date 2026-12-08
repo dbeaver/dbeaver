@@ -21,11 +21,12 @@ import org.jkiss.dbeaver.ext.derby.internal.DerbyMessages;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
 public class DerbySQLDialect extends GenericSQLDialect {
 
-    private static final SQLDialectFeatures DIALECT_FEATURES = new SQLDialectFeatures() {
+    private static final SQLDialectFeatures DIALECT_FEATURES = new AbstractSQLDialectFeatures() {
         // https://db.apache.org/derby/docs/10.17/ref/rrefsqlj29026.html
         private static final GlobalVariableInfo[] GLOBAL_VARIABLES = {
             new GlobalVariableInfo("CURRENT DATE", DerbyMessages.global_current_date, DBPDataKind.DATETIME),

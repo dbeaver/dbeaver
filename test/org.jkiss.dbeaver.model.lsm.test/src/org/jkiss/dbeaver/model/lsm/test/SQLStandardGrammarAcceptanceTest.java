@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
@@ -985,7 +986,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
 
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @Override
                     public Set<String> getTypeModifierKeywords() {
                         var modifiers = new java.util.HashSet<>(SQLDialectFeatures.Default.getInstance().getTypeModifierKeywords());
@@ -1036,7 +1037,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             @NotNull
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @NotNull
                     @Override
                     public SQLDialectFeatures.ProceduralSyntaxFamily getProceduralSyntaxFamily() {

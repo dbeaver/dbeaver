@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.sql;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -29,21 +30,21 @@ public class SQLDialectKnownValueTrieTest extends DBeaverUnitTest {
     void cachesAndReturnsTheLongestCompleteName() {
         SQLDialectFeatures.GlobalVariableInfo shortValue = new SQLDialectFeatures.GlobalVariableInfo("SESSION TIME", null, DBPDataKind.STRING);
         SQLDialectFeatures.GlobalVariableInfo longValue = new SQLDialectFeatures.GlobalVariableInfo("SESSION TIME ZONE", null, DBPDataKind.STRING);
-        SQLDialectFeatures features = new SQLDialectFeatures() {
+        SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
             @NotNull
             @Override
             public GlobalVariableInfo[] getGlobalVariables() {
                 return new GlobalVariableInfo[] { shortValue, longValue };
             }
         };
-        SQLDialectFeatures.KnownValueTrie trie = features.getKnownValueTrie();
-        Assertions.assertSame(trie, features.getKnownValueTrie());
-        Assertions.assertEquals(new SQLDialectFeatures.KnownValueTrie.Match(longValue, 3),
-            trie.findLongest(List.of("session", "time", "zone")::get));
-        Assertions.assertEquals(new SQLDialectFeatures.KnownValueTrie.Match(shortValue, 2),
-            trie.findLongest(List.of("session", "time", "zonex")::get));
-        Assertions.assertEquals(new SQLDialectFeatures.KnownValueTrie.Match(shortValue, 2),
-            trie.findLongest(i -> switch (i) {
+        SQLDialectFeatures.KnownValues values = features.getKnownValues();
+        Assertions.assertSame(values, features.getKnownValues());
+        Assertions.assertEquals(new SQLDialectFeatures.KnownValues.Match(longValue, 3),
+             values.findLongest(List.of("session", "time", "zone")::get));
+        Assertions.assertEquals(new SQLDialectFeatures.KnownValues.Match(shortValue, 2),
+             values.findLongest(List.of("session", "time", "zonex")::get));
+        Assertions.assertEquals(new SQLDialectFeatures.KnownValues.Match(shortValue, 2),
+             values.findLongest(i -> switch (i) {
                 case 0 -> "session";
                 case 1 -> "time";
                 case 2 -> null;

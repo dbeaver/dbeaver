@@ -67,7 +67,7 @@ options {
     private Set<String> signatureModifierKeywords = Collections.emptySet();
     private Set<String> knownTypeNames = Collections.emptySet();
     private int maxKnownTypeWords = 1;
-    private SQLDialectFeatures.KnownValueTrie knownValueTrie;
+    private SQLDialectFeatures.KnownValues knownValues;
 
     private record KnownValueMatch(SQLDialectFeatures.GlobalVariableInfo value, int endTokenIndex) {}
 
@@ -75,11 +75,11 @@ options {
     private final Map<Integer, Optional<KnownValueMatch>> knownValueMatches = new HashMap<>();
 
     private KnownValueMatch dialectKnownValueMatch() {
-        if (this.knownValueTrie == null || this.knownValueTrie.isEmpty()) {
+        if (this.knownValues == null || this.knownValues.isEmpty()) {
             return null;
         }
         return this.knownValueMatches.computeIfAbsent(this.getInputStream().index(), position -> {
-            SQLDialectFeatures.KnownValueTrie.Match match = this.knownValueTrie.findLongest(i -> {
+            SQLDialectFeatures.KnownValues.Match match = this.knownValues.findLongest(i -> {
                 Token token = this.getInputStream().LT(i + 1);
                 int type = token.getType();
                 return type == SQLStandardLexer.Identifier || type >= SQLStandardLexer.ACTION && type <= SQLStandardLexer.TIES
@@ -188,7 +188,7 @@ options {
         this.signatureModifierKeywords = parameters.signatureModifierKeywords();
         this.knownTypeNames = parameters.knownTypeNames();
         this.maxKnownTypeWords = this.knownTypeNames.stream().mapToInt(name -> name.split(" ").length).max().orElse(1);
-        this.knownValueTrie = parameters.knownValueTrie();
+        this.knownValues = parameters.knownValues();
     }
 
     private boolean isGenericProceduralSyntax() {

@@ -38,7 +38,7 @@ public final class LSMAnalyzerParameters {
     private final Set<String> typeModifierKeywords;
     private final Set<String> signatureModifierKeywords;
     private final Set<String> knownTypeNames;
-    private final SQLDialectFeatures.KnownValueTrie knownValueTrie;
+    private final SQLDialectFeatures.KnownValues knownValues;
 
     private LSMAnalyzerParameters(
         @NotNull Map<String, String> knownIdentifierQuotes,
@@ -53,7 +53,7 @@ public final class LSMAnalyzerParameters {
         @NotNull Set<String> typeModifierKeywords,
         @NotNull Set<String> signatureModifierKeywords,
         @NotNull Set<String> knownTypeNames,
-        @NotNull SQLDialectFeatures.KnownValueTrie knownValueTrie
+        @NotNull SQLDialectFeatures.KnownValues knownValues
     ) {
         this.knownIdentifierQuotes = knownIdentifierQuotes;
         this.isSqlParametersEnabled = isSqlParametersEnabled;
@@ -67,7 +67,7 @@ public final class LSMAnalyzerParameters {
         this.typeModifierKeywords = typeModifierKeywords;
         this.signatureModifierKeywords = signatureModifierKeywords;
         this.knownTypeNames = knownTypeNames;
-        this.knownValueTrie = knownValueTrie;
+        this.knownValues = knownValues;
     }
 
     @NotNull
@@ -126,8 +126,8 @@ public final class LSMAnalyzerParameters {
     }
 
     @NotNull
-    public SQLDialectFeatures.KnownValueTrie knownValueTrie() {
-        return this.knownValueTrie;
+    public SQLDialectFeatures.KnownValues knownValues() {
+        return this.knownValues;
     }
 
     @NotNull
@@ -160,7 +160,7 @@ public final class LSMAnalyzerParameters {
             features.getTypeModifierKeywords(),
             features.getSignatureModifierKeywords(),
             knownTypeNames,
-            features.getKnownValueTrie()
+            features.getKnownValues()
         );
     }
 }

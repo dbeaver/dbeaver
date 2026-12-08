@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
@@ -69,7 +70,7 @@ public class DB2ZOSSQLDialect extends GenericSQLDialect {
         return DialectFeatures.INSTANCE;
     }
 
-    private static final class DialectFeatures extends SQLDialectFeatures {
+    private static final class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
         private static final ValuePrecision TIMESTAMP_PRECISION = new ValuePrecision(0, 12, false);
 

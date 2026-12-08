@@ -19,13 +19,10 @@ package org.jkiss.dbeaver.model.sql;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataKind;
-import org.jkiss.dbeaver.model.sql.parser.Trie;
-import org.jkiss.dbeaver.model.sql.parser.TrieLookupComparator;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 
 import java.util.EnumSet;
-import java.util.Iterator;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.function.IntFunction;
 
@@ -33,96 +30,33 @@ import java.util.function.IntFunction;
  * SQL dialect features used exclusively by the semantic analyzer (SQLQueryModelRecognizer)
  * and/or LSMAnalyzerParameters.
  * <p>
- * Members of this class are not used by any other part of the codebase outside the
+ * Members of this interface are not used by any other part of the codebase outside the
  * semantic analysis and LSM parsing infrastructure.
  * <p>
- * Dialects that need custom behaviour create a private nested subclass overriding
- * the required methods and return it from {@link SQLDialect#getDialectFeatures()}.
+ * Dialects can extend {@link AbstractSQLDialectFeatures} and return the resulting
+ * implementation from {@link SQLDialect#getDialectFeatures()}.
  */
-public abstract class SQLDialectFeatures {
-
-    private volatile KnownValueTrie knownValueTrie;
+public interface SQLDialectFeatures {
 
     @NotNull
-    public final KnownValueTrie getKnownValueTrie() {
-        KnownValueTrie trie = this.knownValueTrie;
-        if (trie == null) {
-            synchronized (this) {
-                trie = this.knownValueTrie;
-                if (trie == null) {
-                    this.knownValueTrie = trie = new KnownValueTrie(this.getGlobalVariables());
-                }
-            }
-        }
-        return trie;
-    }
+    KnownValues getKnownValues();
 
-    public record ValuePrecision(int min, int max, boolean allowsEmpty) {}
+    record ValuePrecision(int min, int max, boolean allowsEmpty) {}
 
-    public static final class KnownValueTrie {
-        private final Trie<String, GlobalVariableInfo> trie = new Trie<>(String.CASE_INSENSITIVE_ORDER,
-            TrieLookupComparator.exact(String.CASE_INSENSITIVE_ORDER));
-        private final int maxWordCount;
-
-        private KnownValueTrie(@NotNull GlobalVariableInfo[] values) {
-            int maxWords = 0;
-            for (GlobalVariableInfo value : values) {
-                if (value.precision() == null && value.name().indexOf(' ') < 0) {
-                    continue;
-                }
-                List<String> words = List.of(value.name().split(" "));
-                this.trie.add(words, value);
-                maxWords = Math.max(maxWords, words.size());
-            }
-            this.maxWordCount = maxWords;
-        }
-
-        public boolean isEmpty() {
-            return this.maxWordCount == 0;
-        }
+    interface KnownValues {
+        boolean isEmpty();
 
         @Nullable
-        public Match findLongest(@NotNull IntFunction<String> wordAt) {
-            // Adapting wordAt takes only one temporary object, without stream pipeline objects or a token buffer.
-            Iterator<String> wordsSource = new Iterator<>() {
-                private int index;
-                @Nullable
-                private String nextWord;
+        Match findLongest(@NotNull IntFunction<String> wordAt);
 
-                @Override
-                public boolean hasNext() {
-                    if (this.nextWord == null && this.index < maxWordCount) {
-                        this.nextWord = wordAt.apply(this.index++);
-                        if (this.nextWord == null) {
-                            this.index = maxWordCount;
-                        }
-                    }
-                    return this.nextWord != null;
-                }
-
-                @NotNull
-                @Override
-                public String next() {
-                    if (!this.hasNext()) {
-                        throw new NoSuchElementException();
-                    }
-                    String word = this.nextWord;
-                    this.nextWord = null;
-                    return word;
-                }
-            };
-            Trie.LongestMatch<GlobalVariableInfo> match = this.trie.findLongestMatch(wordsSource);
-            return match == null ? null : new Match(match.values().iterator().next(), match.depth());
-        }
-
-        public record Match(@NotNull GlobalVariableInfo value, int wordCount) {}
+        record Match(@NotNull GlobalVariableInfo value, int wordCount) {}
     }
 
     /**
      * Keywords that modify a data type declaration, in uppercase.
      */
     @NotNull
-    public Set<String> getTypeModifierKeywords() {
+    default Set<String> getTypeModifierKeywords() {
         return Set.of("PRECISION", "VARYING", "LARGE", "OBJECT", "RAW");
     }
 
@@ -130,7 +64,7 @@ public abstract class SQLDialectFeatures {
      * Keywords that modify a routine parameter signature, including parameter directions, in uppercase.
      */
     @NotNull
-    public Set<String> getSignatureModifierKeywords() {
+    default Set<String> getSignatureModifierKeywords() {
         return Set.of("IN", "OUT", "INOUT");
     }
 
@@ -138,7 +72,7 @@ public abstract class SQLDialectFeatures {
      * Returns the visibility scope of projection aliases within a query.
      */
     @NotNull
-    public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
+    default EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
         return EnumSet.of(
             ProjectionAliasVisibilityScope.WHERE,
             ProjectionAliasVisibilityScope.GROUP_BY,
@@ -151,7 +85,7 @@ public abstract class SQLDialectFeatures {
      * Returns the policy for resolving conflicts between procedural variables and column names.
      */
     @NotNull
-    public ProceduralVariableConflictPolicy getProceduralVariableConflictPolicy() {
+    default ProceduralVariableConflictPolicy getProceduralVariableConflictPolicy() {
         return ProceduralVariableConflictPolicy.UNRESOLVED;
     }
 
@@ -159,7 +93,7 @@ public abstract class SQLDialectFeatures {
      * Returns the procedural syntax family for this dialect.
      */
     @NotNull
-    public ProceduralSyntaxFamily getProceduralSyntaxFamily() {
+    default ProceduralSyntaxFamily getProceduralSyntaxFamily() {
         return ProceduralSyntaxFamily.GENERIC;
     }
 
@@ -167,7 +101,7 @@ public abstract class SQLDialectFeatures {
      * Returns the trailing SELECT INTO support mode for this dialect.
      */
     @NotNull
-    public TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
+    default TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
         return TrailingSelectIntoSupport.NONE;
     }
 
@@ -175,14 +109,14 @@ public abstract class SQLDialectFeatures {
      * Returns how ARRAY(subquery) is typed. DEFAULT leaves ARRAY as an ordinary function call.
      */
     @NotNull
-    public ArraySubquerySemantics getArraySubquerySemantics() {
+    default ArraySubquerySemantics getArraySubquerySemantics() {
         return ArraySubquerySemantics.DEFAULT;
     }
 
     /**
      * Whether RETURNS TABLE column names are visible as variables in the routine body.
      */
-    public boolean areRoutineTableResultColumnsBodyVisible() {
+    default boolean areRoutineTableResultColumnsBodyVisible() {
         return false;
     }
 
@@ -190,7 +124,7 @@ public abstract class SQLDialectFeatures {
      * A capability must belong to exactly one namespace; a multi-capability binding can be indexed in several.
      */
     @NotNull
-    public List<LocalVariableNamespace> getLocalVariableNamespaces() {
+    default List<LocalVariableNamespace> getLocalVariableNamespaces() {
         return List.of(new LocalVariableNamespace(EnumSet.allOf(LocalVariableCapability.class)));
     }
 
@@ -198,7 +132,7 @@ public abstract class SQLDialectFeatures {
      * Returns the visibility of a local variable of the given kind.
      */
     @NotNull
-    public LocalVariableVisibility getLocalVariableVisibility(@NotNull LocalVariableKind kind) {
+    default LocalVariableVisibility getLocalVariableVisibility(@NotNull LocalVariableKind kind) {
         return LocalVariableVisibility.LEXICAL;
     }
 
@@ -206,7 +140,7 @@ public abstract class SQLDialectFeatures {
      * Returns the shadowing policy for a local variable of the given kind.
      */
     @NotNull
-    public LocalVariableShadowing getLocalVariableShadowing(@NotNull LocalVariableKind kind) {
+    default LocalVariableShadowing getLocalVariableShadowing(@NotNull LocalVariableKind kind) {
         return LocalVariableShadowing.ALLOW_OUTER;
     }
 
@@ -214,7 +148,7 @@ public abstract class SQLDialectFeatures {
      * Returns global variable information for this dialect, or empty array if none.
      */
     @NotNull
-    public GlobalVariableInfo[] getGlobalVariables() {
+    default GlobalVariableInfo[] getGlobalVariables() {
         return GlobalVariableInfo.EMPTY_ARRAY;
     }
 
@@ -222,7 +156,7 @@ public abstract class SQLDialectFeatures {
     // Default implementation for dialects needing no overrides
     // ------------------------------------------------------------------------
 
-    public static final class Default extends SQLDialectFeatures {
+    final class Default extends AbstractSQLDialectFeatures {
         private static final Default INSTANCE = new Default();
 
         public static Default getInstance() {

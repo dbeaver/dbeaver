@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.DBPDataTypeProvider;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
@@ -373,7 +374,7 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     void providerFullNameWithModifiersDoesNotRepeatSuffix() throws Exception {
         var monitor = new VoidProgressMonitor();
         var dialect = Mockito.spy(BasicSQLDialect.INSTANCE);
-        var features = new SQLDialectFeatures() {
+        SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
             @Override
             public Set<String> getTypeModifierKeywords() {
                 return Set.of("UNSIGNED", "ZEROFILL");
