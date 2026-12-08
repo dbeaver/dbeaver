@@ -80,6 +80,13 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
         return replacement;
     }
 
+    @NotNull
+    MySQLTemporaryTable afterAlter(@NotNull MySQLCatalog catalog, @NotNull String name) {
+        var replacement = new MySQLTemporaryTable(context, connection, catalog, name);
+        replacement.verification = verification;
+        return replacement;
+    }
+
     boolean isRefreshPending() {
         return verification == Verification.ON_LOOKUP;
     }

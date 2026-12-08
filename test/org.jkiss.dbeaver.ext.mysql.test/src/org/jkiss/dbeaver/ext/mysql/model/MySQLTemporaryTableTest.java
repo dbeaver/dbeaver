@@ -189,7 +189,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var session = Mockito.mock(JDBCSession.class);
         var monitor = new VoidProgressMonitor();
         context.session = session;
-        var table = (MySQLTemporaryTable) tables.registerTemporaryTable(session, List.of("test", "t"), false);
+        var table = tables.registerTemporaryTable(session, List.of("test", "t"), false);
         String name = table.getFullyQualifiedName(DBPEvaluationContext.DML);
         var definition = queryResult(session, "SHOW CREATE TABLE " + name);
         Mockito.when(definition.next()).thenReturn(true);
@@ -266,7 +266,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         JDBCSession session = Mockito.mock(JDBCSession.class);
         Mockito.when(session.getExecutionContext()).thenReturn(context);
         List<String> name = List.of("test", "temp_table");
-        MySQLTemporaryTable original = (MySQLTemporaryTable) tables.registerTemporaryTable(session, name, false);
+        MySQLTemporaryTable original = tables.registerTemporaryTable(session, name, false);
         var other = tables.registerTemporaryTable(session, List.of("test", "other"), false);
         var changed = tables.temporaryTableChanged(session, name, false, List.of());
 
@@ -393,7 +393,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var tables = context.getTemporaryTableManager();
         JDBCSession session = Mockito.mock(JDBCSession.class);
         Mockito.when(session.getExecutionContext()).thenReturn(context);
-        MySQLTemporaryTable original = (MySQLTemporaryTable) tables.registerTemporaryTable(session, List.of("test", "t"), false);
+        MySQLTemporaryTable original = tables.registerTemporaryTable(session, List.of("test", "t"), false);
         for (String unrelated : List.of("SET @v='CALL p()'", "SET statement_timeout=1", "SELECT 'SET STATEMENT'", "SET")) {
             tables.handleSessionQuery(session, new SQLQuery(null, unrelated), true, true, List.of());
         }
@@ -422,13 +422,35 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void keepsNavigatorRefreshForUnverifiedAlterOrRename(boolean rename) throws Exception {
+        var context = createContext();
+        var tables = context.getTemporaryTableManager();
+        context.session = Mockito.mock(JDBCSession.class);
+        var source = List.of("test", "t");
+        var operation = new SQLObjectOperation(rename ? SQLObjectOperation.Operation.RENAME : SQLObjectOperation.Operation.ALTER,
+            SQLObjectOperation.ObjectKind.TABLE, source, false, false, rename ? List.of("test", "moved") : List.of());
+        tables.registerTemporaryTable(context.session, source, false);
+        tables.handleSessionQuery(context.session, new SQLQuery(null, "CALL remove_shadow()"), true, false, List.of());
+        var changes = tables.handleSessionQuery(context.session,
+            new SQLQuery(null, rename ? "ALTER TABLE test.t RENAME TO test.moved" : "ALTER TABLE test.t ADD c INT"),
+            true, false, List.of(operation));
+        Assertions.assertEquals(List.of(operation), changes.navigatorOperations());
+        var table = (MySQLTemporaryTable) changes.tables().getFirst();
+        var result = queryResult(context.session, "SHOW CREATE TABLE " + table.getFullyQualifiedName(DBPEvaluationContext.DML));
+        Mockito.when(result.next()).thenReturn(true);
+        Mockito.when(result.getString(2)).thenReturn("CREATE TABLE t (...)");
+        Assertions.assertNull(tables.resolveTemporaryTable(new VoidProgressMonitor(), metadata(table.getName())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void forgetsOnlyTheConfirmedPermanentTable(boolean refreshOnLookup) throws Exception {
         var context = createContext();
         var tables = context.getTemporaryTableManager();
         JDBCSession session = Mockito.mock(JDBCSession.class);
         var monitor = new VoidProgressMonitor();
         context.session = session;
-        MySQLTemporaryTable original = (MySQLTemporaryTable) tables.registerTemporaryTable(session, List.of("test", "t"), false);
+        MySQLTemporaryTable original = tables.registerTemporaryTable(session, List.of("test", "t"), false);
         tables.registerTemporaryTable(session, List.of("test", "other"), false);
         tables.handleSessionQuery(session, new SQLQuery(null, "EXECUTE drop_shadow"), true, refreshOnLookup, List.of());
         JDBCResultSet result = queryResult(session, "SHOW CREATE TABLE " + original.getFullyQualifiedName(DBPEvaluationContext.DML));
@@ -467,7 +489,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var tables = context.getTemporaryTableManager();
         JDBCSession session = Mockito.mock(JDBCSession.class);
         Mockito.when(session.getExecutionContext()).thenReturn(context);
-        MySQLTemporaryTable table = (MySQLTemporaryTable) tables.registerTemporaryTable(session, List.of("test", "temp_table"), false);
+        MySQLTemporaryTable table = tables.registerTemporaryTable(session, List.of("test", "temp_table"), false);
         String tableName = table.getFullyQualifiedName(DBPEvaluationContext.DML);
         JDBCResultSet definition = queryResult(session, "SHOW CREATE TABLE " + tableName);
         Mockito.when(definition.next()).thenReturn(true);
@@ -521,7 +543,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     @Test
     void usesCompleteNonNullableUniqueKeysAsRowIdentifiers() throws Exception {
         JDBCSession session = Mockito.mock(JDBCSession.class);
-        MySQLTemporaryTable table = (MySQLTemporaryTable) createContext().getTemporaryTableManager()
+        MySQLTemporaryTable table = createContext().getTemporaryTableManager()
             .registerTemporaryTable(session, List.of("test", "temp_table"), false);
         MySQLTableColumn first = new MySQLTableColumn(table);
         first.setName("first");

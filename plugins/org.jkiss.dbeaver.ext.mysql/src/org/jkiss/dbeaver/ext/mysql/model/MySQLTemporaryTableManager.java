@@ -98,6 +98,9 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
                     }
                     if (!autoRefresh) {
                         tables.add(table);
+                        if (table.isUnverified() && !operation.temporary()) {
+                            remaining.add(operation);
+                        }
                         continue;
                     }
                     if (table.refreshTemporaryMetadata(session.getProgressMonitor())) {
@@ -189,7 +192,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
     }
 
     @Nullable
-    private TemporaryTable applyOperation(@NotNull DBCSession session, @NotNull SQLObjectOperation operation, boolean cacheOnly)
+    private MySQLTemporaryTable applyOperation(@NotNull DBCSession session, @NotNull SQLObjectOperation operation, boolean cacheOnly)
         throws DBException
     {
         boolean indexOperation = operation.objectKind() == SQLObjectOperation.ObjectKind.INDEX && !operation.tableNameParts().isEmpty();
@@ -228,7 +231,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
     }
 
     @Nullable
-    TemporaryTable registerTemporaryTable(
+    MySQLTemporaryTable registerTemporaryTable(
         @NotNull DBCSession session, @NotNull List<String> qualifiedName, boolean ifNotExists
     ) throws DBException {
         Connection connection = context.getConnectionOrNull();
@@ -240,24 +243,24 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
         if (ifNotExists && existing != null && existing.getConnection() == connection) {
             return existing;
         }
-        var table = newTable(connection, name, qualifiedName.getLast());
+        var table = new MySQLTemporaryTable(context, connection, catalog(name), qualifiedName.getLast());
         temporaryTables.put(name, table);
         return table;
     }
 
     @NotNull
-    private MySQLTemporaryTable newTable(@NotNull Connection connection, @NotNull TemporaryTableName name, @NotNull String tableName) {
+    private MySQLCatalog catalog(@NotNull TemporaryTableName name) {
         MySQLCatalog catalog = context.getDataSource().getCatalog(name.catalog());
         if (catalog == null) {
             catalog = new MySQLCatalog(context.getDataSource(), null);
             catalog.setName(name.catalog());
             catalog.setPersisted(true);
         }
-        return new MySQLTemporaryTable(context, connection, catalog, tableName);
+        return catalog;
     }
 
     @Nullable
-    TemporaryTable temporaryTableChanged(
+    MySQLTemporaryTable temporaryTableChanged(
         @NotNull DBCSession session, @NotNull List<String> qualifiedName, boolean dropped, @NotNull List<String> newName
     )
         throws DBException
@@ -269,8 +272,18 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
         if (name == null) {
             return null;
         }
-        if (!newName.isEmpty() && temporaryTables.remove(name) != null) {
-            return registerTemporaryTable(session, newName, false);
+        if (!newName.isEmpty()) {
+            var original = temporaryTables.remove(name);
+            if (original == null) {
+                return null;
+            }
+            var destination = temporaryTableName(session, newName);
+            if (destination == null) {
+                return null;
+            }
+            var renamed = original.afterAlter(catalog(destination), newName.getLast());
+            temporaryTables.put(destination, renamed);
+            return renamed;
         }
         if (dropped) {
             MySQLTemporaryTable removed = temporaryTables.remove(name);
@@ -278,7 +291,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
             return removed != null && removed.isUnverified() ? null : removed;
         }
         return temporaryTables.computeIfPresent(name, (key, table) ->
-            new MySQLTemporaryTable(context, table.getConnection(), table.getContainer(), table.getName()));
+            table.afterAlter(table.getContainer(), table.getName()));
     }
 
     private boolean isMariaDBServer() {
@@ -344,7 +357,7 @@ final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
             if (cached != null) {
                 return cached;
             }
-            var table = newTable(connection, name, metadata.getEntityName());
+            var table = new MySQLTemporaryTable(context, connection, catalog(name), metadata.getEntityName());
             try (var session = context.openSession(monitor, DBCExecutionPurpose.META, "Identify temporary table")) {
                 if (!table.isTemporaryInSession(session)) {
                     nonTemporaryTables.add(name);
