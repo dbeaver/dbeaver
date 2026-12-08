@@ -742,11 +742,11 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             if (!synced.canceled()) {
                 for (UUID projectId : missingProjectIds) {
                     if (monitor.isCanceled()) {
-                        return null;
+                        break;
                     }
                     IStatus status = new ProjectDeletedAction(uiManager, projectId).runDirectly(monitor);
                     if (status.matches(IStatus.CANCEL)) {
-                        return null;
+                        continue;
                     }
                     if (status.getSeverity() == IStatus.ERROR) {
                         break;

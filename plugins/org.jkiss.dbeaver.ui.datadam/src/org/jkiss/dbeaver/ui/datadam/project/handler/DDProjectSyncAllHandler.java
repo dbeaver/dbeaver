@@ -85,7 +85,7 @@ public class DDProjectSyncAllHandler extends AbstractHandler {
                             IStatus result = new ProjectDeletedAction(uiManager, listing.localProject().remoteProjectId())
                                 .runDirectly(monitor);
                             if (result.matches(IStatus.CANCEL)) {
-                                return result;
+                                continue;
                             }
                             if (result.getSeverity() == IStatus.ERROR) {
                                 return result;
