@@ -94,7 +94,7 @@ public class AIChatSession {
     ) {
         this.workspace = workspace;
         this.contextProvider = contextProvider;
-        this.backend = new ChatBackend(storage, sessionIdProvider, quotaService, false);
+        this.backend = new ChatBackend(storage, sessionIdProvider, quotaService);
         this.canUseInMemoryChatStorage = canUseInMemoryChatStorage;
         this.addListener(new ChatSessionListener());
     }
@@ -150,10 +150,6 @@ public class AIChatSession {
     @NotNull
     public AIChatStorage getStorage() {
         return backend.storage();
-    }
-
-    public boolean isUsingInMemoryFallback() {
-        return backend.inMemoryFallback();
     }
 
     @Nullable
@@ -244,7 +240,7 @@ public class AIChatSession {
             AIChatStorage fallbackStorage = new QMAIChatStorageInMemory();
             String fallbackSessionId = UUID.randomUUID().toString();
             backend = new ChatBackend(
-                fallbackStorage, ignored -> fallbackSessionId, new UserTokenQuotaService(Clock.systemUTC(), fallbackStorage), true
+                fallbackStorage, ignored -> fallbackSessionId, new UserTokenQuotaService(Clock.systemUTC(), fallbackStorage)
             );
             return List.of();
         }
@@ -705,8 +701,7 @@ public class AIChatSession {
     private record ChatBackend(
         @NotNull AIChatStorage storage,
         @NotNull SessionIdProvider sessionIdProvider,
-        @NotNull UserTokenQuotaService quotaService,
-        boolean inMemoryFallback
+        @NotNull UserTokenQuotaService quotaService
     ) {
     }
 

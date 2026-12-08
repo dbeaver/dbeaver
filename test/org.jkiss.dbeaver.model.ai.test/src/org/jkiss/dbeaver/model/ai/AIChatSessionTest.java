@@ -203,7 +203,7 @@ public class AIChatSessionTest extends DBeaverUnitTest {
         session.saveConversationSettings(monitor, conversation);
         session.saveConversationSettings(monitor, conversation);
 
-        Assertions.assertTrue(session.isUsingInMemoryFallback());
+        Assertions.assertInstanceOf(QMAIChatStorageInMemory.class, session.getStorage());
         Assertions.assertFalse(session.getStorage().canPersist());
         Assertions.assertEquals(List.of(conversation), session.getAllConversations(null));
         Mockito.verify(sessionIdProvider).getSessionId(monitor);
