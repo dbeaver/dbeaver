@@ -229,7 +229,7 @@ public class PostgreDataSource extends JDBCDataSource implements DBSInstanceCont
         @NotNull DBPConnectionConfiguration configuration) throws SQLException
     {
         // Make initial connection to read database list
-        DBSObjectFilter catalogFilters = getContainer().getObjectFilter(PostgreDatabase.class, null, false);
+        DBSObjectFilter catalogFilters = getContainer().getEffectiveObjectFilter(PostgreDatabase.class, null, false);
         StringBuilder catalogQuery = new StringBuilder("SELECT db.oid,db.* FROM pg_catalog.pg_database db WHERE 1 = 1");
         boolean addExclusionName = false;
         String connectionDBName = PostgreUtils.getDatabaseNameFromConfiguration(getContainer().getConnectionConfiguration());
@@ -428,7 +428,20 @@ public class PostgreDataSource extends JDBCDataSource implements DBSInstanceCont
         if (!CommonUtils.isEmpty(factoryProp)) {
             props.put("sslfactory", factoryProp);
         }
+        initSSLNegotiation(props, sslConfig);
         props.put("sslpasswordcallback", DefaultCallbackHandler.class.getName());
+    }
+
+    /**
+     * Direct SSL negotiation (PostgreSQL 17+) starts the TLS handshake immediately, with ALPN "postgresql"
+     * and SNI set to the host name. This lets standard TLS proxies (e.g. Caddy) route by SNI.
+     * Empty value keeps the driver default ("postgres").
+     */
+    static void initSSLNegotiation(@NotNull Map<String, String> props, @NotNull DBWHandlerConfiguration sslConfig) {
+        final String negotiationProp = sslConfig.getStringProperty(PostgreConstants.PROP_SSL_NEGOTIATION);
+        if (!CommonUtils.isEmpty(negotiationProp)) {
+            props.put(PostgreConstants.DRIVER_PROP_SSL_NEGOTIATION, negotiationProp);
+        }
     }
 
     private boolean isMultiUserOrDistributed() {

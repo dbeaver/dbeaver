@@ -38,6 +38,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.ScrollBar;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.themes.ITheme;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -45,6 +46,7 @@ import org.jkiss.dbeaver.model.DBPAdaptable;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.UIFonts;
 import org.jkiss.dbeaver.ui.UIStyles;
@@ -271,15 +273,15 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
             if (rowNum < 0 && model.getRowCount() > 0) {
                 rowNum = 0;
             }
-            if (rowNum >= 0 && rowNum < model.getRowCount() && colNum >= 0 && colNum < model.getVisibleAttributeCount()) {
+            if (rowNum >= 0 && rowNum < model.getRowCount()) {
                 controller.setCurrentRow(model.getRow(rowNum));
-                curAttribute = model.getVisibleAttribute(colNum);
+                curAttribute = colNum >= 0 && colNum < model.getVisibleAttributeCount() ? model.getVisibleAttribute(colNum) : null;
             }
             controller.updateEditControls();
 
             {
                 // Highlight row
-                if (curLineRange == null || curLineRange.start != lineOffset + horOffsetBegin) {
+                if (colWidths.length > 0 && (curLineRange == null || curLineRange.start != lineOffset + horOffsetBegin)) {
                     curLineRange = new StyleRange(
                         lineOffset + horOffsetBegin,
                         horOffsetEnd - horOffsetBegin - 1,
@@ -424,7 +426,9 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
 
     @Override
     public void fillMenu(@NotNull IMenuManager menu) {
-
+        if (text.getSelectionCount() > 0) {
+            menu.add(ActionUtils.makeCommandContribution(controller.getSite(), IWorkbenchCommandConstants.EDIT_COPY));
+        }
     }
 
     @Override
@@ -439,18 +443,22 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
         if (controller.isRecordMode()) {
             super.scrollToRow(position);
         } else {
+            int rowCount = controller.getModel().getRowCount();
+            if (rowCount == 0) {
+                return;
+            }
+            int firstRowLine = FIRST_ROW_LINE
+                + (controller.getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_TEXT_DELIMITER_TOP) ? 1 : 0);
+            int lastRowLine = firstRowLine + rowCount - 1;
             int caretOffset = text.getCaretOffset();
             if (caretOffset < 0) caretOffset = 0;
             int lineNum = text.getLineAtOffset(caretOffset);
-            if (lineNum < FIRST_ROW_LINE) {
-                lineNum = FIRST_ROW_LINE;
-            }
             int lineOffset = text.getOffsetAtLine(lineNum);
             int xOffset = caretOffset - lineOffset;
-            int totalLines = text.getLineCount();
+            lineNum = Math.max(firstRowLine, Math.min(lastRowLine, lineNum));
             switch (position) {
                 case FIRST:
-                    lineNum = FIRST_ROW_LINE;
+                    lineNum = firstRowLine;
                     break;
                 case PREVIOUS:
                     lineNum--;
@@ -459,17 +467,21 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
                     lineNum++;
                     break;
                 case LAST:
-                    lineNum = totalLines - 1;
+                    lineNum = lastRowLine;
                     break;
                 case CURRENT:
-                    lineNum = controller.getCurrentRow().getVisualNumber() + FIRST_ROW_LINE;
+                    ResultSetRow currentRow = controller.getCurrentRow();
+                    if (currentRow == null) {
+                        return;
+                    }
+                    lineNum = currentRow.getVisualNumber() + firstRowLine;
                     break;
             }
-            if (lineNum < FIRST_ROW_LINE || lineNum >= totalLines) {
+            if (lineNum < firstRowLine || lineNum > lastRowLine) {
                 return;
             }
             int newOffset = text.getOffsetAtLine(lineNum);
-            newOffset += xOffset;
+            newOffset += Math.min(xOffset, text.getLine(lineNum).length());
             text.setCaretOffset(newOffset);
             //text.setSelection(newOffset, 0);
             text.showSelection();

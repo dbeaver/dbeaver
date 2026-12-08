@@ -45,6 +45,7 @@ import org.jkiss.dbeaver.registry.DataSourceDescriptor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.IDialogPageProvider;
+import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.connection.ConnectionPageWithAuth;
 import org.jkiss.dbeaver.ui.dialogs.connection.DriverPropertiesDialogPage;
@@ -98,7 +99,7 @@ public class GenericConnectionPage extends ConnectionPageWithAuth implements IDi
     );
 
     @Override
-    public void createControl(Composite composite) {
+    public void createControl(@NotNull Composite composite) {
         ModifyListener textListener = e -> {
             if (activated) {
                 saveAndUpdate();
@@ -239,16 +240,15 @@ public class GenericConnectionPage extends ConnectionPageWithAuth implements IDi
             pathText.setLayoutData(gd);
             pathText.addModifyListener(textListener);
 
-            Composite buttonsPanel = new Composite(settingsGroup, SWT.NONE);
-            gl = new GridLayout(1, true);
-            gl.marginHeight = 0;
-            gl.marginWidth = 0;
-            buttonsPanel.setLayout(gl);
-            gd = new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING);
-            //gd.widthHint = 150;
-            buttonsPanel.setLayoutData(gd);
+            ToolBar pathToolbar = new ToolBar(settingsGroup, SWT.FLAT | SWT.HORIZONTAL | SWT.RIGHT);
+            pathToolbar.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
 
-            UIUtils.createDialogButton(buttonsPanel, GenericMessages.dialog_connection_browse_button, null, GenericMessages.dialog_connection_browse_button_tip, SelectionListener.widgetSelectedAdapter(e -> {
+            UIUtils.createToolItem(
+                pathToolbar,
+                GenericMessages.dialog_connection_browse_button,
+                GenericMessages.dialog_connection_browse_button_tip,
+                UIIcon.OPEN,
+                SelectionListener.widgetSelectedAdapter(e -> {
                     final String path = showDatabaseFileSelectorDialog(SWT.OPEN);
                     if (path != null) {
                         pathText.setText(path);
@@ -256,26 +256,25 @@ public class GenericConnectionPage extends ConnectionPageWithAuth implements IDi
                 }));
 
             if (CommonUtils.toBoolean(site.getDriver().getDriverParameter(GenericConstants.PARAM_SUPPORTS_EMBEDDED_DATABASE_CREATION))) {
-                gl.numColumns += 1;
-                UIUtils.createDialogButton(
-                    buttonsPanel,
+                UIUtils.createToolItem(
+                    pathToolbar,
                     GenericMessages.dialog_connection_create_button,
-                    null,
                     GenericMessages.dialog_connection_create_button_tip,
+                    UIIcon.ADD,
                     SelectionListener.widgetSelectedAdapter(e -> {
-                            final String path = showDatabaseFileSelectorDialog(SWT.SAVE);
-                            if (path != null) {
-                                pathText.setText(path);
-                                if (canCreateEmbeddedDatabase()) {
-                                    createEmbeddedDatabase();
-                                }
+                        final String path = showDatabaseFileSelectorDialog(SWT.SAVE);
+                        if (path != null) {
+                            pathText.setText(path);
+                            if (canCreateEmbeddedDatabase()) {
+                                createEmbeddedDatabase();
                             }
-                        }));
+                        }
+                    }));
             }
 
             addControlToGroup(GROUP_PATH, pathLabel);
             addControlToGroup(GROUP_PATH, pathText);
-            addControlToGroup(GROUP_PATH, buttonsPanel);
+            addControlToGroup(GROUP_PATH, pathToolbar);
         }
 
         {

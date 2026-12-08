@@ -73,7 +73,13 @@ public class PostgreConstants {
     public static final String PROP_SSL_ROOT_CERT = "rootCert";
     public static final String PROP_SSL_MODE = "sslMode";
     public static final String PROP_SSL_FACTORY = "sslFactory";
+    public static final String PROP_SSL_NEGOTIATION = "sslNegotiation";
     public static final String PROP_SSL_PROXY = "sslProxyServer";
+
+    /** pgjdbc connection property: "postgres" (classic SSLRequest, default) or "direct" (TLS handshake right away, PG17+) */
+    public static final String DRIVER_PROP_SSL_NEGOTIATION = "sslNegotiation";
+    public static final String SSL_NEGOTIATION_POSTGRES = "postgres";
+    public static final String SSL_NEGOTIATION_DIRECT = "direct";
     public static final String PROP_SERVER_TYPE = "serverType";
 
     public static final DBSObjectState STATE_UNAVAILABLE = new DBSObjectState("Unavailable", DBIcon.OVER_EXTERNAL);
@@ -110,6 +116,7 @@ public class PostgreConstants {
     public static final String TYPE_TEXT = "text";
     public static final String TYPE_UUID = "uuid";
     public static final String TYPE_BPCHAR = "bpchar";
+    public static final String TYPE_CHARACTER = "character";
     public static final String TYPE_VARCHAR = "varchar";
     public static final String TYPE_HSTORE = "hstore";
     public static final String TYPE_JSON = "json";
@@ -182,7 +189,7 @@ public class PostgreConstants {
         DATA_TYPE_ALIASES.put("bigint", TYPE_INT8);
         DATA_TYPE_ALIASES.put("smallint", TYPE_INT2);
 
-        DATA_TYPE_ALIASES.put("character", TYPE_BPCHAR);
+        DATA_TYPE_ALIASES.put(TYPE_CHARACTER, TYPE_BPCHAR);
         DATA_TYPE_ALIASES.put("character varying", TYPE_VARCHAR);
         DATA_TYPE_ALIASES.put("char varying", TYPE_VARCHAR);
         DATA_TYPE_ALIASES.put("bit varying", TYPE_VARBIT);
@@ -224,6 +231,8 @@ public class PostgreConstants {
         DATA_TYPE_CANONICAL_NAMES.put(TYPE_INT2, "smallint");
         DATA_TYPE_CANONICAL_NAMES.put(TYPE_FLOAT4, "real");
         DATA_TYPE_CANONICAL_NAMES.put("character varying", "varchar");
+        DATA_TYPE_CANONICAL_NAMES.put(TYPE_FLOAT8, "double precision");
+        DATA_TYPE_CANONICAL_NAMES.put(TYPE_BOOL, "boolean");
     }
 
     public static final String[] POSTGIS_FUNCTIONS = {

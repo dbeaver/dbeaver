@@ -24,6 +24,7 @@ import org.eclipse.core.expressions.IEvaluationContext;
 import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.commands.ICommandService;
 import org.eclipse.ui.menus.*;
 import org.eclipse.ui.services.IServiceLocator;
@@ -32,7 +33,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ui.BaseEditorColors;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
-import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 
 import java.util.function.Consumer;
@@ -85,7 +85,7 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
         @NotNull CommandContributionItem command
     ) {
         var item = toolbar.getItem(index < 0 ? toolbar.getItemCount() - 1 : index);
-        Consumer<String> themeListener = id -> UIUtils.asyncExec(() -> updateColors(toolbar));
+        Consumer<String> themeListener = id -> UIUtils.asyncExec(() -> updateColors(item));
         BaseThemeSettings.instance.addPropertyListener(
             BaseEditorColors.COLOR_BACKGROUND_BLUE, themeListener, null
         );
@@ -93,13 +93,15 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
             BaseEditorColors.COLOR_BACKGROUND_GREEN, themeListener, null
         );
         BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_ERROR, themeListener, null);
+        BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_ERROR_FOREGROUND, themeListener, null);
         item.addDisposeListener(event -> {
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_BACKGROUND_BLUE, themeListener);
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_BACKGROUND_GREEN, themeListener);
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_ERROR, themeListener);
+            BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_ERROR_FOREGROUND, themeListener);
         });
         // Apply after the workbench has styled the native toolbar during creation.
-        UIUtils.asyncExec(() -> updateColors(toolbar));
+        UIUtils.asyncExec(() -> updateColors(item));
 
         // A second element participates in command refreshes solely to update native colors.
         ICommandService service = serviceLocator.getService(ICommandService.class);
@@ -114,7 +116,7 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
 
             @Override
             public void setIcon(@Nullable ImageDescriptor descriptor) {
-                updateColors(toolbar);
+                updateColors(item);
             }
 
             @Override
@@ -137,19 +139,15 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
         }
     }
 
-    private static void updateColors(@NotNull ToolBar toolbar) {
-        if (toolbar.isDisposed()) {
+    private static void updateColors(@NotNull ToolItem item) {
+        if (item.isDisposed()) {
             return;
         }
         boolean critical = VersionUpdateHandler.isCriticalUpdate();
         var background = critical ? BaseThemeSettings.instance.colorError
             : VersionUpdatePresentation.getUpdateBackground(VersionUpdateHandler.isMajorUpdate());
-        var foreground = critical ? UIStyles.getContrastColor(background) : toolbar.getParent().getForeground();
-        toolbar.setBackground(background);
-        toolbar.setForeground(foreground);
-        for (var item : toolbar.getItems()) {
-            item.setBackground(background);
-            item.setForeground(foreground);
-        }
+        var foreground = critical ? BaseThemeSettings.instance.colorErrorForeground : item.getParent().getParent().getForeground();
+        item.setBackground(background);
+        item.setForeground(foreground);
     }
 }

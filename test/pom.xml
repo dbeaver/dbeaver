@@ -22,6 +22,8 @@
         <module>org.jkiss.dbeaver.ext.cubrid.test</module>
         <module>org.jkiss.dbeaver.ext.clickhouse.test</module>
         <module>org.jkiss.dbeaver.ext.firebird.test</module>
+        <module>org.jkiss.dbeaver.ext.starrocks.test</module>
+        <module>org.jkiss.dbeaver.ext.gbase8s.test</module>
         <module>org.jkiss.dbeaver.ext.generic.test</module>
         <module>org.jkiss.dbeaver.ext.greenplum.test</module>
         <module>org.jkiss.dbeaver.ext.hana.test</module>
@@ -41,6 +43,7 @@
         <module>org.jkiss.dbeaver.model.net.test</module>
         <module>org.jkiss.dbeaver.model.datadam.test</module>
         <module>org.jkiss.dbeaver.model.ai.test</module>
+        <module>org.jkiss.dbeaver.net.ssh.jsch.test</module>
         <module>org.jkiss.dbeaver.net.ssh.sshj.test</module>
         <module>org.jkiss.dbeaver.model.sql.test</module>
         <module>org.jkiss.dbeaver.data.transfer.test</module>

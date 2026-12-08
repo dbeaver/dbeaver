@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
@@ -53,6 +54,16 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
      */
     private static class DialectFeatures extends SQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @Override
+        @NotNull
+        public GlobalVariableInfo[] getGlobalVariables() {
+            return new GlobalVariableInfo[]{
+                new GlobalVariableInfo("CURRENT_TIMESTAMP", null, DBPDataKind.DATETIME),
+                new GlobalVariableInfo("LOCALTIME", null, DBPDataKind.DATETIME),
+                new GlobalVariableInfo("LOCALTIMESTAMP", null, DBPDataKind.DATETIME)
+            };
+        }
 
         @Override
         @NotNull
@@ -129,7 +140,9 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         "REPAIR",
         "ENGINE",
         "MANUAL",
-        "STRAIGHT_JOIN"
+        "STRAIGHT_JOIN",
+        // Reserved since MySQL 8.0 / MariaDB 10.3
+        "OFFSET"
     };
 
     public static final String[][] MYSQL_QUOTE_STRINGS = {
