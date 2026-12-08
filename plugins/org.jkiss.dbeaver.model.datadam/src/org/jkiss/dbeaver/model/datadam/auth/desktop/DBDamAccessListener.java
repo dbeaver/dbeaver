@@ -16,11 +16,13 @@
  */
 package org.jkiss.dbeaver.model.datadam.auth.desktop;
 
+import org.jkiss.code.NotNull;
+
 /** Receives notifications about changes to the desktop DataDam access state. */
 public interface DBDamAccessListener {
     void accessChanging();
 
-    void accessChanged();
+    void accessChanged(@NotNull DBDamTokenManager.Status status);
 
     /** A credential was renewed for the same signed-in user; active connections can authenticate in place. */
     default void accessTokenRefreshed() {

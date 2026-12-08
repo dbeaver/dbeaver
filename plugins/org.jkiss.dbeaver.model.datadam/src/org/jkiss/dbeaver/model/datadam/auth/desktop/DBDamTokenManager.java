@@ -131,7 +131,7 @@ public class DBDamTokenManager {
             }
             throw e;
         } finally {
-            notifyListeners(DBDamAccessListener::accessChanged);
+            notifyAccessChanged();
         }
     }
 
@@ -152,8 +152,9 @@ public class DBDamTokenManager {
             }
             return current.accessToken();
         } finally {
-            if (previous != getStatus()) {
-                notifyListeners(DBDamAccessListener::accessChanged);
+            Status current = getStatus();
+            if (previous != current) {
+                notifyAccessChanged();
             }
         }
     }
@@ -213,7 +214,7 @@ public class DBDamTokenManager {
         try {
             signIn(accountUrl, storageUrl, monitor, DBDamSsoLogin::openBrowser);
         } finally {
-            notifyListeners(DBDamAccessListener::accessChanged);
+            notifyAccessChanged();
         }
     }
 
@@ -262,9 +263,14 @@ public class DBDamTokenManager {
             store.clear();
             log.debug("Cleared DataDam desktop token");
         } finally {
-            notifyListeners(DBDamAccessListener::accessChanged);
+            notifyAccessChanged();
             revoke(previous);
         }
+    }
+
+    private void notifyAccessChanged() {
+        Status current = getStatus();
+        notifyListeners(listener -> listener.accessChanged(current));
     }
 
     private void notifyListeners(@NotNull Consumer<DBDamAccessListener> event) {
