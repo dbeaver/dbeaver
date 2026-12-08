@@ -17,13 +17,10 @@
 package org.jkiss.dbeaver.ui.app.standalone.internal;
 
 import org.eclipse.core.runtime.*;
-import org.eclipse.e4.core.services.events.IEventBroker;
 import org.eclipse.e4.ui.model.application.MApplicationElement;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
 import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
-import org.eclipse.e4.ui.model.application.ui.menu.MHandledMenuItem;
-import org.eclipse.e4.ui.workbench.UIEvents;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.osgi.service.datalocation.Location;
 import org.eclipse.swt.SWT;
@@ -42,10 +39,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.IActionConstants;
-import org.jkiss.dbeaver.ui.UIIcon;
-import org.jkiss.dbeaver.ui.app.standalone.update.CheckForUpdateAction;
 import org.jkiss.dbeaver.ui.editors.DatabaseEditorInputFactory;
-import org.jkiss.dbeaver.ui.navigator.database.DatabaseBrowserView;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.xml.XMLException;
 import org.jkiss.utils.xml.XMLUtils;
@@ -79,12 +73,9 @@ public final class WorkbenchPatcher {
     private static final Log log = Log.getLog(WorkbenchPatcher.class);
     private static final String NL_STATE_FILENAME = "last_nl.properties";
     private static final String NL_STATE_KEY = "eclipse.last.nl";
-    private static final String DASHBOARD_VIEW_ID = "org.jkiss.dbeaver.ui.dashboardView";
     private static final String ERROR_LOG_ICON_URI = DBIcon.SMALL_ERROR.getLocation();
     private static final String DEBUG_VIEW_ICON_URI = RuntimeUtils.makePlatformResourceUrl(
         IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.svg");
-    private static final String SOFTWARE_UPDATE_ICON_URI = UIIcon.SOFTWARE_UPDATE.getLocation();
-    private static final String SOFTWARE_INSTALL_ICON_URI = UIIcon.SOFTWARE_INSTALL.getLocation();
 
     private WorkbenchPatcher() {
     }
@@ -112,44 +103,6 @@ public final class WorkbenchPatcher {
             for (MPart part : modelService.findElements(workbench.getApplication(), viewId, MPart.class)) {
                 part.setIconURI(iconURI);
             }
-        }
-    }
-
-    public static void patchSoftwareMenuIcons(@NotNull Workbench workbench) {
-        EModelService modelService = workbench.getService(EModelService.class);
-        if (modelService != null) {
-            for (MHandledMenuItem item : modelService.findElements(workbench.getApplication(), null, MHandledMenuItem.class)) {
-                patchSoftwareMenuIcon(item);
-            }
-        }
-
-        IEventBroker broker = workbench.getService(IEventBroker.class);
-        if (broker != null) {
-            // p2 can recreate its menu items after startup; update each new widget and any later icon changes.
-            broker.subscribe(UIEvents.UIElement.TOPIC_WIDGET, event -> {
-                if (event.getProperty(UIEvents.EventTags.NEW_VALUE) != null &&
-                    event.getProperty(UIEvents.EventTags.ELEMENT) instanceof MHandledMenuItem item) {
-                    patchSoftwareMenuIcon(item);
-                }
-            });
-            broker.subscribe(UIEvents.UILabel.TOPIC_ICONURI, event -> {
-                if (event.getProperty(UIEvents.EventTags.ELEMENT) instanceof MHandledMenuItem item) {
-                    patchSoftwareMenuIcon(item);
-                }
-            });
-        }
-    }
-
-    private static void patchSoftwareMenuIcon(@NotNull MHandledMenuItem item) {
-        String commandId = item.getCommand() == null ? item.getElementId() : item.getCommand().getElementId();
-        String iconURI = null;
-        if (CheckForUpdateAction.P2_UPDATE_COMMAND.equals(commandId)) {
-            iconURI = SOFTWARE_UPDATE_ICON_URI;
-        } else if (CheckForUpdateAction.P2_INSTALL_COMMAND.equals(commandId)) {
-            iconURI = SOFTWARE_INSTALL_ICON_URI;
-        }
-        if (iconURI != null && !iconURI.equals(item.getIconURI())) {
-            item.setIconURI(iconURI);
         }
     }
 
@@ -431,10 +384,9 @@ public final class WorkbenchPatcher {
                 String label = labels.get(viewId);
                 String oldLabel = child.getAttribute("label");
                 String previousLabel = previousLabels.get(viewId);
-                // secondary browsers and dashboards use object names even when they match the default view title
-                boolean objectTitle = viewIds.length > 1 &&
-                    (DatabaseBrowserView.VIEW_ID.equals(viewId) || DASHBOARD_VIEW_ID.equals(viewId));
-                boolean defaultLabel = !objectTitle &&
+                // Secondary instances own their titles, even when they match the default view title.
+                boolean secondaryView = viewIds.length > 1;
+                boolean defaultLabel = !secondaryView &&
                     (child.getTagName().equals("descriptors") || previousLabel == null || previousLabel.equals(oldLabel));
                 if (label != null && defaultLabel && !label.equals(oldLabel)) {
                     child.setAttribute("label", label);

@@ -122,10 +122,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
-        // Some dialects execute special comments that JSQLParser otherwise ignores.
-        if (query.getText().contains("/*!") || query.getText().contains("/*M!") || query.getText().contains("/*m!")) {
-            tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-        }
+        rejectExecutableCommentMarkers(executionContext.getDataSource().getSQLDialect(), query.getText());
         if (query.getStatement() == null || query.getParseError() != null || query.getStatement() instanceof UnsupportedStatement) {
             verifyQueryText(context, executionContext, query.getText());
         } else {
@@ -177,6 +174,13 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
+    private static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
+        // Quoting rules may depend on the server session, so check the original text.
+        if (dialect.getExecutableCommentPrefixes().stream().anyMatch(sql::contains)) {
+            throw new DBException("AI SQL execution does not support executable comment markers");
+        }
+    }
+
     protected final void checkConnectionPermission(
         @NotNull AIFunctionContext context,
         @NotNull DBPDataSourcePermission permission
@@ -224,6 +228,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         int maxRows
     ) throws DBException {
         DBPDataSource dataSource = executionContext.getDataSource();
+        rejectExecutableCommentMarkers(dataSource.getSQLDialect(), sql);
         List<SQLQuery> queries = SQLScriptParser.parseScript(dataSource, sql).stream()
             .filter(SQLQuery.class::isInstance).map(SQLQuery.class::cast).toList();
         verifyQueries(context, executionContext, queries, processor);
@@ -861,12 +866,12 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             }
             CCJSqlParser lexer = new CCJSqlParser(sql).withSquareBracketQuotation(bracketIdentifiers)
                 .withBackslashEscapeCharacter(dialect.getStringEscapeCharacter() == '\\');
+            List<String> commentPrefixes = dialect.getExecutableCommentPrefixes();
             List<String> tokens = new ArrayList<>();
             while (true) {
                 Token token = lexer.getNextToken();
                 for (Token comment = token.specialToken; comment != null; comment = comment.specialToken) {
-                    String text = comment.image.toUpperCase(Locale.ROOT);
-                    if (text.startsWith("/*!") || text.startsWith("/*M!")) {
+                    if (commentPrefixes.stream().anyMatch(comment.image::startsWith)) {
                         throw new DBException("Cannot verify executable SQL comments");
                     }
                 }
