@@ -64,7 +64,7 @@ import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationMessages;
 import org.jkiss.dbeaver.ui.app.standalone.internal.WorkbenchPatcher;
 import org.jkiss.dbeaver.ui.app.standalone.rpc.DBeaverInstanceServer;
 import org.jkiss.dbeaver.ui.app.standalone.rpc.IInstanceController;
-import org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateDialog;
+import org.jkiss.dbeaver.ui.services.UIServiceApplicationVersionDialog;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.dbeaver.utils.SystemVariablesResolver;
@@ -786,12 +786,10 @@ public class DBeaverApplication extends DesktopApplicationImpl implements DBPApp
     }
 
     public void notifyVersionUpgrade(@NotNull Version currentVersion, @NotNull VersionDescriptor newVersion, boolean showSkip) {
-        VersionUpdateDialog dialog = new VersionUpdateDialog(
-            PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(),
-            currentVersion,
-            newVersion,
-            showSkip);
-        dialog.open();
+        UIServiceApplicationVersionDialog service = DBWorkbench.findService(UIServiceApplicationVersionDialog.class);
+        if (service != null) {
+            service.notifyVersionUpgrade(currentVersion, newVersion, showSkip);
+        }
     }
 
     /**

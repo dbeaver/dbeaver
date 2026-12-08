@@ -108,6 +108,10 @@ html, body {
     justify-content: center;
 }
 
+#center-text-content[hidden] {
+    display: none;
+}
+
 .center-text-content {
     color: var(--text-color);
     text-align: center;
