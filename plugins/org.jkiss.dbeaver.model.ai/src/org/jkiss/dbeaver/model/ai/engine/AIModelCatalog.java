@@ -64,11 +64,10 @@ public final class AIModelCatalog {
     private final Path cacheFile;
     private final Clock clock;
     private final ThrowableFunction<DBRProgressMonitor, String, Exception> loader;
-    private volatile Map<String, Provider> providers = Map.of();
-    private long nextRefreshAt;
+    private final Object refreshLock = new Object();
+    private volatile CacheSnapshot snapshot = new CacheSnapshot(0, Map.of(), false);
     private volatile boolean initialized;
-    private boolean hasModelTypes;
-    private boolean legacyProfileRefreshAttempted;
+    private volatile boolean legacyProfileRefreshAttempted;
 
     @ForTest
     public AIModelCatalog(
@@ -109,10 +108,8 @@ public final class AIModelCatalog {
         });
         Map<String, Provider> providers = new HashMap<>();
         models.forEach((id, entries) -> providers.put(id, new Provider(Map.copyOf(entries))));
-        catalog.providers = Map.copyOf(providers);
+        catalog.snapshot = new CacheSnapshot(Long.MAX_VALUE, Map.copyOf(providers), true);
         catalog.initialized = true;
-        catalog.hasModelTypes = true;
-        catalog.nextRefreshAt = Long.MAX_VALUE;
         return useForTests(catalog);
     }
 
@@ -122,54 +119,71 @@ public final class AIModelCatalog {
     }
 
     @NotNull
-    public synchronized Map<String, AIModelCatalogEntry> getModels(@NotNull DBRProgressMonitor monitor, @NotNull String providerId) {
+    public Map<String, AIModelCatalogEntry> getModels(@NotNull DBRProgressMonitor monitor, @NotNull String providerId) {
         checkCanceled(monitor);
-        loadCache();
-        long now = clock.millis();
-        if (now >= nextRefreshAt) {
-            refresh(monitor, now, false);
-        }
-        return providerModels(providerId);
+        ensureCacheLoaded();
+        refreshIfNeeded(monitor, false, false);
+        return providerModels(snapshot, providerId);
     }
 
     @NotNull
-    public synchronized List<AIModel> getProfileModels(
+    public List<AIModel> getProfileModels(
         @NotNull DBRProgressMonitor monitor,
         @NotNull String providerId,
         boolean forceRefresh
     ) throws DBException {
         checkCanceled(monitor);
-        loadCache();
-        long now = clock.millis();
-        // Older snapshots have no model types. They can enrich native models, but cannot safely populate the selector.
-        boolean refreshLegacy = !hasModelTypes && !providers.isEmpty() && !legacyProfileRefreshAttempted;
-        if (forceRefresh || refreshLegacy || now >= nextRefreshAt) {
-            Exception failure = refresh(monitor, now, forceRefresh);
-            if (refreshLegacy && !(failure instanceof InterruptedException)) {
-                legacyProfileRefreshAttempted = true;
-            }
-            if (forceRefresh && failure != null) {
-                throw new DBException("Unable to refresh the public AI model catalog", failure);
-            }
+        ensureCacheLoaded();
+        Exception failure = refreshIfNeeded(monitor, forceRefresh, true);
+        if (forceRefresh && failure != null) {
+            throw new DBException("Unable to refresh the public AI model catalog", failure);
         }
-        if (!hasModelTypes) {
+        CacheSnapshot current = snapshot;
+        if (!current.hasModelTypes()) {
             return List.of();
         }
-        return providerModels(providerId).entrySet().stream()
+        return providerModels(current, providerId).entrySet().stream()
             .filter(entry -> entry.getValue().isTextChatModel())
             .map(entry -> entry.getValue().enrich(new AIModel(entry.getKey(), null, Set.of(AIModelFeature.CHAT))))
             .toList();
     }
 
     @Nullable
-    private Exception refresh(@NotNull DBRProgressMonitor monitor, long now, boolean forceRefresh) {
+    private Exception refreshIfNeeded(@NotNull DBRProgressMonitor monitor, boolean forceRefresh, boolean forProfile) {
+        CacheSnapshot current = snapshot;
+        // Readers of a current snapshot do not wait for a forced refresh to download or persist its replacement.
+        if (!forceRefresh && clock.millis() < current.nextRefreshAt() && !needsLegacyRefresh(current, forProfile)) {
+            return null;
+        }
+        synchronized (refreshLock) {
+            checkCanceled(monitor);
+            long now = clock.millis();
+            current = snapshot;
+            boolean refreshLegacy = needsLegacyRefresh(current, forProfile);
+            if (!forceRefresh && now < current.nextRefreshAt() && !refreshLegacy) {
+                return null;
+            }
+            Exception failure = refresh(monitor, now, forceRefresh, current);
+            if (refreshLegacy && !(failure instanceof InterruptedException)) {
+                legacyProfileRefreshAttempted = true;
+            }
+            return failure;
+        }
+    }
+
+    private boolean needsLegacyRefresh(@NotNull CacheSnapshot current, boolean forProfile) {
+        // Older snapshots can enrich native models but cannot safely populate the selector.
+        return forProfile && !current.hasModelTypes() && !current.providers().isEmpty() && !legacyProfileRefreshAttempted;
+    }
+
+    @Nullable
+    private Exception refresh(@NotNull DBRProgressMonitor monitor, long now, boolean forceRefresh, @NotNull CacheSnapshot current) {
         Exception failure = null;
+        CacheSnapshot updated;
         try {
             Map<String, Provider> downloaded = readProviders(loader.apply(monitor));
             checkCanceled(monitor);
-            providers = downloaded;
-            hasModelTypes = true;
-            nextRefreshAt = clock.millis() + REFRESH_INTERVAL.toMillis();
+            updated = new CacheSnapshot(clock.millis() + REFRESH_INTERVAL.toMillis(), downloaded, true);
         } catch (OperationCanceledException e) {
             throw e;
         } catch (InterruptedException e) {
@@ -179,31 +193,36 @@ public final class AIModelCatalog {
         } catch (Exception e) {
             checkCanceled(monitor);
             // A failed manual refresh must not invalidate a still-current snapshot.
-            if (forceRefresh && now < nextRefreshAt) {
+            if (forceRefresh && now < current.nextRefreshAt()) {
                 return e;
             }
-            nextRefreshAt = now + RETRY_INTERVAL.toMillis();
+            updated = new CacheSnapshot(now + RETRY_INTERVAL.toMillis(), current.providers(), current.hasModelTypes());
             log.debug("Unable to refresh AI model catalog; using cached metadata", e);
             failure = e;
         }
         checkCanceled(monitor);
-        saveCache();
+        snapshot = updated;
+        saveCache(updated);
         return failure;
     }
 
     @NotNull
     public Map<String, AIModelCatalogEntry> getCachedModels(@NotNull String providerId) {
+        ensureCacheLoaded();
+        return providerModels(snapshot, providerId);
+    }
+
+    private void ensureCacheLoaded() {
         if (!initialized) {
             synchronized (this) {
                 loadCache();
             }
         }
-        return providerModels(providerId);
     }
 
     @NotNull
-    private Map<String, AIModelCatalogEntry> providerModels(@NotNull String providerId) {
-        Provider provider = providers.get(providerId);
+    private static Map<String, AIModelCatalogEntry> providerModels(@NotNull CacheSnapshot current, @NotNull String providerId) {
+        Provider provider = current.providers().get(providerId);
         return provider == null ? Map.of() : provider.models();
     }
 
@@ -219,9 +238,7 @@ public final class AIModelCatalog {
             if (snapshot == null || snapshot.providers() == null) {
                 throw new IOException("Invalid AI model catalog cache");
             }
-            providers = immutableProviders(snapshot.providers());
-            nextRefreshAt = snapshot.nextRefreshAt();
-            hasModelTypes = snapshot.hasModelTypes();
+            this.snapshot = new CacheSnapshot(snapshot.nextRefreshAt(), immutableProviders(snapshot.providers()), snapshot.hasModelTypes());
         } catch (Exception e) {
             log.debug("Unable to read AI model catalog cache", e);
         } finally {
@@ -229,7 +246,7 @@ public final class AIModelCatalog {
         }
     }
 
-    private void saveCache() {
+    private void saveCache(@NotNull CacheSnapshot updated) {
         if (cacheFile == null) {
             return;
         }
@@ -238,7 +255,7 @@ public final class AIModelCatalog {
             Files.createDirectories(directory);
             Path temporaryFile = Files.createTempFile(directory, "ai-model-catalog-", ".tmp");
             try {
-                Files.writeString(temporaryFile, GSON.toJson(new CacheSnapshot(nextRefreshAt, providers, hasModelTypes)));
+                Files.writeString(temporaryFile, GSON.toJson(updated));
                 try {
                     Files.move(temporaryFile, cacheFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 } catch (AtomicMoveNotSupportedException e) {

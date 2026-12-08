@@ -57,6 +57,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class OpenAIModelCatalogTest extends DBeaverUnitTest {
@@ -342,6 +345,34 @@ class OpenAIModelCatalogTest extends DBeaverUnitTest {
         Assertions.assertThrows(DBException.class, () -> catalog.getProfileModels(monitor, "openai", true));
         Assertions.assertEquals("second", catalog.getProfileModels(monitor, "openai", false).getFirst().name());
         Assertions.assertEquals(3, downloads.get());
+    }
+
+    @Test
+    void nativeReaderUsesCurrentSnapshotWhileProfileRefreshIsInProgress() throws Exception {
+        CountDownLatch refreshStarted = new CountDownLatch(1);
+        CountDownLatch finishRefresh = new CountDownLatch(1);
+        AtomicInteger loads = new AtomicInteger();
+        AIModelCatalog catalog = new AIModelCatalog(null, Clock.systemUTC(), progress -> {
+            if (loads.incrementAndGet() == 1) {
+                return catalogWithProfileModel("cached");
+            }
+            refreshStarted.countDown();
+            Assertions.assertTrue(finishRefresh.await(10, TimeUnit.SECONDS));
+            return catalogWithProfileModel("updated");
+        });
+        Assertions.assertEquals(Set.of("cached"), catalog.getModels(monitor, "openai").keySet());
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var refresh = executor.submit(() -> catalog.getProfileModels(monitor, "openai", true));
+            try {
+                Assertions.assertTrue(refreshStarted.await(5, TimeUnit.SECONDS));
+                var reader = executor.submit(() -> catalog.getModels(monitor, "openai").keySet());
+                Assertions.assertEquals(Set.of("cached"), reader.get(5, TimeUnit.SECONDS));
+            } finally {
+                finishRefresh.countDown();
+            }
+            Assertions.assertEquals("updated", refresh.get(5, TimeUnit.SECONDS).getFirst().name());
+        }
     }
 
     @Test

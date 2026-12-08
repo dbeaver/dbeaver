@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.model.ai.engine.copilot;
 
 import org.jkiss.dbeaver.model.ai.engine.AIModel;
 import org.jkiss.dbeaver.model.ai.engine.AIModelCatalog;
-import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,13 +36,13 @@ class CopilotModelCatalogTest extends DBeaverUnitTest {
         String providerId = properties.getProfileModelCatalogProviderId();
         Assertions.assertEquals("github-copilot", providerId);
 
-        AIModelCatalog catalog = new AIModelCatalog(null, Clock.systemUTC(), monitor -> """
+        AIModelCatalog catalog = new AIModelCatalog(null, Clock.systemUTC(), progress -> """
             {"api":{
               "github-copilot":{"models":{"copilot-model":{"modalities":{"input":["text"],"output":["text"]}}}},
               "openai":{"models":{"openai-model":{"modalities":{"input":["text"],"output":["text"]}}}}
             }}
             """);
-        List<AIModel> models = catalog.getProfileModels(new VoidProgressMonitor(), providerId, false);
+        List<AIModel> models = catalog.getProfileModels(monitor, providerId, false);
         Assertions.assertEquals(List.of("copilot-model"), models.stream().map(AIModel::name).toList());
     }
 }
