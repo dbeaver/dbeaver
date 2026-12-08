@@ -49,7 +49,6 @@ import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.app.standalone.about.AboutBoxAction;
 import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationMessages;
 import org.jkiss.dbeaver.ui.app.standalone.internal.WorkbenchPatcher;
-import org.jkiss.dbeaver.ui.app.standalone.update.CheckForUpdateAction;
 import org.jkiss.dbeaver.ui.controls.StatusLineContributionItemEx;
 import org.jkiss.dbeaver.ui.navigator.actions.ToggleViewAction;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorView;
@@ -78,7 +77,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
     public static final String M_ALT_HELP = "dbhelp";
 
     protected IActionDelegate aboutAction;
-    protected CheckForUpdateAction checkUpdatesAction;
     protected IWorkbenchAction showHelpAction;
     protected IWorkbenchAction newWindowAction;
     private IWorkbenchAction openWorkspaceAction;
@@ -183,7 +181,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
         showHelpAction.setImageDescriptor(DBeaverIcons.getImageDescriptor(DBIcon.SMALL_QUESTION));
         //register(searchHelpAction = ActionFactory.HELP_SEARCH.create(window));
         //register(dynamicHelpAction = ActionFactory.DYNAMIC_HELP.create(window));
-        checkUpdatesAction = new CheckForUpdateAction();
 
         newWindowAction = ActionFactory.OPEN_NEW_WINDOW.create(window);
         register(newWindowAction);
@@ -198,7 +195,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
         //historyForwardAction = ActionFactory.FORWARD_HISTORY.create(window);
         //register(historyForwardAction);
 
-        CheckForUpdateAction.deactivateStandardHandler(window);
         ApplicationPolicyService.getInstance().disableStandardProductModification(window.getService(ICommandService.class));
     }
 
@@ -225,8 +221,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
                 bindImage(cis, ITextEditorActionDefinitionIds.GOTO_LAST_EDIT_POSITION, UIIcon.EDIT_LOCATION_PREVIOUS);
                 bindImage(cis, ITextEditorActionDefinitionIds.GOTO_NEXT_EDIT_POSITION, UIIcon.EDIT_LOCATION_NEXT);
                 bindImage(cis, ITextEditorActionDefinitionIds.BLOCK_SELECTION_MODE, UIIcon.BLOCK_SELECTION);
-                bindImage(cis, CheckForUpdateAction.P2_UPDATE_COMMAND, UIIcon.SOFTWARE_UPDATE);
-                bindImage(cis, CheckForUpdateAction.P2_INSTALL_COMMAND, UIIcon.SOFTWARE_INSTALL);
             }
         }
     }
