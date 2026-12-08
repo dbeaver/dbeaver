@@ -703,12 +703,16 @@ public class DriverLoaderDescriptor implements DBPDriverLoader {
             // - Local folders are linked to folder's contents
             if (library instanceof DriverLibraryLocal && !library.isDownloadable()) {
                 List<DriverFileInfo> libraryFiles = new ArrayList<>();
+                Path srcLocalFile = null;
 
                 if (library.isCustom()) {
                     // Resolve custom libraries directly from file
                     Path customFile = targetFileLocation
                         .resolve(library.getPath());
-                    if (Files.exists(customFile)) {
+                    if (Files.isDirectory(customFile)) {
+                        // Custom folders in storage must be expanded just like bundled library folders.
+                        srcLocalFile = customFile;
+                    } else if (Files.exists(customFile)) {
                         customFile = targetFileLocation.relativize(customFile);
                         DriverFileInfo fileInfo = new DriverFileInfo(
                             library.getId(),
@@ -724,7 +728,9 @@ public class DriverLoaderDescriptor implements DBPDriverLoader {
                         log.debug("Driver library path '" + library.getPath() + "' cannot be resolved at '" + customFile + "'. Skipping.");
                     }
                 }
-                Path srcLocalFile = library.getLocalFile();
+                if (srcLocalFile == null) {
+                    srcLocalFile = library.getLocalFile();
+                }
                 if (srcLocalFile == null) {
                     if (library.getType() != DBPDriverLibrary.FileType.license) {
                         log.warn("\t-Driver '" + driver.getFullId() + "' library file '" + library.getPath() + "' is missing");

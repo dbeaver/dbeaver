@@ -173,17 +173,31 @@ public abstract class PostgreTableReal extends PostgreTableBase implements DBPOb
         }
     }
 
+    /**
+     * SQL expression of the total size of relation {@code pg_class} row {@code classAlias}: for a partitioned table,
+     * which has no storage of its own, it is the total size of all its partitions on all levels.
+     */
+    @NotNull
+    static String getTotalRelationSizeExpression(@NotNull String classAlias) {
+        return "CASE WHEN " + classAlias + ".relkind = 'p' THEN (" +
+            "WITH RECURSIVE part_tree AS (" +
+            "SELECT " + classAlias + ".oid AS relid " +
+            "UNION ALL SELECT i.inhrelid FROM pg_catalog.pg_inherits i JOIN part_tree pt ON i.inhparent = pt.relid) " +
+            "SELECT COALESCE(SUM(pg_catalog.pg_total_relation_size(part_tree.relid)), 0) FROM part_tree" +
+            ") ELSE pg_catalog.pg_total_relation_size(" + classAlias + ".oid) END";
+    }
+
     protected void readTableStatistics(@NotNull JDBCSession session) throws DBException, SQLException {
         if (!getDataSource().getServerType().supportsTableStatistics()) {
             return;
         }
         try (JDBCPreparedStatement dbStat = session.prepareStatement(
             "select " +
-                    "pg_catalog.pg_total_relation_size(?) as total_rel_size," +
-                    "pg_catalog.pg_relation_size(?) as rel_size"))
+                    getTotalRelationSizeExpression("c") + " as total_rel_size," +
+                    "pg_catalog.pg_relation_size(c.oid) as rel_size " +
+                    "from pg_catalog.pg_class c where c.oid=?"))
         {
             dbStat.setLong(1, getObjectId());
-            dbStat.setLong(2, getObjectId());
             try (JDBCResultSet dbResult = dbStat.executeQuery()) {
                 if (dbResult.next()) {
                     fetchStatistics(dbResult);

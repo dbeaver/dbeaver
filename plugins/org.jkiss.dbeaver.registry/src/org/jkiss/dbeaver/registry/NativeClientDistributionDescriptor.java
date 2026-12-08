@@ -98,7 +98,7 @@ public class NativeClientDistributionDescriptor {
         for (NativeClientFileDescriptor file : files) {
             String fileName = file.getName();
             File targetFile = new File(targetPath, fileName);
-            if (!targetFile.exists()) {
+            if (!targetFile.isFile() || targetFile.length() == 0) {
                 filesToDownload.add(file);
             }
         }
@@ -147,19 +147,23 @@ public class NativeClientDistributionDescriptor {
             try {
                 url = FileLocator.toFileURL(url);
                 File localFile = new File(url.getFile());
-                if (localFile.exists()) {
-                    try (InputStream is = new FileInputStream(localFile)) {
-                        try (OutputStream os = new FileOutputStream(targetFile)) {
+                if (localFile.isFile() && localFile.length() > 0) {
+                    boolean copied = false;
+                    try {
+                        try (InputStream is = new FileInputStream(localFile); OutputStream os = new FileOutputStream(targetFile)) {
                             ContentUtils.copyStreams(is, localFile.length(), os, monitor);
                         }
+                        if (monitor.isCanceled()) {
+                            throw new InterruptedException();
+                        }
+                        copied = true;
                         return;
                     } catch (IOException e) {
-                        if (targetFile.exists()) {
-                            if (!targetFile.delete()) {
-                                log.debug("Error deleting client file '" + targetFile.getAbsolutePath() + "'");
-                            }
-                        }
                         log.debug("IO error copying resource file '" + localResourcePath + "'", e);
+                    } finally {
+                        if (!copied) {
+                            deleteIncompleteFile(targetFile);
+                        }
                     }
                 }
             } catch (IOException ex) {
@@ -174,12 +178,25 @@ public class NativeClientDistributionDescriptor {
                 primarySource += '/';
             }
             String externalURL = primarySource + fileRemotePath;
+            boolean downloaded = false;
             try {
-                WebUtils.downloadRemoteFile(monitor, taskName, externalURL, targetFile.toPath(), null);
+                if (WebUtils.downloadRemoteFile(monitor, taskName, externalURL, targetFile.toPath(), null) == 0) {
+                    throw new IOException("Downloaded file is empty");
+                }
+                downloaded = true;
             } catch (IOException e) {
-                log.debug("Error downloading file '" + fileName + "'", e);
-                throw new DBException("Error downloading file '" + fileName + "': " + e.getMessage());
+                throw new DBException("Error downloading file '" + fileName + "': " + e.getMessage(), e);
+            } finally {
+                if (!downloaded) {
+                    deleteIncompleteFile(targetFile);
+                }
             }
+        }
+    }
+
+    private static void deleteIncompleteFile(@NotNull File file) {
+        if (file.isFile() && !file.delete()) {
+            log.warn("Error deleting incomplete client file '" + file.getAbsolutePath() + "'");
         }
     }
 
