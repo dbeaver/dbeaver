@@ -773,6 +773,8 @@ class DBDamRpcServiceTest {
                 messages.observeState(invocation.getArgument(0)));
             Mockito.when(channel.subscribe(Mockito.anyString(), Mockito.any())).thenAnswer(invocation ->
                 messages.subscribe(invocation.getArgument(0), invocation.getArgument(1)));
+            Mockito.when(channel.subscribeDirect(Mockito.any())).thenAnswer(invocation ->
+                messages.subscribeDirect(invocation.getArgument(0)));
             Mockito.when(channel.send(Mockito.any())).thenAnswer(invocation -> messages.send(invocation.getArgument(0)));
             Mockito.doAnswer(invocation -> {
                 messages.disconnected();
@@ -879,6 +881,14 @@ class DBDamRpcServiceTest {
             };
         }
 
+        @Override
+        @NotNull
+        public DDRemoteDamSubscription subscribeDirect(@NotNull DDRemoteDamMessageListener listener) {
+            var subscription = new TopicSubscription(null, listener);
+            subscriptions.add(subscription);
+            return () -> subscriptions.remove(subscription);
+        }
+
         private void ready(@NotNull String damSessionId) {
             setStatus(new DDRemoteDamChannelStatus(
                 DDRemoteDamChannelState.CONNECTED, new DDRemoteDamSessionInfo("deployment", "instance", damSessionId,
@@ -899,7 +909,7 @@ class DBDamRpcServiceTest {
             DDRemoteDamChannelStatus current = status;
             if (current.isReady()) {
                 for (TopicSubscription subscription : subscriptions) {
-                    if (subscription.topic().equals(message.topic())) {
+                    if (Objects.equals(subscription.topic(), message.topic())) {
                         subscription.listener().onMessage(Objects.requireNonNull(current.session()), message);
                     }
                 }
@@ -913,7 +923,7 @@ class DBDamRpcServiceTest {
         }
     }
 
-    private record TopicSubscription(@NotNull String topic, @NotNull DDRemoteDamMessageListener listener) {
+    private record TopicSubscription(@Nullable String topic, @NotNull DDRemoteDamMessageListener listener) {
     }
 
     private record TaggedCodec(@NotNull String tag) implements MessagingRpcCodec<Object> {
