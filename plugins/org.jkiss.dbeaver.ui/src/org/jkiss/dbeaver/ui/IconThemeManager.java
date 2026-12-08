@@ -31,6 +31,7 @@ import org.eclipse.jface.action.SubContributionItem;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.preference.PreferenceConverter;
 import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
@@ -47,11 +48,14 @@ import org.eclipse.ui.menus.CommandContributionItem;
 import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.controls.VerticalButton;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.osgi.service.event.EventHandler;
 
+import java.io.IOException;
 import java.net.URL;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -65,6 +69,9 @@ import java.util.function.Function;
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
 final class IconThemeManager {
+    // Default SVG background paints in e4-dbeaver-widgets.css and e4-dark-dbeaver-widgets.css.
+    private static final String LIGHT_ICON_BACKGROUND = "#FFFFFF";
+    private static final String DARK_ICON_BACKGROUND = "#434349";
     private static final String MENU_BAR_SHOW_LISTENER = IconThemeManager.class.getName() + ".menuBarShowListener";
     private static final String E4_MODEL_ELEMENT = "modelElement";
     private static final List<String> ICON_COLOR_IDS = List.of(
@@ -534,17 +541,23 @@ final class IconThemeManager {
         if (menu == null || menu.isDisposed()) {
             return;
         }
-        Map<String, String> menuPalette = null;
+        String fill = null;
         if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
             boolean systemDark = Display.isSystemDarkTheme();
             if (systemDark != UIStyles.isDarkTheme()) {
-                // The macOS menu bar follows system appearance. Keep all user-selected accent and outline colors.
-                var colors = new LinkedHashMap<>(palette);
-                colors.put("#FFFFFF", systemDark ? "#434349" : "#FFFFFF");
-                menuPalette = Collections.unmodifiableMap(colors);
+                fill = systemDark ? DARK_ICON_BACKGROUND : LIGHT_ICON_BACKGROUND;
             }
         }
-        refreshMenuItems(menu, menuPalette);
+        for (MenuItem item : menu.getItems()) {
+            Image image = refreshedModelImage(item, item.getImage());
+            if (fill != null && image != null && trackedImages.get(image) instanceof DBIcon icon) {
+                image = menuBarImage(icon, fill, image);
+            }
+            if (image != item.getImage()) {
+                item.setImage(image);
+            }
+            refreshMenu(item.getMenu());
+        }
     }
 
     private static boolean isMenuBar(@NotNull Menu menu) {
@@ -554,22 +567,27 @@ final class IconThemeManager {
         return (menu.getStyle() & SWT.BAR) != 0;
     }
 
-    private static void refreshMenuItems(@NotNull Menu menu, @Nullable Map<String, String> menuPalette) {
-        for (MenuItem item : menu.getItems()) {
-            Image image = refreshedModelImage(item, item.getImage());
-            if (menuPalette != null && image != null) {
-                DBPImage icon = trackedImages.get(image);
-                if (icon != null) {
-                    image = DBeaverIcons.getImage(icon, menuPalette);
-                }
-            }
-            if (image != item.getImage()) {
-                item.setImage(image);
-            }
-            Menu submenu = item.getMenu();
-            if (submenu != null && !submenu.isDisposed()) {
-                refreshMenuItems(submenu, menuPalette);
-            }
+    @NotNull
+    private static Image menuBarImage(@NotNull DBIcon icon, @NotNull String fill, @NotNull Image fallback) {
+        // Render the original SVG at the requested zoom. Only its background paint differs from the workbench.
+        var registry = JFaceResources.getImageRegistry();
+        String key = IconThemeManager.class.getName() + ".menuBar:" + icon.getLocation() + palette + fill;
+        Image image = registry.get(key);
+        if (image != null) {
+            return image;
         }
+        var colors = new LinkedHashMap<>(palette);
+        colors.put(LIGHT_ICON_BACKGROUND, fill);
+        try {
+            image = SVGUtils.createThemedDescriptor(icon.getLocation(), () -> colors).createImage(false);
+            if (image != null) {
+                registry.put(key, image);
+                trackImage(image, icon);
+                return image;
+            }
+        } catch (IOException e) {
+            Log.getLog(IconThemeManager.class).debug("Cannot load menu bar icon " + icon.getLocation(), e);
+        }
+        return fallback;
     }
 }
