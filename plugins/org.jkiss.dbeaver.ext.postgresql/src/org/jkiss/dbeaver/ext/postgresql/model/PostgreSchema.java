@@ -849,34 +849,24 @@ public class PostgreSchema implements
             long oid,
             @Nullable Boolean partition
         ) throws DBException {
-            if (!isFullyCached()) {
-                loadObjects(monitor, PostgreSchema.this);
-            }
-            PostgreTableBase cached = getCachedObject(name);
-            if (matchesInheritanceTable(cached, oid, partition)) {
-                return cached;
+            PostgreTableBase table = PostgreUtils.getObjectById(monitor, this, PostgreSchema.this, oid);
+            if (matchesInheritanceTable(table, oid, partition)) {
+                return table;
             }
             if (monitor.isCanceled() || monitor.isForceCacheUsage()) {
                 return null;
             }
 
-            // A recreated table has a new OID, and attaching a partition changes its type without changing its OID.
-            // The inheritance query already confirmed this name exists, so bypass cached name misses.
+            // Reload even if the name is cached with a stale OID or partition flag.
+            PostgreTableBase cached = table == null ? getCachedObject(name) : table;
             PostgreTableBase loaded = reloadObject(monitor, PostgreSchema.this, null, name);
             if (!matchesInheritanceTable(loaded, oid, partition) || monitor.isCanceled()) {
                 return null;
             }
-            PostgreTableBase renamed;
             synchronized (getCacheSync()) {
                 PostgreTableBase current = getCachedObject(name);
                 if (current != cached) {
                     return matchesInheritanceTable(current, oid, partition) ? current : null;
-                }
-                renamed = getCachedObjects().stream()
-                    .filter(table -> table != current && table.getObjectId() == oid)
-                    .findFirst().orElse(null);
-                if (renamed != null) {
-                    removeObject(renamed, false);
                 }
                 if (current != null) {
                     removeObject(current, false);
@@ -885,9 +875,6 @@ public class PostgreSchema implements
             }
             if (cached != null) {
                 refreshTableReferences(cached, loaded);
-            }
-            if (renamed != null) {
-                refreshTableReferences(renamed, loaded);
             }
             return loaded;
         }

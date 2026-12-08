@@ -92,18 +92,6 @@ public class PostgrePartitionCacheTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void replacesTheOldNameOfARenamedPartition() throws Exception {
-        PostgreTableBase oldName = new PostgreTablePartition(schema, tableRow(100));
-        oldName.setName("old_child");
-        loaded = new PostgreTablePartition(schema, tableRow(100));
-        cache.setCache(new ArrayList<>(List.of(oldName)));
-
-        assertSame(loaded, cache.getInheritanceTable(monitor, CHILD_NAME, 100, true));
-        assertEquals(List.of(loaded), cache.getCachedObjects());
-        assertNull(cache.getCachedObject("old_child"));
-    }
-
-    @Test
     public void invalidatesCachedForeignKeysInAnotherSchema() throws Exception {
         PostgreTableBase stale = new PostgreTableRegular(schema, tableRow(100));
         loaded = new PostgreTablePartition(schema, tableRow(100));
