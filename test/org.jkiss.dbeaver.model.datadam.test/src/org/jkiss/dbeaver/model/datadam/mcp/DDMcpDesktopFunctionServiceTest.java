@@ -155,11 +155,14 @@ class DDMcpDesktopFunctionServiceTest {
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(request).status());
                 Assertions.assertNull(configuration.getUserPassword());
 
+                var unbound = new DDMcpFunctionCall("db_executeDQL", Map.copyOf(arguments));
+                Mockito.when(source.isConnected()).thenReturn(true);
+                Mockito.clearInvocations(source);
+                var routeLost = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(unbound));
+                Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, routeLost.getCode());
                 var resumed = (DDMcpFunctionCall) codec.decode(Map.of("functionId", "db_executeDQL", "arguments", arguments,
                     DDMcpDatabaseAuthentication.CLIENT_BINDING_FIELD, "client",
                     DDMcpDatabaseAuthentication.REQUIRED_SESSION_FIELD, requestId.toString()), DDMcpFunctionCall.class);
-                Mockito.when(source.isConnected()).thenReturn(true);
-                Mockito.clearInvocations(source);
                 var unavailable = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callAuthenticatedFunction(resumed));
                 Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, unavailable.getCode());
 
@@ -169,6 +172,8 @@ class DDMcpDesktopFunctionServiceTest {
 
                 service.close();
                 try (var reconnected = new DDMcpDesktopFunctionService(browserSignIns)) {
+                    var afterReconnect = Assertions.assertThrows(DDMcpFunctionException.class, () -> reconnected.callFunction(unbound));
+                    Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, afterReconnect.getCode());
                     var reconnectedChallenge = DDMcpDatabaseAuthentication.readChallenge(reconnected.callFunction(call));
                     Assertions.assertNotNull(reconnectedChallenge);
                     Assertions.assertNotEquals(

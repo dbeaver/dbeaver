@@ -156,6 +156,10 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService.Authent
             if (requiredSession != null) {
                 throw authenticatedSessionUnavailable();
             }
+            if (binding == null && databaseSessions.wasAuthorizedInBrowser(projectId, datasourceId)) {
+                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
+                    "Restore the protected Dam route and retry this database request");
+            }
             boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
             if (binding != null && databaseSessions.requiresBrowserSignIn(binding, projectId, datasourceId)) {
                 if (!canRequestAuthentication) {

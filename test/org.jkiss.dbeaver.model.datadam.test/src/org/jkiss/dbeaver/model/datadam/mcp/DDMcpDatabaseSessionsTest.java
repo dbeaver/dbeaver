@@ -73,7 +73,11 @@ class DDMcpDatabaseSessionsTest {
             var credentials = new DDMcpDatabaseAuthentication.Request("query", requestId, "test-user", "${literal-password}");
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertFalse(sessions.wasAuthorizedInBrowser("project", "source"));
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertTrue(sessions.wasAuthorizedInBrowser("project", "source"));
+            Assertions.assertFalse(sessions.wasAuthorizedInBrowser("other-project", "source"));
+            Assertions.assertFalse(sessions.wasAuthorizedInBrowser("project", "other-source"));
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
                 new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
 

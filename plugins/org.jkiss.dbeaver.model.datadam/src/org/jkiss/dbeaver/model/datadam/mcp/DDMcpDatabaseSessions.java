@@ -104,6 +104,10 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         return browserSignIns.contains(new BrowserSignIn(clientBinding, projectId, sourceId));
     }
 
+    boolean wasAuthorizedInBrowser(@NotNull String projectId, @NotNull String sourceId) {
+        return browserSignIns.containsAuthorizedSource(new BrowserSource(projectId, sourceId));
+    }
+
     @Nullable
     synchronized Session find(@NotNull String clientBinding, @NotNull DBPDataSourceContainer source) {
         return find(clientBinding, source, null);
@@ -158,6 +162,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             }
             synchronized (this) {
                 if (!closed && sessions.get(session.id) == session && !session.hasExpired()) {
+                    browserSignIns.authorizeSource(new BrowserSource(session.projectId, session.source.getId()));
                     session.connection = isolated;
                     session.deadline = System.nanoTime() + CONNECTION_TIMEOUT.toNanos();
                     scheduleExpiry(session, CONNECTION_TIMEOUT);
@@ -257,6 +262,15 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     // keep the choice when an endpoint closes its connections and registers again
     static final class BrowserSignIns {
         private final Set<BrowserSignIn> entries = new HashSet<>();
+        private final Set<BrowserSource> authorizedSources = new HashSet<>();
+
+        private synchronized void authorizeSource(@NotNull BrowserSource source) {
+            authorizedSources.add(source);
+        }
+
+        private synchronized boolean containsAuthorizedSource(@NotNull BrowserSource source) {
+            return authorizedSources.contains(source);
+        }
 
         private synchronized boolean remember(@NotNull BrowserSignIn signIn) {
             if (entries.size() >= MAX_BROWSER_SIGN_INS) {
@@ -269,6 +283,9 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         private synchronized boolean contains(@NotNull BrowserSignIn signIn) {
             return entries.contains(signIn);
         }
+    }
+
+    private record BrowserSource(@NotNull String projectId, @NotNull String sourceId) {
     }
 
     private record BrowserSignIn(@NotNull String clientBinding, @NotNull String projectId, @NotNull String sourceId) {
