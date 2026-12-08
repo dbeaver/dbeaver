@@ -234,11 +234,7 @@ public final class SWTThemeUtils {
                     row.left = 0;
                     row.right = DPIUtil.pointToPixel(totalWidth, zoom);
                 }
-                RECT cell = new RECT();
-                cell.left = DPIUtil.pointToPixel(event.x, zoom);
-                cell.right = DPIUtil.pointToPixel(event.x + event.width, zoom);
-                cell.top = row.top;
-                cell.bottom = row.bottom;
+                RECT cell = ((TreeItem) event.item).getBounds(event.index, true, true, true, true, true, event.gc.handle);
                 if ((tree.getStyle() & SWT.FULL_SELECTION) == 0) {
                     // Without full-row selection, keep the highlight around the item's image and text.
                     row = ((TreeItem) event.item).getBounds(event.index, true, true, false, false, false, event.gc.handle);
@@ -250,12 +246,13 @@ public final class SWTThemeUtils {
                     // A tree without explicit columns has one implicit cell spanning the entire row.
                     cell.left = row.left;
                     cell.right = row.right;
-                    event.gc.setClipping((Rectangle) null);
                 } else if (totalWidth < bounds.width && event.index == tree.getColumnOrder()[columnCount - 1]) {
                     // SWT normally extends the last selected cell to the right edge of the tree.
                     cell.right = row.right;
-                    event.gc.setClipping((Rectangle) null);
                 }
+                // SWT also rounds the GC's cell clip through logical coordinates. Clear it for every
+                // column and let DrawThemeBackground use the pixel-exact cell clip instead.
+                event.gc.setClipping((Rectangle) null);
                 // Use Windows' combined state on hover, but retain the native inactive selection state.
                 int state = selected ? (hot ? TREIS_HOTSELECTED : OS.TREIS_SELECTED) : OS.TREIS_HOT;
                 if (selected && !hot && !tree.isFocusControl()) {

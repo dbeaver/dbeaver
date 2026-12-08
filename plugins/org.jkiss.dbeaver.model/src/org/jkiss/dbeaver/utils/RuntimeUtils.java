@@ -323,8 +323,13 @@ public final class RuntimeUtils {
             if (waitTime > 0 && System.currentTimeMillis() - startTime > waitTime) {
                 break;
             }
-            if (headlessMode || !DBWorkbench.getPlatformUI().readAndDispatchEvents()) {
-                pause(50);
+            try {
+                if (headlessMode || !DBWorkbench.getPlatformUI().readAndDispatchEvents()) {
+                    pause(50);
+                }
+            } catch (Throwable e) {
+                // Dispatched UI callbacks are unrelated to the task we are waiting for.
+                log.error("Error dispatching UI events while waiting for task '" + taskName + "'", e);
             }
         }
 

@@ -826,7 +826,7 @@ public class EditorUtils {
                     return false;
                 }
                 FileTypeAction selectedAction = requestedAction == null
-                    ? getFileTypeActionWithDialog(handler.getId(), actions) : requestedAction;
+                    ? getFileTypeActionWithDialog(handler, actions) : requestedAction;
                 if (selectedAction == null) {
                     continue;
                 }
@@ -843,11 +843,11 @@ public class EditorUtils {
 
     @Nullable
     private static FileTypeAction getFileTypeActionWithDialog(
-        @NotNull String handlerId,
+        @NotNull FileTypeHandlerDescriptor handler,
         @NotNull List<FileTypeAction> actionList
     ) {
         var store = DBWorkbench.getPlatform().getPreferenceStore();
-        var preferences = new FileOpenPreferences(store, handlerId);
+        var preferences = new FileOpenPreferences(store, handler);
         FileTypeAction savedAction = preferences.getSavedAction(actionList);
         if (savedAction != null) {
             return savedAction;

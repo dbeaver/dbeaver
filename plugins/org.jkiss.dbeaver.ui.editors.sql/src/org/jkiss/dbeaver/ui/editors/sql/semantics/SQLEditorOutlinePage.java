@@ -1542,7 +1542,7 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
             this.makeNode(
                 node, columnSpec, nodeText, " " + CommonUtils.notNull(columnSpec.getTypeName(), ""), DBIcon.TREE_COLUMN,
                 Stream.concat(
-                    Stream.of(columnSpec.getDefaultValueExpression()),
+                    Stream.of(columnSpec.getDefaultValueExpression(), columnSpec.getUpdateValueExpression()),
                     columnSpec.getConstraints().stream()
                 ).toArray(SQLQueryNodeModel[]::new)
             );

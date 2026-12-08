@@ -40,6 +40,8 @@ import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryVariableClause;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryVariableStatementModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryColumnConstraintKind;
+import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryColumnConstraintSpec;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableAlterModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableCreateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
@@ -605,6 +607,58 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
             "EXPLAIN PLAN FOR CREATE TABLE Album (id integer)");
         Assertions.assertNotNull(create);
         Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, create.getQueryModel());
+    }
+
+    @Test
+    public void recognizesAutomaticTimestampColumnAttributes() {
+        String sql = """
+            CREATE TABLE audit_log (
+                updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                precise_at datetime(6) ON UPDATE CURRENT_TIMESTAMP(6) DEFAULT NOW(6),
+                touched_at timestamp ON UPDATE NOW(),
+                id int NOT NULL DEFAULT 0,
+                PRIMARY KEY (id)
+            ) ENGINE=InnoDB
+            """;
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        var table = Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, model.getQueryModel());
+        var columns = table.getColumns();
+        Assertions.assertEquals(List.of("updated_at", "precise_at", "touched_at", "id"),
+            columns.stream().map(column -> column.getColumnName().getRawName()).toList());
+        Assertions.assertEquals(1, table.getConstraints().size());
+
+        var updated = columns.get(0);
+        Assertions.assertEquals(List.of(SQLQueryColumnConstraintKind.NOT_NULL),
+            updated.getConstraints().stream().map(SQLQueryColumnConstraintSpec::getKind).toList());
+        Assertions.assertNotNull(updated.getDefaultValueExpression());
+        Assertions.assertNotNull(updated.getUpdateValueExpression());
+        Assertions.assertEquals("CURRENT_TIMESTAMP", updated.getUpdateValueExpression().getExprContent());
+        Assertions.assertTrue(updated.getSyntaxNode().getTextContent().endsWith("COMMENT '更新时间'"));
+
+        var precise = columns.get(1);
+        Assertions.assertNotNull(precise.getDefaultValueExpression());
+        Assertions.assertNotNull(precise.getUpdateValueExpression());
+        Assertions.assertEquals("NOW(6)", precise.getDefaultValueExpression().getExprContent());
+        Assertions.assertEquals("CURRENT_TIMESTAMP(6)", precise.getUpdateValueExpression().getExprContent());
+        Assertions.assertNull(columns.get(2).getDefaultValueExpression());
+        Assertions.assertNotNull(columns.get(2).getUpdateValueExpression());
+        Assertions.assertNotNull(columns.get(3).getDefaultValueExpression());
+        Assertions.assertNull(columns.get(3).getUpdateValueExpression());
+    }
+
+    @Test
+    public void keepsForeignKeyUpdateActionSeparateFromColumnAttributes() {
+        String sql = "CREATE TABLE child_table (parent_id int REFERENCES parent_table (id) ON UPDATE CASCADE, id int)";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        var table = Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, model.getQueryModel());
+        Assertions.assertEquals(2, table.getColumns().size());
+        var column = table.getColumns().getFirst();
+        Assertions.assertNull(column.getUpdateValueExpression());
+        Assertions.assertEquals(List.of(SQLQueryColumnConstraintKind.REFERENCES),
+            column.getConstraints().stream().map(SQLQueryColumnConstraintSpec::getKind).toList());
+        Assertions.assertTrue(column.getConstraints().getFirst().getSyntaxNode().getTextContent().endsWith("ON UPDATE CASCADE"));
     }
 
     @Test

@@ -421,7 +421,7 @@ public class AIChatSession {
         @NotNull AIChatConversation conversation,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
-        if (!AIUtils.hasValidConfiguration()) {
+        if (!AIUtils.hasValidConfiguration(conversation.getProfile())) {
             throw new DBException("Invalid AI engine configuration");
         }
         final AIChatResponseConsumer subscriber = new AIChatSessionResponseConsumer(
