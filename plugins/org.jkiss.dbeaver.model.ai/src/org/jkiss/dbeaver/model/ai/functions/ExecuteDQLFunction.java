@@ -35,6 +35,7 @@ import java.util.Set;
 public class ExecuteDQLFunction extends ExecuteSQLFunction {
     public static final String MAX_ROWS_PARAM = "maxRows";
     public static final String FORMAT_PARAM = "format";
+    private static final int DEFAULT_MAX_ROWS = 10;
 
     @NotNull
     @Override
@@ -48,7 +49,7 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
 
     int parseMaxRows(@NotNull Map<String, Object> parameters) throws DBException {
         if (!parameters.containsKey(MAX_ROWS_PARAM)) {
-            return 10;
+            return DEFAULT_MAX_ROWS;
         }
         try {
             Object value = parameters.get(MAX_ROWS_PARAM);
