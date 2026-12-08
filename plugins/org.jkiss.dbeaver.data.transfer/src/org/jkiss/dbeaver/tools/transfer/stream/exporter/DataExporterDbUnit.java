@@ -80,11 +80,10 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
     {
         DBPNamedObject sourceObject = getSite().getSource();
         String result = sourceObject.getName();
-        result = CommonUtils.escapeIdentifier(result);
         if (upperCaseTableName) {
             result = result.toUpperCase();
         }
-        return result;
+        return DTUtils.escapeXmlElementName(result, getSite().getOutputEncoding());
     }
 
     @Override
@@ -108,10 +107,12 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
                 continue;
             }
             DBDAttributeBinding column = columns[i];
-            String columnName = escapeXmlElementName(column.getName());
-            if (columnName != null && upperCaseColumnNames) {
+            String columnName = column.getName();
+            if (upperCaseColumnNames) {
+                // Before escaping, since upper case can need characters the output encoding doesn't have
                 columnName = columnName.toUpperCase();
             }
+            columnName = DTUtils.escapeXmlElementName(columnName, getSite().getOutputEncoding());
             out.write(" " + columnName + "=\"");
             Object columnValue = row[i];
             if (DBUtils.isNullValue(columnValue)) {
@@ -205,9 +206,5 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
                 }
             }
         }
-    }
-
-    private String escapeXmlElementName(String name) {
-        return name.replaceAll("[^\\p{Alpha}\\p{Digit}]+","_");
     }
 }

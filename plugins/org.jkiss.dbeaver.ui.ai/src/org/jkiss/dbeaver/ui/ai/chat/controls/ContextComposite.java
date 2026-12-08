@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.ai.chat.controls;
 import org.eclipse.e4.ui.css.swt.dom.WidgetElement;
 import org.eclipse.jface.action.*;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.window.Window;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.accessibility.AccessibleAdapter;
@@ -46,12 +47,15 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.*;
+import org.jkiss.dbeaver.ui.ai.AIUIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatController;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatUtils;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatIcons;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.ai.preferences.AIPreferencePageChat;
+import org.jkiss.dbeaver.ui.internal.UIMessages;
+import org.jkiss.dbeaver.ui.navigator.dialogs.SelectDataSourceDialog;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
@@ -81,7 +85,6 @@ public class ContextComposite extends Composite {
     private IAction changeScopeAction;
     private IAction addConversationAction;
     private IAction addConnectionsAction;
-    @Nullable
     private IAction deleteConversationAction;
 
     public ContextComposite(@NotNull AIChatControl chat, @NotNull Composite parent) {
@@ -199,7 +202,8 @@ public class ContextComposite extends Composite {
                 try {
                     fillContextDropDown(manager);
                 } catch (DBException e) {
-                    DBWorkbench.getPlatformUI().showError("Error filling context drop-down", "Can't fill context drop-down", e);
+                    DBWorkbench.getPlatformUI().showError(
+                        AIChatMessagesUI.ai_chat_context_load_error_title, AIChatMessagesUI.ai_chat_context_load_error_message, e);
                 }
             });
         }
@@ -318,7 +322,8 @@ public class ContextComposite extends Composite {
             this.contextName.setText(completionSettings.getDataSourceContainer().getName());
             this.contextIcon.setImage(DBeaverIcons.getImage(completionSettings.getDataSourceContainer().getDriver().getIcon()));
         } else {
-            this.contextName.setText(AIChatMessagesUI.ai_chat_context_menu_no_connection);
+            this.contextName.setText(chat.getActiveConversation().getAllConnectionsProjectId() != null
+                ? AIChatMessagesUI.ai_chat_all_connections : AIChatMessagesUI.ai_chat_context_menu_no_connection);
             this.contextIcon.setImage(DBeaverIcons.getImage(DBIcon.DATABASE_DEFAULT));
         }
 
@@ -332,6 +337,7 @@ public class ContextComposite extends Composite {
         conversationIcon.setImage(DBeaverIcons.getImage(convIcon));
         conversationNameText.setText(conversation.getCaption());
         conversationNameText.setToolTipText(conversation.getCaption());
+        updateContext(chat.getCompletionSettings());
         additionalConnections.setConversation(conversation);
         updateActions();
     }
@@ -364,7 +370,9 @@ public class ContextComposite extends Composite {
                 groups.putIfAbsent(container, new ArrayList<>());
             }
             for (var entry : groups.entrySet()) {
-                entry.getValue().addAll(chat.getChatSession().getAllConversations(entry.getKey()).stream()
+                List<AIChatConversation> conversations = active.getAllConnectionsProjectId() == null
+                    ? chat.getChatSession().getAllConversations(entry.getKey()) : chat.listConversations();
+                entry.getValue().addAll(conversations.stream()
                     .sorted(Comparator.comparing(AIChatConversation::getTime).reversed()).toList());
             }
             List<AIChatConversation> primaryConversations = groups.get(primary);
@@ -388,10 +396,7 @@ public class ContextComposite extends Composite {
     }
 
     public void openSettings() {
-        if (DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER)) {
-            UIUtils.showPreferencesFor(
-                getShell(), AISettingsManager.getInstance().getSettings(), AIPreferencePageChat.PAGE_ID);
-        }
+        AIUIUtils.showPreferences(getShell(), AIPreferencePageChat.PAGE_ID);
     }
 
     private void showDropDown(@NotNull Control origin, int shift, @NotNull MenuManager manager) {
@@ -401,9 +406,28 @@ public class ContextComposite extends Composite {
     }
 
     private void fillContextDropDown(@NotNull IMenuManager manager) throws DBException {
-        var projects = DBWorkbench.getPlatform().getWorkspace().getProjects();
+        var projects = DBWorkbench.getPlatform().getWorkspace().getVisibleProjects();
+        DBPDataSourceContainer primary = chat.getDataSourceContainer();
+        DBPProject project = primary == null ? DBWorkbench.getPlatform().getWorkspace().getActiveProject() : primary.getProject();
+        if (project != null && projects.contains(project)) {
+            manager.add(new Action(AIChatMessagesUI.ai_chat_all_connections) {
+                @Override
+                public void run() {
+                    try {
+                        chat.selectAllConnections(project.getId());
+                    } catch (DBException e) {
+                        DBWorkbench.getPlatformUI().showError(AIChatMessagesUI.ai_chat_data_source_set_error_title, null, e);
+                    }
+                }
+            });
+        }
         // Add all datasources with chats (even disconnected)
-        Set<DBPDataSourceContainer> containers = new LinkedHashSet<>(chat.getChatSession().getAllDataSources());
+        Set<DBPDataSourceContainer> containers = new LinkedHashSet<>();
+        for (DBPDataSourceContainer connection : chat.getChatSession().getAllDataSources()) {
+            if (projects.contains(connection.getProject())) {
+                containers.add(connection);
+            }
+        }
         // Get all connected datasources
         containers.addAll(projects.stream()
             .filter(DBPProject::isRegistryLoaded)
@@ -422,15 +446,15 @@ public class ContextComposite extends Composite {
                         chat.setDataSource(container);
                     } catch (Exception e) {
                         DBWorkbench.getPlatformUI().showError(
-                            "Error setting data source",
-                            "Could not set data source: " + e.getMessage(),
+                            AIChatMessagesUI.ai_chat_data_source_set_error_title,
+                            NLS.bind(AIChatMessagesUI.ai_chat_data_source_set_error_message, e.getMessage()),
                             e
                         );
                     }
                 }
             });
         }
-        if (chat.getCompletionSettings() != null) {
+        if (chat.getCompletionSettings() != null || chat.getActiveConversation().getAllConnectionsProjectId() != null) {
             manager.add(new Separator());
             manager.add(new Action(
                 AIChatMessagesUI.ai_chat_context_menu_no_connection,
@@ -442,14 +466,38 @@ public class ContextComposite extends Composite {
                         chat.setDataSource(null);
                     } catch (Exception e) {
                         DBWorkbench.getPlatformUI().showError(
-                            "Error clearing data source",
-                            "Could not clear data source: " + e.getMessage(),
+                            AIChatMessagesUI.ai_chat_data_source_clear_error_title,
+                            NLS.bind(AIChatMessagesUI.ai_chat_data_source_clear_error_message, e.getMessage()),
                             e
                         );
                     }
                 }
             });
         }
+        manager.add(new Separator());
+        manager.add(new Action(UIMessages.browse_button_choose) {
+            @Override
+            public void run() {
+                DBPDataSourceContainer container = chat.getDataSourceContainer();
+                SelectDataSourceDialog dialog = new SelectDataSourceDialog(
+                    getShell(),
+                    container == null ? DBWorkbench.getPlatform().getWorkspace().getActiveProject() : container.getProject(),
+                    container
+                );
+                dialog.setModeless(true);
+                if (dialog.open() == Window.OK) {
+                    try {
+                        chat.setDataSource(dialog.getDataSource());
+                    } catch (DBException e) {
+                        DBWorkbench.getPlatformUI().showError(
+                            AIChatMessagesUI.ai_chat_data_source_set_error_title,
+                            NLS.bind(AIChatMessagesUI.ai_chat_data_source_set_error_message, e.getMessage()),
+                            e
+                        );
+                    }
+                }
+            }
+        });
     }
 
     private void fillScopeDropDown(@NotNull IMenuManager manager) {
@@ -524,10 +572,8 @@ public class ContextComposite extends Composite {
                 chat.createNewConversation(true);
             }
         });
-        if (deleteConversationAction != null) {
-            manager.add(new Separator());
-            manager.add(deleteConversationAction);
-        }
+        manager.add(new Separator());
+        manager.add(deleteConversationAction);
     }
 
     private void updateActions() {
@@ -538,9 +584,7 @@ public class ContextComposite extends Composite {
         changeScopeAction.setEnabled(!busy);
         addConversationAction.setEnabled(!busy);
         addConnectionsAction.setEnabled(!busy && chat.getActiveConversation().getDataSource() != null);
-        if (deleteConversationAction != null) {
-            deleteConversationAction.setEnabled(!busy);
-        }
+        deleteConversationAction.setEnabled(!busy);
     }
 
     private void contributeContextActions(@NotNull IContributionManager manager) {
@@ -563,7 +607,7 @@ public class ContextComposite extends Composite {
             }
         };
         setToolTipWithShortcut(settingsAction, AIChatController.CMD_OPEN_SETTINGS);
-        settingsAction.setEnabled(
+        settingsAction.setEnabled(DBWorkbench.isDistributed() ||
             DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER));
         manager.add(settingsAction);
     }
@@ -599,17 +643,15 @@ public class ContextComposite extends Composite {
         };
         setToolTipWithShortcut(addConversationAction, AIChatController.CMD_NEW_CONVERSATION);
         manager.add(addConversationAction);
-        if (chat.getChatSession().getStorage().canPersist()) {
-            deleteConversationAction = new Action(
-                AIChatMessagesUI.ai_chat_conversation_delete_label, DBeaverIcons.getImageDescriptor(UIIcon.CLOSE)
-            ) {
-                @Override
-                public void run() {
-                    chat.deleteActiveConversationWithConfirmation();
-                }
-            };
-            setToolTipWithShortcut(deleteConversationAction, AIChatController.CMD_DELETE_CONVERSATION);
-        }
+        deleteConversationAction = new Action(
+            AIChatMessagesUI.ai_chat_conversation_delete_label, DBeaverIcons.getImageDescriptor(UIIcon.DELETE)
+        ) {
+            @Override
+            public void run() {
+                chat.deleteActiveConversationWithConfirmation();
+            }
+        };
+        setToolTipWithShortcut(deleteConversationAction, AIChatController.CMD_DELETE_CONVERSATION);
     }
 
     private static class SettingsToggleAction extends Action {
@@ -663,7 +705,8 @@ public class ContextComposite extends Composite {
             DBPDataSourceContainer dataSourceContainer = chat.getDataSourceContainer();
             if (dataSourceContainer == null) {
                 DBWorkbench.getPlatformUI().showError(
-                    "No connection", "Cannot change context level when no connection is selected");
+                    AIChatMessagesUI.ai_chat_context_menu_no_connection,
+                    AIChatMessagesUI.ai_chat_context_menu_no_database_connection);
                 return;
             }
             AIContextSettings currentSettings = chat.getChatSession().getConversationSettings(chat.getActiveConversation());

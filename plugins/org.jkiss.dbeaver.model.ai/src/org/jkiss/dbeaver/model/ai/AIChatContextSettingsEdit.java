@@ -129,7 +129,7 @@ public class AIChatContextSettingsEdit {
     private static void saveConnectionSettings(@NotNull AIContextSettingsDataSource settings) throws DBException {
         DBPDataSourceContainer container = settings.getDataSourceContainer();
         // apply needs the persistence result that AIContextSettingsDataSource.saveSettings discards
-        container.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, settings.saveSettingsToMap());
+        settings.saveSettingsToDataSource();
         if (!container.persistConfiguration()) {
             throw new DBException("Cannot save database context for connection '" + container.getName() + "'",
                 container.getRegistry().getLastError());
@@ -154,6 +154,7 @@ public class AIChatContextSettingsEdit {
             settings = new AIContextSettingsChatConversation(session, conversation, container);
             settings.loadSettingsFromMap(current.saveSettingsToMap());
             originalScope = current.getScope();
+            settings.setScope(originalScope);
             String[] objects = current.getCustomObjectIds();
             originalObjects = objects == null ? null : objects.clone();
             connectionLevel = !(current instanceof AIContextSettingsChatConversation);

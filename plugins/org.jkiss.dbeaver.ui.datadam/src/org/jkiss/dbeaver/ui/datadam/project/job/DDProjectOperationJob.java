@@ -21,10 +21,12 @@ import org.eclipse.core.runtime.Status;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.ui.datadam.DDDesktopTokenUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
+import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 
 /** Runs a DataDam project operation off the UI thread. Callers handle completion and presentation. */
 public abstract class DDProjectOperationJob<T> extends AbstractJob {
@@ -34,6 +36,8 @@ public abstract class DDProjectOperationJob<T> extends AbstractJob {
     private final String errorMessage;
     @Nullable
     private T operationResult;
+    @Nullable
+    private DDKeyBundle validatedKeys;
 
     protected DDProjectOperationJob(@NotNull String name, @NotNull String errorMessage) {
         super(name);
@@ -44,6 +48,10 @@ public abstract class DDProjectOperationJob<T> extends AbstractJob {
     @Nullable
     public T getOperationResult() {
         return operationResult;
+    }
+
+    public void setValidatedKeys(@NotNull DDKeyBundle keys) {
+        validatedKeys = keys;
     }
 
     @NotNull
@@ -69,7 +77,14 @@ public abstract class DDProjectOperationJob<T> extends AbstractJob {
     }
 
     protected boolean canRun(@NotNull DBRProgressMonitor monitor) throws DBException {
-        return DDDesktopTokenUIManager.getInstance().ensureTokenReady(monitor);
+        if (validatedKeys != null) {
+            var snapshot = DBDamKeyBundleService.getInstance().getBundle();
+            if (snapshot.status() == DBDamKeyBundleService.Status.MATCHES_SESSION
+                && validatedKeys.equals(snapshot.bundle())) {
+                return true;
+            }
+        }
+        return DDProjectKeyUIManager.getInstance().ensureKeysReady(monitor);
     }
 
     @Nullable

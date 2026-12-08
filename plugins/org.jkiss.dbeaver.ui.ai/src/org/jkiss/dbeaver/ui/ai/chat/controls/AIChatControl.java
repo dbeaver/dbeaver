@@ -66,6 +66,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
+import org.jkiss.dbeaver.ui.UIFonts;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.AIUIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatController;
@@ -165,6 +166,16 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
 
         createConnectionDropOverlay();
         WidgetElement.applyStyles(this, true);
+
+        UIUtils.installAndUpdateMainFont(this);
+        if (promptComposite != null) {
+            promptComposite.updatePromptEditorSize();
+            BaseThemeSettings.instance.addPropertyListener(
+                UIFonts.DBeaver.MAIN_FONT,
+                s -> promptComposite.updatePromptEditorSize(),
+                this
+            );
+        }
 
         addDisposeListener(e -> chatSession.closeSession());
     }
@@ -285,13 +296,18 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
             return;
         }
 
+        String projectId = activeConversation.getAllConnectionsProjectId();
         chatSession.removeConversation(activeConversation);
         activeConversation = null;
 
-        List<AIChatConversation> conversations = listConversations();
+        List<AIChatConversation> conversations = projectId == null ? listConversations() : chatSession.getProjectConversations(projectId);
 
         if (conversations.isEmpty()) {
-            selectConversation(createEmptyConversation(getDataSourceContainer()));
+            AIChatConversation replacement = createEmptyConversation(getDataSourceContainer());
+            if (projectId != null) {
+                replacement.setAllConnectionsProjectId(projectId);
+            }
+            selectConversation(replacement);
         } else {
             selectConversation(conversations.getLast());
         }
@@ -319,7 +335,8 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     @NotNull
     public List<AIChatConversation> listConversations() throws DBException {
         DBPDataSourceContainer container = getDataSourceContainer();
-        return chatSession.getAllConversations(container);
+        String projectId = activeConversation == null ? null : activeConversation.getAllConnectionsProjectId();
+        return projectId == null ? chatSession.getAllConversations(container) : chatSession.getProjectConversations(projectId);
     }
 
     public void cancelPrompt() {
@@ -352,9 +369,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         AIChatConversation submittedConversation = activeConversation;
         AIContextSettings customSettings = submittedConversation.getCustomSettings();
         AIContextSettings settings = customSettings != null ? customSettings : getCompletionSettings();
-        if (settings != null && !AIUIUtils.confirmMetaTransfer(settings)) {
-            return;
-        }
 
         if (!checkConfiguration()) {
             return;
@@ -383,15 +397,21 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
                         submittedConversation,
                         null
                     );
-                    future.whenComplete((conversation, throwable) -> {
-                        waitingForResponse = false;
-                        chatSession.setBusy(false);
-                    });
+                    future.whenComplete((conversation, throwable) -> UIUtils.asyncExec(() -> {
+                        if (!isDisposed() && activeConversation == submittedConversation) {
+                            waitingForResponse = false;
+                            chatSession.setBusy(false);
+                        }
+                    }));
                     return Status.OK_STATUS;
                 } catch (Exception e) {
                     submittedConversation.promptProcessed(true);
-                    waitingForResponse = false;
-                    chatSession.setBusy(false);
+                    UIUtils.asyncExec(() -> {
+                        if (!isDisposed() && activeConversation == submittedConversation) {
+                            waitingForResponse = false;
+                            chatSession.setBusy(false);
+                        }
+                    });
                     return GeneralUtils.makeExceptionStatus(e);
                 }
             }
@@ -408,7 +428,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
             return false;
         }
         try {
-            if (!AIUtils.hasValidConfiguration()) {
+            if (!AIUtils.hasValidConfiguration(profile)) {
                 AIUIUtils.showPreferences(getShell());
                 return false;
             }
@@ -452,13 +472,14 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         }
         try {
             String name = createNewConversationName();
-            selectConversation(keepConnections ? activeConversation.createEmptyCopy(name)
+            selectConversation(keepConnections || activeConversation.getAllConnectionsProjectId() != null
+                ? activeConversation.createEmptyCopy(name)
                 : createEmptyConversation(name, getDataSourceContainer()));
             setFocusOnPrompt();
         } catch (Exception e) {
             DBWorkbench.getPlatformUI().showError(
-                "Error creating conversation",
-                "Could not create new conversation: " + e.getMessage(),
+                AIChatMessagesUI.ai_chat_conversation_create_error_title,
+                NLS.bind(AIChatMessagesUI.ai_chat_conversation_create_error_message, e.getMessage()),
                 e
             );
         }
@@ -480,7 +501,7 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
     }
 
     public void deleteActiveConversationWithConfirmation() {
-        if (isBusy() || !chatSession.getStorage().canPersist()) {
+        if (isBusy()) {
             return;
         }
         if (DBWorkbench.getPlatformUI().confirmAction(
@@ -491,8 +512,8 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
                 removeActiveConversation();
             } catch (Exception e) {
                 DBWorkbench.getPlatformUI().showError(
-                    "Error deleting conversation",
-                    "Could not delete conversation: " + e.getMessage(),
+                    AIChatMessagesUI.ai_chat_conversation_delete_error_title,
+                    NLS.bind(AIChatMessagesUI.ai_chat_conversation_delete_error_message, e.getMessage()),
                     e
                 );
             }
@@ -564,6 +585,31 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         return dataSourceInitializationPending;
     }
 
+    /**
+     * Starts an action in a fresh conversation, discarding an unfinished request first.
+     * Completed conversations remain in history.
+     */
+    public void executeReplacingCommand(@NotNull DBRRunnable command) {
+        if (isDisposed()) {
+            return;
+        }
+        if (!isDataSourceInitialized) {
+            executeCommand(() -> executeReplacingCommand(command));
+            return;
+        }
+        if (activeConversation != null && activeConversation.isActive()) {
+            cancelPrompt();
+            waitingForResponse = false;
+            chatSession.setBusy(false);
+            executeCommand(() -> {
+                removeActiveConversation();
+                command.run();
+            });
+        } else {
+            executeCommand(command);
+        }
+    }
+
     public void executeCommand(@NotNull DBRRunnable command) {
         if (isDisposed() || isWaitingForResponse() || (isBusy() && !isInitializing())) {
             return;
@@ -588,11 +634,31 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         }
     }
 
+    void selectAllConnections(@NotNull String projectId) throws DBException {
+        if (isBusy() || isWaitingForResponse() || projectId.equals(activeConversation.getAllConnectionsProjectId())) {
+            return;
+        }
+        List<AIChatConversation> conversations = chatSession.getProjectConversations(projectId);
+        if (!conversations.isEmpty()) {
+            selectConversation(conversations.getFirst());
+            return;
+        }
+        AIChatConversation conversation = createEmptyConversation(null);
+        conversation.setAllConnectionsProjectId(projectId);
+        selectConversation(conversation);
+    }
+
+    @Override
+    public boolean confirmMetaTransfer(@NotNull AIContextSettings settings) {
+        return !isDisposed() && AIUIUtils.confirmMetaTransfer(settings);
+    }
+
     public void setDataSource(@Nullable DBPDataSourceContainer container) throws DBException {
         if (isWaitingForResponse()) {
             return;
         }
-        if (container == getDataSourceContainer() && isDataSourceInitialized && !dataSourceInitializationPending) {
+        if (container == getDataSourceContainer() && activeConversation.getAllConnectionsProjectId() == null
+            && isDataSourceInitialized && !dataSourceInitializationPending) {
             return;
         }
         requestedDataSource = container;
@@ -782,6 +848,32 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         return newConversation;
     }
 
+    public void associateConversation(
+        @NotNull SQLEditor editor,
+        @NotNull SQLScriptElement query,
+        @NotNull AIChatConversation conversation
+    ) {
+        IAnnotationModel annotationModel = editor.getAnnotationModel();
+        if (annotationModel == null) {
+            return;
+        }
+        List<Annotation> previous = new ArrayList<>();
+        Iterator<Annotation> iterator = annotationModel.getAnnotationIterator();
+        while (iterator.hasNext()) {
+            Annotation annotation = iterator.next();
+            Position position = annotationModel.getPosition(annotation);
+            if (annotation instanceof AIChatAnnotation && position != null
+                && position.getOffset() == query.getOffset() && position.getLength() == query.getLength()) {
+                previous.add(annotation);
+            }
+        }
+        previous.forEach(annotationModel::removeAnnotation);
+        annotationModel.addAnnotation(
+            new AIChatAnnotation(conversation.getId()),
+            new Position(query.getOffset(), query.getLength())
+        );
+    }
+
     /**
      * Retrieves the conversation ID associated with the given SQL script element
      * from the provided annotation model, if present.
@@ -950,11 +1042,6 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
         }
         AIChatConversation conversation = activeConversation;
         containers = containers.stream().filter(container -> !conversation.getDataSources().contains(container)).toList();
-        for (DBPDataSourceContainer container : containers) {
-            if (!AIUIUtils.confirmMetaTransfer(new AIContextSettingsDataSource(container))) {
-                return;
-            }
-        }
         if (containers.isEmpty() || isBusy() || isWaitingForResponse() || conversation.isActive()) {
             return;
         }

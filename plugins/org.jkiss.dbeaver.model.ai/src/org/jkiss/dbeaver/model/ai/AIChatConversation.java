@@ -66,6 +66,8 @@ public class AIChatConversation {
     private final Object persistenceLock = new Object();
     @Nullable
     private final DBPDataSourceContainer container;
+    @Nullable
+    private String allConnectionsProjectId;
     private final List<DBPDataSourceContainer> additionalDataSources = new CopyOnWriteArrayList<>();
     @NotNull
     private final LocalDateTime time;
@@ -79,7 +81,9 @@ public class AIChatConversation {
      * Sequence number of the next message.
      */
     private int nextMessageId;
-    private State state = State.NONE;
+    private volatile State state = State.NONE;
+    // Late stream callbacks and queued saves must not recreate a deleted conversation.
+    private volatile boolean removed;
     private volatile boolean imagesLoaded = true;
     private CompletableFuture<AIChatConversation> finishFuture;
 
@@ -263,6 +267,18 @@ public class AIChatConversation {
     }
 
     @Nullable
+    public String getAllConnectionsProjectId() {
+        return allConnectionsProjectId;
+    }
+
+    public void setAllConnectionsProjectId(@NotNull String projectId) {
+        if (container != null) {
+            throw new IllegalStateException("A project conversation cannot have a primary connection");
+        }
+        this.allConnectionsProjectId = projectId;
+    }
+
+    @Nullable
     public DBPDataSourceContainer getDataSource() {
         return container;
     }
@@ -351,6 +367,7 @@ public class AIChatConversation {
     public synchronized AIChatConversation createEmptyCopy(@NotNull String name) {
         AIChatConversation copy = new AIChatConversation(
             UUIDv7.randomUUID(), name, promptGenerator, List.of(), container, 0, profile);
+        copy.allConnectionsProjectId = allConnectionsProjectId;
         copy.additionalDataSources.addAll(additionalDataSources);
         return copy;
     }
@@ -423,7 +440,10 @@ public class AIChatConversation {
     }
 
     @NotNull
-    public CompletableFuture<AIChatConversation> startConversation() {
+    public synchronized CompletableFuture<AIChatConversation> startConversation() {
+        if (removed) {
+            return CompletableFuture.completedFuture(this);
+        }
         if (this.finishFuture == null) {
             this.finishFuture = new CompletableFuture<>();
         }
@@ -431,7 +451,10 @@ public class AIChatConversation {
         return finishFuture;
     }
 
-    public void promptProcessed(boolean finishConversation) {
+    public synchronized void promptProcessed(boolean finishConversation) {
+        if (state == State.CANCELED) {
+            return;
+        }
         this.state = finishConversation ? State.FINISHED : State.IDLE;
         if (finishConversation && finishFuture != null) {
             this.finishFuture.complete(this);
@@ -439,12 +462,20 @@ public class AIChatConversation {
         }
     }
 
-    public void cancelConversation() {
+    public synchronized void cancelConversation() {
         this.state = State.CANCELED;
         if (finishFuture != null) {
             this.finishFuture.cancel(true);
             this.finishFuture = null;
         }
+    }
+
+    boolean isRemoved() {
+        return removed;
+    }
+
+    void markRemoved() {
+        removed = true;
     }
 
     @Override

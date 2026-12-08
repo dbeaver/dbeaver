@@ -49,6 +49,22 @@ public final class QMAIContext {
         return contextJson;
     }
 
+    @Nullable
+    public String getAllConnectionsProjectId() {
+        if (contextJson == null) {
+            return null;
+        }
+        JsonObject json = GSON.fromJson(contextJson, JsonObject.class);
+        return json.has("allConnectionsProjectId") ? json.get("allConnectionsProjectId").getAsString() : null;
+    }
+
+    @NotNull
+    public QMAIContext withAllConnectionsProject(@NotNull String projectId) {
+        JsonObject json = contextJson == null ? new JsonObject() : GSON.fromJson(contextJson, JsonObject.class);
+        json.addProperty("allConnectionsProjectId", projectId);
+        return new QMAIContext(GSON.toJson(json), objects);
+    }
+
     @NotNull
     public QMAIContext withAdditionalDataSources(@NotNull List<QMAIDataSource> dataSources) {
         if (dataSources.isEmpty()) {

@@ -41,6 +41,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,7 @@ import java.util.stream.Collectors;
 public class QMAIChatHistoryMapper {
 
     private static final Log log = Log.getLog(QMAIChatHistoryMapper.class);
+    private static final String USAGE_UNAVAILABLE = "dbeaver.usage.unavailable";
     private static final String EXCEPTION_MESSAGE_PROPERTY = "detailMessage";
 
     @NotNull
@@ -67,6 +69,9 @@ public class QMAIChatHistoryMapper {
             : new QMAIDataSource(chatDataSource.getProject().getId(), chatDataSource.getId());
         String contextJson = contextSettings == null ? null : contextSettings.saveSettingsToString();
         QMAIContext qmaiContext = new QMAIContext(contextJson, (context == null ? Set.of() : toQMAIContextObjects(context)));
+        if (conversation.getAllConnectionsProjectId() != null) {
+            qmaiContext = qmaiContext.withAllConnectionsProject(conversation.getAllConnectionsProjectId());
+        }
         Map<String, Map<String, Object>> connectionSettings = new LinkedHashMap<>();
         for (DBPDataSourceContainer connection : conversation.getDataSources()) {
             AIContextSettingsChatConversation settings = conversation.getCustomSettings(connection);
@@ -119,10 +124,9 @@ public class QMAIChatHistoryMapper {
             }
         }
 
-        AISettings aiSettings = AISettingsManager.getInstance().getSettings();
         AIConfigurationProfile profile;
         if (history.getProfileId() != null) {
-            profile = aiSettings.getConfigurationOrNull(history.getProfileId());
+            profile = AISettingsManager.getInstance().getSettings().getConfigurationOrNull(history.getProfileId());
             if (profile == null) {
                 log.debug("AI configuration '" + history.getProfileId() + "' not found");
             }
@@ -139,6 +143,10 @@ public class QMAIChatHistoryMapper {
             history.getNextMessageId(),
             profile
         );
+        String projectId = history.getContext().getAllConnectionsProjectId();
+        if (projectId != null && container == null) {
+            conversation.setAllConnectionsProjectId(projectId);
+        }
         conversation.setImagesLoaded(history.areImagesLoaded());
         return conversation;
     }
@@ -193,7 +201,7 @@ public class QMAIChatHistoryMapper {
         Throwable exception = result.exception() == null || result.exception().isJsonNull()
             ? null
             : new DBException(toExceptionMessage(result.exception(), value));
-        return new AIFunctionResult(result.type(), value, null, exception);
+        return new AIFunctionResult(result.type(), value, null, exception, result.data());
     }
 
     @NotNull
@@ -277,13 +285,15 @@ public class QMAIChatHistoryMapper {
     private record PersistedFunctionResult(
         @NotNull AIFunctionType type,
         @NotNull JsonElement value,
-        @Nullable JsonElement exception
+        @Nullable JsonElement exception,
+        @Nullable JsonObject data
     ) {
         private PersistedFunctionResult(@NotNull AIFunctionResult result) {
             this(
                 result.getType(),
                 new JsonPrimitive(CommonUtils.toString(result.getValue())),
-                toJsonElement(result.getException())
+                toJsonElement(result.getException()),
+                result.getData()
             );
         }
 
@@ -358,23 +368,31 @@ public class QMAIChatHistoryMapper {
             return null;
         }
         return meta.stream()
-            .filter(it -> it.usage() != null)
+            .filter(it -> it.usage() != null || !it.responseMetadata().isEmpty())
             .map(QMAIChatHistoryMapper::toQMAIMessageMeta)
             .toList();
     }
 
     @NotNull
     public static QMAIMessageMeta toQMAIMessageMeta(@NotNull AIMessageMeta meta) {
+        AIUsage usage = meta.usage();
+        Map<String, String> metadata = meta.responseMetadata();
+        if (usage == null) {
+            usage = new AIUsage(0, 0, 0, 0);
+            metadata = new HashMap<>(metadata);
+            metadata.put(USAGE_UNAVAILABLE, Boolean.TRUE.toString());
+        }
         return new QMAIMessageMeta(
             meta.type(),
             meta.engineId(),
             meta.modelId(),
             meta.systemPromptLength(),
             meta.timeSpent(),
-            meta.usage().totalInputTokens(),
-            meta.usage().cachedTokens(),
-            meta.usage().totalOutputTokens(),
-            meta.usage().reasoningTokens()
+            usage.totalInputTokens(),
+            usage.cachedTokens(),
+            usage.totalOutputTokens(),
+            usage.reasoningTokens(),
+            metadata
         );
     }
 
@@ -391,18 +409,21 @@ public class QMAIChatHistoryMapper {
 
     @NotNull
     public static AIMessageMeta toAIMessageMeta(@NotNull QMAIMessageMeta meta) {
+        Map<String, String> metadata = new HashMap<>(meta.responseMetadata());
+        boolean usageUnavailable = Boolean.parseBoolean(metadata.remove(USAGE_UNAVAILABLE));
         return new AIMessageMeta(
             meta.type(),
             meta.engineId(),
             meta.modelId(),
-            new AIUsage(
+            usageUnavailable ? null : new AIUsage(
                 meta.totalInputTokens(),
                 meta.cachedTokens(),
                 meta.totalOutputTokens(),
                 meta.reasoningTokens()
             ),
             meta.timeSpent(),
-            meta.systemPromptLength()
+            meta.systemPromptLength(),
+            metadata
         );
     }
 }

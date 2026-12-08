@@ -25,7 +25,7 @@ import org.jkiss.dbeaver.model.ai.engine.AIDatabaseCapabilities;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.engine.AIEngine;
 import org.jkiss.dbeaver.model.ai.engine.AIEngineRequest;
-import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorRegistry;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
@@ -79,17 +79,27 @@ public class AIEngineRequestFactory {
         AIPromptGenerator promptGenerator = functionContext.getPrompt();
         AIDatabaseContext databaseContext = functionContext.getContext();
         String systemPrompt = promptGenerator.build(assistant, databaseContext);
-        AIChatConversation conversation = functionContext.getConversation();
-        if (conversation != null && conversation.getDataSources().size() > 1) {
-            systemPrompt += describeConnections(functionContext);
-        }
-
         final RequestFunctions requestFunctions = determineRequestTools(
             assistant,
             profile,
             functionContext,
             messages.stream().filter(aiMessage -> aiMessage.getRole() == AIMessageType.USER).count()
         );
+
+        AIChatConversation conversation = functionContext.getConversation();
+        if (conversation != null && conversation.getAllConnectionsProjectId() != null) {
+            for (AIFunctionDescriptor function : requestFunctions.supportedFunctions()) {
+                if (!ListConnectionsFunction.ID.equals(function.getId())) {
+                    continue;
+                }
+                systemPrompt += "\nCall " + function.getFullId() + " to discover the project's connections. " +
+                    "Use a returned connectionId for database tools, or sourceConnectionId and targetConnectionId " +
+                    "for transfers and comparisons.";
+                break;
+            }
+        } else if (conversation != null && conversation.getDataSources().size() > 1) {
+            systemPrompt += describeConnections(functionContext);
+        }
 
         // Tokens available for user/system/chat history after we reserve reply + overhead
         int maxContextWindowSize = getContextWindowSize(monitor, engine);
@@ -181,9 +191,9 @@ public class AIEngineRequestFactory {
             details.put("metadataAvailable", false);
             details.put("supportsCatalogs", "unknown");
             details.put("supportsSchemas", "unknown");
-            if (container.isConnected()) {
+            if (container.isConnected() && context.isMetadataConfirmed(container)) {
                 try {
-                    AIFunctionContext selected = context.withConnection(container.getId());
+                    AIFunctionContext selected = context.inspectConnection(container.getId());
                     AIDatabaseContext database = selected.getContext();
                     if (database != null) {
                         details.put("metadataAvailable", true);
@@ -233,12 +243,20 @@ public class AIEngineRequestFactory {
             || !function.supportsConnectionRouting()) {
             return state;
         }
+        if (conversation.getAllConnectionsProjectId() != null) {
+            // Capabilities are checked against the requested connection when the function runs.
+            return AIFunctionVerifier.FunctionState.APPLICABLE;
+        }
         for (var container : conversation.getDataSources()) {
+            if (!context.isMetadataConfirmed(container)) {
+                return AIFunctionVerifier.FunctionState.APPLICABLE;
+            }
             if (container == conversation.getDataSource() || !container.isConnected()) {
                 continue;
             }
             try {
-                if (function.getFunctionState(context.withConnection(container.getId())) == AIFunctionVerifier.FunctionState.APPLICABLE) {
+                var selected = context.inspectConnection(container.getId());
+                if (function.getFunctionState(selected) == AIFunctionVerifier.FunctionState.APPLICABLE) {
                     return AIFunctionVerifier.FunctionState.APPLICABLE;
                 }
             } catch (DBException exception) {

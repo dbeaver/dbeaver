@@ -160,10 +160,10 @@ public class DatabaseNativeAuthModelConfigurator implements IObjectPropertyConfi
         }
 
         if (this.usernameText != null) {
-            dataSource.getConnectionConfiguration().setUserName(GeneralUtils.trimAllWhitespaces(this.usernameText.getText()));
+            dataSource.getConnectionConfiguration().setUserName(normalizeCredential(this.usernameText.getText()));
         }
         if (this.passwordText != null && isPasswordApplicable() && !resetPassword) {
-            dataSource.getConnectionConfiguration().setUserPassword(GeneralUtils.trimAllWhitespaces(this.passwordText.getText()));
+            dataSource.getConnectionConfiguration().setUserPassword(normalizeCredential(this.passwordText.getText()));
         } else {
             dataSource.getConnectionConfiguration().setUserPassword(null);
         }
@@ -183,6 +183,11 @@ public class DatabaseNativeAuthModelConfigurator implements IObjectPropertyConfi
 
     protected boolean isPasswordApplicable() {
         return this.passwordText != null;
+    }
+
+    @NotNull
+    protected String normalizeCredential(@NotNull String value) {
+        return GeneralUtils.trimAllWhitespaces(value);
     }
 
     @Override
@@ -267,7 +272,7 @@ public class DatabaseNativeAuthModelConfigurator implements IObjectPropertyConfi
             if (dataSource.getRegistry().getDataSource(dataSource.getId()) != null) {
                 if (!serviceSecurity.validatePassword(
                     dataSource.getProject(),
-                    "Enter project password",
+                    UIConnectionMessages.dialog_connection_project_password_title,
                     "Enter project password to unlock connection password view",
                     true)) {
                     return;

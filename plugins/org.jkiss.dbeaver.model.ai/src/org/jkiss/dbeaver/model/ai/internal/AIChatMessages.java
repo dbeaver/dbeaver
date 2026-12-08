@@ -23,6 +23,8 @@ public class AIChatMessages extends NLS {
     public static String ai_chat_date_today;
     public static String ai_chat_date_yesterday;
     public static String ai_chat_connection_failed;
+    public static String ai_chat_images_unavailable_title;
+    public static String ai_chat_images_unavailable_message;
 
     static {
         NLS.initializeMessages(AIChatMessages.class.getName(), AIChatMessages.class);

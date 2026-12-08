@@ -24,10 +24,10 @@ import org.jkiss.dbeaver.model.ai.qm.QMAIChatHistoryMapper;
 import org.jkiss.dbeaver.model.ai.qm.QMAIChatStorageInMemory;
 import org.jkiss.dbeaver.model.ai.qm.QMAIContext;
 import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
-import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
@@ -179,35 +179,25 @@ public class AIChatContextSettingsEditTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void unsetScopeUsesRequestDefaultAndRemainsPendingUntilApply() throws DBException {
+    public void unsetScopeUsesConnectionDefaultWithoutChangingSettings() throws DBException {
         primarySettings.remove("scope");
-        Mockito.when(primary.isConnected()).thenReturn(true);
-        DBCExecutionContext execution = createExecutionContext(true);
         AIChatContextSettingsEdit edit = new AIChatContextSettingsEdit(session, conversation);
-        AIChatContextSettingsEdit.DatabaseEdit database = edit.getDatabases().getFirst();
-        database.initializeScope(execution);
-        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATABASE, database.getSettings().getScope());
-        Assertions.assertTrue(database.isChanged());
-        AIContextSettingsDataSource requestSettings = new AIContextSettingsDataSource(primary);
-        Assertions.assertNull(requestSettings.getScope());
-        AIUtils.updateScopeSettingsIfNeeded(requestSettings, primary, execution);
-        Assertions.assertEquals(requestSettings.getScope(), database.getSettings().getScope());
-        Mockito.verify(primary, Mockito.never()).persistConfiguration();
+        var database = edit.getDatabases().getFirst();
+        database.initializeScope(createExecutionContext(true));
+        Assertions.assertEquals(new AIContextSettingsDataSource(primary).getScope(), database.getSettings().getScope());
+        Assertions.assertFalse(database.isChanged());
         edit.apply(new VoidProgressMonitor());
-        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATABASE, new AIContextSettingsDataSource(primary).getScope());
+        Mockito.verify(primary, Mockito.never()).persistConfiguration();
     }
 
     @Test
-    public void offlineDefaultIsResolvedOnlyAfterConnecting() {
+    public void initializingOfflineDefaultDoesNotConnectOrCreatePendingEdits() throws DBException {
         additionalSettings.remove("scope");
-        AIChatContextSettingsEdit.DatabaseEdit database = new AIChatContextSettingsEdit(session, conversation).getDatabases().get(1);
+        var database = new AIChatContextSettingsEdit(session, conversation).getDatabases().get(1);
         database.initializeScope(null);
-        Assertions.assertNull(database.getSettings().getScope());
+        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATASOURCE, database.getSettings().getScope());
         Assertions.assertFalse(database.isChanged());
-        Mockito.when(additional.isConnected()).thenReturn(true);
-        database.initializeScope(createExecutionContext(true));
-        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATABASE, database.getSettings().getScope());
-        Assertions.assertNull(new AIContextSettingsDataSource(additional).getScope());
+        Mockito.verify(additional, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
     }
 
     @Test
@@ -225,7 +215,7 @@ public class AIChatContextSettingsEditTest extends DBeaverUnitTest {
         Mockito.when(primary.isConnected()).thenReturn(true);
         AIChatContextSettingsEdit.DatabaseEdit database = new AIChatContextSettingsEdit(session, conversation).getDatabases().getFirst();
         database.initializeScope(Mockito.mock(DBCExecutionContext.class));
-        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATABASE, database.getSettings().getScope());
+        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATASOURCE, database.getSettings().getScope());
     }
 
     @Test
@@ -235,7 +225,7 @@ public class AIChatContextSettingsEditTest extends DBeaverUnitTest {
         edit.getDatabases().getFirst().getSettings().setScope(AIDatabaseScope.CURRENT_DATABASE);
         edit.apply(new VoidProgressMonitor());
         Assertions.assertEquals(AIDatabaseScope.CURRENT_DATABASE, new AIContextSettingsDataSource(primary).getScope());
-        Assertions.assertNull(new AIContextSettingsDataSource(additional).getScope());
+        Assertions.assertEquals(AIDatabaseScope.CURRENT_DATASOURCE, new AIContextSettingsDataSource(additional).getScope());
         Mockito.verify(additional, Mockito.never()).persistConfiguration();
     }
 
@@ -255,6 +245,7 @@ public class AIChatContextSettingsEditTest extends DBeaverUnitTest {
         primarySettings.remove("scope");
         AIChatContextSettingsEdit edit = new AIChatContextSettingsEdit(session, conversation);
         edit.getDatabases().getFirst().setConnectionLevel(false);
+        edit.getDatabases().getFirst().getSettings().setScope(null);
         Assertions.assertThrows(DBException.class, () -> edit.apply(new VoidProgressMonitor()));
         Assertions.assertNull(conversation.getCustomSettings());
     }
@@ -535,10 +526,12 @@ public class AIChatContextSettingsEditTest extends DBeaverUnitTest {
         Mockito.when(container.getRegistry()).thenReturn(Mockito.mock(DBPDataSourceRegistry.class));
         Mockito.when(container.persistConfiguration()).thenReturn(true);
         Mockito.when(container.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION)).thenAnswer(invocation -> settings);
+        Mockito.when(container.getExtensionModel(Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any()))
+            .thenAnswer(invocation -> JSONUtils.convertMapToObject(settings, invocation.getArgument(1)));
         Mockito.doAnswer(invocation -> {
             settings.clear();
-            settings.putAll(invocation.getArgument(1));
+            settings.putAll(JSONUtils.convertObjectToMap(invocation.getArgument(1)));
             return null;
-        }).when(container).setExtension(Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any());
+        }).when(container).setExtensionModel(Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any());
     }
 }

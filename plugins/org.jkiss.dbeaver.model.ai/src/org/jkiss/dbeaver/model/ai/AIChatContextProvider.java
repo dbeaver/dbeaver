@@ -23,6 +23,10 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 
 public interface AIChatContextProvider {
 
+    default boolean confirmMetaTransfer(@NotNull AIContextSettings settings) {
+        return settings.isMetaTransferConfirmed();
+    }
+
     @Nullable
     DBCExecutionContext getExecutionContext(@NotNull DBPDataSourceContainer dataSourceContainer);
 

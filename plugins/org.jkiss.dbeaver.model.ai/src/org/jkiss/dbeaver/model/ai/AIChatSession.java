@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.internal.AIChatMessages;
 import org.jkiss.dbeaver.model.ai.qm.*;
 import org.jkiss.dbeaver.model.ai.quota.QuotaStatus;
@@ -120,6 +121,9 @@ public class AIChatSession {
     ) throws DBException {
         // serialize the history snapshot and storage write with other saves of this conversation
         synchronized (conversation.getPersistenceLock()) {
+            if (conversation.isRemoved()) {
+                return;
+            }
             storage.saveConversation(sessionId, QMAIChatHistoryMapper.toQMAIChatHistory(conversation, settings, context));
         }
     }
@@ -199,29 +203,43 @@ public class AIChatSession {
         @Nullable AIDatabaseContext primaryContext
     ) {
         Map<String, AIDatabaseContext> contexts = new HashMap<>();
-        return new AIFunctionContext(monitor, primaryContext, conversation.getPromptGenerator(), conversation, connectionId -> {
-            DBPDataSourceContainer container = conversation.getDataSource(connectionId);
+        AIFunctionContext.ConnectionContextResolver resolver = (connectionId, allowPrompt) -> {
+            DBPDataSourceContainer container;
+            if (conversation.getAllConnectionsProjectId() != null) {
+                container = ListConnectionsFunction.getProjectConnections(workspace, conversation.getAllConnectionsProjectId()).stream()
+                    .filter(source -> source.getId().equals(connectionId)).findFirst()
+                    .orElseThrow(() -> new DBException("Select a connectionId returned by listConnections"));
+            } else {
+                container = conversation.getDataSource(connectionId);
+            }
             if (container == null) {
                 return null;
             }
             checkDataSourceAvailable(container);
-            if (container == conversation.getDataSource()) {
-                if (primaryContext == null || primaryContext.getDataSource().getDataSourceContainer() != container) {
-                    throw new DBException("Primary connection context is not available");
-                }
+            boolean primary = container == conversation.getDataSource();
+            if (primary && primaryContext != null && primaryContext.getDataSource().getDataSourceContainer() != container) {
+                throw new DBException("Primary connection context is not available");
+            }
+            AIContextSettingsDataSource permissions = new AIContextSettingsDataSource(container);
+            if (!permissions.isMetaTransferConfirmed() && (!allowPrompt || !contextProvider.confirmMetaTransfer(permissions))) {
+                throw new DBException("AI metadata access is not confirmed for connection '" + container.getName() + "'");
+            }
+            if (primary && primaryContext != null) {
                 return primaryContext;
             }
-            AIContextSettings settings = getValidatedAdditionalSettings(conversation, container);
+            AIContextSettings settings = getConversationSettings(conversation, container);
             AIDatabaseContext existingContext = contexts.get(container.getId());
             if (existingContext == null) {
                 // primary prompt configuration must not override another connection's context or scope
-                existingContext = createDatabaseContext(monitor, null, settings);
+                existingContext = createDatabaseContext(monitor, primary ? conversation.getPromptGenerator() : null, settings);
                 if (existingContext != null) {
                     contexts.put(container.getId(), existingContext);
                 }
             }
             return existingContext;
-        });
+        };
+        return new AIFunctionContext(monitor, primaryContext, conversation.getPromptGenerator(), conversation, resolver,
+            container -> new AIContextSettingsDataSource(container).isMetaTransferConfirmed());
     }
 
     void connectAdditionalDataSources(
@@ -238,7 +256,9 @@ public class AIChatSession {
             }
             try {
                 checkDataSourceAvailable(container);
-                getValidatedAdditionalSettings(conversation, container);
+                if (!new AIContextSettingsDataSource(container).isMetaTransferConfirmed()) {
+                    continue;
+                }
                 connectDataSource(monitor, container);
             } catch (DBException exception) {
                 log.debug("Cannot connect an additional AI chat data source", exception);
@@ -252,18 +272,6 @@ public class AIChatSession {
             || !container.isTemporary() && container.getProject().getDataSourceRegistry().getDataSource(container.getId()) != container) {
             throw new DBException("Connection '" + container.getId() + "' is no longer available");
         }
-    }
-
-    @NotNull
-    private AIContextSettings getValidatedAdditionalSettings(
-        @NotNull AIChatConversation conversation,
-        @NotNull DBPDataSourceContainer container
-    ) throws DBException {
-        AIContextSettings settings = getConversationSettings(conversation, container);
-        if (!settings.isMetaTransferConfirmed() || !new AIContextSettingsDataSource(container).isMetaTransferConfirmed()) {
-            throw new DBException("AI metadata access is not confirmed for connection '" + container.getName() + "'");
-        }
-        return settings;
     }
 
     public void addDataSource(
@@ -365,7 +373,7 @@ public class AIChatSession {
                     }
                 }
                 String contextJson = history.getContext().getContextJson();
-                if (contextJson != null) {
+                if (contextJson != null && conversation.getAllConnectionsProjectId() == null) {
                     AIContextSettingsChatConversation convSettings = new AIContextSettingsChatConversation(this, conversation);
                     convSettings.loadSettingsFromString(contextJson);
                     convSettings.loadDataSourceDefaults();
@@ -418,7 +426,7 @@ public class AIChatSession {
 
         AIChatConversation lastConversation = null;
         for (AIChatConversation conversation : conversations.values()) {
-            if (conversation.getDataSource() == container) {
+            if (conversation.getDataSource() == container && conversation.getAllConnectionsProjectId() == null) {
                 if (lastConversation == null || conversation.getLastMessageTime().isAfter(lastConversation.getLastMessageTime())) {
                     lastConversation = conversation;
                 }
@@ -438,8 +446,11 @@ public class AIChatSession {
     public void removeConversation(@NotNull AIChatConversation conversation) throws DBException {
         init();
 
-        if (!conversation.isTemporary()) {
-            storage.deleteConversation(conversation.getId().toString());
+        synchronized (conversation.getPersistenceLock()) {
+            if (!conversation.isTemporary()) {
+                storage.deleteConversation(conversation.getId().toString());
+            }
+            conversation.markRemoved();
         }
         synchronized (conversationsLock) {
             conversations.remove(conversation.getId());
@@ -476,9 +487,14 @@ public class AIChatSession {
         init();
 
         return conversations.values().stream()
-            .filter(it -> it.getDataSource() == container)
+            .filter(it -> it.getDataSource() == container && it.getAllConnectionsProjectId() == null)
             .sorted(Comparator.comparing(AIChatConversation::getLastMessageTime).reversed())
             .toList();
+    }
+
+    @NotNull
+    public List<AIChatConversation> getProjectConversations(@NotNull String projectId) throws DBException {
+        return getAllConversations().stream().filter(conversation -> projectId.equals(conversation.getAllConnectionsProjectId())).toList();
     }
 
     @NotNull
@@ -524,6 +540,9 @@ public class AIChatSession {
     }
 
     public void notifyMessageAdd(@NotNull AIChatConversation conversation, @NotNull AIChatMessage message) {
+        if (conversation.isRemoved()) {
+            return;
+        }
         this.notifyListeners(
             (aiChatListener, message1) ->
                 aiChatListener.messageAdded(conversation, message1), message
@@ -602,7 +621,7 @@ public class AIChatSession {
         @NotNull AIChatConversation conversation,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
-        if (!AIUtils.hasValidConfiguration()) {
+        if (!AIUtils.hasValidConfiguration(conversation.getProfile())) {
             throw new DBException("Invalid AI engine configuration");
         }
         final AIChatResponseConsumer subscriber = new AIChatSessionResponseConsumer(
@@ -637,6 +656,9 @@ public class AIChatSession {
         @Nullable AIContextSettings settings,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
+        if (conversation.isRemoved() || conversation.getState() == AIChatConversation.State.CANCELED) {
+            return CompletableFuture.completedFuture(conversation);
+        }
         try {
             loadConversationImages(monitor, conversation);
         } catch (DBException exception) {
@@ -666,7 +688,9 @@ public class AIChatSession {
         AIPromptGenerator promptGenerator = conversation.getPromptGenerator();
         AIDatabaseContext context;
         try {
-            context = settings == null ? null : createDatabaseContext(monitor, promptGenerator, settings);
+            context = settings == null || settings.getDataSourceContainer() == null
+                || !new AIContextSettingsDataSource(settings.getDataSourceContainer()).isMetaTransferConfirmed()
+                ? null : createDatabaseContext(monitor, promptGenerator, settings);
         } catch (DBException e) {
             return finishConversationWithError(conversation, chatListener, e);
         }
@@ -770,11 +794,7 @@ public class AIChatSession {
     }
 
     public void updateScopeSettingsIfNeeded(@NotNull AIContextSettings settings, @NotNull DBPDataSourceContainer container) {
-        if (settings.getScope() != null || !container.isConnected()) {
-            return;
-        }
-        DBCExecutionContext executionContext = contextProvider.getExecutionContext(container);
-        AIUtils.updateScopeSettingsIfNeeded(settings, container, executionContext);
+        AIUtils.updateScopeSettingsIfNeeded(settings, container, null);
     }
 
     private boolean isContextChanged(

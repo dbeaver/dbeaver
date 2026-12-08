@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreUtils;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.exec.DBCAttributeMetaData;
@@ -702,11 +703,15 @@ public class PostgreDataType extends JDBCDataType<PostgreSchema>
     @Override
     public String getFullyQualifiedName(@NotNull DBPEvaluationContext context) {
         final PostgreSchema owner = getParentObject();
-        if (owner == null || owner.getName().equals(PostgreConstants.CATALOG_SCHEMA_NAME)) {
-            return getName();
-        } else {
+        if (owner != null && !owner.isCatalogSchema()) {
             return DBUtils.getQuotedIdentifier(owner) + "." + DBUtils.getQuotedIdentifier(this);
         }
+        String typeName = getName();
+        if (owner != null && !(getDataSource().getServerType() instanceof PostgreServerPostgreSQL)) {
+            // PostgreSQL-compatible servers can interpret SQL aliases differently.
+            return typeName;
+        }
+        return PostgreConstants.DATA_TYPE_CANONICAL_NAMES.getOrDefault(typeName, typeName);
     }
 
     @Nullable
@@ -953,6 +958,10 @@ public class PostgreDataType extends JDBCDataType<PostgreSchema>
         int valueType;
         if (ArrayUtils.contains(OID_TYPES, name) || ArrayUtils.contains(VECTOR_TYPES, name) || name.equals(PostgreConstants.TYPE_HSTORE)) {
             valueType = Types.VARCHAR;
+        } else if (typeId == PostgreOid.CHAR) {
+            // Single-byte "char" type. PostgreSQL 15 moved it from category S to Z (internal-use types),
+            // so it can't be resolved by category
+            valueType = Types.CHAR;
         } else {
             if (typeCategory == null) {
                 final long typElem = JDBCUtils.safeGetLong(dbResult, "typelem");

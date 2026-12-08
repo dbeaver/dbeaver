@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.ai;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -27,6 +28,7 @@ import org.jkiss.utils.CommonUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * AI function call context
@@ -43,7 +45,9 @@ public class AIFunctionContext {
     @Nullable
     private AIChatConversation conversation;
     @Nullable
-    private DatabaseContextProvider databaseContextProvider;
+    private ConnectionContextResolver databaseContextProvider;
+
+    private Predicate<DBPDataSourceContainer> metadataConfirmed = container -> true;
 
     /** Resolves a conversation connection's database context. */
     @FunctionalInterface
@@ -71,7 +75,31 @@ public class AIFunctionContext {
     ) {
         this(monitor, context, prompt);
         this.conversation = conversation;
+        this.databaseContextProvider = (id, allowPrompt) -> databaseContextProvider.getContext(id);
+    }
+
+    @FunctionalInterface
+    interface ConnectionContextResolver {
+        @Nullable
+        AIDatabaseContext getContext(@Nullable String connectionId, boolean allowPrompt) throws DBException;
+    }
+
+    AIFunctionContext(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable AIDatabaseContext context,
+        @NotNull AIPromptGenerator prompt,
+        @NotNull AIChatConversation conversation,
+        @NotNull ConnectionContextResolver databaseContextProvider,
+        @NotNull Predicate<DBPDataSourceContainer> metadataConfirmed
+    ) {
+        this(monitor, context, prompt);
+        this.conversation = conversation;
         this.databaseContextProvider = databaseContextProvider;
+        this.metadataConfirmed = metadataConfirmed;
+    }
+
+    public boolean isMetadataConfirmed(@NotNull DBPDataSourceContainer container) {
+        return metadataConfirmed.test(container);
     }
 
     @Nullable
@@ -142,10 +170,20 @@ public class AIFunctionContext {
     }
 
     @NotNull
+    public AIFunctionContext inspectConnection(@NotNull String connectionId) throws DBException {
+        return withConnection(connectionId, false);
+    }
+
+    @NotNull
     public AIFunctionContext withConnection(@Nullable String connectionId) throws DBException {
+        return withConnection(connectionId, true);
+    }
+
+    @NotNull
+    private AIFunctionContext withConnection(@Nullable String connectionId, boolean allowPrompt) throws DBException {
         AIDatabaseContext selectedContext;
         if (databaseContextProvider != null) {
-            selectedContext = databaseContextProvider.getContext(connectionId);
+            selectedContext = databaseContextProvider.getContext(connectionId, allowPrompt);
         } else {
             if (!CommonUtils.isEmptyTrimmed(connectionId) && (context == null ||
                 !connectionId.equals(context.getDataSource().getDataSourceContainer().getId()))) {
@@ -156,6 +194,7 @@ public class AIFunctionContext {
         AIFunctionContext selected = new AIFunctionContext(monitor, selectedContext, prompt);
         selected.conversation = conversation;
         selected.databaseContextProvider = databaseContextProvider;
+        selected.metadataConfirmed = metadataConfirmed;
         selected.functionCalls = functionCalls;
         return selected;
     }

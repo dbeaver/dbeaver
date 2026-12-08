@@ -22,6 +22,8 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 
+import java.util.Objects;
+
 /**
  * AI chat conversation settings.
  */
@@ -30,6 +32,7 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
     private final AIChatSession session;
     private final AIChatConversation conversation;
     private final DBPDataSourceContainer dataSourceContainer;
+    private Boolean initialDataReadingAllowed;
 
     public AIContextSettingsChatConversation(
         @NotNull AIChatSession session,
@@ -47,6 +50,10 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
         this.conversation = conversation;
         this.dataSourceContainer = dataSourceContainer;
         setConversationScoped(true);
+        if (dataSourceContainer != null) {
+            setDataReadingAllowed(new AIContextSettingsDataSource(dataSourceContainer).getDataReadingAllowed());
+            initialDataReadingAllowed = getDataReadingAllowed();
+        }
     }
 
     public boolean isConversationScoped() {
@@ -68,10 +75,16 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
         DBPDataSourceContainer dataSource = getDataSourceContainer();
         if (dataSource != null) {
             AIContextSettingsDataSource dsSettings = new AIContextSettingsDataSource(dataSource);
-            if (dsSettings.isMetaTransferConfirmed() != this.isMetaTransferConfirmed()) {
+            // Ordinary conversation saves must not overwrite a newer connection permission.
+            boolean dataReadingChanged = !Objects.equals(initialDataReadingAllowed, getDataReadingAllowed());
+            if (dsSettings.isMetaTransferConfirmed() != this.isMetaTransferConfirmed() || dataReadingChanged) {
                 // Update DS settings
                 dsSettings.setMetaTransferConfirmed(this.isMetaTransferConfirmed());
+                if (dataReadingChanged) {
+                    dsSettings.setDataReadingAllowed(getDataReadingAllowed());
+                }
                 dsSettings.saveSettings();
+                initialDataReadingAllowed = getDataReadingAllowed();
             }
         }
         session.saveConversationSettings(new VoidProgressMonitor(), this.conversation);
@@ -83,6 +96,8 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
         if (dataSourceContainer != null) {
             AIContextSettingsDataSource dsSettings = new AIContextSettingsDataSource(dataSourceContainer);
             setMetaTransferConfirmed(dsSettings.isMetaTransferConfirmed());
+            setDataReadingAllowed(dsSettings.getDataReadingAllowed());
+            initialDataReadingAllowed = getDataReadingAllowed();
             if (getScope() == null && dsSettings.getScope() != null) {
                 setScope(dsSettings.getScope());
                 String[] customObjectIds = dsSettings.getCustomObjectIds();

@@ -23,12 +23,15 @@ import org.jkiss.dbeaver.model.ai.qm.*;
 import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
+import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 import org.mockito.Mockito;
 
 import java.util.List;
@@ -41,6 +44,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class AIChatMembershipPersistenceTest extends DBeaverUnitTest {
+    private MockedConstruction<BundlePreferenceStore> preferences;
+
+    @BeforeEach
+    public void openPreferenceStore() {
+        preferences = Mockito.mockConstruction(BundlePreferenceStore.class);
+    }
+
+    @AfterEach
+    public void closePreferenceStore() {
+        preferences.close();
+    }
+
     private final DBPProject project = Mockito.mock(DBPProject.class);
     private final DBPDataSourceContainer primary = Mockito.mock(DBPDataSourceContainer.class);
     private final DBPDataSourceContainer additional = Mockito.mock(DBPDataSourceContainer.class);

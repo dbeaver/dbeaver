@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.ai;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
@@ -26,10 +27,26 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
 public class AIFunctionConnectionRoutingTest extends DBeaverUnitTest {
+    @Test
+    public void purposeFilteringPreservesChatMcpAndDataDamToolSets() {
+        Assertions.assertEquals(List.of(AIFunctionPurpose.TOOL, AIFunctionPurpose.ALL), availableFor(AIFunctionPurpose.TOOL));
+        Assertions.assertEquals(List.of(AIFunctionPurpose.MCP, AIFunctionPurpose.ALL), availableFor(AIFunctionPurpose.MCP));
+        Assertions.assertEquals(List.of(AIFunctionPurpose.MCP, AIFunctionPurpose.DAM, AIFunctionPurpose.ALL),
+            availableFor(AIFunctionPurpose.DAM));
+        Assertions.assertEquals(List.of(AIFunctionPurpose.TOOL, AIFunctionPurpose.MCP, AIFunctionPurpose.ALL),
+            availableFor(AIFunctionPurpose.ALL));
+    }
+
+    @NotNull
+    private static List<AIFunctionPurpose> availableFor(@NotNull AIFunctionPurpose requested) {
+        return Arrays.stream(AIFunctionPurpose.values()).filter(purpose -> purpose.isAvailableFor(requested)).toList();
+    }
+
     @Test
     public void externalConnectionSelectorsDoNotResolveDatabaseContexts() throws DBException {
         final AIFunctionContext.DatabaseContextProvider provider = Mockito.mock(AIFunctionContext.DatabaseContextProvider.class);

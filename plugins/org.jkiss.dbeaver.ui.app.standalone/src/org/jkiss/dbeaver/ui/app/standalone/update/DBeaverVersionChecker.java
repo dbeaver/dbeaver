@@ -23,7 +23,6 @@ import org.eclipse.core.runtime.Status;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBeaverPreferences;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.core.CoreMessages;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.registry.updater.VersionDescriptor;
@@ -31,6 +30,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.app.standalone.DBeaverApplication;
 import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationActivator;
+import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationMessages;
 import org.jkiss.dbeaver.ui.services.UIServiceApplicationVersionUpdater;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
@@ -56,6 +56,8 @@ public class DBeaverVersionChecker extends AbstractJob {
 
     private static final boolean SKIP_VERSION_CHECK;
     private static final Version OVERRIDE_PRODUCT_VERSION;
+    // Accessed on the UI thread, shared by checks from all workbench windows.
+    private static boolean automaticCriticalDialogShown;
 
     static {
         String versionProperty = System.getProperty(PROP_OVERRIDE_PRODUCT_VERSION);
@@ -125,36 +127,44 @@ public class DBeaverVersionChecker extends AbstractJob {
         } catch (IOException | InvalidPathException e) {
             if (showAlways) {
                 // Show error dialog only if fired by user
-                DBWorkbench.getPlatformUI().showError(CoreMessages.dialog_version_update_title, CoreMessages.dialog_version_update_error_cannot_check_version, e);
+                DBWorkbench.getPlatformUI().showError(CoreApplicationMessages.dialog_version_update_title, CoreApplicationMessages.dialog_version_update_error_cannot_check_version, e);
             }
             return Status.CANCEL_STATUS;
         }
 
         boolean newVersionAvailable = newVersion.isNewerThan(currentVersion, getProductPatchNumber());
+        boolean critical = newVersionAvailable && newVersion.getUpdateSeverity(currentVersion, getProductPatchNumber())
+            == VersionDescriptor.PatchSeverity.CRITICAL;
         boolean suppressed = isSuppressed(newVersion);
         UIServiceApplicationVersionUpdater updater = DBWorkbench.findService(UIServiceApplicationVersionUpdater.class);
-        boolean showToolbarNotification = updater == null && newVersionAvailable && !showAlways;
-        if (showAlways || (!suppressed && (SKIP_VERSION_CHECK || newVersionAvailable))) {
+        if (showAlways || critical || (!suppressed && (SKIP_VERSION_CHECK || newVersionAvailable))) {
             if (updater != null) {
                 UIUtils.asyncExec(updater::handleVersionUpdate);
-            } else if (showToolbarNotification) {
-                UIUtils.asyncExec(() -> VersionUpdateHandler.showNotification(currentVersion, newVersion));
             } else {
-                showUpdaterDialog(currentVersion, newVersion);
+                UIUtils.asyncExec(() -> {
+                    if (critical || newVersionAvailable && !showAlways) {
+                        VersionUpdateHandler.showNotification(currentVersion, newVersion);
+                    }
+                    if (showAlways || SKIP_VERSION_CHECK && !newVersionAvailable || critical && !automaticCriticalDialogShown) {
+                        // Set before opening the modal dialog: its event loop can process another window's check.
+                        if (critical) {
+                            automaticCriticalDialogShown = true;
+                        }
+                        DBeaverApplication.getInstance().notifyVersionUpgrade(currentVersion, newVersion, !showAlways);
+                    }
+                });
             }
         }
 
         return Status.OK_STATUS;
     }
 
-    private void showUpdaterDialog(@NotNull Version currentVersion, @NotNull VersionDescriptor newVersion)
-    {
-        UIUtils.asyncExec(() -> {
-            DBeaverApplication.getInstance().notifyVersionUpgrade(currentVersion, newVersion, !showAlways);
-        });
-    }
-
     static boolean isSuppressed(@NotNull VersionDescriptor version) {
+        if (version.isNewerThan(getProductVersion(), getProductPatchNumber())
+            && version.getUpdateSeverity(getProductVersion(), getProductPatchNumber()) == VersionDescriptor.PatchSeverity.CRITICAL
+        ) {
+            return false;
+        }
         return CoreApplicationActivator.getDefault().getPreferenceStore().getBoolean(getSuppressionKey(version));
     }
 

@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.ai.AIChatAnnotation;
 import org.jkiss.dbeaver.model.ai.AIChatConversation;
 import org.jkiss.dbeaver.model.ai.AIConstants;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCSession;
@@ -91,7 +92,7 @@ public abstract class AIChatControllerBase implements AIChatController {
                     return dsConnected;
                 });
             } catch (DBException e) {
-                DBWorkbench.getPlatformUI().showError("Error executing query in SQL editor", null, e);
+                DBWorkbench.getPlatformUI().showError(AIChatMessagesUI.ai_chat_query_execution_error, null, e);
             }
         });
         if (inNewConsole) {
@@ -160,6 +161,18 @@ public abstract class AIChatControllerBase implements AIChatController {
                     queriesToExecute = reExtracted;
                 }
             }
+            DBPDataSourceContainer executionContainer = editor.getDataSourceContainer();
+            if (executionContainer == null) {
+                editor.setShowScriptRulerOnExecution(oldShowScriptRulerOnExecution);
+                return;
+            }
+            try {
+                AIUtils.checkQueryPermissions(executionContainer, queriesToExecute);
+            } catch (DBException e) {
+                editor.setShowScriptRulerOnExecution(oldShowScriptRulerOnExecution);
+                DBWorkbench.getPlatformUI().showError(AIChatMessagesUI.ai_chat_query_execution_error, null, e);
+                return;
+            }
             editor.setShowScriptRulerOnExecution(false);
             editor.processQueries(
                 queriesToExecute,
@@ -219,8 +232,8 @@ public abstract class AIChatControllerBase implements AIChatController {
             return new Region(offset, text.length());
         } catch (BadLocationException ex) {
             DBWorkbench.getPlatformUI().showError(
-                "Insert SQL",
-                "Error inserting SQL completion in text editor",
+                AIChatMessagesUI.ai_chat_insert_sql_title,
+                AIChatMessagesUI.ai_chat_insert_sql_error,
                 ex
             );
             return null;
@@ -318,14 +331,15 @@ public abstract class AIChatControllerBase implements AIChatController {
     private DBPDataSourceContainer selectSqlConnection(@Nullable AIChatConversation conversation) {
         List<DBPDataSourceContainer> containers;
         if (conversation != null) {
-            containers = conversation.getDataSources();
+            containers = getSqlConnections(conversation);
         } else {
             AIContextSettings settings = getContextSettings();
             DBPDataSourceContainer container = settings == null ? null : settings.getDataSourceContainer();
             containers = container == null ? List.of() : List.of(container);
         }
         if (containers.isEmpty()) {
-            DBWorkbench.getPlatformUI().showError("Can't open editor", "Please set the active connection");
+            DBWorkbench.getPlatformUI().showError(
+                AIChatMessagesUI.ai_chat_open_editor_error, AIChatMessagesUI.ai_chat_active_connection_required);
             return null;
         }
         if (containers.size() == 1 && conversation == null) {
@@ -338,10 +352,17 @@ public abstract class AIChatControllerBase implements AIChatController {
         dialog.setMultipleSelection(false);
         dialog.setElements(containers.toArray());
         if (dialog.open() == Window.OK && dialog.getFirstResult() instanceof DBPDataSourceContainer selected
-            && conversation != null && conversation.getDataSources().contains(selected)) {
+            && conversation != null && getSqlConnections(conversation).contains(selected)) {
             return selected;
         }
         return null;
+    }
+
+    @NotNull
+    private static List<DBPDataSourceContainer> getSqlConnections(@NotNull AIChatConversation conversation) {
+        String projectId = conversation.getAllConnectionsProjectId();
+        return projectId == null ? conversation.getDataSources()
+            : ListConnectionsFunction.getProjectConnections(DBWorkbench.getPlatform().getWorkspace(), projectId);
     }
 
     private static boolean checkEditorConnection(@NotNull SQLEditor editor, @NotNull DBPDataSourceContainer container) {

@@ -19,8 +19,10 @@ package org.jkiss.dbeaver.model.ai;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
-import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.qm.AIChatStorage;
+import org.jkiss.dbeaver.model.ai.qm.QMAIChatHistoryMapper;
+import org.jkiss.dbeaver.model.ai.qm.QMAIContext;
 import org.jkiss.dbeaver.model.ai.quota.QuotaStatus;
 import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
@@ -43,6 +45,7 @@ import org.mockito.Mockito;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -63,13 +66,17 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
     private AIChatConversation conversation;
     private AIChatSession session;
     private AIAssistant assistant;
+    private final DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
+    private final AIChatContextProvider provider = Mockito.mock(AIChatContextProvider.class);
 
     @BeforeEach
     public void setUp() throws DBException {
         Mockito.when(project.getId()).thenReturn("project");
         Mockito.when(project.getDataSourceRegistry()).thenReturn(registry);
         Mockito.when(registry.getDataSource(Mockito.anyString())).thenAnswer(invocation -> containers.get(invocation.getArgument(0)));
-        DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
+        Mockito.doReturn(List.of(project)).when(workspace).getVisibleProjects();
+        Mockito.when(project.isOpen()).thenReturn(true);
+        Mockito.when(registry.getDataSources()).thenAnswer(invocation -> List.copyOf(containers.values()));
         Mockito.when(workspace.getProjectById("project")).thenReturn(project);
         primary = container("primary");
         additional = container("additional");
@@ -83,7 +90,8 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         conversation.addDataSource(another);
         UserTokenQuotaService quota = Mockito.mock(UserTokenQuotaService.class);
         Mockito.when(quota.getUserQuotaStatus("session", "engine")).thenReturn(QuotaStatus.EMPTY);
-        session = Mockito.spy(new AIChatSession(workspace, container -> Mockito.mock(DBCExecutionContext.class),
+        Mockito.when(provider.getExecutionContext(Mockito.any())).thenAnswer(ignored -> Mockito.mock(DBCExecutionContext.class));
+        session = Mockito.spy(new AIChatSession(workspace, provider,
             Mockito.mock(AIChatStorage.class), monitor -> "session", quota));
         assistant = Mockito.mock(AIAssistant.class);
         Mockito.doReturn(assistant).when(session).getAssistant();
@@ -94,6 +102,7 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
             Mockito.when(mock.isMetaTransferConfirmed()).thenAnswer(invocation -> consent.get(container.getId()));
         });
         DBPPlatform platform = Mockito.mock(DBPPlatform.class);
+        Mockito.when(platform.getWorkspace()).thenReturn(workspace);
         Mockito.when(platform.getPreferenceStore()).thenReturn(Mockito.mock(DBPPreferenceStore.class));
         workbench = Mockito.mockStatic(DBWorkbench.class);
         workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
@@ -143,7 +152,7 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         session.connectAdditionalDataSources(progress, conversation, listener);
         Mockito.verify(additional, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
         Mockito.verify(another).connect(progress, true, true);
-        Mockito.verify(listener).warning(Mockito.argThat(message -> message.contains("not confirmed")));
+        Mockito.verifyNoInteractions(listener);
     }
 
     @Test
@@ -185,6 +194,100 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         processAndCheckConnections(false);
         Mockito.verify(listener).warning(Mockito.anyString());
         Mockito.verify(listener, Mockito.never()).error(Mockito.any());
+    }
+
+    @Test
+    public void listsCurrentProjectConnectionsWithoutOpeningThemOrAskingForConsent() throws DBException {
+        AIChatConversation all = projectConversation();
+        AIFunctionContext context = session.createFunctionContext(progress, all, null);
+        var list = new ListConnectionsFunction();
+        var descriptor = Mockito.mock(AIFunctionDescriptor.class);
+        Assertions.assertEquals(AIFunctionVerifier.FunctionState.APPLICABLE, list.getFunctionState(context, descriptor));
+        Assertions.assertEquals(AIFunctionVerifier.FunctionState.NOT_APPLICABLE,
+            list.getFunctionState(session.createFunctionContext(progress, conversation, null), descriptor));
+        consent.put("additional", false);
+        Mockito.when(another.isTemporary()).thenReturn(true);
+        String result = list.callFunction(context, Map.of()).getValue().toString();
+        Assertions.assertTrue(result.contains("additional"));
+        Assertions.assertFalse(result.contains("another"));
+        containers.remove("additional");
+        Assertions.assertFalse(list.callFunction(context, Map.of()).getValue().toString().contains("additional"));
+        Assertions.assertThrows(DBException.class, () -> context.withConnection("additional"));
+        Assertions.assertThrows(DBException.class, () -> context.withConnection(null));
+        Mockito.doReturn(List.of()).when(workspace).getVisibleProjects();
+        Assertions.assertEquals("[]", list.callFunction(context, Map.of()).getValue());
+        Assertions.assertThrows(DBException.class, () -> context.withConnection("primary"));
+        Mockito.verifyNoInteractions(provider);
+        Mockito.verify(primary, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+    }
+
+    @Test
+    public void firstToolUseAsksForItsConnectionAndReusesPersistedConsent() throws DBException {
+        AIChatConversation all = projectConversation();
+        AIFunctionContext context = session.createFunctionContext(progress, all, null);
+        consent.put("additional", false);
+        Assertions.assertThrows(DBException.class, () -> context.inspectConnection("additional"));
+        Mockito.verifyNoInteractions(provider);
+        Mockito.when(provider.confirmMetaTransfer(Mockito.any())).thenAnswer(invocation -> {
+            AIContextSettings requested = invocation.getArgument(0);
+            Assertions.assertSame(additional, requested.getDataSourceContainer());
+            Assertions.assertFalse(additional.isConnected());
+            consent.put("additional", true);
+            return true;
+        });
+        Assertions.assertSame(additional, context.withConnection("additional").getContext().getDataSource().getDataSourceContainer());
+        session.createFunctionContext(progress, all, null).withConnection("additional");
+        Mockito.verify(provider).confirmMetaTransfer(Mockito.any());
+        Mockito.verify(another, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+    }
+
+    @Test
+    public void sendingAPromptDoesNotAskForPendingConnectionConsent() throws DBException {
+        consent.put("primary", false);
+        consent.put("additional", false);
+        Mockito.when(primary.isTemporary()).thenReturn(true);
+        Mockito.when(assistant.generateTextStream(Mockito.same(progress), Mockito.same(session), Mockito.same(conversation),
+            Mockito.any(), Mockito.same(listener))).thenAnswer(invocation -> {
+                AIChatRequest request = invocation.getArgument(3);
+                Assertions.assertNull(request.context());
+                return CompletableFuture.completedFuture(conversation);
+            });
+        session.processAICompletion(progress, conversation, listener, new AIContextSettingsDataSource(primary), null).join();
+        Mockito.verify(provider, Mockito.never()).confirmMetaTransfer(Mockito.any());
+        Mockito.verify(primary, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+        Mockito.verify(additional, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+    }
+
+    @Test
+    public void declinedPrimaryToolUseLeavesDatabaseDisconnected() throws DBException {
+        consent.put("primary", false);
+        var context = session.createFunctionContext(progress, conversation, null);
+        Assertions.assertThrows(DBException.class, () -> context.withConnection(null));
+        Mockito.verify(provider).confirmMetaTransfer(Mockito.any());
+        Mockito.verifyNoMoreInteractions(provider);
+        Mockito.verify(primary, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+    }
+
+    @Test
+    public void projectModeRoundTripsWithoutSavingEnumeratedConnections() {
+        AIChatConversation all = projectConversation();
+        var history = QMAIChatHistoryMapper.toQMAIChatHistory(all, null, null);
+        var restored = new QMAIContext(history.getContext().getContextJson(), Set.of());
+        Assertions.assertEquals("project", restored.getAllConnectionsProjectId());
+        Assertions.assertTrue(restored.getAdditionalDataSources().isEmpty());
+        Assertions.assertNull(new QMAIContext("{}", Set.of()).getAllConnectionsProjectId());
+        Assertions.assertEquals("project", all.createEmptyCopy("Copy").getAllConnectionsProjectId());
+        AIChatConversation reopened = QMAIChatHistoryMapper.toAIChatConversation(assistant, history, null);
+        Assertions.assertEquals("project", reopened.getAllConnectionsProjectId());
+        Assertions.assertNull(reopened.getDataSource());
+    }
+
+    @NotNull
+    private AIChatConversation projectConversation() {
+        AIChatConversation all = new AIChatConversation(UUID.randomUUID(), "Project", conversation.getPromptGenerator(),
+            List.of(), null, 0, null);
+        all.setAllConnectionsProjectId("project");
+        return all;
     }
 
     private void processAndCheckConnections(boolean additionalAvailable) throws DBException {

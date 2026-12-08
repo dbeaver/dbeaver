@@ -32,12 +32,15 @@ import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedConstruction;
 import org.mockito.Mockito;
@@ -50,6 +53,18 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 public class AIMultiConnectionTest extends DBeaverUnitTest {
+    private MockedConstruction<BundlePreferenceStore> preferences;
+
+    @BeforeEach
+    public void openPreferenceStore() {
+        preferences = Mockito.mockConstruction(BundlePreferenceStore.class);
+    }
+
+    @AfterEach
+    public void closePreferenceStore() {
+        preferences.close();
+    }
+
     private final DBPProject project = project("project");
     private final DBPDataSourceContainer primary = container("primary", project);
     private final DBPDataSourceContainer additional = container("additional", project);
@@ -202,7 +217,8 @@ public class AIMultiConnectionTest extends DBeaverUnitTest {
             DBException exception = Assertions.assertThrows(DBException.class, () -> context.withConnection("additional"));
             Assertions.assertTrue(exception.getMessage().contains("not confirmed"));
             Assertions.assertEquals(1, settings.constructed().size());
-            Mockito.verifyNoInteractions(provider);
+            Mockito.verify(provider).confirmMetaTransfer(Mockito.any());
+            Mockito.verifyNoMoreInteractions(provider);
         }
     }
 
@@ -248,7 +264,8 @@ public class AIMultiConnectionTest extends DBeaverUnitTest {
             AIFunctionContext context = session.createFunctionContext(new VoidProgressMonitor(), conversation, databaseContext(primary));
             DBException exception = Assertions.assertThrows(DBException.class, () -> context.withConnection("additional"));
             Assertions.assertTrue(exception.getMessage().contains("not confirmed"));
-            Mockito.verifyNoInteractions(provider);
+            Mockito.verify(provider).confirmMetaTransfer(Mockito.any());
+            Mockito.verifyNoMoreInteractions(provider);
         }
     }
 
@@ -458,7 +475,10 @@ public class AIMultiConnectionTest extends DBeaverUnitTest {
             Mockito.mock(AIChatStorage.class), monitor -> "session", Mockito.mock(UserTokenQuotaService.class));
         AIDatabaseContext primaryContext = databaseContext(primary);
         AIFunctionContext context = session.createFunctionContext(new VoidProgressMonitor(), conversation, primaryContext);
-        Assertions.assertSame(primaryContext, context.withConnection(null).getContext());
+        try (var permissions = Mockito.mockConstruction(AIContextSettingsDataSource.class, (mock, construction) ->
+            Mockito.when(mock.isMetaTransferConfirmed()).thenReturn(true))) {
+            Assertions.assertSame(primaryContext, context.withConnection(null).getContext());
+        }
     }
 
     @Test

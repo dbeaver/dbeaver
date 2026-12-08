@@ -81,10 +81,18 @@ public final class AIUtils {
     }
 
     public static boolean hasValidConfiguration() throws DBException {
-        AISettings aiSettings = AISettingsManager.getInstance().getSettings();
-        aiSettings.resolveSecrets();
-        AIConfigurationProfile profile = aiSettings.getDefaultConfigurationOrNull();
-        return profile != null && profile.getConfiguration().isValidConfiguration();
+        return hasValidConfiguration(null);
+    }
+
+    public static boolean hasValidConfiguration(@Nullable AIConfigurationProfile profile) throws DBException {
+        if (profile == null) {
+            profile = AISettingsManager.getInstance().getSettings().getDefaultConfigurationOrNull();
+        }
+        if (profile == null) {
+            return false;
+        }
+        profile.resolveSecrets();
+        return profile.getConfiguration().isValidConfiguration();
     }
 
     /**
@@ -263,11 +271,34 @@ public final class AIUtils {
         return null;
     }
 
+    public static void checkQueryPermissions(
+        @NotNull DBPDataSourceContainer container,
+        @NotNull List<SQLScriptElement> scriptElements
+    ) throws DBException {
+        Set<SQLQueryCategory> categories = SQLQueryCategory.categorizeScript(scriptElements);
+        // Unknown statements, script commands, and mutating SELECTs need both edit permissions.
+        boolean needsBothPermissions = categories.contains(SQLQueryCategory.UNKNOWN) || scriptElements.stream().anyMatch(element ->
+            !(element instanceof SQLQuery query) || query.getType().getCategory() == SQLQueryCategory.DQL && query.isMutatingStatement());
+        if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)
+            || !container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)
+                && (needsBothPermissions || categories.contains(SQLQueryCategory.DML))
+            || !container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)
+                && (needsBothPermissions || categories.contains(SQLQueryCategory.DDL) || categories.contains(SQLQueryCategory.DCL))) {
+            throw new DBException("SQL execution is restricted by connection settings");
+        }
+    }
+
     public static boolean confirmExecutionIfNeeded(
         @NotNull DBPDataSource dataSource,
         @NotNull List<SQLScriptElement> scriptElements,
         boolean isCommand
     ) {
+        try {
+            checkQueryPermissions(dataSource.getContainer(), scriptElements);
+        } catch (DBException e) {
+            DBWorkbench.getPlatformUI().showError(AIMessages.ai_execute_query_title, null, e);
+            return false;
+        }
         if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
             // TODO: change behavior in multiuser mode
             return true;
@@ -289,7 +320,7 @@ public final class AIUtils {
                 AIMessages.ai_execute_query_confirm_dml_message;
             return confirmExecute(AIMessages.ai_execute_query_title, message, dataSource, scriptElements);
         }
-        if (queryCategories.contains(SQLQueryCategory.SQL) && isConfirmationNeeded(AIConstants.AI_CONFIRM_SQL)) {
+        if (queryCategories.contains(SQLQueryCategory.DQL) && isConfirmationNeeded(AIConstants.AI_CONFIRM_SQL)) {
             String message = isCommand ? AIMessages.ai_execute_command_confirm_sql_message :
                 AIMessages.ai_execute_query_confirm_sql_message;
             return confirmExecute(AIMessages.ai_execute_query_title, message, dataSource, scriptElements);
@@ -359,24 +390,18 @@ public final class AIUtils {
         return new DataSourceContextProvider(dataSource);
     }
 
+    @NotNull
+    public static AIDatabaseScope getDefaultScope() {
+        return AIDatabaseScope.CURRENT_DATASOURCE;
+    }
+
     public static void updateScopeSettingsIfNeeded(
         @NotNull AIContextSettings settings,
         @NotNull DBPDataSourceContainer container,
         @Nullable DBCExecutionContext executionContext
     ) {
-        if (settings.getScope() != null || !container.isConnected()) {
-            return;
-        }
-        if (executionContext == null || executionContext.getContextDefaults() == null) {
-            // default scope
-            settings.setScope(AIDatabaseScope.CURRENT_DATABASE);
-            return;
-        }
-        DBCExecutionContextDefaults<?, ?> contextDefaults = executionContext.getContextDefaults();
-        if (contextDefaults.getDefaultCatalog() != null || contextDefaults.supportsCatalogChange()) {
-            settings.setScope(AIDatabaseScope.CURRENT_DATABASE);
-        } else {
-            settings.setScope(AIDatabaseScope.CURRENT_DATASOURCE);
+        if (settings.getScope() == null) {
+            settings.setScope(getDefaultScope());
         }
     }
 

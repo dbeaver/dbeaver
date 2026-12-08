@@ -96,8 +96,10 @@ class ConversationSelectorPopup extends AbstractPopupPanel {
                     continue;
                 }
                 TableItem heading = new TableItem(table, SWT.NONE);
-                heading.setText(1, group.getKey() == null
-                    ? AIChatMessagesUI.ai_chat_context_menu_no_connection : group.getKey().getName());
+                String groupName = group.getKey() != null ? group.getKey().getName()
+                    : group.getValue().getFirst().getAllConnectionsProjectId() != null
+                        ? AIChatMessagesUI.ai_chat_all_connections : AIChatMessagesUI.ai_chat_context_menu_no_connection;
+                heading.setText(1, groupName);
                 heading.setForeground(secondary);
                 for (AIChatConversation conversation : group.getValue()) {
                     TableItem item = new TableItem(table, SWT.NONE);
