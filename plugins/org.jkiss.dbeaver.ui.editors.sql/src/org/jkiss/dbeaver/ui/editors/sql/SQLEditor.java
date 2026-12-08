@@ -4561,7 +4561,7 @@ public class SQLEditor extends SQLEditorBase implements
                         owner.getActivePreferenceStore().getString(SQLPreferenceConstants.SHOW_METADATA_REFRESH_NOTIFICATION)
                     );
                     SQLQuery query = result.getStatement();
-                    var temporaryTables = DBUtils.getAdapter(DBCTemporaryTableManager.class, session.getExecutionContext());
+                    var temporaryTables = DBUtils.getAdapter(DBCTemporaryTableCache.class, session.getExecutionContext());
                     boolean refreshEnabled = refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER;
                     boolean successful = !result.hasError();
                     List<SQLObjectOperation> operations = query.mayBeDDLStatement() && (temporaryTables != null || refreshEnabled && successful)

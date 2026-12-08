@@ -41,7 +41,7 @@ public class MySQLExecutionContext extends JDBCExecutionContext
     implements DBCExecutionContextDefaults<MySQLCatalog, DBSSchema> {
     private static final Log log = Log.getLog(MySQLExecutionContext.class);
 
-    private final MySQLTemporaryTableManager temporaryTables = new MySQLTemporaryTableManager(this);
+    private final MySQLTemporaryTableCache temporaryTables = new MySQLTemporaryTableCache(this);
     private String activeDatabaseName;
 
     MySQLExecutionContext(@NotNull JDBCRemoteInstance instance, String purpose) {
@@ -51,14 +51,14 @@ public class MySQLExecutionContext extends JDBCExecutionContext
     @Nullable
     @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
-        if (adapter == DBCTemporaryTableManager.class) {
+        if (adapter == DBCTemporaryTableCache.class) {
             return adapter.cast(temporaryTables);
         }
         return super.getAdapter(adapter);
     }
 
     @NotNull
-    MySQLTemporaryTableManager getTemporaryTableManager() {
+    MySQLTemporaryTableCache getTemporaryTableCache() {
         return temporaryTables;
     }
 

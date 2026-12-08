@@ -666,7 +666,7 @@ public class DBExecUtils {
             }
         }
 
-        if (table instanceof DBCTemporaryTableManager.TemporaryTable) {
+        if (table instanceof DBCTemporaryTableCache.TemporaryTable) {
             return null;
         }
         {

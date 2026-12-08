@@ -86,14 +86,14 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         Assertions.assertSame(first, first.getAdapter(DBCTransactionManager.class));
         first.disconnect(false);
         Assertions.assertFalse(original.isCurrentTemporaryTable());
-        Assertions.assertNull(first.getTemporaryTableManager().resolveTemporaryTable(metadata("t")));
+        Assertions.assertNull(first.getTemporaryTableCache().resolveTemporaryTable(metadata("t")));
         Assertions.assertSame(other, DBUtils.getEntityFromMetaData(monitor, second, metadata("t")));
     }
 
     @Test
     void obsoleteRefreshCannotRestoreAnAlteredOrDroppedTable() throws Exception {
         var context = createContext();
-        var tables = context.getTemporaryTableManager();
+        var tables = context.getTemporaryTableCache();
         var original = createTable(context, "t");
         var alter = new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.TABLE, List.of("test", "t"));
         var changed = tables.handleSessionQuery(new SQLQuery(null, "ALTER TABLE test.t ADD c INT"), true, List.of(alter)).getFirst();
@@ -154,14 +154,14 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var table = createTable(context, "t");
         var session = Mockito.mock(JDBCSession.class);
         Mockito.when(session.getExecutionContext()).thenReturn(context);
-        context.getTemporaryTableManager().handleSessionQuery(new SQLQuery(null, sql), true, List.of());
+        context.getTemporaryTableCache().handleSessionQuery(new SQLQuery(null, sql), true, List.of());
         Assertions.assertThrows(DBCException.class, () -> table.deleteData(session, new DBSAttributeBase[0], Mockito.mock(DBCExecutionSource.class)));
     }
 
     @Test
     void refreshesIndexAndRenameOnTheOwningTable() throws Exception {
         var context = createContext();
-        var tables = context.getTemporaryTableManager();
+        var tables = context.getTemporaryTableCache();
         var original = createTable(context, "t");
         var other = createTable(context, "other");
         var name = List.of("test", "t");
@@ -184,7 +184,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var context = createContext();
         var original = createTable(context, "t");
         var drop = new SQLObjectOperation(SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.TABLE, List.of("test", "t"));
-        var targets = context.getTemporaryTableManager().handleSessionQuery(new SQLQuery(null, "DROP TEMPORARY TABLE test.t, missing"),
+        var targets = context.getTemporaryTableCache().handleSessionQuery(new SQLQuery(null, "DROP TEMPORARY TABLE test.t, missing"),
             false, List.of(drop));
         Assertions.assertFalse(original.isCurrentTemporaryTable());
         Assertions.assertTrue(targets.getFirst().getConstraints(new VoidProgressMonitor()).isEmpty());
@@ -193,7 +193,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     @Test
     void resolvesUnqualifiedDdlAfterUseAndPreservesIfNotExists() throws Exception {
         var context = createContext();
-        var tables = context.getTemporaryTableManager();
+        var tables = context.getTemporaryTableCache();
         tables.handleSessionQuery(new SQLQuery(null, "USE test"), true, List.of());
         var operation = new SQLObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE,
             List.of("`t`"), true, true, List.of());
@@ -292,7 +292,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     @NotNull
     private static MySQLTemporaryTable createTable(@NotNull MySQLExecutionContext context, @NotNull String name) {
         var operation = new SQLObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, List.of("test", name), true);
-        return context.getTemporaryTableManager().handleSessionQuery(new SQLQuery(null, "CREATE TEMPORARY TABLE test." + name + "(id INT)"),
+        return context.getTemporaryTableCache().handleSessionQuery(new SQLQuery(null, "CREATE TEMPORARY TABLE test." + name + "(id INT)"),
             true, List.of(operation)).getFirst();
     }
 

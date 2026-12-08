@@ -26,7 +26,7 @@ import org.antlr.v4.runtime.UnbufferedCharStream;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.exec.DBCEntityMetaData;
-import org.jkiss.dbeaver.model.exec.DBCTemporaryTableManager;
+import org.jkiss.dbeaver.model.exec.DBCTemporaryTableCache;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
@@ -42,12 +42,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class MySQLTemporaryTableManager implements DBCTemporaryTableManager {
+final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
     private volatile String scriptDatabaseName;
     private final MySQLExecutionContext context;
     private final Map<TemporaryTableName, MySQLTemporaryTable> temporaryTables = new ConcurrentHashMap<>();
 
-    MySQLTemporaryTableManager(@NotNull MySQLExecutionContext context) {
+    MySQLTemporaryTableCache(@NotNull MySQLExecutionContext context) {
         this.context = context;
     }
 

@@ -27,7 +27,7 @@ import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCExecutionSource;
 import org.jkiss.dbeaver.model.exec.DBCSession;
-import org.jkiss.dbeaver.model.exec.DBCTemporaryTableManager;
+import org.jkiss.dbeaver.model.exec.DBCTemporaryTableCache;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -46,7 +46,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
-final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableManager.TemporaryTable {
+final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableCache.TemporaryTable {
     private final MySQLExecutionContext context;
     private final Connection connection;
     private volatile Metadata metadata = new Metadata(List.of(), List.of());
@@ -75,7 +75,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
     }
 
     boolean isCurrentTemporaryTable() {
-        return context.getTemporaryTableManager().isCurrentTemporaryTable(this);
+        return context.getTemporaryTableCache().isCurrentTemporaryTable(this);
     }
 
     @Nullable
@@ -200,7 +200,7 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
                 throw e;
             }
         }
-        context.getTemporaryTableManager().forgetTemporaryTable(this);
+        context.getTemporaryTableCache().forgetTemporaryTable(this);
         return false;
     }
 

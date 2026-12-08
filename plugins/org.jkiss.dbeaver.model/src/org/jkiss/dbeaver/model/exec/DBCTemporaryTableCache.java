@@ -25,7 +25,7 @@ import org.jkiss.dbeaver.model.struct.DBSEntity;
 
 import java.util.List;
 
-public interface DBCTemporaryTableManager {
+public interface DBCTemporaryTableCache {
     /** Returns the session objects affected by this statement for the standard DDL refresh. */
     @NotNull
     List<? extends TemporaryTable> handleSessionQuery(
