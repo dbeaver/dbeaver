@@ -27,11 +27,14 @@ import org.jkiss.dbeaver.ext.postgresql.edit.PostgreCommandGrantPrivilege;
 import org.jkiss.dbeaver.ext.postgresql.edit.PostgreViewManager;
 import org.jkiss.dbeaver.ext.postgresql.model.*;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgrePrivilege.ObjectPermission;
+import org.jkiss.dbeaver.ext.postgresql.model.data.type.PostgreTypeHandler;
+import org.jkiss.dbeaver.ext.postgresql.model.data.type.PostgreTypeHandlerProvider;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerType;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerTypeRegistry;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -470,6 +473,18 @@ public class PostgreUtils {
         }
     }
 
+    @NotNull
+    public static String getFullTypeName(@NotNull PostgreDataType dataType, int typeMod) {
+        String typeName = dataType.getFullyQualifiedName(DBPEvaluationContext.DDL);
+        if (dataType.getObjectId() == PostgreOid.BPCHAR
+            && PostgreConstants.TYPE_BPCHAR.equals(dataType.getName())
+            && typeMod > 0) {
+            typeName = PostgreConstants.TYPE_CHARACTER;
+        }
+        @Nullable PostgreTypeHandler handler = PostgreTypeHandlerProvider.getTypeHandler(dataType);
+        return handler == null ? typeName : typeName + handler.getTypeModifiersString(dataType, typeMod);
+    }
+
     @Nullable
     public static PostgreDataType resolveTypeFullName(
         @NotNull DBRProgressMonitor monitor,
@@ -505,6 +520,18 @@ public class PostgreUtils {
         @NotNull String fullTypeName
     ) throws DBException {
         final String identifier = DBUtils.getTypeModifiers(fullTypeName).getFirst();
+        String sqlTypeName = identifier.toLowerCase(Locale.ROOT);
+        String catalogTypeName = PostgreConstants.DATA_TYPE_ALIASES.get(sqlTypeName);
+        if (catalogTypeName != null
+            && (PostgreConstants.TYPE_CHARACTER.equals(sqlTypeName)
+                || sqlTypeName.equals(PostgreConstants.DATA_TYPE_CANONICAL_NAMES.get(catalogTypeName)))
+            && dataSource.getServerType() instanceof PostgreServerPostgreSQL) {
+            // Unquoted SQL type names rendered by DBeaver denote catalog types in PostgreSQL.
+            PostgreDataType catalogAlias = database.getLocalDataType(sqlTypeName);
+            if (catalogAlias != null && catalogAlias.getParentObject() != null && catalogAlias.getParentObject().isCatalogSchema()) {
+                return catalogAlias;
+            }
+        }
         String[] parts = splitTypeNameIdentifier(dataSource, fullTypeName);
 
         // Try to get cashed data type from specified schema

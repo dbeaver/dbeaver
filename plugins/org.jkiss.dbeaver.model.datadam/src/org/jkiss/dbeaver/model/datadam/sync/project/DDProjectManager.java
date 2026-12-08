@@ -133,7 +133,8 @@ public class DDProjectManager {
         return new LocalProjectInfo(
             project,
             binding == null ? null : binding.remoteProjectId(),
-            binding == null ? null : binding.lastSyncedRevision().updateTime()
+            binding == null ? null : binding.lastSyncedRevision().updateTime(),
+            binding == null ? null : binding.lastSyncTime()
         );
     }
 
@@ -338,7 +339,8 @@ public class DDProjectManager {
     public record LocalProjectInfo(
         @NotNull DBPProject project,
         @Nullable UUID remoteProjectId,
-        @Nullable LocalDateTime lastSyncedRevision
+        @Nullable LocalDateTime lastSyncedRevision,
+        @Nullable LocalDateTime lastSyncTime
     ) {
     }
 }
