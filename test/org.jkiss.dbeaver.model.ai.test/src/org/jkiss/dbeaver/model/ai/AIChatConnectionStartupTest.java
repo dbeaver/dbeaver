@@ -185,13 +185,13 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
 
     @Test
     public void allConnectionsAreReadyBeforeTheFirstModelRequest() throws DBException {
-        processAndCheckConnections(true);
+        Assertions.assertSame(conversation, processAndCheckConnections(true));
     }
 
     @Test
     public void firstModelRequestContinuesWhenOneAdditionalDatabaseFails() throws DBException {
         Mockito.doReturn(false).when(additional).connect(progress, true, true);
-        processAndCheckConnections(false);
+        Assertions.assertSame(conversation, processAndCheckConnections(false));
         Mockito.verify(listener).warning(Mockito.anyString());
         Mockito.verify(listener, Mockito.never()).error(Mockito.any());
     }
@@ -290,7 +290,8 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         return all;
     }
 
-    private void processAndCheckConnections(boolean additionalAvailable) throws DBException {
+    @NotNull
+    private AIChatConversation processAndCheckConnections(boolean additionalAvailable) throws DBException {
         Mockito.when(primary.isTemporary()).thenReturn(true);
         Mockito.when(assistant.generateTextStream(Mockito.same(progress), Mockito.same(session), Mockito.same(conversation),
             Mockito.any(), Mockito.same(listener))).thenAnswer(invocation -> {
@@ -301,10 +302,10 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
                 Assertions.assertSame(primary, request.context().getDataSource().getDataSourceContainer());
                 return CompletableFuture.completedFuture(conversation);
             });
-        Assertions.assertSame(conversation,
-            session.processAICompletion(progress, conversation, listener, new AIContextSettingsDataSource(primary), null).join());
+        var result = session.processAICompletion(progress, conversation, listener, new AIContextSettingsDataSource(primary), null).join();
         Mockito.verify(assistant).generateTextStream(Mockito.same(progress), Mockito.same(session), Mockito.same(conversation),
             Mockito.any(), Mockito.same(listener));
+        return result;
     }
 
     @NotNull

@@ -43,7 +43,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -173,11 +172,7 @@ public class AIAssistantFunctionErrorTest extends DBeaverUnitTest {
             return null;
         }).when(listener).complete(Mockito.anyList(), Mockito.eq(true), Mockito.eq(false));
 
-        Method processFunctionCalls = AIAssistantImpl.class.getDeclaredMethod("processFunctionCalls",
-            AIChatSession.class, AIChatConversation.class, AIChatResponseConsumer.class,
-            AIFunctionContext.class, AIChatRequest.class, List.class);
-        processFunctionCalls.setAccessible(true);
-        processFunctionCalls.invoke(assistant, session, conversation, listener,
+        assistant.processFunctionCalls(session, conversation, listener,
             new AIFunctionContext(new VoidProgressMonitor(), null, Mockito.mock(AIPromptGenerator.class)),
             new AIChatRequest(null, List.of(), null), List.of(call));
 
@@ -240,17 +235,13 @@ public class AIAssistantFunctionErrorTest extends DBeaverUnitTest {
         final AIChatSession session = Mockito.mock(AIChatSession.class);
         AIChatConversation conversation = Mockito.mock(AIChatConversation.class);
         Mockito.when(conversation.isActive()).thenReturn(true);
-        Method method = AIAssistantImpl.class.getDeclaredMethod("processFunctionCalls",
-            AIChatSession.class, AIChatConversation.class, AIChatResponseConsumer.class,
-            AIFunctionContext.class, AIChatRequest.class, List.class);
-        method.setAccessible(true);
         try (var runtime = Mockito.mockStatic(RuntimeUtils.class)) {
             runtime.when(() -> RuntimeUtils.scheduleJob(Mockito.anyString(), Mockito.any())).thenAnswer(invocation -> {
                 DBRRunnableWithProgress runnable = invocation.getArgument(1);
                 runnable.run(Mockito.mock(DBRProgressMonitor.class));
                 return null;
             });
-            method.invoke(assistant, session, conversation, listener,
+            assistant.processFunctionCalls(session, conversation, listener,
                 new AIFunctionContext(new VoidProgressMonitor(), null, Mockito.mock(AIPromptGenerator.class)),
                 new AIChatRequest(null, List.of(), null), calls);
         }

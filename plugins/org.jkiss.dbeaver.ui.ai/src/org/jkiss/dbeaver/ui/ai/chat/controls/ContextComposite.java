@@ -215,7 +215,7 @@ public class ContextComposite extends Composite {
             @Override
             public void run() {
                 AddConnectionsDialog dialog = new AddConnectionsDialog(getShell(), chat.getActiveConversation());
-                if (dialog.open() == org.eclipse.jface.window.Window.OK) {
+                if (dialog.open() == Window.OK) {
                     chat.addConnections(dialog.getConnections());
                 }
             }

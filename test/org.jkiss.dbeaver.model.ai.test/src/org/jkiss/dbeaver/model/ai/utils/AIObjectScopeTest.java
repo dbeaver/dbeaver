@@ -172,8 +172,8 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void sqlAllowsQueriesWithoutTableReferences() throws DBException {
-        AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT 1"));
+    public void sqlAllowsQueriesWithoutTableReferences() {
+        Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT 1")));
     }
 
     @Test
@@ -213,16 +213,16 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void sqlSupportsShowTablesWithoutScopeRestrictions() throws DBException {
-        AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES"));
-        AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES LIKE 'orders%'"));
+    public void sqlSupportsShowTablesWithoutScopeRestrictions() {
+        Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES")));
+        Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES LIKE 'orders%'")));
     }
 
     @Test
-    public void sqlAllowsDelimitersInsideQuotedIdentifiers() throws DBException {
+    public void sqlAllowsDelimitersInsideQuotedIdentifiers() {
         try (var dbUtils = Mockito.mockStatic(DBUtils.class, Mockito.CALLS_REAL_METHODS)) {
             stubTable(dbUtils, "\"allowed;name\"", allowed);
-            AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT * FROM \"allowed;name\""));
+            Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT * FROM \"allowed;name\"")));
         }
     }
 

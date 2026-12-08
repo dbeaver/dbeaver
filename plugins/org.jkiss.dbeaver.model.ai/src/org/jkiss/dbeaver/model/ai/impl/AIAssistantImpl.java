@@ -313,7 +313,7 @@ public class AIAssistantImpl implements AIAssistant {
         });
     }
 
-    private void processFunctionCalls(
+    void processFunctionCalls(
         @NotNull AIChatSession chatSession,
         @NotNull AIChatConversation conversation,
         @NotNull AIChatResponseConsumer chatListener,

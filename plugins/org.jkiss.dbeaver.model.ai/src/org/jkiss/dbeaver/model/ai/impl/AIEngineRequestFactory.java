@@ -88,14 +88,13 @@ public class AIEngineRequestFactory {
 
         AIChatConversation conversation = functionContext.getConversation();
         if (conversation != null && conversation.getAllConnectionsProjectId() != null) {
-            for (AIFunctionDescriptor function : requestFunctions.supportedFunctions()) {
-                if (!ListConnectionsFunction.ID.equals(function.getId())) {
-                    continue;
-                }
-                systemPrompt += "\nCall " + function.getFullId() + " to discover the project's connections. " +
+            var discovery = requestFunctions.supportedFunctions().stream()
+                .filter(function -> ListConnectionsFunction.ID.equals(function.getId()))
+                .findFirst();
+            if (discovery.isPresent()) {
+                systemPrompt += "\nCall " + discovery.get().getFullId() + " to discover the project's connections. " +
                     "Use a returned connectionId for database tools, or sourceConnectionId and targetConnectionId " +
                     "for transfers and comparisons.";
-                break;
             }
         } else if (conversation != null && conversation.getDataSources().size() > 1) {
             systemPrompt += describeConnections(functionContext);
