@@ -4054,8 +4054,9 @@ public class SQLEditor extends SQLEditorBase implements
      * tokens (e.g. statement delimiters), so the non-whitespace characters of both texts are
      * matched with a diff. An offset is placed relative to the matched characters around it:
      * right before a token it stays before that token, inside whitespace it keeps its distance
-     * from the start of the whitespace run, limited by the length of the formatted run,
-     * and never ends up inside a CRLF line delimiter.
+     * from the start of the whitespace run, limited by the length of the formatted run.
+     * Where the formatter replaced or removed characters, the offset keeps its distance from
+     * the matched text before it. Offsets keep their order and never end up inside a CRLF line delimiter.
      * If the formatter left the text unchanged, offsets are kept as they are.
      */
     static final class FormatOffsetMapper {
@@ -4080,19 +4081,21 @@ public class SQLEditor extends SQLEditorBase implements
             if (!beforeToken) {
                 count = -count - 1;
             }
-            int prev = 0;
-            for (int i = count - 1; i >= 0; i--) {
-                if (matches[i] >= 0) {
-                    prev = formattedPos[matches[i]] + 1;
-                    break;
-                }
+            // The matched characters around the offset
+            int prevIndex = count - 1;
+            while (prevIndex >= 0 && matches[prevIndex] < 0) {
+                prevIndex--;
             }
-            int next = formatted.length();
-            for (int i = count; i < matches.length; i++) {
-                if (matches[i] >= 0) {
-                    next = formattedPos[matches[i]];
-                    break;
-                }
+            int nextIndex = count;
+            while (nextIndex < matches.length && matches[nextIndex] < 0) {
+                nextIndex++;
+            }
+            int prev = prevIndex < 0 ? 0 : formattedPos[matches[prevIndex]] + 1;
+            int next = nextIndex < matches.length ? formattedPos[matches[nextIndex]] : formatted.length();
+            if (nextIndex - prevIndex > 1) {
+                // The formatter replaced or removed characters here: keep the distance from the matched text before
+                int prevOriginal = prevIndex < 0 ? 0 : originalPos[prevIndex] + 1;
+                return outsideLineDelimiter(Math.min(prev + offset - prevOriginal, next));
             }
             if (beforeToken) {
                 return next;
