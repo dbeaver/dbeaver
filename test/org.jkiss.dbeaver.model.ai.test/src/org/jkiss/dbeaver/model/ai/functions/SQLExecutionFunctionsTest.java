@@ -198,6 +198,9 @@ class SQLExecutionFunctionsTest {
         RecordingFunction function = new RecordingFunction();
         AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
         DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
         function.verifyQuery(context, executionContext, new SQLQuery(null, "SELECT 1"));
         SQLQuery unparsed = Mockito.mock(SQLQuery.class);
         Mockito.when(unparsed.getText()).thenReturn("SELECT unsupported syntax");
@@ -265,8 +268,12 @@ class SQLExecutionFunctionsTest {
             String sql = entry.getValue();
             AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
             DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
+            DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+            Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
+            Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
             Assertions.assertThrows(DBException.class, () -> function.verifyQuery(context, executionContext, new SQLQuery(null, sql)));
-            Mockito.verifyNoInteractions(context, executionContext);
+            Mockito.verifyNoInteractions(context);
+            Mockito.verify(executionContext, Mockito.only()).getDataSource();
         }
     }
 
@@ -497,18 +504,23 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
-    void mysqlOrdinaryCommentsAndHintsPassTheScriptCheck() {
-        Assertions.assertDoesNotThrow(() ->
-            ExecuteSQLFunction.rejectExecutableCommentMarkers(new MySQLDialect(), "SELECT /* comment */ 1; SELECT /*+ hint */ 2"));
-        Assertions.assertDoesNotThrow(() -> ExecuteSQLFunction.rejectExecutableCommentMarkers(BasicSQLDialect.INSTANCE, "SELECT '/*!'"));
+    void mysqlOrdinaryCommentsAndHintsPassValidation() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT /* comment */ 1"));
+        Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, "SELECT /*+ hint */ id FROM public.orders"));
     }
 
     @Test
-    void genericDialectChecksExecutableMarkersOnlyAtTheStartOfCommentTokens() throws DBException {
+    void genericDialectTreatsMySqlExecutableCommentsAsOrdinaryComments() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDQLFunction function = new ExecuteDQLFunction();
         for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
-            fixture.assertRestricted(function, "SELECT 1 " + prefix + " + 1 */");
+            String sql = "SELECT id " + prefix + " + 1 */ FROM public.orders";
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, sql));
+            Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, sql));
+            Assertions.assertThrows(DBException.class, () -> ExecuteSQLFunction.tokenize(new MySQLDialect(), sql));
             Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT '" + prefix + "'"));
             Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT 1 /* mentions " + prefix + " */"));
         }
@@ -517,6 +529,7 @@ class SQLExecutionFunctionsTest {
     @Test
     void executableCommentsAndUnterminatedStringsCannotBypassTextChecks() throws Exception {
         ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
         Assertions.assertThrows(DBException.class,
             () -> fixture.verify(new ExecuteDQLFunction(), "SELECT * FROM public.orders /*! UNION SELECT * FROM private.orders */"));
         fixture.assertTextRestricted(new ExecuteDQLFunction(), "SELECT 'unterminated FROM public.orders");

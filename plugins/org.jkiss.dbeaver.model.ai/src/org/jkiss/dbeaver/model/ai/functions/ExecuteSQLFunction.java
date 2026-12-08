@@ -99,12 +99,9 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.*;
-import java.util.regex.Pattern;
 
 public abstract class ExecuteSQLFunction implements AIFunction {
     private static final Log log = Log.getLog(ExecuteSQLFunction.class);
-
-    private static final Pattern EXECUTABLE_COMMENT_MARKER = Pattern.compile("/\\*[Mm]?!");
 
     public static final String SQL_PARAM = "sqlQuery";
 
@@ -122,10 +119,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
-        // Some dialects execute special comments that JSQLParser otherwise ignores.
-        if (EXECUTABLE_COMMENT_MARKER.matcher(query.getText()).find()) {
-            tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-        }
+        rejectExecutableCommentMarkers(executionContext.getDataSource().getSQLDialect(), query.getText());
         if (query.getStatement() == null || query.getParseError() != null || query.getStatement() instanceof UnsupportedStatement) {
             verifyQueryText(context, executionContext, query.getText());
         } else {
@@ -173,9 +167,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
-    static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
-        // Inspect raw text before splitting the script. Quoting rules may depend on the server session.
-        if (dialect.supportsExecutableComments() && EXECUTABLE_COMMENT_MARKER.matcher(sql).find()) {
+    private static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
+        // Quoting rules may depend on the server session, so check the original text.
+        if (dialect.getExecutableCommentPrefixes().stream().anyMatch(sql::contains)) {
             throw new DBException("AI SQL execution does not support executable comment markers");
         }
     }
@@ -856,11 +850,12 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             }
             CCJSqlParser lexer = new CCJSqlParser(sql).withSquareBracketQuotation(bracketIdentifiers)
                 .withBackslashEscapeCharacter(dialect.getStringEscapeCharacter() == '\\');
+            List<String> commentPrefixes = dialect.getExecutableCommentPrefixes();
             List<String> tokens = new ArrayList<>();
             while (true) {
                 Token token = lexer.getNextToken();
                 for (Token comment = token.specialToken; comment != null; comment = comment.specialToken) {
-                    if (EXECUTABLE_COMMENT_MARKER.matcher(comment.image).lookingAt()) {
+                    if (commentPrefixes.stream().anyMatch(comment.image::startsWith)) {
                         throw new DBException("Cannot verify executable SQL comments");
                     }
                 }
