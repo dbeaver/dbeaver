@@ -193,7 +193,10 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             updateSelectionActions();
         }));
         streamSyncInfo = UIUtils.createInfoLabel(controlsRow, DDTrackingUIMessages.projects_stream_sync_active);
-        streamSyncInfo.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, true, false));
+        GridData streamSyncInfoLayout = new GridData(SWT.BEGINNING, SWT.CENTER, true, false);
+        streamSyncInfoLayout.exclude = true;
+        streamSyncInfo.setLayoutData(streamSyncInfoLayout);
+        streamSyncInfo.setVisible(false);
         refreshButton = iconButton(controlsRow, UIIcon.REFRESH, DDTrackingUIMessages.projects_refresh, this::loadProjects);
         refreshButton.setLayoutData(new GridData(SWT.END, SWT.CENTER, false, false));
 
