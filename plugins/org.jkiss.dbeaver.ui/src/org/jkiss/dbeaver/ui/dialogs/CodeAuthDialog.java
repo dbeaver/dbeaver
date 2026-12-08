@@ -32,7 +32,7 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.ui.ShellUtils;
+import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 
@@ -83,7 +83,7 @@ public class CodeAuthDialog extends Dialog implements BlockingPopupDialog {
             .text("<a>" + linkText + "</a>")
             .layoutData(GridDataFactory.fillDefaults().grab(true, false)
                 .hint(convertHorizontalDLUsToPixels(IDialogConstants.MINIMUM_MESSAGE_AREA_WIDTH), SWT.DEFAULT).create())
-            .onSelect(e -> ShellUtils.launchProgram(browserUrl.toString()))
+            .onSelect(e -> BrowserLauncher.openExternal(browserUrl.toString()))
             .create(composite);
 
         LabelFactory.newLabel(SWT.WRAP)
@@ -117,7 +117,7 @@ public class CodeAuthDialog extends Dialog implements BlockingPopupDialog {
     protected void buttonPressed(int buttonId) {
         if (buttonId == IDialogConstants.OPEN_ID) {
             UIUtils.setClipboardContents(getShell().getDisplay(), TextTransfer.getInstance(), userCode);
-            ShellUtils.launchProgram(browserUrl.toString());
+            BrowserLauncher.openExternal(browserUrl.toString());
         } else if (buttonId == COPY_LINK_ID) {
             UIUtils.setClipboardContents(getShell().getDisplay(), TextTransfer.getInstance(), browserUrl.toString());
         } else {

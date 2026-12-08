@@ -21,7 +21,7 @@ import org.eclipse.help.IHelpResource;
 import org.eclipse.ui.help.AbstractHelpUI;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.dbeaver.ui.ShellUtils;
+import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
 import org.jkiss.dbeaver.utils.HelpUtils;
 
 /**
@@ -70,7 +70,7 @@ public class GitHubWikiHelpUI extends AbstractHelpUI {
     }
 
     private void showHelpPage(String fileURL) {
-        ShellUtils.launchProgram(fileURL);
+        BrowserLauncher.openExternal(fileURL);
     }
 
     @Override

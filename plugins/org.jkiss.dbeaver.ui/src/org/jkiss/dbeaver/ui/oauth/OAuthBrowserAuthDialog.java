@@ -27,7 +27,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.ui.ShellUtils;
+import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 
@@ -64,7 +64,7 @@ public class OAuthBrowserAuthDialog extends Dialog {
         LinkFactory.newLink(SWT.NONE)
             .text("<a>" + UIMessages.dialog_oauth_browser_open_label + "</a>")
             .layoutData(GridDataFactory.fillDefaults().grab(true, false).hint(420, SWT.DEFAULT).create())
-            .onSelect(event -> ShellUtils.launchProgram(browserUrl.toString()))
+            .onSelect(event -> BrowserLauncher.openExternal(browserUrl.toString()))
             .create(composite);
         return composite;
     }

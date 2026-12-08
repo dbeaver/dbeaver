@@ -22,14 +22,21 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.runtime.ui.UIServiceAuth;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
 import org.jkiss.dbeaver.ui.dialogs.CodeAuthDialog;
 import org.jkiss.dbeaver.ui.oauth.OAuthBrowserAuthDialog;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
 public class UIServiceAuthImpl implements UIServiceAuth {
+    @Override
+    public void openAuthBrowser(@NotNull URI browserUrl) throws IOException {
+        BrowserLauncher.open(browserUrl);
+    }
+
     @Override
     public void showBrowserPopup(@NotNull URI browserUrl, @NotNull CompletableFuture<Void> future) {
         showPopup(future, shell -> new OAuthBrowserAuthDialog(shell, browserUrl, future), browserUrl);
@@ -65,9 +72,11 @@ public class UIServiceAuthImpl implements UIServiceAuth {
                 return null;
             });
             if (browserUrl != null) {
-                UIUtils.openWebBrowser(browserUrl.toString());
+                BrowserLauncher.openExternal(browserUrl.toString());
             }
-            dialog.open();
+            if (!future.isDone()) {
+                dialog.open();
+            }
         });
     }
 }

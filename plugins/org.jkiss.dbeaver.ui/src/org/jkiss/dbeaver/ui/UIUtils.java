@@ -87,6 +87,7 @@ import org.jkiss.dbeaver.runtime.RunnableContextDelegate;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils;
 import org.jkiss.dbeaver.ui.contentassist.SmartTextContentAdapter;
 import org.jkiss.dbeaver.ui.contentassist.StringContentProposalProvider;
+import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
 import org.jkiss.dbeaver.ui.controls.CustomSashForm;
 import org.jkiss.dbeaver.ui.controls.ExpandableCompositeEx;
 import org.jkiss.dbeaver.ui.controls.TitledComposite;
@@ -2499,7 +2500,7 @@ public class UIUtils {
         if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("ftp://")) {
             url = "http://" + url;
         }
-        ShellUtils.launchProgram(url);
+        BrowserLauncher.openExternal(url);
     }
 
     public static <T extends Control> void addEmptyTextHint(@NotNull T control, @NotNull DBRValueProvider<String, T> tipProvider) {

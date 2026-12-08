@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,43 +16,26 @@
  */
 package org.jkiss.awt.injector;
 
-import java.awt.*;
+import javax.swing.*;
+import java.awt.Desktop;
 import java.awt.desktop.*;
+import java.awt.peer.DesktopPeer;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
-import java.awt.peer.*;
-import java.util.concurrent.Callable;
-import java.util.function.Function;
-import javax.swing.*;
 
 class BrowsePeerProxy implements DesktopPeer {
     private final DesktopPeer peer;
-    private final Function<URI, Boolean> browseFunction;
-    private final Callable<Boolean> isBrowseSupportedCallable;
+    private final ProxyInjector.BrowseHandler browseHandler;
 
-    BrowsePeerProxy(
-        DesktopPeer peer,
-        Callable<Boolean> isBrowseSupportedInteraction,
-        Function<URI, Boolean> browseFunction
-    ) {
+    BrowsePeerProxy(DesktopPeer peer, ProxyInjector.BrowseHandler browseHandler) {
         this.peer = peer;
-        this.isBrowseSupportedCallable = isBrowseSupportedInteraction;
-        this.browseFunction = browseFunction;
+        this.browseHandler = browseHandler;
     }
 
     @Override
     public boolean isSupported(Desktop.Action action) {
-        try {
-            Boolean success = this.isBrowseSupportedCallable.call();
-            if (success) {
-                return true;
-            }
-        } catch (Exception ignored) {
-            // ignored
-        }
-        return peer.isSupported(action);
-
+        return action == Desktop.Action.BROWSE || peer.isSupported(action);
     }
 
     @Override
@@ -62,7 +45,7 @@ class BrowsePeerProxy implements DesktopPeer {
 
     @Override
     public void edit(File file) throws IOException {
-        peer.print(file);
+        peer.edit(file);
     }
 
     @Override
@@ -77,15 +60,9 @@ class BrowsePeerProxy implements DesktopPeer {
 
     @Override
     public void browse(URI uri) throws IOException {
-        try {
-            Boolean success = this.browseFunction.apply(uri);
-            if (success) {
-                return;
-            }
-        } catch (Exception ignored) {
-            // ignored
+        if (!browseHandler.browse(uri, peer.isSupported(Desktop.Action.BROWSE))) {
+            peer.browse(uri);
         }
-        peer.browse(uri);
     }
 
     @Override
@@ -168,4 +145,3 @@ class BrowsePeerProxy implements DesktopPeer {
         return peer.moveToTrash(file);
     }
 }
-

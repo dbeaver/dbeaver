@@ -18,10 +18,16 @@ package org.jkiss.dbeaver.runtime.ui;
 
 import org.jkiss.code.NotNull;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 
 public interface UIServiceAuth {
+
+    /** Opens the authorization URL using desktop browser preferences without waiting for authentication to finish. */
+    default void openAuthBrowser(@NotNull URI browserUrl) throws IOException {
+        throw new UnsupportedOperationException("Opening an authorization browser is not supported");
+    }
 
     /**
      * Opens an authorization URL and shows a modal dialog until the request completes.

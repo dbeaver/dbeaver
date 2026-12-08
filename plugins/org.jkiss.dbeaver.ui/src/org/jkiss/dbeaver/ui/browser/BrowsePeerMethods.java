@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,12 +16,13 @@
  */
 package org.jkiss.dbeaver.ui.browser;
 
+import org.eclipse.swt.SWT;
 import org.eclipse.ui.PlatformUI;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.ModelPreferences;
-import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.preferences.UIPreferences;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -36,21 +37,28 @@ public class BrowsePeerMethods {
      * @return true if request is redirectable
      */
     public static boolean canBrowseInSWTBrowser() {
-        DBPPreferenceStore store = ModelPreferences.getPreferences();
-        boolean useEmbeddedAuth = store.getBoolean(UIPreferences.UI_USE_EMBEDDED_AUTH);
-        if (!useEmbeddedAuth) {
+        if (!PlatformUI.isWorkbenchRunning() || !isEmbeddedAuthEngineAllowed()) {
             return false;
         }
         AtomicBoolean result = new AtomicBoolean(false);
         UIUtils.syncExec(() -> {
-            boolean internalWebBrowserAvailable = PlatformUI.getWorkbench().getBrowserSupport()
-                .isInternalWebBrowserAvailable();
-            result.set(internalWebBrowserAvailable);
-            if (!internalWebBrowserAvailable) {
-                log.warn("Embedded Browser is disabled or unavailable");
-            }
+            result.set(isInternalBrowserAvailable());
         });
         return result.get();
+    }
+
+    public static boolean isEmbeddedAuthEngineAllowed() {
+        return !RuntimeUtils.isWindows() || !"IE".equalsIgnoreCase(System.getProperty(UIPreferences.SWT_BROWSER_DEFAULT_TYPE_PROPERTY));
+    }
+
+    public static int getEmbeddedAuthBrowserStyle() {
+        // SWT caches its default engine; use Edge explicitly for authentication on Windows.
+        return RuntimeUtils.isWindows() ? SWT.EDGE : SWT.NONE;
+    }
+
+    private static boolean isInternalBrowserAvailable() {
+        // On Windows this Eclipse check may be based on the cached default, not the explicit Edge backend.
+        return RuntimeUtils.isWindows() || PlatformUI.getWorkbench().getBrowserSupport().isInternalWebBrowserAvailable();
     }
 
     /**
@@ -59,21 +67,21 @@ public class BrowsePeerMethods {
      * @param uri uri to open
      * @return was it opened successfully
      */
-    public static boolean browseInSWTBrowser(URI uri) {
-        DBPPreferenceStore store = ModelPreferences.getPreferences();
-        if (store.getBoolean(UIPreferences.UI_USE_EMBEDDED_AUTH)) {
-            AtomicBoolean result = new AtomicBoolean();
-            UIUtils.syncExec(() -> {
-                try {
-                    BrowserPopup.openBrowser("redirect.auth", uri.toURL());
-                    result.set(true);
-                } catch (MalformedURLException e) {
-                    log.warn("Error redirecting request to embedded browser", e);
-                }
-            });
-            return result.get();
-        } else {
+    public static boolean browseInSWTBrowser(@NotNull URI uri) {
+        if (!PlatformUI.isWorkbenchRunning() || !isEmbeddedAuthEngineAllowed()) {
             return false;
         }
+        AtomicBoolean result = new AtomicBoolean();
+        UIUtils.syncExec(() -> {
+            if (UIUtils.getActiveWorkbenchShell() == null || !isInternalBrowserAvailable()) {
+                return;
+            }
+            try {
+                result.set(BrowserPopup.openBrowser("redirect.auth", uri.toURL()).isNavigating());
+            } catch (MalformedURLException e) {
+                log.warn("Error redirecting request to embedded browser");
+            }
+        });
+        return result.get();
     }
 }
