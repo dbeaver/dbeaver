@@ -35,6 +35,7 @@ import net.sf.jsqlparser.statement.refresh.RefreshMaterializedViewStatement;
 import net.sf.jsqlparser.statement.truncate.Truncate;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
@@ -53,6 +54,7 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {
+        checkConnectionPermission(context, DBPDataSourcePermission.PERMISSION_EDIT_METADATA);
         return completionResult(executeQueries(context, parameters, null, 0));
     }
 

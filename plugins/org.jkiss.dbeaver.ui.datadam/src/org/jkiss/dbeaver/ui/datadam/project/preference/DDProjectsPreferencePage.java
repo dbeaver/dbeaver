@@ -51,7 +51,6 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPProjectListener;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
@@ -167,8 +166,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
         projectsDescription = DDUIUtils.create(content, DDTrackingUIMessages.projects_page_description,
-            DDTrackingUIMessages.projects_page_about_link, DDEndpoints.DATADAM_DOCS_URL + "Projects");
-        keysSection = new DDEncryptionKeysSection(content, this::refreshKeys, this::showError);
+            DDTrackingUIMessages.projects_page_about_link, DDUIUtils.getDocumentationUrl("Shared-Projects"));
+        keysSection = new DDEncryptionKeysSection(content, this::refreshKeys, this::reloadAfterConnection, this::showError);
 
         streamSyncCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.projects_stream_sync_checkbox,
             DDTrackingUIMessages.projects_stream_sync_description, false, 1);
@@ -186,6 +185,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         showRemote.setText(DDTrackingUIMessages.projects_show_remote);
         showRemote.setSelection(DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS));
         showRemote.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+            DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
+            store.setValue(PREF_SHOW_REMOTE_PROJECTS, showRemote.getSelection());
+            PrefUtils.savePreferenceStore(store);
             viewer.refresh();
             updateTableHeight();
             updateSelectionActions();
@@ -489,6 +491,14 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         updateSelectionActions();
     }
 
+    private void reloadAfterConnection() {
+        var previousKeys = displayedKeys;
+        refreshKeys();
+        if (Objects.equals(previousKeys, displayedKeys) && uiManager.isProjectSyncReady()) {
+            loadProjects();
+        }
+    }
+
     private void loadStreamSyncPermission(@NotNull DBDamKeyBundleService.BundleState keys) {
         if (streamSyncPermissionJob != null) {
             streamSyncPermissionJob.cancel();
@@ -546,7 +556,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 viewer.setInput(loader.getResult());
             }
         } catch (InvocationTargetException e) {
-            showError(DDTrackingUIMessages.project_sync_import_list_failed, e.getTargetException());
+            if (isServerReady()) {
+                showError(DDTrackingUIMessages.project_sync_import_list_failed, e.getTargetException());
+            }
         } finally {
             loadingProjects = false;
             if (!viewer.getControl().isDisposed()) {
@@ -554,6 +566,15 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 updateSelectionActions();
                 scheduleProjectRefresh();
             }
+        }
+    }
+
+    private boolean isServerReady() {
+        try {
+            return DDUIUtils.getConnectionStatus() == DDUIUtils.ConnectionStatus.CONNECTED;
+        } catch (DBException e) {
+            log.debug("Cannot read DataDam server status", e);
+            return false;
         }
     }
 
@@ -898,17 +919,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void showError(@NotNull String message, @NotNull Throwable error) {
         UIUtils.asyncExec(() ->
             DDUIUtils.showError(DDTrackingUIMessages.project_sync_title, message, error));
-    }
-
-    @Override
-    public boolean performOk() {
-        if (!super.performOk()) {
-            return false;
-        }
-        DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        store.setValue(PREF_SHOW_REMOTE_PROJECTS, showRemote.getSelection());
-        PrefUtils.savePreferenceStore(store);
-        return true;
     }
 
 }
