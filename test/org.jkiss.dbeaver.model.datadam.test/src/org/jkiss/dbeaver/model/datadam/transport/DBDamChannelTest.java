@@ -26,6 +26,7 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamMessageListener;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
@@ -567,6 +568,47 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Assertions.assertEquals(2, tokens.get());
             Mockito.verify(first.client).close();
             Mockito.verify(first.socket, Mockito.never()).sendClose(ArgumentMatchers.anyInt(), ArgumentMatchers.anyString());
+        }
+    }
+
+    @Test
+    void repliesUseTheSourceSocketEvenWhenTheSessionCanBeResumed() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        BlockingQueue<DDRemoteDamMessageListener.ReplySender> senders = new LinkedBlockingQueue<>();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.observeState(events);
+            channel.subscribe("topic", new DDRemoteDamMessageListener() {
+                @Override
+                public void onMessage(@NotNull DDRemoteDamSessionInfo session, @NotNull DDRemoteDamMessage message) {
+                    Assertions.fail("Messages from the socket must carry a reply sender");
+                }
+
+                @Override
+                public void onMessage(
+                    @NotNull DDRemoteDamSessionInfo session,
+                    @NotNull DDRemoteDamMessage message,
+                    @NotNull DDRemoteDamMessageListener.ReplySender replySender
+                ) {
+                    senders.add(replySender);
+                }
+            });
+            channel.start();
+            Peer first = ready(clients, events, "first");
+            first.text(DDRemoteDamProtocol.encode(MESSAGE));
+            var original = take(senders);
+            original.send(MESSAGE).toCompletableFuture().get(3, TimeUnit.SECONDS);
+            Assertions.assertEquals(MESSAGE, DDRemoteDamProtocol.decode(first.nextSent().text));
+
+            first.listener.onClose(first.socket, 1008, "expired");
+            Assertions.assertEquals("first", take(events.disconnected).damSessionId());
+            Peer replacement = resumed(clients, events, "first");
+            fails(original.send(message("topic", "late")));
+            Assertions.assertTrue(replacement.sent.isEmpty());
+
+            replacement.text(DDRemoteDamProtocol.encode(MESSAGE));
+            take(senders).send(MESSAGE).toCompletableFuture().get(3, TimeUnit.SECONDS);
+            Assertions.assertEquals(MESSAGE, DDRemoteDamProtocol.decode(replacement.nextSent().text));
         }
     }
 

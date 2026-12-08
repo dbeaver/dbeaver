@@ -287,6 +287,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     @Override
     @NotNull
     public CompletionStage<Void> send(@NotNull DDRemoteDamMessage message) {
+        return send(message, null);
+    }
+
+    @NotNull
+    private CompletionStage<Void> send(@NotNull DDRemoteDamMessage message, @Nullable Attempt source) {
         String encoded = DDRemoteDamProtocol.encode(message);
         if (encoded.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
             traceRpc("send rejected (size limit)", message);
@@ -298,6 +303,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             Attempt attempt = current;
             if (attempt == null || attempt.session == null) {
                 rejection = "Desktop message channel is not connected";
+            } else if (source != null && source != attempt) {
+                rejection = "Desktop message source connection is no longer active";
             } else if (attempt.outgoing.size() + (attempt.sending == null ? 0 : 1) >= MAX_PENDING_MESSAGES) {
                 rejection = "Desktop message send queue is full";
             } else {
@@ -585,7 +592,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             notifyListeners(listeners, listener -> {
                 if (isCurrent(attempt)) {
-                    listener.onMessage(session, message);
+                    listener.onMessage(session, message, reply -> send(reply, attempt));
                 }
             });
         }
