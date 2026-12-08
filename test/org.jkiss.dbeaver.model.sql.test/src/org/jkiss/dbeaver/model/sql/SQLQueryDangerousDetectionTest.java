@@ -243,15 +243,6 @@ public class SQLQueryDangerousDetectionTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void temporaryTableFallbackPreservesCreateOptions() {
-        var operation = new SQLQuery(null, "CREATE TEMPORARY TABLE IF NOT EXISTS test.t (id INT)").getObjectOperation();
-        Assertions.assertNotNull(operation);
-        Assertions.assertTrue(operation.temporary());
-        Assertions.assertTrue(operation.ifNotExists());
-        Assertions.assertEquals(List.of("test", "t"), operation.qualifiedNameParts());
-    }
-
-    @Test
     public void deeplyQualifiedFunctionShouldPreserveItsFullName() {
         var query = new SQLQuery(null, "CREATE FUNCTION server.test_catalog.test_schema.test_function() " +
             "RETURNS INT RETURN 1");

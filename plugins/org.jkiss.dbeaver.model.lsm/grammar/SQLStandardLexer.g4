@@ -540,7 +540,7 @@ QuestionMark: '?';
 Underscore: '_';
 VerticalBar: '|';
 Tilda: '~';
-Hashtag: '#' {!hashLineCommentsEnabled}?;
+Hashtag: '#';
 
 
 // characters

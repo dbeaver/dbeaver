@@ -40,6 +40,7 @@ import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.struct.DBSAttributeBase;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
@@ -91,6 +92,16 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     }
 
     @Test
+    void registersBothTemporaryTablesInASelection() {
+        var context = createContext();
+        var preferences = DBWorkbench.getPlatform().getPreferenceStore();
+        Mockito.when(context.getDataSource().getContainer().getPreferenceStore()).thenReturn(preferences);
+        var query = new SQLQuery(null, "CREATE TEMPORARY TABLE test.a(id INT); CREATE TEMPORARY TABLE test.b(id INT)");
+        var targets = context.getTemporaryTableCache().handleSessionQuery(query, true, List.of());
+        Assertions.assertEquals(List.of("a", "b"), targets.stream().map(MySQLTemporaryTable::getName).toList());
+    }
+
+    @Test
     void obsoleteRefreshCannotRestoreAnAlteredOrDroppedTable() throws Exception {
         var context = createContext();
         var tables = context.getTemporaryTableCache();
@@ -103,6 +114,15 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var drop = new SQLObjectOperation(SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.TABLE, List.of("test", "t"));
         tables.handleSessionQuery(new SQLQuery(null, "DROP TEMPORARY TABLE test.t"), true, List.of(drop));
         Assertions.assertNull(changed.refreshObject(monitor));
+        Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
+    }
+
+    @Test
+    void ordinaryCreateDoesNotRegisterASessionTable() {
+        var context = createContext();
+        var tables = context.getTemporaryTableCache();
+        var query = new SQLQuery(null, "CREATE TABLE test.t(id INT)");
+        Assertions.assertTrue(tables.handleSessionQuery(query, true, List.of(query.getObjectOperation())).isEmpty());
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
     }
 
@@ -154,7 +174,9 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var table = createTable(context, "t");
         var session = Mockito.mock(JDBCSession.class);
         Mockito.when(session.getExecutionContext()).thenReturn(context);
-        context.getTemporaryTableCache().handleSessionQuery(new SQLQuery(null, sql), true, List.of());
+        var query = new SQLQuery(null, sql);
+        query.setEndsWithDelimiter(false);
+        context.getTemporaryTableCache().handleSessionQuery(query, true, List.of());
         Assertions.assertThrows(DBCException.class, () -> table.deleteData(session, new DBSAttributeBase[0], Mockito.mock(DBCExecutionSource.class)));
     }
 
@@ -164,15 +186,13 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var tables = context.getTemporaryTableCache();
         var original = createTable(context, "t");
         var other = createTable(context, "other");
-        var name = List.of("test", "t");
         var index = new SQLObjectOperation(SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.INDEX,
-            List.of("test", "uk"), false, false, List.of(), name);
+            List.of("test", "uk"));
         var changed = tables.handleSessionQuery(new SQLQuery(null, "DROP INDEX uk ON test.t"), true, List.of(index)).getFirst();
         Assertions.assertFalse(original.isCurrentTemporaryTable());
         Assertions.assertSame(changed, tables.resolveTemporaryTable(metadata("t")));
-        var rename = new SQLObjectOperation(SQLObjectOperation.Operation.RENAME, SQLObjectOperation.ObjectKind.TABLE,
-            name, false, false, List.of("test", "dest"));
-        var renamed = tables.handleSessionQuery(new SQLQuery(null, "ALTER TABLE test.t RENAME TO test.dest"), true, List.of(rename)).getFirst();
+        var rename = new SQLQuery(null, "ALTER TABLE test.t RENAME TO test.dest");
+        var renamed = tables.handleSessionQuery(rename, true, List.of()).getFirst();
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
         Assertions.assertFalse(changed.isCurrentTemporaryTable());
         Assertions.assertSame(renamed, tables.resolveTemporaryTable(metadata("dest")));
@@ -195,9 +215,8 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var context = createContext();
         var tables = context.getTemporaryTableCache();
         tables.handleSessionQuery(new SQLQuery(null, "USE test"), true, List.of());
-        var operation = new SQLObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE,
-            List.of("`t`"), true, true, List.of());
         var query = new SQLQuery(null, "CREATE TEMPORARY TABLE IF NOT EXISTS t(id INT PRIMARY KEY)");
+        var operation = query.getObjectOperation();
         var original = tables.handleSessionQuery(query, true, List.of(operation)).getFirst();
         Assertions.assertSame(original, tables.handleSessionQuery(query, true, List.of(operation)).getFirst());
         Assertions.assertSame(original, tables.resolveTemporaryTable(metadata("t")));
@@ -291,9 +310,8 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
 
     @NotNull
     private static MySQLTemporaryTable createTable(@NotNull MySQLExecutionContext context, @NotNull String name) {
-        var operation = new SQLObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, List.of("test", name), true);
-        return context.getTemporaryTableCache().handleSessionQuery(new SQLQuery(null, "CREATE TEMPORARY TABLE test." + name + "(id INT)"),
-            true, List.of(operation)).getFirst();
+        var query = new SQLQuery(null, "CREATE TEMPORARY TABLE test." + name + "(id INT)");
+        return context.getTemporaryTableCache().handleSessionQuery(query, true, List.of(query.getObjectOperation())).getFirst();
     }
 
     @NotNull

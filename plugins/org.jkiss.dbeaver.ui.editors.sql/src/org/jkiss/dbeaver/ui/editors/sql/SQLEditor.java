@@ -4579,9 +4579,7 @@ public class SQLEditor extends SQLEditorBase implements
                         }
                         if (successful) {
                             for (var operation : operations) {
-                                if (!operation.temporary() || sessionTables.isEmpty()) {
-                                    rememberMetadataRefreshTarget(session.getProgressMonitor(), session.getExecutionContext(), operation);
-                                }
+                                rememberMetadataRefreshTarget(session.getProgressMonitor(), session.getExecutionContext(), operation);
                             }
                         }
                     }
@@ -4652,10 +4650,6 @@ public class SQLEditor extends SQLEditorBase implements
             SQLMetadataRefreshTargetResolver.RefreshTarget target =
                 SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, objectOperation);
             metadataRefreshHandling.add(target);
-            if (objectOperation.standaloneTableRename()) {
-                var destination = new SQLObjectOperation(objectOperation.operation(), objectOperation.objectKind(), objectOperation.newName());
-                metadataRefreshHandling.add(SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, destination));
-            }
         }
 
         private void processQueryResult(

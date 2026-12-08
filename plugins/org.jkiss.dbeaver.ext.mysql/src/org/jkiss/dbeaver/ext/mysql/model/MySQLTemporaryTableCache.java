@@ -17,32 +17,36 @@
 package org.jkiss.dbeaver.ext.mysql.model;
 
 import net.sf.jsqlparser.statement.UseStatement;
-import net.sf.jsqlparser.statement.create.table.CreateTable;
-import net.sf.jsqlparser.statement.execute.Execute;
+import net.sf.jsqlparser.statement.alter.RenameTableStatement;
 import net.sf.jsqlparser.statement.truncate.Truncate;
-import org.antlr.v4.runtime.CommonTokenFactory;
+import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.UnbufferedCharStream;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.exec.DBCEntityMetaData;
 import org.jkiss.dbeaver.model.exec.DBCTemporaryTableCache;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
-import org.jkiss.dbeaver.model.sql.SQLQueryType;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
+import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
 import org.jkiss.utils.CommonUtils;
 
-import java.io.StringReader;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
+    private static final Set<String> SESSION_COMMANDS = Set.of(
+        SQLConstants.KEYWORD_CALL, SQLConstants.KEYWORD_EXEC, SQLConstants.KEYWORD_EXECUTE, SQLConstants.KEYWORD_SET
+    );
+
     private volatile String scriptDatabaseName;
     private final MySQLExecutionContext context;
     private final Map<TemporaryTableName, MySQLTemporaryTable> temporaryTables = new ConcurrentHashMap<>();
@@ -65,93 +69,152 @@ final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
     public List<MySQLTemporaryTable> handleSessionQuery(
         @NotNull SQLQuery query, boolean successful, @NotNull List<SQLObjectOperation> operations
     ) {
-        if (successful && (query.getFirstKeyword() == null || SQLConstants.KEYWORD_USE.equals(query.getFirstKeyword())) &&
-            query.getStatement() instanceof UseStatement use) {
-            setCurrentDatabase(context.getDataSource().getSQLDialect().getUnquotedIdentifier(use.getName(), true));
-        }
-        if (temporaryTables.isEmpty() && operations.stream().noneMatch(SQLObjectOperation::temporary)) {
+        var connection = context.getConnectionOrNull();
+        if (connection == null) {
             return List.of();
         }
-        var targets = new ArrayList<MySQLTemporaryTable>();
-        for (var operation : operations) {
-            var target = applyOperation(query, successful, operation);
-            if (target != null) {
-                targets.add(target);
+        if (!query.representsOneStatement() && query.getText().indexOf(';') >= 0) {
+            var targets = new ArrayList<MySQLTemporaryTable>();
+            for (var element : SQLScriptParser.parseScript(context.getDataSource(), query.getText())) {
+                if (element instanceof SQLQuery part) {
+                    var operation = part.getObjectOperation();
+                    targets.addAll(handleStatement(connection, part, successful, operation == null ? List.of() : List.of(operation)));
+                }
+            }
+            return targets;
+        }
+        return handleStatement(connection, query, successful, operations);
+    }
+
+    @NotNull
+    private List<MySQLTemporaryTable> handleStatement(
+        @NotNull Connection connection, @NotNull SQLQuery query, boolean successful, @NotNull List<SQLObjectOperation> operations
+    ) {
+        String keyword = query.getFirstKeyword();
+        if (successful && (keyword == null || SQLConstants.KEYWORD_USE.equals(keyword)) && query.getStatement() instanceof UseStatement use) {
+            setCurrentDatabase(unquote(use.getName()));
+        }
+        if (keyword != null && (temporaryTables.isEmpty() ? !"CREATE".equals(keyword) :
+            !query.mayBeDDLStatement() && !SESSION_COMMANDS.contains(keyword))) {
+            return List.of();
+        }
+        var tokens = new CommonTokenStream(new SQLStandardLexer(CharStreams.fromString(query.getText())));
+        while (tokens.LA(1) == SQLStandardLexer.Hashtag) {
+            tokens.consume(); // An empty MySQL # line comment.
+        }
+        var parser = new SQLStandardParser(tokens);
+        parser.removeErrorListeners();
+        int first = tokens.LA(1);
+        if (first == SQLStandardLexer.CREATE && (tokens.LA(2) == SQLStandardLexer.TEMPORARY ||
+            tokens.LA(2) == SQLStandardLexer.OR && tokens.LA(4) == SQLStandardLexer.TEMPORARY)) {
+            var head = parser.createTableHead();
+            var name = nameOf(parser.tableName());
+            if (head.TEMPORARY() != null && parser.getNumberOfSyntaxErrors() == 0 && name != null) {
+                var previous = temporaryTables.get(name);
+                if (successful && head.IF() != null && previous != null) {
+                    return List.of(previous);
+                }
+                // A failed CREATE OR REPLACE may already have removed the original MariaDB table.
+                if (successful || head.REPLACE() != null && previous != null) {
+                    return List.of(cacheTable(connection, name));
+                }
+            }
+            return List.of();
+        }
+        if (temporaryTables.isEmpty()) {
+            return List.of();
+        }
+        if (successful && (first == SQLStandardLexer.CREATE || first == SQLStandardLexer.DROP) &&
+            operations.stream().anyMatch(op -> op.objectKind() == SQLObjectOperation.ObjectKind.INDEX)) {
+            // The standard operation carries the index name. The existing grammar also identifies its owner.
+            var table = first == SQLStandardLexer.CREATE
+                ? parser.createIndexStatement().tableName() : parser.dropIndexStatement().tableName();
+            return invalidate(nameOf(table));
+        }
+        if (successful && first == SQLStandardLexer.RENAME && isMariaDBServer() &&
+            query.getStatement() instanceof RenameTableStatement rename) {
+            var targets = new ArrayList<MySQLTemporaryTable>();
+            for (var pair : rename.getTableNames()) {
+                targets.addAll(renameTable(connection, qualifiedName(pair.getKey().getNameParts().reversed()),
+                    qualifiedName(pair.getValue().getNameParts().reversed())));
+            }
+            return targets;
+        }
+        if (successful && first == SQLStandardLexer.ALTER && tokens.LA(2) == SQLStandardLexer.TABLE) {
+            // ALTER TABLE accepts a qualified rename destination that JSqlParser cannot represent.
+            tokens.consume();
+            tokens.consume();
+            var source = nameOf(parser.tableName());
+            if (tokens.LA(1) == SQLStandardLexer.RENAME && tokens.LA(2) != SQLStandardLexer.COLUMN &&
+                tokens.LA(2) != SQLStandardLexer.KEY && tokens.LA(2) != SQLStandardLexer.INDEX) {
+                tokens.consume();
+                if (tokens.LA(1) == SQLStandardLexer.TO || tokens.LA(1) == SQLStandardLexer.AS) {
+                    tokens.consume();
+                }
+                var dest = nameOf(parser.tableName());
+                if (parser.getNumberOfSyntaxErrors() == 0 && tokens.LA(1) != SQLStandardLexer.TO) {
+                    return renameTable(connection, source, dest);
+                }
             }
         }
-        if (operations.isEmpty() && !temporaryTables.isEmpty() && query.getType() == SQLQueryType.UNKNOWN) {
-            var statement = query.getStatement();
-            if (statement instanceof Truncate truncate && successful) {
-                var name = qualifiedName(truncate.getTable().getNameParts().reversed());
-                var table = name == null ? null : temporaryTables.computeIfPresent(name, (key, current) -> current.copyForRefresh());
-                if (table != null) {
-                    targets.add(table);
-                }
-            } else if (statement instanceof Execute || statement == null && mayChangeTables(query)) {
-                // Opaque SQL may replace an existing table without exposing a table name.
-                temporaryTables.replaceAll((name, table) -> table.copyForRefresh());
-                targets.addAll(temporaryTables.values());
+        if (successful && SQLConstants.KEYWORD_TRUNCATE.equalsIgnoreCase(tokens.LT(1).getText()) &&
+            query.getStatement() instanceof Truncate truncate) {
+            return invalidate(qualifiedName(truncate.getTable().getNameParts().reversed()));
+        }
+        if (operations.isEmpty() && mayChangeTables(first, tokens)) {
+            // Includes partial multi-table DROP. The normal refresh checks which tables still exist.
+            temporaryTables.replaceAll((name, table) -> table.copyForRefresh());
+            return List.copyOf(temporaryTables.values());
+        }
+        var targets = new ArrayList<MySQLTemporaryTable>();
+        for (var op : operations) {
+            if (op.objectKind() != SQLObjectOperation.ObjectKind.TABLE) {
+                continue;
+            }
+            var name = qualifiedName(op.qualifiedNameParts());
+            if (name != null && successful && op.operation() == SQLObjectOperation.Operation.DROP) {
+                temporaryTables.remove(name);
+            } else if (op.operation() == SQLObjectOperation.Operation.DROP || successful && op.operation() == SQLObjectOperation.Operation.ALTER) {
+                targets.addAll(invalidate(name));
             }
         }
         return targets;
     }
 
-    private static boolean mayChangeTables(@NotNull SQLQuery query) {
-        // Only needed when the statement parser cannot represent a dialect-specific command.
-        var lexer = new SQLStandardLexer(new UnbufferedCharStream(new StringReader(query.getText())));
-        lexer.setTokenFactory(new CommonTokenFactory(true));
-        var tokens = new CommonTokenStream(lexer);
-        var first = tokens.LT(1);
-        return switch (first.getType()) {
+    private static boolean mayChangeTables(int first, @NotNull CommonTokenStream tokens) {
+        return switch (first) {
             case SQLStandardLexer.CALL, SQLStandardLexer.EXECUTE, SQLStandardLexer.DROP -> true;
             case SQLStandardLexer.SET -> "STATEMENT".equalsIgnoreCase(tokens.LT(2).getText());
-            case SQLStandardLexer.BEGIN -> tokens.LT(2).getType() == SQLStandardLexer.NOT &&
-                tokens.LT(3).getType() == SQLStandardLexer.ATOMIC;
-            default -> SQLConstants.KEYWORD_TRUNCATE.equalsIgnoreCase(first.getText());
+            case SQLStandardLexer.BEGIN -> tokens.LA(2) == SQLStandardLexer.NOT && tokens.LA(3) == SQLStandardLexer.ATOMIC;
+            default -> SQLConstants.KEYWORD_EXEC.equalsIgnoreCase(tokens.LT(1).getText());
         };
     }
 
     @Nullable
-    private MySQLTemporaryTable applyOperation(@NotNull SQLQuery query, boolean successful, @NotNull SQLObjectOperation operation) {
-        boolean index = !operation.tableNameParts().isEmpty();
-        if (operation.objectKind() != SQLObjectOperation.ObjectKind.TABLE && !index) {
-            return null;
+    private TemporaryTableName nameOf(@Nullable SQLStandardParser.TableNameContext table) {
+        return table == null || table.qualifiedName() == null ? null :
+            qualifiedName(table.qualifiedName().identifier().stream().map(id -> id.getText()).toList());
+    }
+
+    @NotNull
+    private List<MySQLTemporaryTable> invalidate(@Nullable TemporaryTableName name) {
+        var table = name == null ? null : temporaryTables.computeIfPresent(name, (key, current) -> current.copyForRefresh());
+        return table == null ? List.of() : List.of(table);
+    }
+
+    @NotNull
+    private List<MySQLTemporaryTable> renameTable(
+        @NotNull Connection connection, @Nullable TemporaryTableName from, @Nullable TemporaryTableName to
+    ) {
+        if (from == null || to == null || temporaryTables.remove(from) == null) {
+            return List.of();
         }
-        var parts = index ? operation.tableNameParts() : operation.qualifiedNameParts();
-        var name = qualifiedName(parts);
-        if (name == null) {
-            return null;
-        }
-        var previous = temporaryTables.get(name);
-        if (previous == null && !(successful && operation.temporary())) {
-            return null;
-        }
-        // A multi-table DROP or MariaDB CREATE OR REPLACE can remove a table even if the statement fails.
-        if (!successful && operation.operation() != SQLObjectOperation.Operation.DROP &&
-            !(operation.temporary() && (!(query.getStatement() instanceof CreateTable create) || create.isOrReplace()))) {
-            return null;
-        }
-        if (successful && !index && operation.operation() == SQLObjectOperation.Operation.DROP) {
-            temporaryTables.remove(name);
-            return null;
-        }
-        if (successful && operation.ifNotExists() && previous != null) {
-            return previous;
-        }
-        if ((!index && operation.operation() == SQLObjectOperation.Operation.CREATE && !operation.temporary()) ||
-            (operation.standaloneTableRename() && !isMariaDBServer())) {
-            return null;
-        }
-        if (!operation.newName().isEmpty()) {
-            temporaryTables.remove(name);
-            parts = operation.newName();
-            name = qualifiedName(parts);
-        }
-        var connection = context.getConnectionOrNull();
-        if (name == null || connection == null) {
-            return null;
-        }
-        var table = new MySQLTemporaryTable(context, connection, catalog(name), unquote(parts.getLast()));
+        return List.of(cacheTable(connection, to));
+    }
+
+    @NotNull
+    private MySQLTemporaryTable cacheTable(@NotNull Connection connection, @NotNull TemporaryTableName name) {
+        var table = new MySQLTemporaryTable(context, connection, catalog(name), name.table());
         temporaryTables.put(name, table);
         return table;
     }
