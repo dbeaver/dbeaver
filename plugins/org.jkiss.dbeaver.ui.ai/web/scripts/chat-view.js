@@ -22,6 +22,7 @@ function appendChatNode(node, scrollToBottom = true) {
 }
 
 function clearChat() {
+    hideCenterText();
     chat.replaceChildren();
     streamingMessages.clear();
     currentStreamingMessageId = null;
@@ -50,9 +51,12 @@ function getClassName(role) {
 function setBusy(args) {
     const wasBusy = isBusy;
     isBusy = Boolean(args.busy);
+    const centerText = document.getElementById('center-text-content');
+    if (centerText) {
+        centerText.hidden = isBusy;
+    }
     ensureBusyIndicator();
     if (isBusy) {
-        hideCenterText();
         if (!wasBusy) {
             announceWaiting();
         }
@@ -65,6 +69,7 @@ function showCenterText(args) {
 
     const centerDiv = document.createElement('div');
     centerDiv.id = 'center-text-content';
+    centerDiv.hidden = isBusy;
     const connectionsHint = document.createElement('div');
     connectionsHint.className = 'empty-connections-hint';
     connectionsHint.textContent = args.connectionsHint;
