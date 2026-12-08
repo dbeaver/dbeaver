@@ -71,8 +71,8 @@ final class BrowserPreferences {
             GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
         );
         engineCombo = RuntimeUtils.isWindows() ? createEngineCombo(group) : null;
-        embeddedBrowserAvailable = engineCombo == null
-            && PlatformUI.getWorkbench().getBrowserSupport().isInternalWebBrowserAvailable();
+        embeddedBrowserAvailable = engineCombo != null
+            || PlatformUI.getWorkbench().getBrowserSupport().isInternalWebBrowserAvailable();
 
         Composite panel = UIUtils.createComposite(group, 2);
         GridDataFactory.fillDefaults().grab(true, false).applyTo(panel);
@@ -119,13 +119,6 @@ final class BrowserPreferences {
         }
         defaultId = appliedSettings.defaultId();
         refreshProfiles(defaultId);
-
-        if (engineCombo != null) {
-            // Keep the chosen default even when unavailable; the launcher falls back to the system browser.
-            engineCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                refreshProfiles(getSelectedId());
-            }));
-        }
     }
 
     @NotNull
@@ -151,12 +144,6 @@ final class BrowserPreferences {
         return UIUtils.createToolItem(parent, tooltip, icon, SelectionListener.widgetSelectedAdapter(e -> action.run()));
     }
 
-    private boolean isEmbeddedBrowserAvailable() {
-        // The Windows control stages the engine change, so the active SWT browser does not reflect this selection yet.
-        return engineCombo == null ? embeddedBrowserAvailable
-            : engineCombo.getSelectionIndex() == SWTBrowserRegistry.BrowserSelection.EDGE.ordinal();
-    }
-
     @Nullable
     private String getSelectedId() {
         int index = profileTable.getSelectionIndex();
@@ -177,7 +164,7 @@ final class BrowserPreferences {
     private void addProfileRow(@NotNull String id, @NotNull String name, @Nullable String selectedId) {
         boolean isDefault = id.equals(defaultId);
         String label = isDefault ? NLS.bind(CoreMessages.pref_page_ui_browser_profile_default_label, name) : name;
-        if (BrowserProfiles.EMBEDDED_ID.equals(id) && !isEmbeddedBrowserAvailable()) {
+        if (BrowserProfiles.EMBEDDED_ID.equals(id) && !embeddedBrowserAvailable) {
             label = NLS.bind(CoreMessages.pref_page_ui_browser_profile_unavailable_label, label);
         }
         TableItem item = new TableItem(profileTable, SWT.NONE);
@@ -201,7 +188,7 @@ final class BrowserPreferences {
     }
 
     private boolean canSetDefaultProfile(@NotNull String id) {
-        return !id.equals(defaultId) && (!BrowserProfiles.EMBEDDED_ID.equals(id) || isEmbeddedBrowserAvailable());
+        return !id.equals(defaultId) && (!BrowserProfiles.EMBEDDED_ID.equals(id) || embeddedBrowserAvailable);
     }
 
     private void setDefaultProfile(@Nullable String id) {

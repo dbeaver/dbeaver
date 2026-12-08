@@ -44,7 +44,7 @@ public class BrowsePeerMethods {
     @Deprecated
     public static boolean canBrowseInSWTBrowser() {
         if (!BrowserProfiles.EMBEDDED_ID.equals(BrowserProfiles.getSettings().defaultId())
-            || !PlatformUI.isWorkbenchRunning() || !isEmbeddedAuthEngineAllowed()) {
+            || !PlatformUI.isWorkbenchRunning()) {
             return false;
         }
         AtomicBoolean result = new AtomicBoolean(false);
@@ -52,13 +52,16 @@ public class BrowsePeerMethods {
         return result.get();
     }
 
-    private static boolean isEmbeddedAuthEngineAllowed() {
-        return !RuntimeUtils.isWindows() || !"IE".equalsIgnoreCase(System.getProperty(UIPreferences.SWT_BROWSER_DEFAULT_TYPE_PROPERTY));
-    }
-
     static int getEmbeddedAuthBrowserStyle() {
-        // SWT caches its default engine; use Edge explicitly for authentication on Windows.
-        return RuntimeUtils.isWindows() ? SWT.EDGE : SWT.NONE;
+        if (!RuntimeUtils.isWindows()) {
+            return SWT.NONE;
+        }
+        // SWT caches its default engine; read the current preference for each new sign-in WebView.
+        String engine = System.getProperty(UIPreferences.SWT_BROWSER_DEFAULT_TYPE_PROPERTY);
+        if ("IE".equalsIgnoreCase(engine)) {
+            return SWT.IE;
+        }
+        return "EDGE".equalsIgnoreCase(engine) ? SWT.EDGE : SWT.NONE;
     }
 
     private static boolean isInternalBrowserAvailable() {
@@ -83,9 +86,6 @@ public class BrowsePeerMethods {
     }
 
     static boolean openEmbedded(@NotNull URI uri, @Nullable Composite parent) {
-        if (!isEmbeddedAuthEngineAllowed()) {
-            return false;
-        }
         AtomicBoolean result = new AtomicBoolean();
         UIUtils.syncExec(() -> {
             if (parent != null) {

@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ui.browser;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,42 +42,7 @@ public record BrowserProfile(
      */
     @NotNull
     public static List<String> parseArguments(@NotNull String arguments) {
-        List<String> result = new ArrayList<>();
-        StringBuilder argument = new StringBuilder();
-        char quote = 0;
-        boolean started = false;
-        for (int i = 0; i < arguments.length(); i++) {
-            char ch = arguments.charAt(i);
-            if (ch == 0) {
-                throw new IllegalArgumentException("Browser arguments must not contain NUL");
-            }
-            if (quote != 0) {
-                if (ch == quote) {
-                    quote = 0;
-                } else {
-                    argument.append(ch);
-                }
-            } else if (ch == '\'' || ch == '"') {
-                quote = ch;
-                started = true;
-            } else if (Character.isWhitespace(ch)) {
-                if (started) {
-                    result.add(argument.toString());
-                    argument.setLength(0);
-                    started = false;
-                }
-            } else {
-                argument.append(ch);
-                started = true;
-            }
-        }
-        if (quote != 0) {
-            throw new IllegalArgumentException("Unclosed quote in browser arguments");
-        }
-        if (started) {
-            result.add(argument.toString());
-        }
-        return List.copyOf(result);
+        return List.copyOf(RuntimeUtils.splitCommandLine(arguments, false, true));
     }
 
     @NotNull
