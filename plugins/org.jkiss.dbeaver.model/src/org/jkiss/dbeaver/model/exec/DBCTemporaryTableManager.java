@@ -18,8 +18,7 @@ package org.jkiss.dbeaver.model.exec;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.DBPRefreshableObject;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
@@ -27,25 +26,15 @@ import org.jkiss.dbeaver.model.struct.DBSEntity;
 import java.util.List;
 
 public interface DBCTemporaryTableManager {
-    /** Track a completed statement and return temporary tables and remaining navigator operations. */
+    /** Returns the session objects affected by this statement for the standard DDL refresh. */
     @NotNull
-    Changes handleSessionQuery(
-        @NotNull DBCSession session, @NotNull SQLQuery query, boolean successful,
-        boolean autoRefresh, @NotNull List<SQLObjectOperation> operations
+    List<? extends TemporaryTable> handleSessionQuery(
+        @NotNull SQLQuery query, boolean successful, @NotNull List<SQLObjectOperation> operations
     );
 
-    record Changes(@NotNull List<? extends TemporaryTable> tables, @NotNull List<SQLObjectOperation> navigatorOperations) {
-    }
-
     @Nullable
-    TemporaryTable resolveTemporaryTable(@NotNull DBRProgressMonitor monitor, @NotNull DBCEntityMetaData metadata) throws DBException;
+    TemporaryTable resolveTemporaryTable(@NotNull DBCEntityMetaData metadata);
 
-    interface TemporaryTable extends DBSEntity {
-        /** Whether this metadata still represents the table in its original physical session. */
-        default boolean isCurrentTemporaryTable() {
-            return true;
-        }
-
-        boolean refreshTemporaryMetadata(@NotNull DBRProgressMonitor monitor) throws DBException;
+    interface TemporaryTable extends DBSEntity, DBPRefreshableObject {
     }
 }

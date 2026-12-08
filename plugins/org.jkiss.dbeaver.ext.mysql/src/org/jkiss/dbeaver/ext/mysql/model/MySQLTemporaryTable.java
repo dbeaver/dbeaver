@@ -49,11 +49,6 @@ import java.util.stream.Collectors;
 final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableManager.TemporaryTable {
     private final MySQLExecutionContext context;
     private final Connection connection;
-    private enum Verification {
-        CURRENT, ON_LOOKUP, ON_REQUEST
-    }
-
-    private volatile Verification verification = Verification.CURRENT;
     private volatile Metadata metadata = new Metadata(List.of(), List.of());
 
     MySQLTemporaryTable(
@@ -75,54 +70,27 @@ final class MySQLTemporaryTable extends MySQLTable implements DBCTemporaryTableM
     }
 
     @NotNull
-    MySQLTemporaryTable afterOpaqueStatement(boolean refreshOnLookup) {
-        MySQLTemporaryTable replacement = new MySQLTemporaryTable(context, connection, getContainer(), getName());
-        replacement.verification = refreshOnLookup ? Verification.ON_LOOKUP : Verification.ON_REQUEST;
-        return replacement;
+    MySQLTemporaryTable copyForRefresh() {
+        return new MySQLTemporaryTable(context, connection, getContainer(), getName());
     }
 
-    @NotNull
-    MySQLTemporaryTable afterAlter(@NotNull MySQLCatalog catalog, @NotNull String name) {
-        var replacement = new MySQLTemporaryTable(context, connection, catalog, name);
-        replacement.verification = verification;
-        return replacement;
-    }
-
-    boolean isRefreshPending() {
-        return verification == Verification.ON_LOOKUP;
-    }
-
-    boolean isUnverified() {
-        return verification != Verification.CURRENT;
-    }
-
-    @Override
-    public boolean isCurrentTemporaryTable() {
+    boolean isCurrentTemporaryTable() {
         return context.getTemporaryTableManager().isCurrentTemporaryTable(this);
     }
 
+    @Nullable
     @Override
-    public boolean refreshTemporaryMetadata(@NotNull DBRProgressMonitor monitor) throws DBException {
-        return verifyTemporaryTable(monitor, true);
-    }
-
-    boolean verifyTemporaryTable(@NotNull DBRProgressMonitor monitor, boolean loadMetadata) throws DBException {
+    public MySQLTemporaryTable refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
         synchronized (context) {
             if (!isCurrentTemporaryTable()) {
-                return false;
+                return null;
             }
             try (JDBCSession session = context.openSession(monitor, DBCExecutionPurpose.META, MySQLMessages.task_read_temporary_table_metadata)) {
                 if (!isTemporaryInSession(session)) {
-                    return false;
+                    return null;
                 }
-                if (loadMetadata) {
-                    readMetadata(session);
-                    if (!isCurrentTemporaryTable()) {
-                        return false;
-                    }
-                }
-                verification = Verification.CURRENT;
-                return true;
+                readMetadata(session);
+                return isCurrentTemporaryTable() ? this : null;
             } catch (SQLException e) {
                 throw new DBCException("Could not read metadata for temporary table " + getName(), e);
             }

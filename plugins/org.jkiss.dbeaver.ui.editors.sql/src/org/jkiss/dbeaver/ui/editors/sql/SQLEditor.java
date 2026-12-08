@@ -4472,7 +4472,6 @@ public class SQLEditor extends SQLEditorBase implements
         private final boolean closeTabOnError;
         private boolean metadataChanged;
         private SQLMetadataRefreshTransactionCoordinator.Handling metadataRefreshHandling;
-        private final Set<RefreshTarget.TemporaryTable> temporaryTableRefreshTargets = new LinkedHashSet<>();
         private SQLQueryListener extListener;
 
         SQLEditorQueryListener(QueryProcessor queryProcessor, boolean closeTabOnError) {
@@ -4564,36 +4563,25 @@ public class SQLEditor extends SQLEditorBase implements
                     SQLQuery query = result.getStatement();
                     var temporaryTables = DBUtils.getAdapter(DBCTemporaryTableManager.class, session.getExecutionContext());
                     boolean refreshEnabled = refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER;
-                    List<SQLObjectOperation> objectOperations = (temporaryTables != null || refreshEnabled && !result.hasError()) &&
-                        query.mayBeDDLStatement() ? owner.recognizeObjectOperations(query) : List.of();
-                    var refreshOperations = objectOperations;
-                    if (temporaryTables != null) {
-                        var changes = temporaryTables.handleSessionQuery(session, query, !result.hasError(),
-                            refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ALWAYS, objectOperations);
-                        refreshOperations = changes.navigatorOperations();
-                        if (refreshBehavior == SQLPreferenceConstants.MetadataRefreshBehavior.ASK) {
-                            for (var table : changes.tables()) {
-                                temporaryTableRefreshTargets.add(new RefreshTarget.TemporaryTable(table));
-                            }
+                    boolean successful = !result.hasError();
+                    List<SQLObjectOperation> operations = query.mayBeDDLStatement() && (temporaryTables != null || refreshEnabled && successful)
+                        ? owner.recognizeObjectOperations(query) : List.of();
+                    List<? extends DBPRefreshableObject> sessionTables = temporaryTables == null ? List.of() :
+                        temporaryTables.handleSessionQuery(query, successful, operations);
+                    boolean ddl = refreshEnabled && successful && (!operations.isEmpty() || query.getType() == SQLQueryType.DDL);
+                    if (ddl || refreshEnabled && !sessionTables.isEmpty()) {
+                        metadataChanged = true;
+                        if (metadataRefreshHandling == null || !metadataRefreshHandling.acceptsTargets()) {
+                            metadataRefreshHandling = SQLMetadataRefreshTransactionCoordinator.begin(owner, session.getExecutionContext(), session);
                         }
-                    }
-                    if (!result.hasError() && refreshEnabled) {
-                        // Keep the generic refresh for unrecognized DDL, but handle known temporary tables only in their session.
-                        if ((query.getType() == SQLQueryType.DDL && objectOperations.isEmpty()) || !refreshOperations.isEmpty()) {
-                            metadataChanged = true;
-                            if (metadataRefreshHandling == null || !metadataRefreshHandling.acceptsTargets()) {
-                                metadataRefreshHandling = SQLMetadataRefreshTransactionCoordinator.begin(
-                                    owner,
-                                    session.getExecutionContext(),
-                                    session
-                                );
-                            }
-                            for (SQLObjectOperation objectOperation : refreshOperations) {
-                                rememberMetadataRefreshTarget(
-                                    session.getProgressMonitor(),
-                                    session.getExecutionContext(),
-                                    objectOperation
-                                );
+                        for (var table : sessionTables) {
+                            metadataRefreshHandling.add(new RefreshTarget.SessionObject(table));
+                        }
+                        if (successful) {
+                            for (var operation : operations) {
+                                if (!operation.temporary() || sessionTables.isEmpty()) {
+                                    rememberMetadataRefreshTarget(session.getProgressMonitor(), session.getExecutionContext(), operation);
+                                }
                             }
                         }
                     }
@@ -4661,7 +4649,8 @@ public class SQLEditor extends SQLEditorBase implements
             if (objectOperation == null) {
                 return;
             }
-            RefreshTarget target = SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, objectOperation);
+            SQLMetadataRefreshTargetResolver.RefreshTarget target =
+                SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, objectOperation);
             metadataRefreshHandling.add(target);
             if (objectOperation.standaloneTableRename()) {
                 var destination = new SQLObjectOperation(objectOperation.operation(), objectOperation.objectKind(), objectOperation.newName());
@@ -4830,13 +4819,6 @@ public class SQLEditor extends SQLEditorBase implements
                 if (metadataChanged && metadataRefreshHandling != null) {
                     metadataRefreshHandling.finish();
                 }
-            }
-            temporaryTableRefreshTargets.removeIf(target -> !target.table().isCurrentTemporaryTable());
-            if (!temporaryTableRefreshTargets.isEmpty()) {
-                SQLMetadataRefreshTransactionCoordinator.requestTemporaryTableRefresh(
-                    session.getExecutionContext(),
-                    temporaryTableRefreshTargets
-                );
             }
             if (extListener != null) {
                 extListener.onEndSqlJob(session, result);

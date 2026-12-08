@@ -917,9 +917,6 @@ public class DBExecUtils {
                             attrEntity.getAttributes(monitor);
 
                             tableColumn = attrEntity.getAttribute(mdMonitor, columnName);
-                            if (tableColumn == null && attrEntity instanceof DBCTemporaryTableManager.TemporaryTable temporaryTable) {
-                                bindingMeta.deferTemporaryColumn(temporaryTable, columnName);
-                            }
                         }
                     }
 

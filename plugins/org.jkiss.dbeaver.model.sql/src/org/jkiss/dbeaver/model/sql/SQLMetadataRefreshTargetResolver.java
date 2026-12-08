@@ -20,10 +20,10 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBPRefreshableObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
-import org.jkiss.dbeaver.model.exec.DBCTemporaryTableManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
@@ -145,7 +145,8 @@ public final class SQLMetadataRefreshTargetResolver {
      * </ul>
      */
     public sealed interface RefreshTarget {
-        record TemporaryTable(@NotNull DBCTemporaryTableManager.TemporaryTable table) implements RefreshTarget {
+        /** Refreshes an object visible only in the originating database session. */
+        record SessionObject(@NotNull DBPRefreshableObject object) implements RefreshTarget {
         }
 
         /** Refreshes the entire data source when no narrower container can be identified. */

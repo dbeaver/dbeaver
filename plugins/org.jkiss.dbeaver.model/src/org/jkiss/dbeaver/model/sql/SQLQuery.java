@@ -280,7 +280,13 @@ public class SQLQuery implements SQLScriptElement {
                 case CreateTable createTable -> {
                     type = SQLQueryType.DDL;
                     fillSingleSource(createTable.getTable());
-                    setObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, createTable.getTable());
+                    var name = getNameParts(createTable.getTable());
+                    if (!name.isEmpty()) {
+                        boolean temporary = CommonUtils.safeCollection(createTable.getCreateOptionsStrings()).stream()
+                            .anyMatch("TEMPORARY"::equalsIgnoreCase);
+                        objectOperation = new SQLObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE,
+                            name, temporary, createTable.isIfNotExists(), List.of());
+                    }
                 }
                 case CreateView createView -> {
                     type = SQLQueryType.DDL;

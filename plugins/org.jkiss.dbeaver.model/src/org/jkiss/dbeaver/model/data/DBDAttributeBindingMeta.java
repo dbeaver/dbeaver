@@ -26,8 +26,6 @@ import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCAttributeMetaData;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCSession;
-import org.jkiss.dbeaver.model.exec.DBCTemporaryTableManager.TemporaryTable;
-import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.model.struct.DBSEntityAttribute;
 import org.jkiss.dbeaver.model.struct.DBSEntityReferrer;
@@ -55,8 +53,6 @@ public class DBDAttributeBindingMeta extends DBDAttributeBinding {
     @Nullable
     private DBDPseudoAttribute pseudoAttribute;
 
-    @Nullable
-    private PendingColumn pendingColumn;
     private boolean showLabel;
 
     public DBDAttributeBindingMeta(
@@ -242,24 +238,6 @@ public class DBDAttributeBindingMeta extends DBDAttributeBinding {
         return false;
     }
 
-    public void deferTemporaryColumn(@NotNull TemporaryTable table, @NotNull String name) {
-        pendingColumn = new PendingColumn(table, name);
-    }
-
-    public boolean bindTemporaryColumn(@NotNull DBRProgressMonitor monitor, @NotNull TemporaryTable table) throws DBException {
-        if (pendingColumn == null || pendingColumn.table() != table) {
-            return false;
-        }
-        var column = table.getAttribute(monitor, pendingColumn.name());
-        if (column == null || column.getDataKind() != metaAttribute.getDataKind()) {
-            return false;
-        }
-        setEntityAttribute(column, false);
-        rowIdentifierStatus = null;
-        pendingColumn = null;
-        return true;
-    }
-
     public boolean isShowLabel() {
         return showLabel;
     }
@@ -331,7 +309,4 @@ public class DBDAttributeBindingMeta extends DBDAttributeBinding {
             metaAttribute.getTypeID() +
             CommonUtils.notEmpty(metaAttribute.getTypeName()).hashCode();
     }
-    private record PendingColumn(@NotNull TemporaryTable table, @NotNull String name) {
-    }
-
 }

@@ -119,19 +119,12 @@ final class SQLMetadataRefreshCoordinator {
         Set<RefreshTarget> directlyRefreshedTargets = new LinkedHashSet<>();
         boolean directlyRefreshed = false;
         for (RefreshTarget target : refreshTargets) {
-            if (target instanceof RefreshTarget.TemporaryTable temporaryTable) {
-                if (temporaryTable.table().refreshTemporaryMetadata(monitor)) {
-                    directlyRefreshedTargets.add(target);
-                    dataSourceContainer.fireEvent(new DBPEvent(
-                        DBPEvent.Action.OBJECT_UPDATE, temporaryTable.table(), DBPEvent.METADATA_REFRESH));
-                }
-                continue;
-            }
             DBSObject refreshTarget = resolveTarget(monitor, executionContext, target);
             if (refreshTarget == null) {
                 continue;
             }
-            DBNDatabaseNode node = DBNUtils.getNodeByObject(monitor, refreshTarget, true);
+            // Session objects do not belong to the shared navigator tree.
+            DBNDatabaseNode node = target instanceof RefreshTarget.SessionObject ? null : DBNUtils.getNodeByObject(monitor, refreshTarget, true);
             if (node == null || node.isDisposed()) {
                 if (refreshTarget instanceof DBPRefreshableObject refreshableObject) {
                     refreshableObject.refreshObject(monitor);
@@ -206,8 +199,8 @@ final class SQLMetadataRefreshCoordinator {
             }
             case RefreshTarget.Catalog catalog -> catalogName = catalog.catalogName();
             case RefreshTarget.Schema schema -> catalogName = schema.catalogName();
-            case RefreshTarget.TemporaryTable ignored -> {
-                return null;
+            case RefreshTarget.SessionObject sessionObject -> {
+                return sessionObject.object();
             }
         }
         DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
