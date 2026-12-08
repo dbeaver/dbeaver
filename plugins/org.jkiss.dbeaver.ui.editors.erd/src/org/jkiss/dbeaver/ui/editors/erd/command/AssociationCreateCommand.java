@@ -158,8 +158,15 @@ public class AssociationCreateCommand extends Command {
                 // Read metadata off the UI thread, but finish creation within this undoable command.
                 try {
                     Boolean swap = UIUtils.runWithMonitor(monitor -> {
-                        boolean shouldSwap = needToSwapForeignKeyDirection(monitor, srcAttrs, refAttrs);
-                        return monitor.isCanceled() ? null : shouldSwap;
+                        try {
+                            boolean shouldSwap = needToSwapForeignKeyDirection(monitor, srcAttrs, refAttrs);
+                            return monitor.isCanceled() ? null : shouldSwap;
+                        } catch (DBException e) {
+                            if (monitor.isCanceled()) {
+                                return null;
+                            }
+                            throw e;
+                        }
                     });
                     if (swap == null) {
                         return null;
