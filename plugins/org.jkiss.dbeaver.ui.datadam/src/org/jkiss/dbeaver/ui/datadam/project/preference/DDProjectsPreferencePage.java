@@ -244,7 +244,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
         settingsStore.addListener(settingsListener);
         DBPPlatformDesktop.getInstance().getWorkspace().addProjectListener(projectListener);
-        refreshKeys();
         return content;
     }
 
@@ -252,7 +251,11 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     public void setVisible(boolean visible) {
         super.setVisible(visible);
         if (visible && viewer != null && !viewer.getControl().isDisposed()) {
-            refreshKeys();
+            UIUtils.asyncExec(() -> {
+                if (!viewer.getControl().isDisposed() && content.isVisible()) {
+                    refreshKeys();
+                }
+            });
         }
     }
 
