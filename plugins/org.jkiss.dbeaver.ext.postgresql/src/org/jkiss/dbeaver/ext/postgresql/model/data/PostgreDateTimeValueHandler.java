@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreDataSource;
+import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.data.*;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
@@ -34,10 +35,12 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.text.Format;
+import java.text.SimpleDateFormat;
 import java.time.LocalTime;
 import java.time.OffsetTime;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.TimeZone;
 
 /**
  * PostgreDateTimeValueHandler.
@@ -53,6 +56,14 @@ public class PostgreDateTimeValueHandler extends JDBCDateTimeValueHandler {
     private static final long NEGATIVE_SMALLER_INFINITY = -185543533774800000L;
     private static final long POSITIVE_INFINITY = 9223372036825200000L;
     private static final long POSITIVE_SMALLER_INFINITY = 185543533774800000L;
+
+    // SimpleDateFormat writes the offset as hours and minutes only, so a local-mean-time offset such as
+    // +00:09:21 (Europe/Paris before 1911) would lose its seconds. UTC has no such remainder.
+    private static final ThreadLocal<SimpleDateFormat> NATIVE_TIMESTAMPTZ_FORMAT = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat format = new SimpleDateFormat("''" + DBConstants.DEFAULT_TIMESTAMP_TZ_FORMAT + "''");
+        format.setTimeZone(TimeZone.getTimeZone(ZoneOffset.UTC));
+        return format;
+    });
 
     public PostgreDateTimeValueHandler(DBDFormatSettings formatSettings) {
         super(formatSettings);
@@ -176,7 +187,7 @@ public class PostgreDateTimeValueHandler extends JDBCDateTimeValueHandler {
     protected Format getNativeValueFormat(@NotNull DBSTypedObject type) {
         // PgJDBC reports timestamptz as Types.TIMESTAMP, so check the type name to keep the offset
         if (PostgreConstants.TYPE_TIMESTAMPTZ.equals(type.getTypeName())) {
-            return DEFAULT_DATETIME_TZ_FORMAT.get();
+            return NATIVE_TIMESTAMPTZ_FORMAT.get();
         }
         return super.getNativeValueFormat(type);
     }

@@ -19,7 +19,6 @@ package org.jkiss.dbeaver.ext.postgresql.model.data;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.data.DBDFormatSettings;
-import org.jkiss.dbeaver.model.impl.jdbc.data.handlers.JDBCDateTimeValueHandler;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -27,7 +26,6 @@ import org.junit.jupiter.api.Test;
 
 import java.sql.Timestamp;
 import java.sql.Types;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.TimeZone;
 
@@ -40,22 +38,24 @@ public class PostgreDateTimeValueHandlerTest extends DBeaverUnitTest {
     private final PostgreDateTimeValueHandler handler = new PostgreDateTimeValueHandler(mock(DBDFormatSettings.class));
 
     @Test
-    public void nativeFormatKeepsTimestamptzOffset() {
+    public void nativeFormatKeepsTimestamptzInstant() {
         // PgJDBC reports timestamptz columns as Types.TIMESTAMP
         when(column.getTypeID()).thenReturn(Types.TIMESTAMP);
         when(column.getTypeName()).thenReturn(PostgreConstants.TYPE_TIMESTAMPTZ);
-        SimpleDateFormat nativeFormat = JDBCDateTimeValueHandler.DEFAULT_DATETIME_TZ_FORMAT.get();
-        TimeZone originalZone = nativeFormat.getTimeZone();
+        TimeZone originalZone = TimeZone.getDefault();
         try {
-            nativeFormat.setTimeZone(TimeZone.getTimeZone("GMT+02:00"));
-            Timestamp value = Timestamp.from(Instant.parse("2026-10-14T11:12:34.841Z"));
-
+            // Before 1911 Europe/Paris used +00:09:21, which an hours-and-minutes offset cannot express
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
             Assertions.assertEquals(
-                "'2026-10-14 13:12:34.841 +0200'",
-                handler.getValueDisplayString(column, value, DBDDisplayFormat.NATIVE)
+                "'2026-10-14 11:12:34.841 +0000'",
+                handler.getValueDisplayString(column, Timestamp.from(Instant.parse("2026-10-14T11:12:34.841Z")), DBDDisplayFormat.NATIVE)
+            );
+            Assertions.assertEquals(
+                "'1905-01-01 00:00:00.000 +0000'",
+                handler.getValueDisplayString(column, Timestamp.from(Instant.parse("1905-01-01T00:00:00Z")), DBDDisplayFormat.NATIVE)
             );
         } finally {
-            nativeFormat.setTimeZone(originalZone);
+            TimeZone.setDefault(originalZone);
         }
     }
 
