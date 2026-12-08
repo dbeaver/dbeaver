@@ -22,15 +22,16 @@ import org.jkiss.dbeaver.model.ai.AIChatConversation;
 import org.jkiss.dbeaver.model.ai.AIChatRequest;
 import org.jkiss.dbeaver.model.ai.AIChatResponseConsumer;
 import org.jkiss.dbeaver.model.ai.AIChatSession;
+import org.jkiss.dbeaver.model.ai.AIConfigurationProfile;
 import org.jkiss.dbeaver.model.ai.AIFunctionCall;
 import org.jkiss.dbeaver.model.ai.AIFunctionCallConfirmation;
-import org.jkiss.dbeaver.model.ai.AIConfigurationProfile;
-import org.jkiss.dbeaver.model.ai.AIMessage;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionDescriptor;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.ai.AIFunctionSettings;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
+import org.jkiss.dbeaver.model.ai.AIMessage;
+import org.jkiss.dbeaver.model.ai.AIMessageType;
 import org.jkiss.dbeaver.model.ai.AIPromptGenerator;
 import org.jkiss.dbeaver.model.ai.AIToolbox;
 import org.jkiss.dbeaver.model.ai.AIToolboxManager;
@@ -41,6 +42,8 @@ import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 
 import java.util.List;
@@ -73,16 +76,17 @@ public class AIAssistantFunctionErrorTest extends DBeaverUnitTest {
         Mockito.verify(toolbox, Mockito.never()).callFunction(Mockito.any(), Mockito.any(), Mockito.any());
     }
 
-    @Test
-    public void failedFunctionReturnsErrorToModelAndContinuesBatch() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = AIFunctionType.class, names = {"INFORMATION", "ACTION"})
+    public void failedFunctionReturnsErrorToModelAndContinuesBatch(@NotNull AIFunctionType nextType) throws Exception {
         AIFunctionType type = AIFunctionType.INFORMATION;
         AIAssistantImpl assistant = assistant();
         AIFunctionCall failedCall = functionCall("read_data", type);
-        AIFunctionCall nextCall = functionCall("get_metadata", AIFunctionType.INFORMATION);
+        AIFunctionCall nextCall = functionCall("next_function", nextType);
         DBException failure = new DBException("Data reading with AI is disabled for this connection");
         Mockito.doReturn(new AIFunctionResult(type, failure.getMessage(), null, failure))
             .when(assistant).callFunction(Mockito.any(), Mockito.eq(failedCall));
-        Mockito.doReturn(new AIFunctionResult(AIFunctionType.INFORMATION, "Table metadata"))
+        Mockito.doReturn(new AIFunctionResult(nextType, "Next result"))
             .when(assistant).callFunction(Mockito.any(), Mockito.eq(nextCall));
         AIChatResponseConsumer listener = Mockito.mock(AIChatResponseConsumer.class);
         CompletableFuture<AIChatRequest> followUp = new CompletableFuture<>();
@@ -100,17 +104,21 @@ public class AIAssistantFunctionErrorTest extends DBeaverUnitTest {
         }).when(listener).error(Mockito.any());
 
         AIChatConversation conversation = conversation();
+        AIMessage prompt = AIMessage.userMessage("Export data");
         assistant.generateTextStream(new VoidProgressMonitor(), Mockito.mock(AIChatSession.class), conversation,
-            new AIChatRequest(null, List.of(), new AIFunctionCallConfirmation(List.of(failedCall, nextCall))), listener);
+            new AIChatRequest(null, List.of(prompt), new AIFunctionCallConfirmation(List.of(failedCall, nextCall))), listener);
 
         List<AIMessage> messages = followUp.get(2, TimeUnit.SECONDS).messages();
-        Assertions.assertEquals(2, messages.size());
-        Assertions.assertSame(failedCall, messages.getFirst().getFunctionCall());
-        Assertions.assertSame(failure, messages.getFirst().getError());
-        Assertions.assertEquals(failure.getMessage(), messages.getFirst().getContent());
+        Assertions.assertEquals(3, messages.size());
+        Assertions.assertSame(prompt, messages.getFirst());
+        AIMessage error = messages.get(1);
+        Assertions.assertEquals(AIMessageType.FUNCTION, error.getRole());
+        Assertions.assertSame(failedCall, error.getFunctionCall());
+        Assertions.assertSame(failure, error.getError());
+        Assertions.assertEquals(failure.getMessage(), error.getContent());
         Assertions.assertSame(nextCall, messages.getLast().getFunctionCall());
         var events = Mockito.inOrder(listener);
-        events.verify(listener).processFunctionCall(messages.getFirst());
+        events.verify(listener).processFunctionCall(error);
         events.verify(listener).processFunctionCall(messages.getLast());
         Mockito.verify(listener, Mockito.never()).error(Mockito.any());
         Mockito.verify(listener, Mockito.never()).complete(Mockito.anyList(), Mockito.anyBoolean(), Mockito.anyBoolean());
