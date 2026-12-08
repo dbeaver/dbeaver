@@ -1071,7 +1071,7 @@ public class DataSourceDescriptor
 
     @Override
     public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
-        return connect(monitor, initialize, reflect, null);
+        return connect(monitor, initialize, null);
     }
 
     @Override
@@ -1085,11 +1085,11 @@ public class DataSourceDescriptor
         if (CommonUtils.isEmpty(credentials.getUserPassword()) && !getDriver().isAllowsEmptyPassword()) {
             throw new DBException("A password is required for this database connection");
         }
-        return connect(monitor, true, false, credentials);
+        return connect(monitor, true, credentials);
     }
 
     private boolean connect(
-        @NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect, @Nullable DBPAuthInfo credentials
+        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials
     ) throws DBException {
         if (connecting) {
             log.debug("Can't connect - connect/disconnect is in progress");
@@ -1101,6 +1101,7 @@ public class DataSourceDescriptor
         }
 
         boolean detachedProcess = DBWorkbench.getPlatform().getApplication().isDetachedProcess();
+        boolean notifyListeners = credentials == null && !detachedProcess;
         boolean succeeded = false;
         connecting = true;
         try {
@@ -1118,7 +1119,7 @@ public class DataSourceDescriptor
             }
             succeeded = this.dataSource != null;
             if (!succeeded) {
-                if (reflect && !detachedProcess) {
+                if (notifyListeners) {
                     updateDataSourceObject(succeeded, DBPEvent.Action.BEFORE_CONNECT);
                 }
 
@@ -1126,7 +1127,7 @@ public class DataSourceDescriptor
                     // Open local connection
                     succeeded = connect0(monitor, initialize, credentials);
                 } finally {
-                    if (reflect && !detachedProcess) {
+                    if (notifyListeners) {
                         updateDataSourceObject(succeeded, DBPEvent.Action.AFTER_CONNECT);
                     }
                 }
@@ -1137,7 +1138,7 @@ public class DataSourceDescriptor
         finally {
             connecting = false;
 
-            if (reflect && !detachedProcess) {
+            if (notifyListeners) {
                 updateDataSourceObject(succeeded, DBPEvent.Action.OBJECT_UPDATE);
             }
         }

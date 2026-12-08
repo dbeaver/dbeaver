@@ -55,10 +55,6 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("DataDam MCP connection cleanup").factory());
     private boolean closed;
 
-    DDMcpDatabaseSessions() {
-        this(new BrowserSignIns());
-    }
-
     DDMcpDatabaseSessions(@NotNull BrowserSignIns browserSignIns) {
         this.browserSignIns = browserSignIns;
         cleanup.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
@@ -88,11 +84,13 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 return session.id;
             }
         }
-        var signIn = new BrowserSignIn(clientBinding, projectId, source.getId());
-        if (sessions.size() >= MAX_SESSIONS || !browserSignIns.remember(signIn)) {
+        if (sessions.size() >= MAX_SESSIONS) {
             return null;
         }
         Session session = new Session(UUID.randomUUID(), clientBinding, functionId, projectId, source);
+        if (!browserSignIns.reserve(session)) {
+            return null;
+        }
         sessions.put(session.id, session);
         scheduleExpiry(session, REQUEST_TIMEOUT);
         return session.id;
@@ -106,11 +104,6 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
 
     boolean wasAuthorizedInBrowser(@NotNull String projectId, @NotNull String sourceId) {
         return browserSignIns.containsAuthorizedSource(new BrowserSource(projectId, sourceId));
-    }
-
-    @Nullable
-    synchronized Session find(@NotNull String clientBinding, @NotNull DBPDataSourceContainer source) {
-        return find(clientBinding, source, null);
     }
 
     @Nullable
@@ -138,7 +131,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             if (session.hasExpired()) {
                 return expired();
             }
-            var source = catalog.getAllowedConnection(session.projectId, session.source.getId()).connection();
+            var source = catalog.getAllowedConnection(session.signIn.projectId(), session.signIn.sourceId()).connection();
             if (source != session.source || !supportsAuthentication(source) || !session.hasCurrentConfiguration()) {
                 remove(session);
                 return expired();
@@ -162,7 +155,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             }
             synchronized (this) {
                 if (!closed && sessions.get(session.id) == session && !session.hasExpired()) {
-                    browserSignIns.authorizeSource(new BrowserSource(session.projectId, session.source.getId()));
+                    browserSignIns.authorize(session);
                     session.connection = isolated;
                     session.deadline = System.nanoTime() + CONNECTION_TIMEOUT.toNanos();
                     scheduleExpiry(session, CONNECTION_TIMEOUT);
@@ -197,7 +190,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     private void scheduleExpiry(@NotNull Session session, @NotNull Duration timeout) {
         cleanup.schedule(() -> {
             synchronized (this) {
-                if (!session.hasExpired() || !sessions.remove(session.id, session)) {
+                if (!session.hasExpired() || !forget(session)) {
                     return;
                 }
             }
@@ -207,7 +200,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
 
     void remove(@NotNull Session session) {
         synchronized (this) {
-            sessions.remove(session.id, session);
+            forget(session);
         }
         session.deadline = System.nanoTime();
         var connection = session.connection;
@@ -215,6 +208,14 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         if (connection != null) {
             closeConnection(connection);
         }
+    }
+
+    private boolean forget(@NotNull Session session) {
+        if (!sessions.remove(session.id, session)) {
+            return false;
+        }
+        browserSignIns.release(session);
+        return true;
     }
 
     private static void closeConnection(@NotNull DBPDataSourceContainer connection) {
@@ -234,7 +235,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         }
         closed = true;
         List<Session> active = List.copyOf(sessions.values());
-        sessions.clear();
+        active.forEach(this::forget);
         active.forEach(this::closeAsync);
         cleanup.shutdown();
     }
@@ -259,29 +260,49 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         return new DDMcpDatabaseAuthentication.Response(status, source.getName());
     }
 
-    // keep the choice when an endpoint closes its connections and registers again
+    // retain successful sign-in choices across endpoint re-registration
     static final class BrowserSignIns {
-        private final Set<BrowserSignIn> entries = new HashSet<>();
+        private final Map<BrowserSignIn, Set<UUID>> pending = new HashMap<>();
+        private final Set<BrowserSignIn> authorized = new HashSet<>();
         private final Set<BrowserSource> authorizedSources = new HashSet<>();
 
-        private synchronized void authorizeSource(@NotNull BrowserSource source) {
-            authorizedSources.add(source);
+        private synchronized boolean reserve(@NotNull Session session) {
+            var signIn = session.signIn;
+            if (authorized.contains(signIn)) {
+                return true;
+            }
+            var requests = pending.get(signIn);
+            if (requests == null) {
+                if (authorized.size() + pending.size() >= MAX_BROWSER_SIGN_INS) {
+                    return false;
+                }
+                requests = new HashSet<>();
+                pending.put(signIn, requests);
+            }
+            requests.add(session.id);
+            return true;
+        }
+
+        private synchronized void release(@NotNull Session session) {
+            var requests = pending.get(session.signIn);
+            if (requests != null && requests.remove(session.id) && requests.isEmpty()) {
+                pending.remove(session.signIn);
+            }
+        }
+
+        private synchronized void authorize(@NotNull Session session) {
+            var signIn = session.signIn;
+            pending.remove(signIn);
+            authorized.add(signIn);
+            authorizedSources.add(new BrowserSource(signIn.projectId(), signIn.sourceId()));
         }
 
         private synchronized boolean containsAuthorizedSource(@NotNull BrowserSource source) {
             return authorizedSources.contains(source);
         }
 
-        private synchronized boolean remember(@NotNull BrowserSignIn signIn) {
-            if (entries.size() >= MAX_BROWSER_SIGN_INS) {
-                return entries.contains(signIn);
-            }
-            entries.add(signIn);
-            return true;
-        }
-
         private synchronized boolean contains(@NotNull BrowserSignIn signIn) {
-            return entries.contains(signIn);
+            return authorized.contains(signIn) || pending.containsKey(signIn);
         }
     }
 
@@ -293,9 +314,8 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
 
     static final class Session {
         private final UUID id;
-        private final String clientBinding;
+        private final BrowserSignIn signIn;
         private final Set<String> functions = new HashSet<>();
-        private final String projectId;
         private final DBPDataSourceContainer source;
         private final DBPConnectionConfiguration configuration;
         private final boolean readOnly;
@@ -309,16 +329,15 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             @NotNull DBPDataSourceContainer source
         ) {
             this.id = id;
-            this.clientBinding = clientBinding;
+            this.signIn = new BrowserSignIn(clientBinding, projectId, source.getId());
             this.functions.add(functionId);
-            this.projectId = projectId;
             this.source = source;
             this.configuration = new DBPConnectionConfiguration(source.getConnectionConfiguration());
             this.readOnly = source.isConnectionReadOnly();
         }
 
         private boolean matches(@NotNull String binding, @NotNull DBPDataSourceContainer original) {
-            return source == original && clientBinding.equals(binding);
+            return source == original && signIn.clientBinding().equals(binding);
         }
 
         private boolean hasExpired() {

@@ -62,7 +62,8 @@ class DDMcpDatabaseSessionsTest {
         Mockito.when(catalog.getAllowedConnection("project", "source")).thenReturn(
             new DDMcpConnectionCatalog.AvailableConnection(project, source, true));
 
-        try (var sessions = new DDMcpDatabaseSessions()) {
+        var browserSignIns = new DDMcpDatabaseSessions.BrowserSignIns();
+        try (var sessions = new DDMcpDatabaseSessions(browserSignIns)) {
             var requestId = sessions.request("client-a", "query", "project", source);
             Assertions.assertNotNull(requestId);
             Assertions.assertEquals(requestId, sessions.request("client-a", "metadata", "project", source));
@@ -81,8 +82,8 @@ class DDMcpDatabaseSessionsTest {
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
                 new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
 
-            Assertions.assertNull(sessions.find("client-b", source));
-            Assertions.assertSame(isolated, sessions.find("client-a", source).getConnection());
+            Assertions.assertNull(sessions.find("client-b", source, null));
+            Assertions.assertSame(isolated, sessions.find("client-a", source, null).getConnection());
             Assertions.assertTrue(sessions.requiresBrowserSignIn("client-a", "project", source.getId()));
             Assertions.assertFalse(sessions.requiresBrowserSignIn("client-b", "project", source.getId()));
             Assertions.assertNull(original.getUserPassword());
@@ -90,10 +91,18 @@ class DDMcpDatabaseSessionsTest {
                 new DDMcpDatabaseAuthentication.Request("metadata", requestId, "other-user", "other-password"), catalog).status());
             Mockito.verify(isolated).connectWithCredentials(Mockito.any(), Mockito.any());
             Mockito.when(source.isConnectionReadOnly()).thenReturn(true);
-            Assertions.assertNull(sessions.find("client-a", source).getConnection());
+            Assertions.assertNull(sessions.find("client-a", source, null).getConnection());
             Mockito.verify(isolated).setTemporary(true);
             Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
             Mockito.verify(registry, Mockito.never()).updateDataSource(Mockito.any());
+            Assertions.assertNotNull(sessions.request("abandoned", "query", "project", source));
+            Assertions.assertTrue(sessions.requiresBrowserSignIn("abandoned", "project", "source"));
+        }
+
+        try (var reconnected = new DDMcpDatabaseSessions(browserSignIns)) {
+            Assertions.assertFalse(reconnected.requiresBrowserSignIn("abandoned", "project", "source"));
+            Assertions.assertTrue(reconnected.requiresBrowserSignIn("client-a", "project", "source"));
+            Assertions.assertTrue(reconnected.wasAuthorizedInBrowser("project", "source"));
         }
     }
 

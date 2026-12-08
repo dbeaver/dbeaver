@@ -43,8 +43,10 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
     private static final String TEST_EXTENSION = "test.settings";
 
     @Test
-    public void testConnectRespectsUiReflectionOnFailure() throws Exception {
-        var original = createDataSource(new DBPConnectionConfiguration());
+    public void testOnlyExplicitCredentialConnectionSuppressesEvents() {
+        var configuration = new DBPConnectionConfiguration();
+        configuration.setConfigurationType(DBPDriverConfigurationType.MANUAL);
+        var original = createDataSource(configuration);
         var dataSource = new DataSourceDescriptor(original, original.getRegistry(), false) {
             @Override
             protected void resolveSecretsIfNeeded() throws DBException {
@@ -53,10 +55,12 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         };
         var progress = Mockito.mock(DBRProgressMonitor.class);
 
-        Assertions.assertThrows(DBException.class, () -> dataSource.connect(progress, true, false));
+        dataSource.setTemporary(true);
+        Assertions.assertThrows(DBException.class,
+            () -> dataSource.connectWithCredentials(progress, new DBPAuthInfo("test-user", "test-password", false)));
         Mockito.verify(dataSource.getRegistry(), Mockito.never()).notifyDataSourceListeners(Mockito.any());
 
-        Assertions.assertThrows(DBException.class, () -> dataSource.connect(progress, true, true));
+        Assertions.assertThrows(DBException.class, () -> dataSource.connect(progress, true, false));
         var events = ArgumentCaptor.forClass(DBPEvent.class);
         Mockito.verify(dataSource.getRegistry(), Mockito.times(3)).notifyDataSourceListeners(events.capture());
         Assertions.assertEquals(
