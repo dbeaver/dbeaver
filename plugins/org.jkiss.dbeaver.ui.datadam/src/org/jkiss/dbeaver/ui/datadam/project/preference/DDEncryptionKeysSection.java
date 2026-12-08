@@ -224,6 +224,14 @@ final class DDEncryptionKeysSection {
         noManagePermission = UIUtils.createWarningLabel(keysGroup,
             DDTrackingUIMessages.sync_preference_page_key_manage_unavailable, GridData.HORIZONTAL_ALIGN_BEGINNING, 2);
 
+        for (Control control : new Control[] {
+            accountRow, accountLoading, accountUnavailable, accountRetryButton,
+            importKeysButton, generateKeysButton, forgetKeysButton, lostKeysButton,
+            projectsHelp, statusLoading, statusUnavailable, statusRetryButton, noManagePermission
+        }) {
+            setVisible(control, false);
+        }
+
         keyBundles.addListener(bundleListener);
         tokens.addAccessListener(accessListener);
     }

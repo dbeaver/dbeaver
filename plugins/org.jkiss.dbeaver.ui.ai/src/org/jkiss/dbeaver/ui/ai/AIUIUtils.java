@@ -22,6 +22,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
+import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -41,6 +42,10 @@ public class AIUIUtils {
     public static boolean confirmMetaTransfer(@NotNull AIContextSettings settings) {
         if (settings.isMetaTransferConfirmed()) {
             return true;
+        }
+
+        if (AISettingsPolicy.isLocked()) {
+            return false;
         }
 
         boolean[] confirmed = {false};

@@ -33,8 +33,8 @@ import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.app.standalone.DBeaverApplication;
-import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationActivator;
 import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationMessages;
+import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.Version;
 
 import java.util.Map;
@@ -147,7 +147,7 @@ public class VersionUpdateHandler extends AbstractHandler implements IElementUpd
         element.setIcon(DBeaverIcons.getImageDescriptor(icon));
         element.setText(isCriticalUpdate()
             ? CoreApplicationMessages.dialog_version_update_critical_title
-            : Platform.getResourceBundle(CoreApplicationActivator.getDefault().getBundle())
+            : Platform.getResourceBundle(FrameworkUtil.getBundle(VersionUpdateHandler.class))
                 .getString("command." + COMMAND_UPDATE + ".name"));
         String tooltip = isCriticalUpdate()
             ? CoreApplicationMessages.dialog_version_update_critical_title

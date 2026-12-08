@@ -473,7 +473,7 @@ public class ContextComposite extends Composite {
                     if ((scope == AIDatabaseScope.CURRENT_SCHEMA && !showSchemas) ||
                         scope == AIDatabaseScope.CURRENT_DATABASE && !showCatalogs
                     ) {
-                        if (settings.getScope() == scope) {
+                        if (!AISettingsPolicy.isLocked() && settings.getScope() == scope) {
                             AIDatabaseScope newScope = scope == AIDatabaseScope.CURRENT_SCHEMA ?
                                 AIDatabaseScope.CURRENT_DATABASE : AIDatabaseScope.CURRENT_DATASOURCE;
                             log.trace("AI scope fallback to " + newScope);
@@ -635,11 +635,12 @@ public class ContextComposite extends Composite {
 
             boolean isDataSourceSettings = chat.getCompletionSettings() instanceof AIContextSettingsDataSource;
             setChecked(dataSourceContext == isDataSourceSettings);
+            setEnabled(!AISettingsPolicy.isLocked());
         }
 
         @Override
         public void run() {
-            if (!isChecked()) {
+            if (AISettingsPolicy.isLocked() || !isChecked()) {
                 return;
             }
             DBPDataSourceContainer dataSourceContainer = chat.getDataSourceContainer();
@@ -692,6 +693,7 @@ public class ContextComposite extends Composite {
             this.settings = settings;
             this.scope = scope;
             setChecked(settings.getScope() == scope);
+            setEnabled(!AISettingsPolicy.isLocked());
         }
 
         @NotNull
@@ -726,7 +728,7 @@ public class ContextComposite extends Composite {
 
         @Override
         public void run() {
-            if (!isChecked()) {
+            if (AISettingsPolicy.isLocked() || !isChecked()) {
                 return;
             }
             if (scope == AIDatabaseScope.CUSTOM) {
