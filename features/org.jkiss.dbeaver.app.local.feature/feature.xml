@@ -12,6 +12,5 @@
     <plugin id="org.eclipse.text.quicksearch" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ui.statistics" version="0.0.0" />
     <plugin id="org.jkiss.dbeaver.model.datadam" version="0.0.0" />
-    <plugin id="org.jkiss.dbeaver.ui.datadam" version="0.0.0" />
 
 </feature>
