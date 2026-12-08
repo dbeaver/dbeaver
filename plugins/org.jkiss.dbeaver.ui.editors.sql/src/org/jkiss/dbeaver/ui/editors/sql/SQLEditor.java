@@ -4056,7 +4056,7 @@ public class SQLEditor extends SQLEditorBase implements
      * right before a token it stays before that token, inside whitespace it keeps its distance
      * from the start of the whitespace run, limited by the length of the formatted run.
      * Where the formatter replaced or removed characters, the offset keeps its distance from
-     * the matched text before it. Offsets keep their order and never end up inside a CRLF line delimiter.
+     * the start of those characters, and whitespace before them is handled as above. Offsets keep their order and never end up inside a CRLF line delimiter.
      * If the formatter left the text unchanged, offsets are kept as they are.
      */
     static final class FormatOffsetMapper {
@@ -4092,21 +4092,30 @@ public class SQLEditor extends SQLEditorBase implements
             }
             int prev = prevIndex < 0 ? 0 : formattedPos[matches[prevIndex]] + 1;
             int next = nextIndex < matches.length ? formattedPos[matches[nextIndex]] : formatted.length();
-            if (nextIndex - prevIndex > 1) {
-                // The formatter replaced or removed characters here: keep the distance from the matched text before
-                int prevOriginal = prevIndex < 0 ? 0 : originalPos[prevIndex] + 1;
-                return outsideLineDelimiter(Math.min(prev + offset - prevOriginal, next));
-            }
-            if (beforeToken) {
-                return next;
-            }
             // Characters added by the formatter before the next token stay before the offset
             int runStart = next;
             while (runStart > prev && Character.isWhitespace(formatted.charAt(runStart - 1))) {
                 runStart--;
             }
-            int gap = offset - (count == 0 ? 0 : originalPos[count - 1] + 1);
-            return outsideLineDelimiter(runStart + Math.min(gap, next - runStart));
+            if (count == nextIndex) {
+                // Right before a matched token or in the whitespace before it
+                if (beforeToken) {
+                    return next;
+                }
+                int gap = offset - (count == 0 ? 0 : originalPos[count - 1] + 1);
+                return outsideLineDelimiter(runStart + Math.min(gap, next - runStart));
+            }
+            // At characters the formatter replaced or removed, or in the whitespace before them
+            int prevOriginal = prevIndex < 0 ? 0 : originalPos[prevIndex] + 1;
+            int changedStart = originalPos[prevIndex + 1];
+            int formattedStart = prev;
+            while (formattedStart < runStart && Character.isWhitespace(formatted.charAt(formattedStart))) {
+                formattedStart++;
+            }
+            if (offset < changedStart) {
+                return outsideLineDelimiter(prev + Math.min(offset - prevOriginal, formattedStart - prev));
+            }
+            return outsideLineDelimiter(Math.min(formattedStart + offset - changedStart, runStart));
         }
 
         /**
