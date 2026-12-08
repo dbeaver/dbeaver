@@ -36,6 +36,8 @@ public class AIConstants {
     public static final String AI_SEND_TYPE_INFO = "ai.completion.sendType";
     public static final String AI_SEND_DESCRIPTION = "ai.completion.description";
 
+    public static final String AI_ALLOW_DATA_READING = "ai.allowDataReading";
+
     // Confirmations
 
     public static final String AI_CONFIRM_SQL = "ai.confirmation.sql";
