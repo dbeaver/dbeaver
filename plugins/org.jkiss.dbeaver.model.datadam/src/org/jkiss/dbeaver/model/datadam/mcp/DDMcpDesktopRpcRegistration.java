@@ -44,6 +44,7 @@ import java.util.Map;
 public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     private static final Log log = Log.getLog(DDMcpDesktopRpcRegistration.class);
     private final Object subscriptionLock = new Object();
+    private final DDMcpDatabaseSessions.BrowserSignIns browserSignIns = new DDMcpDatabaseSessions.BrowserSignIns();
 
     @Nullable
     private MessagingRpcEndpoint endpoint;
@@ -88,7 +89,7 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
             .serializeNulls()
             .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
             .create());
-        DDMcpDesktopFunctionService execution = enableExecution ? new DDMcpDesktopFunctionService() : null;
+        DDMcpDesktopFunctionService execution = enableExecution ? new DDMcpDesktopFunctionService(browserSignIns) : null;
         MessagingSubscription registered = null;
         MessagingSubscription registeredAuthentication = null;
         try {

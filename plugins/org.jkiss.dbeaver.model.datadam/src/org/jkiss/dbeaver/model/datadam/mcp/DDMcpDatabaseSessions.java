@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.access.DBACredentialsProvider;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretPromptContext;
@@ -44,22 +45,30 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     private static final Log log = Log.getLog(DDMcpDatabaseSessions.class);
     private static final int MAX_SESSIONS = 32;
     private static final int MAX_ATTEMPTS = 3;
+    private static final int MAX_BROWSER_SIGN_INS = 4096;
     private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration CONNECTION_TIMEOUT = Duration.ofMinutes(15);
 
     private final Map<UUID, Session> sessions = new HashMap<>();
+    private final BrowserSignIns browserSignIns;
     private final ScheduledThreadPoolExecutor cleanup =
         new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("DataDam MCP connection cleanup").factory());
     private boolean closed;
 
     DDMcpDatabaseSessions() {
+        this(new BrowserSignIns());
+    }
+
+    DDMcpDatabaseSessions(@NotNull BrowserSignIns browserSignIns) {
+        this.browserSignIns = browserSignIns;
         cleanup.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     }
 
     static boolean supportsAuthentication(@NotNull DBPDataSourceContainer source) {
         var configuration = source.getConnectionConfiguration();
         var driver = source.getDriver();
-        return !source.isSharedCredentials() && !driver.isAnonymousAccess()
+        return configuration.getConfigurationType() == DBPDriverConfigurationType.MANUAL
+            && !source.isSharedCredentials() && !driver.isAnonymousAccess()
             && !(source.getOrigin() instanceof DBACredentialsProvider)
             && source.getRegistry().getAuthCredentialsProvider() == null
             && AuthModelDatabaseNative.ID.equals(driver.getDataSourceProvider().detectConnectionAuthModel(driver, configuration).getId());
@@ -79,13 +88,20 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 return session.id;
             }
         }
-        if (sessions.size() >= MAX_SESSIONS) {
+        var signIn = new BrowserSignIn(clientBinding, projectId, source.getId());
+        if (sessions.size() >= MAX_SESSIONS || !browserSignIns.remember(signIn)) {
             return null;
         }
         Session session = new Session(UUID.randomUUID(), clientBinding, functionId, projectId, source);
         sessions.put(session.id, session);
         scheduleExpiry(session, REQUEST_TIMEOUT);
         return session.id;
+    }
+
+    synchronized boolean requiresBrowserSignIn(
+        @NotNull String clientBinding, @NotNull String projectId, @NotNull String sourceId
+    ) {
+        return browserSignIns.contains(new BrowserSignIn(clientBinding, projectId, sourceId));
     }
 
     @Nullable
@@ -236,6 +252,26 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         @NotNull DDMcpDatabaseAuthentication.Status status, @NotNull DBPDataSourceContainer source
     ) {
         return new DDMcpDatabaseAuthentication.Response(status, source.getName());
+    }
+
+    // keep the choice when an endpoint closes its connections and registers again
+    static final class BrowserSignIns {
+        private final Set<BrowserSignIn> entries = new HashSet<>();
+
+        private synchronized boolean remember(@NotNull BrowserSignIn signIn) {
+            if (entries.size() >= MAX_BROWSER_SIGN_INS) {
+                return entries.contains(signIn);
+            }
+            entries.add(signIn);
+            return true;
+        }
+
+        private synchronized boolean contains(@NotNull BrowserSignIn signIn) {
+            return entries.contains(signIn);
+        }
+    }
+
+    private record BrowserSignIn(@NotNull String clientBinding, @NotNull String projectId, @NotNull String sourceId) {
     }
 
     static final class Session {

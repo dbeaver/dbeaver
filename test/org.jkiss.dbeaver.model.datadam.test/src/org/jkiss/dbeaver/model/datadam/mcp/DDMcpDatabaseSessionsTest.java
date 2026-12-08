@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.junit.jupiter.api.Assertions;
@@ -78,6 +79,8 @@ class DDMcpDatabaseSessionsTest {
 
             Assertions.assertNull(sessions.find("client-b", source));
             Assertions.assertSame(isolated, sessions.find("client-a", source).getConnection());
+            Assertions.assertTrue(sessions.requiresBrowserSignIn("client-a", "project", source.getId()));
+            Assertions.assertFalse(sessions.requiresBrowserSignIn("client-b", "project", source.getId()));
             Assertions.assertNull(original.getUserPassword());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
                 new DDMcpDatabaseAuthentication.Request("metadata", requestId, "other-user", "other-password"), catalog).status());
@@ -88,6 +91,25 @@ class DDMcpDatabaseSessionsTest {
             Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
             Mockito.verify(registry, Mockito.never()).updateDataSource(Mockito.any());
         }
+    }
+
+    @Test
+    void offersBrowserSignInOnlyForHostBasedNativeConnections() {
+        var source = Mockito.mock(DBPDataSourceContainer.class);
+        var registry = Mockito.mock(DBPDataSourceRegistry.class);
+        var driver = Mockito.mock(DBPDriver.class);
+        var provider = Mockito.mock(DBPDataSourceProvider.class);
+        var configuration = nativeConfiguration();
+        Mockito.when(source.getConnectionConfiguration()).thenReturn(configuration);
+        Mockito.when(source.getRegistry()).thenReturn(registry);
+        Mockito.when(source.getDriver()).thenReturn(driver);
+        Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
+        var authModel = configuration.getAuthModelDescriptor();
+        Mockito.when(provider.detectConnectionAuthModel(driver, configuration)).thenReturn(authModel);
+
+        Assertions.assertTrue(DDMcpDatabaseSessions.supportsAuthentication(source));
+        configuration.setConfigurationType(DBPDriverConfigurationType.URL);
+        Assertions.assertFalse(DDMcpDatabaseSessions.supportsAuthentication(source));
     }
 
     @NotNull

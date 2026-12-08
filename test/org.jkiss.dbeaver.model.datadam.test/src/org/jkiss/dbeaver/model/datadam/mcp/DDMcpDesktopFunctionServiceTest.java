@@ -132,7 +132,8 @@ class DDMcpDesktopFunctionServiceTest {
              var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
                  Mockito.when(catalog.getFunction("db_executeDQL")).thenReturn(function))) {
             catalogs.when(DDMcpConnectionCatalog::getInstance).thenReturn(connections);
-            try (var service = new DDMcpDesktopFunctionService()) {
+            var browserSignIns = new DDMcpDatabaseSessions.BrowserSignIns();
+            try (var service = new DDMcpDesktopFunctionService(browserSignIns)) {
                 var codec = new DDMcpDesktopFunctionCodec(new DDRemoteDamGsonRpcCodec(new Gson()));
                 var arguments = Map.of("project_id", "project", "datasource_id", "connection");
                 var call = (DDMcpFunctionCall) codec.decode(Map.of("functionId", "db_executeDQL", "arguments", arguments,
@@ -146,8 +147,10 @@ class DDMcpDesktopFunctionServiceTest {
                     Mockito.verify(registry, Mockito.never()).createDataSource(source);
                     return;
                 }
-                var requestId = DDMcpDatabaseAuthentication.requestId(service.callFunction(call));
-                Assertions.assertNotNull(requestId);
+                var challenge = DDMcpDatabaseAuthentication.readChallenge(service.callFunction(call));
+                Assertions.assertNotNull(challenge);
+                Assertions.assertEquals(Boolean.TRUE, challenge.authenticatedResume());
+                var requestId = challenge.databaseAuthenticationRequestId();
                 var request = new DDMcpDatabaseAuthentication.Request("db_executeDQL", requestId, "db-user", "db-password");
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(request).status());
                 Assertions.assertNull(configuration.getUserPassword());
@@ -159,6 +162,19 @@ class DDMcpDesktopFunctionServiceTest {
                 Mockito.clearInvocations(source);
                 var unavailable = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callAuthenticatedFunction(resumed));
                 Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, unavailable.getCode());
+
+                var nextChallenge = DDMcpDatabaseAuthentication.readChallenge(service.callFunction(call));
+                Assertions.assertNotNull(nextChallenge);
+                Assertions.assertNotEquals(requestId, nextChallenge.databaseAuthenticationRequestId());
+
+                service.close();
+                try (var reconnected = new DDMcpDesktopFunctionService(browserSignIns)) {
+                    var reconnectedChallenge = DDMcpDatabaseAuthentication.readChallenge(reconnected.callFunction(call));
+                    Assertions.assertNotNull(reconnectedChallenge);
+                    Assertions.assertNotEquals(
+                        nextChallenge.databaseAuthenticationRequestId(), reconnectedChallenge.databaseAuthenticationRequestId()
+                    );
+                }
                 Mockito.verify(source, Mockito.never()).getDataSource();
             }
         }

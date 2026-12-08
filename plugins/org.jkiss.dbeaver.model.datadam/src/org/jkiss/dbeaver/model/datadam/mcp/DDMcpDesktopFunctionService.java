@@ -57,7 +57,15 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService.Authent
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
     private final DDMcpAiFunctionCatalog catalog = new DDMcpAiFunctionCatalog();
-    private final DDMcpDatabaseSessions databaseSessions = new DDMcpDatabaseSessions();
+    private final DDMcpDatabaseSessions databaseSessions;
+
+    public DDMcpDesktopFunctionService() {
+        this(new DDMcpDatabaseSessions.BrowserSignIns());
+    }
+
+    DDMcpDesktopFunctionService(@NotNull DDMcpDatabaseSessions.BrowserSignIns browserSignIns) {
+        databaseSessions = new DDMcpDatabaseSessions(browserSignIns);
+    }
 
     @NotNull
     @Override
@@ -149,6 +157,12 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService.Authent
                 throw authenticatedSessionUnavailable();
             }
             boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
+            if (binding != null && databaseSessions.requiresBrowserSignIn(binding, projectId, datasourceId)) {
+                if (!canRequestAuthentication) {
+                    throw authenticatedSessionUnavailable();
+                }
+                return authenticationRequired(binding, call.functionId(), projectId, source);
+            }
             // Checking the saved credentials resolves the source's network secrets before it is copied.
             AIDatabaseContext context;
             try {

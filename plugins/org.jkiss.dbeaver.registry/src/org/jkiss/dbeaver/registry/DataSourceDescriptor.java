@@ -1079,6 +1079,12 @@ public class DataSourceDescriptor
         if (!isTemporary() || isSharedCredentials()) {
             throw new DBException("Explicit credentials require a temporary database connection");
         }
+        if (connectionInfo.getConfigurationType() != DBPDriverConfigurationType.MANUAL) {
+            throw new DBException("Explicit credentials require a host-based database connection");
+        }
+        if (CommonUtils.isEmpty(credentials.getUserPassword()) && !getDriver().isAllowsEmptyPassword()) {
+            throw new DBException("A password is required for this database connection");
+        }
         return connect(monitor, true, false, credentials);
     }
 
@@ -1199,6 +1205,15 @@ public class DataSourceDescriptor
             resolvePropertiesFromProfile();
 
             if (credentials != null) {
+                // rebuild the URL without credentials so cached parameters cannot override the form
+                resolvedConnectionInfo.setUrl(null);
+                resolvedConnectionInfo.setUserName(null);
+                resolvedConnectionInfo.setUserPassword(null);
+                var url = getDriver().getConnectionURL(resolvedConnectionInfo);
+                if (CommonUtils.isEmpty(url)) {
+                    throw new DBException("Could not generate a database connection URL for explicit credentials");
+                }
+                resolvedConnectionInfo.setUrl(url);
                 resolvedConnectionInfo.setUserName(credentials.getUserName());
                 resolvedConnectionInfo.setUserPassword(credentials.getUserPassword());
             } else if (!authProvidedFromOrigin) {

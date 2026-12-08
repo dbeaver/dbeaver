@@ -104,7 +104,7 @@ public final class DDMcpTrackingFunctionService implements DDMcpFunctionService.
         }
         boolean failed = result instanceof DDMcpFunctionResult functionResult && functionResult.error();
         Object history = result instanceof DDMcpFunctionResult functionResult
-            && DDMcpDatabaseAuthentication.requestId(functionResult) != null
+            && DDMcpDatabaseAuthentication.readChallenge(functionResult) != null
             ? new DDMcpFunctionResult("Database authentication required", true) : result;
         String body = JSONUtils.PRETTY_GSON.toJson(history);
         target.recordMcpResponse(request, failed ? "ERROR" : DDConnectionMonitor.MCP_RESULT_OK,

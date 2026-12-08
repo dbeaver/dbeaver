@@ -21,8 +21,10 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceConfigurationStorage;
 import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
+import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
@@ -60,6 +62,24 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         Assertions.assertEquals(
             List.of(DBPEvent.Action.BEFORE_CONNECT, DBPEvent.Action.AFTER_CONNECT, DBPEvent.Action.OBJECT_UPDATE),
             events.getAllValues().stream().map(DBPEvent::getAction).toList());
+    }
+
+    @Test
+    public void testExplicitCredentialsRequireHostSettingsAndARequiredPassword() {
+        var configuration = new DBPConnectionConfiguration();
+        var dataSource = createDataSource(configuration);
+        dataSource.setTemporary(true);
+        var progress = Mockito.mock(DBRProgressMonitor.class);
+
+        configuration.setConfigurationType(DBPDriverConfigurationType.URL);
+        var urlError = Assertions.assertThrows(DBException.class,
+            () -> dataSource.connectWithCredentials(progress, new DBPAuthInfo("test-user", "test-password", false)));
+        Assertions.assertEquals("Explicit credentials require a host-based database connection", urlError.getMessage());
+
+        configuration.setConfigurationType(DBPDriverConfigurationType.MANUAL);
+        var passwordError = Assertions.assertThrows(DBException.class,
+            () -> dataSource.connectWithCredentials(progress, new DBPAuthInfo("test-user", "", false)));
+        Assertions.assertEquals("A password is required for this database connection", passwordError.getMessage());
     }
 
     @Test
