@@ -55,7 +55,7 @@ public class PostgreIndexTest extends DBeaverUnitTest {
         table = new PostgreTableRegular(schema) {
             @Nullable
             @Override
-            public PostgreTableConstraintBase getConstraint(@NotNull DBRProgressMonitor monitor, String ukName) {
+            public PostgreTableConstraintBase getConstraint(@NotNull DBRProgressMonitor monitor, @NotNull String ukName) {
                 if (EXCLUSION_NAME.equals(ukName)) {
                     return new PostgreTableConstraint(this, EXCLUSION_NAME, PostgreConstants.CONSTRAINT_EXCLUSIVE);
                 }
@@ -80,6 +80,7 @@ public class PostgreIndexTest extends DBeaverUnitTest {
         Assertions.assertFalse(index.isPrimaryKeyIndex());
     }
 
+    @NotNull
     private static ResultSet indexResult(boolean exclusion) throws SQLException {
         ResultSet resultSet = mock(ResultSet.class);
         when(resultSet.getBoolean("indisunique")).thenReturn(false);
