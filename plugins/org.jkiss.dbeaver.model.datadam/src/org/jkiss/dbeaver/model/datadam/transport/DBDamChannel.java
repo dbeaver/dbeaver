@@ -331,6 +331,17 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     @Override
     @NotNull
     public DDRemoteDamSubscription subscribe(@NotNull String topic, @NotNull DDRemoteDamMessageListener listener) {
+        return registerMessageListener(Objects.requireNonNull(topic), listener);
+    }
+
+    @Override
+    @NotNull
+    public DDRemoteDamSubscription subscribeDirect(@NotNull DDRemoteDamMessageListener listener) {
+        return registerMessageListener(null, listener);
+    }
+
+    @NotNull
+    private DDRemoteDamSubscription registerMessageListener(@Nullable String topic, @NotNull DDRemoteDamMessageListener listener) {
         synchronized (lock) {
             var registration = new Registration<>(topic, listener, messageListeners);
             if (!closed) {
@@ -588,7 +599,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 if (current != attempt) {
                     return;
                 }
-                listeners = messageListeners.stream().filter(registration -> message.topic().equals(registration.topic)).toList();
+                listeners = messageListeners.stream().filter(registration -> Objects.equals(message.topic(), registration.topic)).toList();
             }
             notifyListeners(listeners, listener -> {
                 if (isCurrent(attempt)) {

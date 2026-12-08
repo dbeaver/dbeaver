@@ -572,6 +572,28 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @Test
+    void keepsDirectMessagesSeparateFromTopicSubscriptions() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        var directMessages = new LinkedBlockingQueue<DDRemoteDamMessage>();
+        var topicMessages = new LinkedBlockingQueue<DDRemoteDamMessage>();
+        var direct = new DDRemoteDamMessage(null, "test.direct", Map.of());
+        try (var channel = channel(clients, resource -> "token");
+             var directSubscription = channel.subscribeDirect((session, message) -> directMessages.add(message));
+             var topicSubscription = channel.subscribe("topic", (session, message) -> topicMessages.add(message))) {
+            channel.observeState(events);
+            channel.start();
+            var peer = ready(clients, events, "session");
+            peer.text(DDRemoteDamProtocol.encode(direct));
+            peer.text(DDRemoteDamProtocol.encode(MESSAGE));
+
+            Assertions.assertEquals(direct, take(directMessages));
+            Assertions.assertEquals(MESSAGE, take(topicMessages));
+            Assertions.assertTrue(directMessages.isEmpty());
+        }
+    }
+
+    @Test
     void repliesUseTheSourceSocketEvenWhenTheSessionCanBeResumed() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
