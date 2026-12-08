@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferProducer;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferNodeDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferRegistry;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.ui.wizard.DataTransferWizard;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
@@ -90,15 +91,19 @@ public class SQLPragmaExport implements SQLPragmaHandler {
             throw new DBException("Can't find processor of type '" + type + "'");
         }
 
+        // Only a wizard with a target selection page needs pages for alternative targets.
+        List<StreamTransferConsumer> consumers = includePipes ? null : new ArrayList<>(containers.size());
         List<DatabaseTransferProducer> producers = new ArrayList<>(containers.size());
         for (DBSDataContainer container : containers) {
             producers.add(new DatabaseTransferProducer(container, null));
+            if (consumers != null) {
+                consumers.add(new StreamTransferConsumer());
+            }
         }
 
-        // Preselect the file format through settings so the wizard can build pages for other export targets.
         final DataTransferSettings settings = new DataTransferSettings(
             producers,
-            null,
+            consumers,
             Map.of(
                 DTConstants.PROP_PRODUCER_TYPE, producerNode.getId(),
                 DTConstants.PROP_CONSUMER_TYPE, consumerNode.getId(),
