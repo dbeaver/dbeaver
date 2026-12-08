@@ -24,6 +24,11 @@ frame.addEventListener('load', () => {
     ui.formatChatString = (template, ...args) => format(labels[template] || template, ...args);
 
     try {
+        const theme = doc.documentElement.style;
+        theme.setProperty('--font-family', 'Arial');
+        theme.setProperty('--font-size', '14px');
+        theme.setProperty('--text-color', '#262626');
+        theme.setProperty('--background-color', '#ffffff');
         ui.setBusy({busy: true});
         addCall(1, 'List schemas');
         addCall(2, 'List schemas');
@@ -31,6 +36,11 @@ frame.addEventListener('load', () => {
         addCall(3, 'Read table');
         check(header().textContent === 'Calls: 3 · List schemas, Read table', 'Collapsed summary');
         check(rows().every(row => !row.getClientRects().length), 'Grouped calls should be hidden');
+        const groupStyle = ui.getComputedStyle(header());
+        const callStyle = ui.getComputedStyle(rows()[0].querySelector('.fn-summary-label'));
+        for (const property of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color']) {
+            check(groupStyle[property] === callStyle[property], 'Group label should match call label: ' + property);
+        }
 
         ui.updateFunctionResult({functionCallId: '1', hasException: true, text: 'Failed', result: 'Timeout'});
         ui.updateFunctionResult({functionCallId: '1', hasException: true, text: 'Failed', result: 'Timeout'});
