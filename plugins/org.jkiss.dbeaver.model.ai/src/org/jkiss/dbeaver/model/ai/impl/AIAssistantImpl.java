@@ -364,12 +364,7 @@ public class AIAssistantImpl implements AIAssistant {
                     AIMessage fcMessage = AIMessage.functionCall(fc, result);
                     // Visualize result in chat
                     chatListener.processFunctionCall(fcMessage);
-                    if (result.getException() != null) {
-                        chatListener.error(result.getException());
-                        chatListener.complete(List.of(), true, false);
-                        return;
-                    }
-                    if (function.getType() == AIFunctionType.INFORMATION) {
+                    if (function.getType() == AIFunctionType.INFORMATION || result.getException() != null) {
                         newMessages.add(fcMessage);
                     }
                 } catch (Exception e) {

@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
+import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.registry.configurator.UIPropertyConfiguratorDescriptor;
 import org.jkiss.dbeaver.registry.configurator.UIPropertyConfiguratorRegistry;
@@ -225,6 +226,9 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
         );
         updateDataReadingSelection();
         updateScopeSelection();
+        if (AISettingsPolicy.isLocked()) {
+            UIUtils.enableWithChildren(settingsGroup, false);
+        }
     }
 
     private void updateDataReadingSelection() {
@@ -270,6 +274,17 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
         if (settings == null) {
             return;
         }
+        if (AISettingsPolicy.isLocked()) {
+            // Other connection configurators may contain settings outside this policy.
+            if (aiConfigurator != null) {
+                aiConfigurator.saveSettings(this);
+            }
+            DBPDataSourceContainer connection = getConnection();
+            if (connection != null) {
+                settings.saveSettingsToDataSource(connection);
+            }
+            return;
+        }
         settings.setMetaTransferConfirmed(enableAiCheck.getSelection());
         settings.setDataReadingAllowed(switch (dataReadingCombo.getSelectionIndex()) {
             case 1 -> Boolean.TRUE;
@@ -288,7 +303,7 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
     @Override
     protected void performDefaults() {
         super.performDefaults();
-        if (settings == null) {
+        if (settings == null || AISettingsPolicy.isLocked()) {
             return;
         }
         settings.loadSettingsFromMap(Map.of());
