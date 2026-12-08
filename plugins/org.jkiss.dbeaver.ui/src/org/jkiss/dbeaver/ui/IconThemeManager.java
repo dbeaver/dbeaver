@@ -18,6 +18,9 @@ package org.jkiss.dbeaver.ui;
 
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.core.services.events.IEventBroker;
+import org.eclipse.e4.ui.css.core.impl.dom.CSSStyleRuleImpl;
+import org.eclipse.e4.ui.css.core.impl.parser.CssParser;
+import org.eclipse.e4.ui.css.swt.helpers.CSSSWTColorHelper;
 import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
 import org.eclipse.e4.ui.model.application.ui.MUILabel;
@@ -57,6 +60,7 @@ import org.osgi.service.event.EventHandler;
 
 import java.io.IOException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,9 +73,6 @@ import java.util.function.Function;
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
 final class IconThemeManager {
-    // Default SVG background paints in e4-dbeaver-widgets.css and e4-dark-dbeaver-widgets.css.
-    private static final String LIGHT_ICON_BACKGROUND = "#FFFFFF";
-    private static final String DARK_ICON_BACKGROUND = "#434349";
     private static final String MENU_BAR_SHOW_LISTENER = IconThemeManager.class.getName() + ".menuBarShowListener";
     private static final String E4_MODEL_ELEMENT = "modelElement";
     private static final List<String> ICON_COLOR_IDS = List.of(
@@ -545,7 +546,7 @@ final class IconThemeManager {
         if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
             boolean systemDark = Display.isSystemDarkTheme();
             if (systemDark != UIStyles.isDarkTheme()) {
-                fill = systemDark ? DARK_ICON_BACKGROUND : LIGHT_ICON_BACKGROUND;
+                fill = systemDark ? MenuBackgrounds.DARK : MenuBackgrounds.LIGHT;
             }
         }
         for (MenuItem item : menu.getItems()) {
@@ -557,6 +558,31 @@ final class IconThemeManager {
                 item.setImage(image);
             }
             refreshMenu(item.getMenu());
+        }
+    }
+
+    // The workbench registry exposes only the active theme. Read the bundled defaults once for native menus.
+    private static final class MenuBackgrounds {
+        private static final @Nullable String LIGHT = readBackground("/css/e4-dbeaver-widgets.css");
+        private static final @Nullable String DARK = readBackground("/css/e4-dark-dbeaver-widgets.css");
+
+        @Nullable
+        private static String readBackground(@NotNull String stylesheet) {
+            String selector = "ColorDefinition#" + BaseThemeSettings.ICON_BACKGROUND.replace('.', '-');
+            try (var stream = IconThemeManager.class.getResourceAsStream(stylesheet)) {
+                if (stream != null) {
+                    var css = CssParser.parseStyleSheet(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                    for (var rule : css.getRules()) {
+                        if (rule instanceof CSSStyleRuleImpl style && selector.equals(style.getSelectorText())) {
+                            var color = CSSSWTColorHelper.getRGBA(style.getStyle().getPropertyCSSValue("color"));
+                            return color == null ? null : SVGUtils.toHex(color.rgb);
+                        }
+                    }
+                }
+            } catch (IOException e) {
+                Log.getLog(IconThemeManager.class).debug("Cannot read menu icon background from " + stylesheet, e);
+            }
+            return null;
         }
     }
 
@@ -577,7 +603,11 @@ final class IconThemeManager {
             return image;
         }
         var colors = new LinkedHashMap<>(palette);
-        colors.put(LIGHT_ICON_BACKGROUND, fill);
+        RGB source = UIUtils.getColorRegistry().getRGB(BaseThemeSettings.ICON_BACKGROUND + ".source");
+        if (source == null) {
+            return fallback;
+        }
+        colors.put(SVGUtils.toHex(source), fill);
         try {
             image = SVGUtils.createThemedDescriptor(icon.getLocation(), () -> colors).createImage(false);
             if (image != null) {
