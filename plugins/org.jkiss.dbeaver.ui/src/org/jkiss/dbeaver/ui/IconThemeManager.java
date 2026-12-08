@@ -49,6 +49,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.controls.VerticalButton;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.osgi.service.event.EventHandler;
 
 import java.net.URL;
@@ -64,6 +65,7 @@ import java.util.function.Function;
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
 final class IconThemeManager {
+    private static final String MENU_BAR_SHOW_LISTENER = IconThemeManager.class.getName() + ".menuBarShowListener";
     private static final String E4_MODEL_ELEMENT = "modelElement";
     private static final List<String> ICON_COLOR_IDS = List.of(
         BaseThemeSettings.ICON_DEFAULT,
@@ -126,7 +128,15 @@ final class IconThemeManager {
         // Eclipse renderers can assign new images after the theme notification (or when a menu opens).
         Listener showListener = event -> {
             if (event.widget instanceof Menu menu) {
-                refreshMenu(menu);
+                // Cocoa opens a native tracking loop. Apply the fill to lazy contributions before Show returns.
+                if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
+                    if (menu.getData(MENU_BAR_SHOW_LISTENER) == null) {
+                        menu.addListener(SWT.Show, e -> refreshMenu(menu));
+                        menu.setData(MENU_BAR_SHOW_LISTENER, Boolean.TRUE);
+                    }
+                } else {
+                    refreshMenu(menu);
+                }
                 // Menu contributions can be populated by Show listeners after this display filter.
                 display.asyncExec(() -> refreshMenu(menu));
             } else if (event.widget instanceof Control control) {
@@ -524,12 +534,42 @@ final class IconThemeManager {
         if (menu == null || menu.isDisposed()) {
             return;
         }
+        Map<String, String> menuPalette = null;
+        if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
+            boolean systemDark = Display.isSystemDarkTheme();
+            if (systemDark != UIStyles.isDarkTheme()) {
+                // The macOS menu bar follows system appearance. Keep all user-selected accent and outline colors.
+                var colors = new LinkedHashMap<>(palette);
+                colors.put("#FFFFFF", systemDark ? "#434349" : "#FFFFFF");
+                menuPalette = Collections.unmodifiableMap(colors);
+            }
+        }
+        refreshMenuItems(menu, menuPalette);
+    }
+
+    private static boolean isMenuBar(@NotNull Menu menu) {
+        while (menu.getParentMenu() != null) {
+            menu = menu.getParentMenu();
+        }
+        return (menu.getStyle() & SWT.BAR) != 0;
+    }
+
+    private static void refreshMenuItems(@NotNull Menu menu, @Nullable Map<String, String> menuPalette) {
         for (MenuItem item : menu.getItems()) {
             Image image = refreshedModelImage(item, item.getImage());
+            if (menuPalette != null && image != null) {
+                DBPImage icon = trackedImages.get(image);
+                if (icon != null) {
+                    image = DBeaverIcons.getImage(icon, menuPalette);
+                }
+            }
             if (image != item.getImage()) {
                 item.setImage(image);
             }
-            refreshMenu(item.getMenu());
+            Menu submenu = item.getMenu();
+            if (submenu != null && !submenu.isDisposed()) {
+                refreshMenuItems(submenu, menuPalette);
+            }
         }
     }
 }

@@ -87,17 +87,22 @@ public class DBeaverIcons {
 
     @NotNull
     public static Image getImage(@Nullable DBPImage image) {
-        return getIconDescriptor(image, true).getImage();
+        return getIconDescriptor(image, true, null).getImage();
     }
 
     @NotNull
     public static Image getImage(@Nullable DBPImage image, boolean useCache) {
-        return getIconDescriptor(image, useCache).getImage();
+        return getIconDescriptor(image, useCache, null).getImage();
+    }
+
+    @NotNull
+    static Image getImage(@NotNull DBPImage image, @NotNull Map<String, String> palette) {
+        return getIconDescriptor(image, true, palette).getImage();
     }
 
     @Nullable
     public static Image getImageByLocation(@NotNull String iconLocation) {
-        IconDescriptor icon = getIconByLocation(iconLocation);
+        IconDescriptor icon = getIconByLocation(iconLocation, null);
         if (icon == null) {
             return null;
         }
@@ -106,7 +111,7 @@ public class DBeaverIcons {
 
     @NotNull
     public static ImageDescriptor getImageDescriptor(@Nullable DBPImage image) {
-        return getIconDescriptor(image, true).imageDescriptor; 
+        return getIconDescriptor(image, true, null).imageDescriptor;
     }
 
     @Nullable
@@ -129,10 +134,12 @@ public class DBeaverIcons {
     }
 
     @NotNull
-    private static IconDescriptor getIconDescriptor(@Nullable DBPImage image, boolean useCache) {
+    private static IconDescriptor getIconDescriptor(
+        @Nullable DBPImage image, boolean useCache, @Nullable Map<String, String> fixedPalette
+    ) {
         switch (image) {
             case null -> {
-                return getIconDescriptor(DBIcon.TYPE_UNKNOWN, useCache);
+                return getIconDescriptor(DBIcon.TYPE_UNKNOWN, useCache, fixedPalette);
             }
             case DBIconBinary ib -> {
                 return new IconDescriptor(
@@ -142,31 +149,36 @@ public class DBeaverIcons {
                 );
             }
             case DBIconComposite ic -> {
-                IconDescriptor icon = getIconDescriptor(ic.getMain(), useCache);
-                return getCompositeIcon(icon, ic, useCache);
+                IconDescriptor icon = getIconDescriptor(ic.getMain(), useCache, fixedPalette);
+                return getCompositeIcon(icon, ic, useCache, fixedPalette);
             }
             case DBIcon ic -> {
-                IconDescriptor icon = getIconByLocation(image.getLocation());
+                IconDescriptor icon = getIconByLocation(image.getLocation(), fixedPalette);
                 if (icon == null) {
                     log.error("Image '" + image.getLocation() + "' not found");
-                    return getIconDescriptor(DBIcon.TYPE_UNKNOWN, useCache);
+                    return getIconDescriptor(DBIcon.TYPE_UNKNOWN, useCache, fixedPalette);
                 } else {
                     return icon;
                 }
             }
             default -> {
                 log.error("Unexpected image of type " + image.getClass());
-                return getIconDescriptor(DBIcon.TYPE_UNKNOWN, useCache);
+                return getIconDescriptor(DBIcon.TYPE_UNKNOWN, useCache, fixedPalette);
             }
         }
     }
 
     @NotNull
-    private static IconDescriptor getCompositeIcon(@NotNull IconDescriptor mainIcon, @NotNull DBIconComposite image, boolean useCache) {
+    private static IconDescriptor getCompositeIcon(
+        @NotNull IconDescriptor mainIcon,
+        @NotNull DBIconComposite image,
+        boolean useCache,
+        @Nullable Map<String, String> fixedPalette
+    ) {
         if (!image.hasOverlays()) {
             return mainIcon;
         }
-        String compositeId = mainIcon.id + "^" + IconThemeManager.getPalette() + "^" +
+        String compositeId = mainIcon.id + "^" + paletteKey(fixedPalette) + "^" +
             (image.getTopLeft() == null ? "" : image.getTopLeft().getLocation()) + "^" +
             (image.getTopRight() == null ? "" : image.getTopRight().getLocation()) + "^" +
             (image.getBottomLeft() == null ? "" : image.getBottomLeft().getLocation()) + "^" +
@@ -175,18 +187,18 @@ public class DBeaverIcons {
         if (icon == null) {
             OverlayImageDescriptor ovrImage = new OverlayImageDescriptor(mainIcon.imageDescriptor);
             if (image.getTopLeft() != null) {
-                ovrImage.setTopLeft(accumulateDecorations(image, DBIconComposite::getTopLeft));
+                ovrImage.setTopLeft(accumulateDecorations(image, DBIconComposite::getTopLeft, fixedPalette));
             }
             if (image.getTopRight() != null) {
-                ovrImage.setTopRight(accumulateDecorations(image, DBIconComposite::getTopRight));
+                ovrImage.setTopRight(accumulateDecorations(image, DBIconComposite::getTopRight, fixedPalette));
             }
             if (image.getBottomLeft() != null) {
-                ovrImage.setBottomLeft(accumulateDecorations(image, DBIconComposite::getBottomLeft));
+                ovrImage.setBottomLeft(accumulateDecorations(image, DBIconComposite::getBottomLeft, fixedPalette));
             }
             if (image.getBottomRight() != null) {
-                ovrImage.setBottomRight(accumulateDecorations(image, DBIconComposite::getBottomRight));
+                ovrImage.setBottomRight(accumulateDecorations(image, DBIconComposite::getBottomRight, fixedPalette));
             }
-            icon = new IconDescriptor(compositeId, trackImages(image, ovrImage));
+            icon = new IconDescriptor(compositeId, trackImages(image, ovrImage, fixedPalette));
             if (useCache) {
                 compositeMap.put(compositeId, icon);
             }
@@ -197,33 +209,41 @@ public class DBeaverIcons {
     @NotNull
     private static ImageDescriptor[] accumulateDecorations(
         @NotNull DBIconComposite image,
-        @NotNull Function<DBIconComposite, DBPImage> map
+        @NotNull Function<DBIconComposite, DBPImage> map,
+        @Nullable Map<String, String> fixedPalette
     ) {
         DBPImage base = image.getMain();
         if (base instanceof DBIconComposite ic) {
             List<ImageDescriptor> decorations = new ArrayList<>();
-            decorations.add(getImageDescriptor(map.apply(image)));
+            decorations.add(getIconDescriptor(map.apply(image), true, fixedPalette).imageDescriptor);
             do {
                 image = ic;
-                decorations.add(getImageDescriptor(map.apply(image)));
+                decorations.add(getIconDescriptor(map.apply(image), true, fixedPalette).imageDescriptor);
                 base = image.getMain();
             } while (base instanceof DBIconComposite);
             return decorations.toArray(ImageDescriptor[]::new);
         } else {
-            return new ImageDescriptor[]{getImageDescriptor(map.apply(image))};
+            return new ImageDescriptor[]{getIconDescriptor(map.apply(image), true, fixedPalette).imageDescriptor};
         }
     }
 
+    @NotNull
+    private static String paletteKey(@Nullable Map<String, String> fixedPalette) {
+        // Workbench descriptors follow future theme changes. Menu variants retain their own colors at every zoom.
+        return fixedPalette == null ? IconThemeManager.getPalette().toString() : "fixed:" + fixedPalette;
+    }
+
     @Nullable
-    private static IconDescriptor getIconByLocation(@NotNull String location) {
+    private static IconDescriptor getIconByLocation(@NotNull String location, @Nullable Map<String, String> fixedPalette) {
         IconThemeManager.initialize();
         boolean themeable = SVGUtils.isThemeableSvg(location);
-        String key = themeable ? location + "#" + IconThemeManager.getPalette() : location;
+        String key = themeable ? location + "#" + paletteKey(fixedPalette) : location;
         IconDescriptor icon = imageMap.get(key);
         if (icon == null) {
             try {
                 ImageDescriptor imageDescriptor = themeable
-                    ? trackImages(new DBIcon(location), SVGUtils.createThemedDescriptor(location, IconThemeManager::getPalette))
+                    ? trackImages(new DBIcon(location), SVGUtils.createThemedDescriptor(location,
+                        fixedPalette == null ? IconThemeManager::getPalette : () -> fixedPalette), fixedPalette)
                     : ImageDescriptor.createFromURL(URI.create(location).toURL());
                 icon = new IconDescriptor(key, imageDescriptor);
                 imageMap.put(key, icon);
@@ -236,7 +256,9 @@ public class DBeaverIcons {
     }
 
     @NotNull
-    private static ImageDescriptor trackImages(@NotNull DBPImage icon, @NotNull ImageDescriptor source) {
+    private static ImageDescriptor trackImages(
+        @NotNull DBPImage icon, @NotNull ImageDescriptor source, @Nullable Map<String, String> fixedPalette
+    ) {
         Map<String, String> palette = IconThemeManager.getPalette();
         class TrackedImageDescriptor extends ImageDescriptor implements IAdaptable {
             @Nullable
@@ -266,7 +288,7 @@ public class DBeaverIcons {
             @NotNull
             private ImageDescriptor currentSource() {
                 // Composite descriptors cache their base pixels; rebuild them after a palette change.
-                return palette.equals(IconThemeManager.getPalette()) ? source : getImageDescriptor(icon);
+                return fixedPalette != null || palette.equals(IconThemeManager.getPalette()) ? source : getImageDescriptor(icon);
             }
 
             @Nullable
