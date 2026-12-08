@@ -161,6 +161,7 @@ public class SQLEditor extends SQLEditorBase implements
 
     private static final long SCRIPT_UI_UPDATE_PERIOD = 100;
     private static final int MAX_QUERY_PREVIEW_LENGTH = 8192;
+    private static final int MAX_AUTO_WRAP_LINE_LENGTH = 16 * 1024;
     static final String NOTIFICATION_SQL_METADATA_REFRESH = "sql.metadata.refresh";
 
     private static final String PANEL_ITEM_PREFIX = "SQLPanelToggle:";
@@ -1179,6 +1180,31 @@ public class SQLEditor extends SQLEditorBase implements
             }
         }
         return false;
+    }
+
+    @Override
+    protected boolean getInitialWordWrapStatus() {
+        if (!super.getInitialWordWrapStatus()) {
+            return false;
+        }
+        IDocument document = getDocument();
+        if (document == null) {
+            return true;
+        }
+
+        // SWT can spend minutes laying out wrapped lines when restoring a saved selection.
+        // Every line longer than the limit contains at least one of these evenly spaced offsets.
+        try {
+            int lastOffset = document.getLength() - MAX_AUTO_WRAP_LINE_LENGTH;
+            for (int offset = lastOffset; offset > 0; offset -= MAX_AUTO_WRAP_LINE_LENGTH) {
+                if (document.getLineInformationOfOffset(offset).getLength() > MAX_AUTO_WRAP_LINE_LENGTH) {
+                    return false;
+                }
+            }
+        } catch (BadLocationException e) {
+            log.debug("Cannot check SQL line length for word wrap", e);
+        }
+        return true;
     }
 
     @Override
