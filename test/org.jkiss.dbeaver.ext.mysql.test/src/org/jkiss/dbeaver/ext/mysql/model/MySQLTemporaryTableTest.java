@@ -180,8 +180,13 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         Assertions.assertThrows(DBCException.class, () -> table.deleteData(session, new DBSAttributeBase[0], Mockito.mock(DBCExecutionSource.class)));
     }
 
-    @Test
-    void refreshesIndexAndRenameOnTheOwningTable() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "RENAME TO test.dest",
+        "ADD COLUMN c DECIMAL(10,2), RENAME TO test.dest",
+        "RENAME COLUMN a TO c, RENAME TO test.dest"
+    })
+    void refreshesIndexAndRenameOnTheOwningTable(@NotNull String actions) throws Exception {
         var context = createContext();
         var tables = context.getTemporaryTableCache();
         var original = createTable(context, "t");
@@ -191,7 +196,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var changed = tables.handleSessionQuery(new SQLQuery(null, "DROP INDEX uk ON test.t"), true, List.of(index)).getFirst();
         Assertions.assertFalse(original.isCurrentTemporaryTable());
         Assertions.assertSame(changed, tables.resolveTemporaryTable(metadata("t")));
-        var rename = new SQLQuery(null, "ALTER TABLE test.t RENAME TO test.dest");
+        var rename = new SQLQuery(null, "ALTER TABLE test.t " + actions);
         var renamed = tables.handleSessionQuery(rename, true, List.of()).getFirst();
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
         Assertions.assertFalse(changed.isCurrentTemporaryTable());

@@ -144,17 +144,13 @@ final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
             // ALTER TABLE accepts a qualified rename destination that JSqlParser cannot represent.
             tokens.consume();
             tokens.consume();
+            if (tokens.LA(1) == SQLStandardLexer.IF) {
+                parser.ifExistsSpec();
+            }
             var source = nameOf(parser.tableName());
-            if (tokens.LA(1) == SQLStandardLexer.RENAME && tokens.LA(2) != SQLStandardLexer.COLUMN &&
-                tokens.LA(2) != SQLStandardLexer.KEY && tokens.LA(2) != SQLStandardLexer.INDEX) {
-                tokens.consume();
-                if (tokens.LA(1) == SQLStandardLexer.TO || tokens.LA(1) == SQLStandardLexer.AS) {
-                    tokens.consume();
-                }
-                var dest = nameOf(parser.tableName());
-                if (parser.getNumberOfSyntaxErrors() == 0 && tokens.LA(1) != SQLStandardLexer.TO) {
-                    return renameTable(connection, source, dest);
-                }
+            if (source != null && parser.getNumberOfSyntaxErrors() == 0) {
+                var dest = renamedTable(parser);
+                return dest == null ? invalidate(source) : renameTable(connection, source, dest);
             }
         }
         if (successful && SQLConstants.KEYWORD_TRUNCATE.equalsIgnoreCase(tokens.LT(1).getText()) &&
@@ -179,6 +175,33 @@ final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
             }
         }
         return targets;
+    }
+
+    @Nullable
+    private TemporaryTableName renamedTable(@NotNull SQLStandardParser parser) {
+        var tokens = parser.getInputStream();
+        int depth = 0;
+        boolean actionStart = true;
+        for (int token = tokens.LA(1); token != SQLStandardLexer.EOF; token = tokens.LA(1)) {
+            tokens.consume();
+            if (actionStart && token == SQLStandardLexer.RENAME &&
+                tokens.LA(1) != SQLStandardLexer.COLUMN && tokens.LA(1) != SQLStandardLexer.INDEX && tokens.LA(1) != SQLStandardLexer.KEY) {
+                if (tokens.LA(1) == SQLStandardLexer.TO || tokens.LA(1) == SQLStandardLexer.AS) {
+                    tokens.consume();
+                }
+                var dest = nameOf(parser.tableName());
+                if (parser.getNumberOfSyntaxErrors() == 0 && tokens.LA(1) != SQLStandardLexer.TO) {
+                    return dest;
+                }
+            }
+            if (token == SQLStandardLexer.LeftParen) {
+                depth++;
+            } else if (token == SQLStandardLexer.RightParen) {
+                depth--;
+            }
+            actionStart = depth == 0 && token == SQLStandardLexer.Comma;
+        }
+        return null;
     }
 
     private static boolean mayChangeTables(int first, @NotNull CommonTokenStream tokens) {
