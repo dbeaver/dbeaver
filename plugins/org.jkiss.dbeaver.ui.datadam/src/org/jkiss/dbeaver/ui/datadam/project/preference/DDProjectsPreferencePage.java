@@ -80,11 +80,8 @@ import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.*;
 import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -375,6 +372,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean download = syncAction == SelectionSyncAction.DOWNLOAD;
         this.syncAction.setImageDescriptor(DBeaverIcons.getImageDescriptor(
             download ? DDTrackingUIIcons.IMPORT_PROJECT : DDTrackingUIIcons.PROJECT_SYNC));
+        this.syncAction.setText(download ? DDTrackingUIMessages.projects_download : DDTrackingUIMessages.projects_sync);
         this.syncAction.setToolTipText(download ? DDTrackingUIMessages.projects_download : DDTrackingUIMessages.projects_sync);
         boolean selected = !selection.isEmpty();
         unbindAction.setEnabled(available && selected && selection.stream().allMatch(this::canUnbind));
