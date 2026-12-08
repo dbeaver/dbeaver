@@ -29,18 +29,37 @@ import java.util.Set;
  */
 public class FileOpenPreferences {
     private static final String ACTION_PREFIX = "file.open.action.";
+    private static final String ASK_ACTION = "ASK";
 
     private final DBPPreferenceStore store;
     private final String preferenceKey;
+    @Nullable
+    private final String legacyPreferenceKey;
 
     public FileOpenPreferences(@NotNull DBPPreferenceStore store, @NotNull String handlerId) {
+        this(store, handlerId, null);
+    }
+
+    public FileOpenPreferences(@NotNull DBPPreferenceStore store, @NotNull FileTypeHandlerDescriptor handler) {
+        this(store, handler.getId(), handler.getLegacyHandlerId());
+    }
+
+    public FileOpenPreferences(
+        @NotNull DBPPreferenceStore store,
+        @NotNull String handlerId,
+        @Nullable String legacyHandlerId
+    ) {
         this.store = store;
         this.preferenceKey = ACTION_PREFIX + handlerId;
+        this.legacyPreferenceKey = legacyHandlerId == null || legacyHandlerId.isEmpty() ? null : ACTION_PREFIX + legacyHandlerId;
     }
 
     @Nullable
     public FileTypeAction getSavedAction(@NotNull Collection<FileTypeAction> availableActions) {
         String savedAction = store.getString(preferenceKey);
+        if (!store.contains(preferenceKey) && legacyPreferenceKey != null) {
+            savedAction = store.getString(legacyPreferenceKey);
+        }
         for (FileTypeAction action : availableActions) {
             if (action.name().equals(savedAction)) {
                 return action;
@@ -51,7 +70,12 @@ public class FileOpenPreferences {
 
     public void setSavedAction(@Nullable FileTypeAction action) {
         if (action == null) {
-            store.setToDefault(preferenceKey);
+            if (legacyPreferenceKey == null) {
+                store.setToDefault(preferenceKey);
+            } else {
+                // An explicit prompt must not fall back to the old handler's remembered action.
+                store.setValue(preferenceKey, ASK_ACTION);
+            }
         } else {
             store.setValue(preferenceKey, action.name());
         }
