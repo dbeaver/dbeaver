@@ -221,11 +221,6 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
         dataReadingCombo.select(allowed == null ? 0 : allowed ? 1 : 2);
     }
 
-    private void updateDataReadingSelection() {
-        Boolean allowed = settings.getDataReadingAllowed();
-        dataReadingCombo.select(allowed == null ? 0 : allowed ? 1 : 2);
-    }
-
     private void configureCustomScope(@NotNull DBPDataSourceContainer connection) {
         DBPDataSourceContainer metadataConnection = connection.getRegistry().getDataSource(connection.getId());
         if (metadataConnection == null) {
