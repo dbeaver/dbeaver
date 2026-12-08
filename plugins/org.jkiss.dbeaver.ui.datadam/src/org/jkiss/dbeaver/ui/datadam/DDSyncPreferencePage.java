@@ -47,7 +47,6 @@ import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.ui.BaseEditorColors;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
-import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.CInfoLabel;
 import org.jkiss.dbeaver.ui.css.CSSUtils;
@@ -112,6 +111,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private Label damRegistrationWarningText;
     private Text damIdText;
     private Text damNameText;
+    private Label damNameWarningSpacer;
+    private CInfoLabel damNameWarning;
     private Composite damNameRow;
     private boolean canRenameDam;
     private boolean settingDamName;
@@ -285,9 +286,34 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         damNameText = new Text(damNameRow, SWT.BORDER);
         damNameText.setMessage(DDTrackingUIMessages.sync_preference_page_dam_name_not_set);
         damNameText.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        damNameText.addVerifyListener(e -> {
+            String text = damNameText.getText();
+            String newName = text.substring(0, e.start) + e.text + text.substring(e.end);
+            e.doit = newName.codePointCount(0, newName.length()) <= DDRemoteDam.MAX_DAM_NAME_LENGTH;
+        });
+        damNameWarningSpacer = UIUtils.createLabel(damNameRow, "");
+        GridData spacerLayout = new GridData();
+        spacerLayout.exclude = true;
+        damNameWarningSpacer.setLayoutData(spacerLayout);
+        damNameWarningSpacer.setVisible(false);
+        damNameWarning = new CInfoLabel(damNameRow,
+            NLS.bind(DDTrackingUIMessages.sync_preference_page_dam_name_max_length, DDRemoteDam.MAX_DAM_NAME_LENGTH),
+            DBIcon.SMALL_WARNING, 480);
+        GridData warningLayout = (GridData) damNameWarning.getLayoutData();
+        warningLayout.exclude = true;
+        damNameWarning.setVisible(false);
         damNameText.addModifyListener(e -> {
             if (!settingDamName) {
                 damNameEdited = true;
+            }
+            boolean atLimit = damNameText.getText().codePointCount(0, damNameText.getCharCount())
+                == DDRemoteDam.MAX_DAM_NAME_LENGTH;
+            if (damNameWarning.getVisible() != atLimit) {
+                damNameWarningSpacer.setVisible(atLimit);
+                ((GridData) damNameWarningSpacer.getLayoutData()).exclude = !atLimit;
+                damNameWarning.setVisible(atLimit);
+                ((GridData) damNameWarning.getLayoutData()).exclude = !atLimit;
+                content.layout(true, true);
             }
         });
         damNameText.addListener(SWT.FocusOut, event -> saveDamName());
