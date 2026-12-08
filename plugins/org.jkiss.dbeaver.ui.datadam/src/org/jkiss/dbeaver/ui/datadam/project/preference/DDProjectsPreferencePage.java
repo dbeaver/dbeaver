@@ -241,7 +241,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         addColumn(DDTrackingUIMessages.projects_status, 175, this::statusText, this::statusIcon);
         addColumn(
             DDTrackingUIMessages.projects_last_revision, 170,
-            row -> row.lastSyncedRevision() == null ? "—" : dateFormatter.format(row.lastSyncedRevision()), null
+            row -> row.lastSyncTime() == null ? "—" : dateFormatter.format(row.lastSyncTime()), null
         );
         viewer.addSelectionChangedListener(e -> updateSelectionActions());
 

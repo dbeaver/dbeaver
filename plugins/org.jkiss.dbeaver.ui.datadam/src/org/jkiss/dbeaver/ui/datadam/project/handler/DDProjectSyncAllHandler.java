@@ -90,6 +90,7 @@ public class DDProjectSyncAllHandler extends AbstractHandler {
         @NotNull List<DBPProject> projects, @NotNull DBRProgressMonitor monitor, @NotNull Shell shell
     ) {
         ProjectJobBatchResult<SyncResult> result = uiManager.synchronizeProjects(projects, monitor);
+        uiManager.refreshProjectVisibility();
         if (result.canceled()) {
             return Status.CANCEL_STATUS;
         }
