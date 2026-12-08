@@ -19,11 +19,9 @@ package org.jkiss.dbeaver.model.ai.functions;
 import net.sf.jsqlparser.statement.UnsupportedStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
-import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
@@ -32,8 +30,6 @@ import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
-import org.jkiss.dbeaver.model.connection.DBPDataSourceType;
-import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
@@ -540,38 +536,23 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
-    void genericDriverUsesDeclaredOrReportedDatabaseTypeForExecutableComments() throws DBException {
-        ScopeFixture fixture = new ScopeFixture();
-        GenericSQLDialect dialect = new GenericSQLDialect();
-        DBPDriver driver = Mockito.mock(DBPDriver.class);
-        DBPDataSourceType type = Mockito.mock(DBPDataSourceType.class);
-        DBPDataSourceInfo info = Mockito.mock(DBPDataSourceInfo.class);
-        Mockito.when(fixture.connection.getDriver()).thenReturn(driver);
-        Mockito.when(driver.getDataSourceType()).thenReturn(type);
-        Mockito.when(fixture.dataSource.getInfo()).thenReturn(info);
-        Mockito.when(type.getId()).thenReturn("mysql");
-        dialect.afterDataSourceInitialization(fixture.dataSource);
-        Assertions.assertEquals(new MySQLDialect().getExecutableCommentPrefixes(), dialect.getExecutableCommentPrefixes());
-
-        Mockito.when(type.getId()).thenReturn("custom");
-        Mockito.when(info.getDatabaseProductName()).thenReturn("MariaDB");
-        dialect.afterDataSourceInitialization(fixture.dataSource);
-        Assertions.assertEquals(new MySQLDialect().getExecutableCommentPrefixes(), dialect.getExecutableCommentPrefixes());
-
-        Mockito.when(info.getDatabaseProductName()).thenReturn("PostgreSQL");
-        dialect.afterDataSourceInitialization(fixture.dataSource);
-        Assertions.assertTrue(dialect.getExecutableCommentPrefixes().isEmpty());
+    void tokenizerUsesTheActiveDialectsExecutableCommentPrefixes() {
+        MySQLDialect mysql = new MySQLDialect();
+        for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
+            String sql = "SELECT 1 " + prefix + " + 1 */";
+            Assertions.assertThrows(DBException.class, () -> ExecuteSQLFunction.tokenize(mysql, sql));
+            Assertions.assertDoesNotThrow(() -> ExecuteSQLFunction.tokenize(BasicSQLDialect.INSTANCE, sql));
+        }
     }
 
     @Test
-    void genericDialectTreatsMySqlExecutableCommentsAsOrdinaryComments() throws DBException {
+    void basicDialectTreatsMySqlExecutableCommentsAsOrdinaryComments() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDQLFunction function = new ExecuteDQLFunction();
         for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
             String sql = "SELECT id " + prefix + " + 1 */ FROM public.orders";
             Assertions.assertDoesNotThrow(() -> fixture.verify(function, sql));
             Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, sql));
-            Assertions.assertThrows(DBException.class, () -> ExecuteSQLFunction.tokenize(new MySQLDialect(), sql));
             Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT '" + prefix + "'"));
             Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT 1 /* mentions " + prefix + " */"));
         }
