@@ -23,6 +23,12 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.transport.*;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Cancel;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Control;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Credit;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.End;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Error;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Start;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.osgi.util.NLS;
@@ -49,6 +55,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +68,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
     // The limit applies to the complete UTF-8 WebSocket message, including RPC JSON and Base64 ciphertext.
     private static final int MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_BINARY_MESSAGE_BYTES =
+        DDRemoteDamStreamProtocol.CHUNK_HEADER_BYTES + DDRemoteDamStreamProtocol.MAX_CHUNK_BYTES;
     private static final int MAX_PENDING_MESSAGES = 64;
     private static final long CONNECT_TIMEOUT_MILLIS = 30_000;
     private static final long READY_TIMEOUT_MILLIS = 10_000;
@@ -196,7 +205,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             synchronized (lock) {
                 if (current == attempt && attempt.session != null) {
                     // Keep one priority control frame so application traffic cannot delay token renewal until expiry.
-                    attempt.authenticationMessage = new Outgoing(encoded, new CompletableFuture<>());
+                    attempt.authenticationMessage = new Outgoing(new TextFrame(encoded));
                     wakeSender(attempt);
                 }
             }
@@ -292,26 +301,13 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
     @NotNull
     private CompletionStage<Void> send(@NotNull DDRemoteDamMessage message, @Nullable Attempt source) {
-        String encoded = DDRemoteDamProtocol.encode(message);
-        if (encoded.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
+        var frame = new TextFrame(DDRemoteDamProtocol.encode(message));
+        if (frame.bytes() > MAX_MESSAGE_BYTES) {
             traceRpc("send rejected (size limit)", message);
             return failed("Desktop message exceeds the message size limit");
         }
-        Outgoing outgoing = new Outgoing(encoded, new CompletableFuture<>());
-        String rejection = null;
-        synchronized (lock) {
-            Attempt attempt = current;
-            if (attempt == null || attempt.session == null) {
-                rejection = "Desktop message channel is not connected";
-            } else if (source != null && source != attempt) {
-                rejection = "Desktop message source connection is no longer active";
-            } else if (attempt.outgoing.size() + (attempt.sending == null ? 0 : 1) >= MAX_PENDING_MESSAGES) {
-                rejection = "Desktop message send queue is full";
-            } else {
-                attempt.outgoing.add(outgoing);
-                wakeSender(attempt);
-            }
-        }
+        var outgoing = new Outgoing(frame);
+        String rejection = enqueueOutgoing(outgoing, source);
         traceRpc(rejection == null ? "send queued" : "send rejected", message);
         if (rejection == null && log.isDebugEnabled() && "datadam.requestreply.v1".equals(message.type())) {
             outgoing.result.whenComplete((ignored, failure) -> {
@@ -323,8 +319,65 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         return rejection == null ? outgoing.result : failed(rejection);
     }
 
+    @Nullable
+    private String enqueueOutgoing(@NotNull Outgoing outgoing, @Nullable Attempt source) {
+        synchronized (lock) {
+            Attempt attempt = current;
+            if (attempt == null || attempt.session == null) {
+                return "Desktop message channel is not connected";
+            }
+            if (source != null && source != attempt) {
+                return "Desktop message source connection is no longer active";
+            }
+            if (attempt.outgoing.size() + (attempt.sending == null ? 0 : 1) >= MAX_PENDING_MESSAGES) {
+                return "Desktop message send queue is full";
+            }
+            attempt.outgoing.add(outgoing);
+            wakeSender(attempt);
+            return null;
+        }
+    }
+
     @NotNull
-    private static CompletionStage<Void> failed(@NotNull String message) {
+    CompletionStage<OutgoingStream> openStream(@NotNull Start start) {
+        Attempt attempt;
+        synchronized (lock) {
+            attempt = current;
+            if (attempt == null || attempt.session == null) {
+                return failed("Desktop message channel is not connected");
+            }
+        }
+        DDRemoteDamStreams.Outgoing stream;
+        try {
+            stream = attempt.streams.open(start);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+        return sendStreamControl(attempt, start).whenComplete((ignored, failure) -> {
+            if (failure != null) {
+                stream.close();
+            }
+        }).thenApply(ignored -> new OutgoingStream(attempt, start.transferId(), stream));
+    }
+
+    @NotNull
+    private CompletionStage<Void> sendStreamControl(@NotNull Attempt attempt, @NotNull Control control) {
+        return sendStreamFrame(attempt, new TextFrame(DDRemoteDamProtocol.encode(DDRemoteDamStreamProtocol.encodeControl(control))));
+    }
+
+    @NotNull
+    private CompletionStage<Void> sendStreamFrame(@NotNull Attempt attempt, @NotNull Frame frame) {
+        var outgoing = new Outgoing(frame);
+        String rejection = enqueueOutgoing(outgoing, attempt);
+        if (rejection != null) {
+            finish(attempt, true);
+            return failed(rejection);
+        }
+        return outgoing.result;
+    }
+
+    @NotNull
+    private static <T> CompletionStage<T> failed(@NotNull String message) {
         return CompletableFuture.failedFuture(new DBException(message));
     }
 
@@ -400,7 +453,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 accepted = current == attempt;
                 if (accepted) {
                     attempt.client = client;
-                    attempt.outgoing.add(new Outgoing(registration, new CompletableFuture<>()));
+                    attempt.outgoing.add(new Outgoing(new TextFrame(registration)));
                 }
             }
             if (!accepted) {
@@ -485,11 +538,13 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 attempt.sending = outgoing;
                 socket = attempt.socket;
             }
+            int sentBytes;
             try {
                 if (socket == null) {
                     throw new DBException("Desktop socket is unavailable");
                 }
-                socket.sendText(outgoing.text, true).get(SEND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+                sentBytes = outgoing.frame.bytes();
+                outgoing.frame.send(socket).get(SEND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 finish(attempt, true);
                 Thread.currentThread().interrupt();
@@ -502,7 +557,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             synchronized (lock) {
                 accepted = current == attempt;
                 if (accepted) {
-                    monitor.sent(outgoing.text.getBytes(StandardCharsets.UTF_8).length);
+                    monitor.sent(sentBytes);
                     attempt.sending = null;
                 }
             }
@@ -512,7 +567,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
     }
 
-    private void received(@NotNull Attempt attempt, @NotNull String text) {
+    private void received(@NotNull Attempt attempt, @NotNull Frame frame) {
         boolean overflow;
         synchronized (lock) {
             if (current != attempt) {
@@ -520,7 +575,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             overflow = attempt.incoming.size() >= MAX_PENDING_MESSAGES;
             if (!overflow) {
-                attempt.incoming.add(text);
+                attempt.incoming.add(frame);
                 wakeDelivery();
             }
         }
@@ -539,18 +594,21 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private void deliver() {
         while (true) {
             Attempt attempt;
-            String text;
+            Frame frame;
             synchronized (lock) {
                 attempt = current;
-                text = attempt != null ? attempt.incoming.pollFirst() : null;
-                if (text == null) {
+                frame = attempt != null ? attempt.incoming.pollFirst() : null;
+                if (frame == null) {
                     deliveryScheduled = false;
                     return;
                 }
             }
             if (attempt != null) {
                 try {
-                    deliverText(attempt, text);
+                    switch (frame) {
+                        case TextFrame text -> deliverText(attempt, text.text());
+                        case BinaryFrame binary -> deliverBinary(attempt, binary.payload());
+                    }
                 } catch (DDRemoteDamProtocol.VersionMismatchException e) {
                     finish(attempt, false, e.getMessage(), null, true);
                 } catch (RuntimeException e) {
@@ -558,6 +616,21 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 }
             }
         }
+    }
+
+    private void deliverBinary(@NotNull Attempt attempt, @NotNull ByteBuffer payload) {
+        boolean ready;
+        synchronized (lock) {
+            if (current != attempt) {
+                return;
+            }
+            ready = attempt.session != null;
+        }
+        if (!ready) {
+            finish(attempt, true, DDConnectionMessages.binary_message);
+            return;
+        }
+        attempt.streams.receive(DDRemoteDamStreamProtocol.decodeChunk(payload));
     }
 
     private void deliverText(@NotNull Attempt attempt, @NotNull String text) {
@@ -595,6 +668,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             notifyStateObservers();
         } else {
             DDRemoteDamMessage message = DDRemoteDamProtocol.decode(text);
+            Control control = DDRemoteDamStreamProtocol.decodeControl(message);
+            if (control != null) {
+                receiveStreamControl(attempt, control);
+                return;
+            }
             traceRpc("received", message);
             List<Registration<DDRemoteDamMessageListener>> listeners;
             synchronized (lock) {
@@ -608,6 +686,16 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                     listener.onMessage(session, message, reply -> send(reply, attempt));
                 }
             });
+        }
+    }
+
+    private void receiveStreamControl(@NotNull Attempt attempt, @NotNull Control control) {
+        switch (control) {
+            case Start start -> sendStreamControl(attempt, new Error(start.transferId()));
+            case Credit credit -> attempt.streams.receive(credit);
+            case End end -> attempt.streams.receive(end);
+            case Error error -> attempt.streams.receive(error);
+            case Cancel cancel -> attempt.streams.receive(cancel);
         }
     }
 
@@ -768,6 +856,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         attempt.idleCheck.cancel();
         attempt.sender.cancel();
         attempt.authentication.cancel();
+        attempt.streams.close();
         DBException failure = new DBException("Desktop Dam session closed");
         for (Outgoing outgoing : attempt.failed) {
             outgoing.result.completeExceptionally(failure);
@@ -813,7 +902,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         private final ChannelJob idleCheck = new ChannelJob("Check client Dam heartbeat", () -> checkIdle(this));
         private final ChannelJob sender = new ChannelJob("Send Dam client messages", () -> sendPending(this));
         private final ChannelJob authentication = new ChannelJob("Renew client Dam authentication", () -> refreshAuthentication(this));
-        private final ArrayDeque<String> incoming = new ArrayDeque<>();
+        private final DDRemoteDamStreams streams =
+            new DDRemoteDamStreams(MAX_PENDING_MESSAGES, DDRemoteDamStreamProtocol.MAX_CHUNK_BYTES, 0);
+        private final ArrayDeque<Frame> incoming = new ArrayDeque<>();
         private final ArrayDeque<Outgoing> outgoing = new ArrayDeque<>();
         private final List<Outgoing> failed = new ArrayList<>();
         @Nullable
@@ -844,6 +935,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         private AttemptListener(@NotNull Attempt attempt) {
             this.attempt = attempt;
+            setMaxBinaryMessageSize(MAX_BINARY_MESSAGE_BYTES);
         }
 
         @Override
@@ -908,7 +1000,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 String message = text.toString();
                 text.setLength(0);
                 bytes = 0;
-                received(attempt, message);
+                received(attempt, new TextFrame(message));
             }
             if (isCurrent(attempt)) {
                 socket.request(1);
@@ -920,12 +1012,23 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @Nullable
         public CompletionStage<?> onBinary(@NotNull WebSocket socket, @NotNull ByteBuffer data, boolean last) {
             synchronized (lock) {
-                if (current == attempt) {
-                    monitor.received(data.remaining());
+                if (current != attempt) {
+                    return null;
                 }
+                monitor.received(data.remaining());
             }
-            finish(attempt, true, DDConnectionMessages.binary_message);
-            return null;
+            try {
+                return super.onBinary(socket, data, last);
+            } catch (IllegalStateException e) {
+                finish(attempt, true, DDConnectionMessages.invalid_message);
+                return null;
+            }
+        }
+
+        @Override
+        protected void binary(@NotNull ByteBuffer message) {
+            var payload = ByteBuffer.allocate(message.remaining()).put(message.duplicate()).flip();
+            received(attempt, new BinaryFrame(payload));
         }
 
         @Override
@@ -1040,7 +1143,104 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         }
     }
 
-    private record Outgoing(@NotNull String text, @NotNull CompletableFuture<Void> result) {
+    final class OutgoingStream {
+        private final Attempt attempt;
+        private final UUID transferId;
+        private final DDRemoteDamStreams.Outgoing stream;
+        private boolean finished;
+
+        private OutgoingStream(@NotNull Attempt attempt, @NotNull UUID transferId, @NotNull DDRemoteDamStreams.Outgoing stream) {
+            this.attempt = attempt;
+            this.transferId = transferId;
+            this.stream = stream;
+        }
+
+        @NotNull
+        CompletionStage<Integer> whenWritable() {
+            return stream.whenWritable();
+        }
+
+        @NotNull
+        CompletionStage<Void> send(@NotNull ByteBuffer bytes) {
+            ByteBuffer payload;
+            synchronized (this) {
+                if (finished) {
+                    return failed("Desktop stream is not open");
+                }
+                var chunk = stream.chunk(bytes);
+                payload = DDRemoteDamStreamProtocol.encodeChunk(chunk.transferId(), chunk.offset(), chunk.bytes());
+            }
+            return sendStreamFrame(attempt, new BinaryFrame(payload));
+        }
+
+        @NotNull
+        CompletionStage<Void> end() {
+            End end;
+            synchronized (this) {
+                if (finished) {
+                    return failed("Desktop stream is not open");
+                }
+                finished = true;
+                try {
+                    end = stream.end();
+                } catch (IllegalStateException e) {
+                    finished = false;
+                    return CompletableFuture.failedFuture(e);
+                }
+            }
+            return sendStreamControl(attempt, end);
+        }
+
+        @NotNull
+        CompletionStage<Void> cancel() {
+            synchronized (this) {
+                if (finished) {
+                    return CompletableFuture.completedFuture(null);
+                }
+                finished = true;
+            }
+            stream.close();
+            return sendStreamControl(attempt, new Cancel(transferId));
+        }
+    }
+
+    private sealed interface Frame permits TextFrame, BinaryFrame {
+        int bytes();
+
+        @NotNull
+        CompletableFuture<WebSocket> send(@NotNull WebSocket socket);
+    }
+
+    private record TextFrame(@NotNull String text) implements Frame {
+        @Override
+        public int bytes() {
+            return text.getBytes(StandardCharsets.UTF_8).length;
+        }
+
+        @Override
+        @NotNull
+        public CompletableFuture<WebSocket> send(@NotNull WebSocket socket) {
+            return socket.sendText(text, true);
+        }
+    }
+
+    private record BinaryFrame(@NotNull ByteBuffer payload) implements Frame {
+        @Override
+        public int bytes() {
+            return payload.remaining();
+        }
+
+        @Override
+        @NotNull
+        public CompletableFuture<WebSocket> send(@NotNull WebSocket socket) {
+            return socket.sendBinary(payload, true);
+        }
+    }
+
+    private record Outgoing(@NotNull Frame frame, @NotNull CompletableFuture<Void> result) {
+        private Outgoing(@NotNull Frame frame) {
+            this(frame, new CompletableFuture<>());
+        }
     }
 
     private static final class ChannelJob extends AbstractJob {
