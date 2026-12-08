@@ -231,6 +231,9 @@ public class CoreMessages extends NLS {
     public static String pref_page_ui_general_disconnect_on_editors_close_tip;
     public static String pref_page_ui_general_group_regional;
     public static String pref_page_ui_general_group_editors;
+    public static String pref_page_editors_file_handler;
+    public static String pref_page_editors_file_action;
+    public static String pref_page_editors_always_ask;
     public static String pref_page_ui_general_link_more_color_and_font_settings;
     public static String pref_page_ui_status_bar;
     public static String pref_page_ui_status_bar_show_breadcrumbs_check_label;
