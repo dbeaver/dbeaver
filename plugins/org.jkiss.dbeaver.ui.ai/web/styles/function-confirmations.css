@@ -329,3 +329,33 @@
 .fn-detail-result .fn-detail-value {
     max-height: 132px;
 }
+
+.confirmation-result[hidden] {
+    display: none;
+}
+
+.fn-group {
+    margin-inline: 10px;
+}
+
+.fn-group button {
+    padding: 4px 10px;
+    color: var(--text-color);
+    background: transparent;
+    border: 0;
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.fn-group button::before {
+    content: '\203A';
+    display: inline-block;
+    margin-inline-end: 6px;
+    font-weight: bold;
+}
+
+.fn-group button[aria-expanded="true"]::before {
+    transform: rotate(90deg);
+}
