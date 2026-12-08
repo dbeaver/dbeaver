@@ -64,6 +64,7 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
     private Composite aiSettingsContent;
     private ControlEnableState aiConfiguratorEnableState;
     private Composite mcpSettingsGroup;
+    private boolean activated;
 
     @NotNull
     @Override
@@ -100,6 +101,20 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
             updateMcpSettingsLayout();
         }
         return content;
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        super.setVisible(visible);
+        if (visible && !activated) {
+            activated = true;
+            UIUtils.asyncExec(() -> {
+                Control control = getControl();
+                if (control != null && !control.isDisposed() && control.isVisible()) {
+                    UIUtils.resizeShell(getShell());
+                }
+            });
+        }
     }
 
     @NotNull
