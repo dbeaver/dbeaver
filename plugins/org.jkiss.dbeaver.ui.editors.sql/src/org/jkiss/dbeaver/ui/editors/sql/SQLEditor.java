@@ -45,6 +45,7 @@ import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.*;
 import org.eclipse.ui.actions.CompoundContributionItem;
 import org.eclipse.ui.commands.ICommandService;
+import org.eclipse.ui.handlers.HandlerUtil;
 import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.internal.WorkbenchMessages;
 import org.eclipse.ui.menus.IMenuService;
@@ -240,7 +241,7 @@ public class SQLEditor extends SQLEditorBase implements
     private final List<ServerOutputInfo> serverOutputs = new ArrayList<>();
     private ScriptAutoSaveJob scriptAutoSavejob;
     private final IExecutionListener saveCommandListener = new SaveCommandListener();
-    private boolean isSaveCommandRunning;
+    private boolean isSaveCommandTarget;
     private boolean isResultSetAutoFocusEnabled = true;
     private boolean isShowScriptRulerOnExecution = true;
     private Boolean isDisableFetchResultSet = null;
@@ -3949,7 +3950,7 @@ public class SQLEditor extends SQLEditorBase implements
             return;
         }
 
-        if (isSaveCommandRunning && getActivePreferenceStore().getBoolean(SQLPreferenceConstants.FORMAT_ON_SAVE)) {
+        if (isSaveCommandTarget && getActivePreferenceStore().getBoolean(SQLPreferenceConstants.FORMAT_ON_SAVE)) {
             formatScript();
         }
 
@@ -5109,12 +5110,15 @@ public class SQLEditor extends SQLEditorBase implements
     /**
      * Tracks Save and Save All commands, so the script is formatted only on saves started by the user.
      * Other saves (on query execution, on editor close, on disconnect) call doSave directly.
+     * Save marks only the active editor: other editors may save on their own while it is running.
      */
     private class SaveCommandListener implements IExecutionListener {
         @Override
         public void preExecute(@NotNull String commandId, @NotNull ExecutionEvent event) {
-            if (isSaveCommand(commandId)) {
-                isSaveCommandRunning = true;
+            if (IWorkbenchCommandConstants.FILE_SAVE_ALL.equals(commandId)) {
+                isSaveCommandTarget = true;
+            } else if (IWorkbenchCommandConstants.FILE_SAVE.equals(commandId)) {
+                isSaveCommandTarget = HandlerUtil.getActiveEditor(event) == SQLEditor.this;
             }
         }
 
@@ -5135,7 +5139,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         private void finishCommand(@NotNull String commandId) {
             if (isSaveCommand(commandId)) {
-                isSaveCommandRunning = false;
+                isSaveCommandTarget = false;
             }
         }
 
