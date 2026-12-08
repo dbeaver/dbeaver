@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,6 +31,7 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -42,6 +43,7 @@ public class GenericSQLDialect extends JDBCSQLDialect {
 
     private static final String[] EXEC_KEYWORDS =  { "EXEC", "CALL" };
 
+    private List<String> executableCommentPrefixes = List.of();
     private String[] scriptDelimiters;
     private char stringEscapeCharacter = '\0';
     private String scriptDelimiterRedefiner;
@@ -130,6 +132,23 @@ public class GenericSQLDialect extends JDBCSQLDialect {
                     .toArray(String[][]::new)
             );
         }
+    }
+
+    @Override
+    public void afterDataSourceInitialization(@NotNull DBPDataSource dataSource) {
+        var type = dataSource.getContainer().getDriver().getDataSourceType();
+        String typeId = type == null ? null : type.getId();
+        var info = dataSource.getInfo();
+        String product = info == null ? null : info.getDatabaseProductName();
+        executableCommentPrefixes = "mysql".equals(typeId) || "mariadb".equals(typeId)
+            || "MySQL".equalsIgnoreCase(product) || "MariaDB".equalsIgnoreCase(product)
+            ? MYSQL_EXECUTABLE_COMMENT_PREFIXES : List.of();
+    }
+
+    @NotNull
+    @Override
+    public List<String> getExecutableCommentPrefixes() {
+        return executableCommentPrefixes;
     }
 
     @NotNull

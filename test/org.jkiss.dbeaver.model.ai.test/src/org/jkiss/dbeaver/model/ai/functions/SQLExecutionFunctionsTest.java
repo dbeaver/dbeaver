@@ -19,9 +19,11 @@ package org.jkiss.dbeaver.model.ai.functions;
 import net.sf.jsqlparser.statement.UnsupportedStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
@@ -29,6 +31,8 @@ import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
+import org.jkiss.dbeaver.model.connection.DBPDataSourceType;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.exec.DBCStatistics;
@@ -510,6 +514,30 @@ class SQLExecutionFunctionsTest {
         ExecuteDQLFunction function = new ExecuteDQLFunction();
         Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT /* comment */ 1"));
         Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, "SELECT /*+ hint */ id FROM public.orders"));
+    }
+
+    @Test
+    void genericDriverUsesDeclaredOrReportedDatabaseTypeForExecutableComments() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        GenericSQLDialect dialect = new GenericSQLDialect();
+        DBPDriver driver = Mockito.mock(DBPDriver.class);
+        DBPDataSourceType type = Mockito.mock(DBPDataSourceType.class);
+        DBPDataSourceInfo info = Mockito.mock(DBPDataSourceInfo.class);
+        Mockito.when(fixture.connection.getDriver()).thenReturn(driver);
+        Mockito.when(driver.getDataSourceType()).thenReturn(type);
+        Mockito.when(fixture.dataSource.getInfo()).thenReturn(info);
+        Mockito.when(type.getId()).thenReturn("mysql");
+        dialect.afterDataSourceInitialization(fixture.dataSource);
+        Assertions.assertEquals(new MySQLDialect().getExecutableCommentPrefixes(), dialect.getExecutableCommentPrefixes());
+
+        Mockito.when(type.getId()).thenReturn("custom");
+        Mockito.when(info.getDatabaseProductName()).thenReturn("MariaDB");
+        dialect.afterDataSourceInitialization(fixture.dataSource);
+        Assertions.assertEquals(new MySQLDialect().getExecutableCommentPrefixes(), dialect.getExecutableCommentPrefixes());
+
+        Mockito.when(info.getDatabaseProductName()).thenReturn("PostgreSQL");
+        dialect.afterDataSourceInitialization(fixture.dataSource);
+        Assertions.assertTrue(dialect.getExecutableCommentPrefixes().isEmpty());
     }
 
     @Test
