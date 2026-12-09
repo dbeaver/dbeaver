@@ -16,5 +16,6 @@ Require-Bundle: org.eclipse.equinox.p2.ui.sdk,
  org.jkiss.dbeaver.ui,
  org.jkiss.dbeaver.ui.forms,
  org.jkiss.dbeaver.ui.app.standalone,
+ org.jkiss.dbeaver.ui.datadam,
  org.osgi.service.event
 Automatic-Module-Name: org.jkiss.dbeaver.ui.app.local
