@@ -53,6 +53,7 @@ public final class AIFunctionAllowMenu {
     private final Consumer<List<PendingApproval>> approvalCallback;
     private final Set<String> sessionAllowedFunctions = new LinkedHashSet<>();
     private final Set<String> sessionAllowedToolboxes = new LinkedHashSet<>();
+    private boolean functionRegistered;
 
     public AIFunctionAllowMenu(
         @NotNull Browser browser,
@@ -60,10 +61,30 @@ public final class AIFunctionAllowMenu {
         @Nullable Function<Integer, PendingConfirmationState> pendingConfirmationProvider,
         @Nullable Consumer<List<PendingApproval>> approvalCallback
     ) {
+        this(browser, toolboxManager, pendingConfirmationProvider, approvalCallback, false);
+    }
+
+    AIFunctionAllowMenu(
+        @NotNull Browser browser,
+        @NotNull AIToolboxManager toolboxManager,
+        @Nullable Function<Integer, PendingConfirmationState> pendingConfirmationProvider,
+        @Nullable Consumer<List<PendingApproval>> approvalCallback,
+        boolean deferRegistration
+    ) {
         this.browser = browser;
         this.toolboxManager = toolboxManager;
         this.pendingConfirmationProvider = pendingConfirmationProvider;
         this.approvalCallback = approvalCallback;
+        if (!deferRegistration) {
+            registerBrowserFunction();
+        }
+    }
+
+    void registerBrowserFunction() {
+        if (functionRegistered) {
+            return;
+        }
+        functionRegistered = true;
         new BrowserFunction(AIFunctionAllowMenu.this.browser, "showAIFunctionAllowMenu") {
             @Override
             public Object function(Object[] arguments) {
@@ -112,11 +133,14 @@ public final class AIFunctionAllowMenu {
 
     private boolean isAllowedInConversation(@NotNull AIFunctionCall functionCall) {
         AIFunctionDescriptor function = functionCall.getOrResolveFunction(toolboxManager);
-        return function != null && (sessionAllowedFunctions.contains(function.getFullId())
+        return !AISettingsPolicy.isLocked() && function != null && (sessionAllowedFunctions.contains(function.getFullId())
             || sessionAllowedToolboxes.contains(function.getToolbox().getToolboxId()));
     }
 
     private void showMenu(@NotNull String functionFullId, @NotNull Point location, @Nullable PendingApproval pendingApproval) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         AIFunctionDescriptor function = toolboxManager.getFunctionByFullId(functionFullId);
         if (function == null) {
             log.debug("Function '" + functionFullId + "' not found");
@@ -195,6 +219,9 @@ public final class AIFunctionAllowMenu {
         @NotNull AIFunctionDescriptor function,
         @Nullable PendingApproval pendingApproval
     ) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         switch (action) {
             case ALLOW_TOOL_IN_SESSION -> sessionAllowedFunctions.add(function.getFullId());
             case ALLOW_TOOLBOX_IN_SESSION -> sessionAllowedToolboxes.add(function.getToolbox().getToolboxId());

@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
@@ -26,6 +27,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.*;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
@@ -35,7 +37,9 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,6 +47,82 @@ import java.util.regex.Pattern;
  * MySQL dialect
  */
 public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaController, SQLDialectDDLExtension {
+
+    /** MySQL resolves an unqualified stored-program variable before a same-named table column.
+     *
+     * @see <a href="https://docs.oracle.com/cd/E17952_01/mysql-8.4-en/local-variable-scope.html">Local variable resolution</a>
+     */
+    private static class DialectFeatures extends SQLDialectFeatures {
+        private static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @Override
+        @NotNull
+        public GlobalVariableInfo[] getGlobalVariables() {
+            return new GlobalVariableInfo[]{
+                new GlobalVariableInfo("CURRENT_TIMESTAMP", null, DBPDataKind.DATETIME),
+                new GlobalVariableInfo("LOCALTIME", null, DBPDataKind.DATETIME),
+                new GlobalVariableInfo("LOCALTIMESTAMP", null, DBPDataKind.DATETIME)
+            };
+        }
+
+        @Override
+        @NotNull
+        public TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
+            return TrailingSelectIntoSupport.ANY;
+        }
+
+        @Override
+        @NotNull
+        public ProceduralVariableConflictPolicy getProceduralVariableConflictPolicy() {
+            return ProceduralVariableConflictPolicy.PREFER_VARIABLE;
+        }
+
+        @Override
+        @NotNull
+        public Set<String> getTypeModifierKeywords() {
+            Set<String> keywords = new HashSet<>(super.getTypeModifierKeywords());
+            keywords.addAll(Set.of("SIGNED", "UNSIGNED", "ZEROFILL"));
+            return Set.copyOf(keywords);
+        }
+
+        @Override
+        @NotNull
+        public Set<String> getSignatureModifierKeywords() {
+            return Set.of("IN", "OUT", "INOUT");
+        }
+
+        /** A local variable belongs to its BEGIN/END block and may be shadowed in a nested block.
+         *
+         * @see <a href="https://docs.oracle.com/cd/E17952_01/mysql-8.4-en/declare-local-variable.html">Local variable DECLARE</a>
+         */
+        @Override
+        @NotNull
+        public LocalVariableVisibility getLocalVariableVisibility(@NotNull LocalVariableKind kind) {
+            return LocalVariableVisibility.LEXICAL;
+        }
+
+        @Override
+        @NotNull
+        public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
+            return EnumSet.of(
+                ProjectionAliasVisibilityScope.GROUP_BY,
+                ProjectionAliasVisibilityScope.HAVING,
+                ProjectionAliasVisibilityScope.ORDER_BY
+            );
+        }
+    }
+
+    @NotNull
+    @Override
+    public SQLScriptVariableScope getScriptVariableScope() {
+        return SQLScriptVariableScope.SESSION;
+    }
+
+    @Override
+    @NotNull
+    public SQLDialectFeatures getDialectFeatures() {
+        return DialectFeatures.INSTANCE;
+    }
 
     public static final String[] MYSQL_NON_TRANSACTIONAL_KEYWORDS = ArrayUtils.concatArrays(
         BasicSQLDialect.NON_TRANSACTIONAL_KEYWORDS,
@@ -60,7 +140,9 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         "REPAIR",
         "ENGINE",
         "MANUAL",
-        "STRAIGHT_JOIN"
+        "STRAIGHT_JOIN",
+        // Reserved since MySQL 8.0 / MariaDB 10.3
+        "OFFSET"
     };
 
     public static final String[][] MYSQL_QUOTE_STRINGS = {
@@ -85,9 +167,11 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         "FOUND_ROWS",
         "FROM_BASE64",
         "GET_FORMAT",
+        "GREATEST",
         "GROUP_CONCAT",
         "HOUR",
         "DAY",
+        "IF",
         "IFNULL",
         "ISNULL",
         "LAG",
@@ -162,6 +246,7 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     };
 
     private static final Pattern ONE_OR_MORE_DIGITS_PATTERN = Pattern.compile("[0-9]+");
+    private static final List<String> EXECUTABLE_COMMENT_PREFIXES = List.of("/*!", "/*M!", "/*m!");
 
     private static final String[] EXEC_KEYWORDS =  { "CALL" };
     private int lowerCaseTableNames;
@@ -315,6 +400,12 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         return new String[] { "-- ", "--\t", "#" };
     }
 
+    @NotNull
+    @Override
+    public List<String> getExecutableCommentPrefixes() {
+        return EXECUTABLE_COMMENT_PREFIXES;
+    }
+
     @Override
     public String getTestSQL() {
         return "SELECT 1";
@@ -380,15 +471,6 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     @Override
     public String getCreateSchemaQuery(@NotNull String schemaName) {
         return "CREATE DATABASE " + schemaName;
-    }
-
-    @Override
-    public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
-        return EnumSet.of(
-            ProjectionAliasVisibilityScope.GROUP_BY,
-            ProjectionAliasVisibilityScope.HAVING,
-            ProjectionAliasVisibilityScope.ORDER_BY
-        );
     }
 
     @Nullable

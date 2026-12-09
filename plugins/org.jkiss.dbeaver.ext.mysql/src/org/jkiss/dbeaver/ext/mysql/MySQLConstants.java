@@ -235,6 +235,7 @@ public class MySQLConstants {
 
     public static final String BIN_FOLDER = "bin";
     public static final String ENV_VAR_MYSQL_PWD = "MYSQL_PWD";
+    public static final String ENV_VAR_MYSQL_TEST_LOGIN_FILE = "MYSQL_TEST_LOGIN_FILE";
 
     public static final String FLAG_VERSION = "-V";
 
@@ -243,8 +244,10 @@ public class MySQLConstants {
 
     public static final String PRIVILEGE_USAGE_NAME = "Usage";
     public static final String PRIVILEGE_GRANT_OPTION_NAME = "Grant option";
+    public static final String PRIVILEGE_EVENT_NAME = "Event";
 
     // https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html
+    public static final int ER_ACCESS_DENIED_ERROR = 1045;
     public static final int ER_MUST_CHANGE_PASSWORD_LOGIN = 1862;
 
     // https://mariadb.com/kb/en/e1820/

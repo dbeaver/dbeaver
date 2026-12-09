@@ -276,6 +276,8 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
     @Override
     protected void performDefaults()
     {
+        mavenRepoTable.removeAll();
+        disabledRepositories.clear();
         for (MavenRepository repo : MavenRegistry.getInstance().getRepositories()) {
             MavenRepository repoCopy = repo.getType() == MavenRepository.RepositoryType.CUSTOM ? new MavenRepository(repo) : repo;
             TableItem item = new TableItem(mavenRepoTable, SWT.NONE);
@@ -311,7 +313,7 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
         try {
             registry.saveConfiguration();
         } catch (Exception e) {
-            DBWorkbench.getPlatformUI().showError("Unable to save Maven repositories", e.getMessage(), e);
+            DBWorkbench.getPlatformUI().showError(UIConnectionMessages.pref_page_drivers_maven_save_error, e.getMessage(), e);
             return false;
         }
 

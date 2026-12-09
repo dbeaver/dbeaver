@@ -118,33 +118,38 @@ public class AIAssistantImpl implements AIAssistant {
                 AIMessageMeta requestMeta = new AIMessageMeta(
                     AIMetaTypes.PROMPT,
                     engineDescriptor.getId(),
-                    engine.getProperties().getModel(),
+                    engine.getProperties().getModelDisplayName(),
                     usage,
                     Duration.between(now, Instant.now()),
                     systemPromptLength
                 );
 
                 if (completionResponse.getType() == AIMessageType.FUNCTION) {
-                    AIFunctionCall functionCall = completionResponse.getFunctionCall();
-                    if (functionCall != null) {
+                    List<AIMessage> newMessages = new ArrayList<>(request.getMessages());
+                    List<String> actionResults = new ArrayList<>();
+                    boolean hasFunctionError = false;
+                    List<AIFunctionCall> calls = completionResponse.getFunctionCalls();
+                    for (AIFunctionCall functionCall : calls) {
                         AIFunctionResult result = callFunction(functionContext, functionCall);
-                        String stringValue = CommonUtils.toString(result.getValue());
-                        if (result.getType() == AIFunctionType.ACTION) {
-                            return new AIAssistantResponse(
-                                AIAssistantResponse.Type.FUNCTION,
-                                stringValue,
-                                List.of(requestMeta)
-                            );
-                        } else {
-                            List<AIMessage> newMessages = new ArrayList<>(request.getMessages());
-                            AIMessage fcMessage = AIMessage.functionCall(functionCall, result);
-                            newMessages.add(fcMessage);
-                            AIEngineRequest newRequest = new AIEngineRequest(newMessages);
-                            newRequest.setFunctions(request.getFunctions());
-
-                            request = newRequest;
-                            continue;
+                        newMessages.add(AIMessage.functionCall(functionCall, result));
+                        if (result.getException() != null) {
+                            hasFunctionError = true;
+                        } else if (result.getType() == AIFunctionType.ACTION) {
+                            actionResults.add(CommonUtils.toString(result.getValue()));
                         }
+                    }
+                    if (!hasFunctionError && !actionResults.isEmpty()) {
+                        return new AIAssistantResponse(
+                            AIAssistantResponse.Type.FUNCTION,
+                            String.join("\n", actionResults),
+                            List.of(requestMeta)
+                        );
+                    }
+                    if (!completionResponse.getFunctionCalls().isEmpty()) {
+                        AIEngineRequest newRequest = new AIEngineRequest(newMessages);
+                        newRequest.setFunctions(request.getFunctions());
+                        request = newRequest;
+                        continue;
                     }
                 } else {
                     List<String> variants = completionResponse.getVariants();
@@ -181,6 +186,9 @@ public class AIAssistantImpl implements AIAssistant {
             configurationProfile = AISettingsManager.getStaticSettings().getDefaultConfiguration();
         }
         CompletableFuture<AIChatConversation> future = conversation.startConversation();
+        if (future.isDone()) {
+            return future;
+        }
 
         try {
             AIEngineDescriptor engineDescriptor = configurationProfile.getEngineDescriptor();
@@ -289,9 +297,12 @@ public class AIAssistantImpl implements AIAssistant {
                 engine.requestCompletionStream(monitor, request, listener);
             } else {
                 AIEngineResponse response = engine.requestCompletion(monitor, request);
+                listener.messageMetadata(response.getMessageMetadata());
 
-                if (response.getFunctionCall() != null) {
-                    listener.nextChunk(new AIEngineResponseChunk(response.getFunctionCall()));
+                if (!response.getFunctionCalls().isEmpty()) {
+                    for (AIFunctionCall functionCall : response.getFunctionCalls()) {
+                        listener.nextChunk(new AIEngineResponseChunk(functionCall));
+                    }
                     listener.usage(response.getUsage());
                     listener.completeBlock();
                 } else if (response.getVariants() != null) {
@@ -321,15 +332,23 @@ public class AIAssistantImpl implements AIAssistant {
         List<AIMessage> messages = request.messages();
         AIDatabaseContext context = request.context();
         List<AIMessage> newMessages = new ArrayList<>(messages);
+        long previousFunctionCalls = messages.reversed().stream()
+            .takeWhile(message -> message.getRole() != AIMessageType.USER)
+            .filter(message -> message.getFunctionCall() != null)
+            .count();
         RuntimeUtils.scheduleJob("Process AI function calls", monitor -> {
             // Post-process function calls
+            boolean needsFollowUp = false;
             for (AIFunctionCall fc : functionCalls) {
+                if (!conversation.isActive()) {
+                    return;
+                }
                 AIFunctionDescriptor function = fc.getOrResolveFunction(getToolboxManager());
                 if (function == null) {
                     log.warn("Invalid function call without function reference");
                     continue;
                 }
-                if (functionContext.getFunctionCalls().size() >= AIAssistantImpl.MAX_FUNCTION_CALLS) {
+                if (previousFunctionCalls + functionContext.getFunctionCalls().size() >= MAX_FUNCTION_CALLS) {
                     chatListener.error(
                         new DBException(
                             "Too many AI function calls (" + AIAssistantImpl.MAX_FUNCTION_CALLS + ")"));
@@ -351,23 +370,25 @@ public class AIAssistantImpl implements AIAssistant {
                     AIMessage fcMessage = AIMessage.functionCall(fc, result);
                     // Visualize result in chat
                     chatListener.processFunctionCall(fcMessage);
-                    if (function.getType() == AIFunctionType.INFORMATION || result.getException() != null) {
-                        newMessages.add(fcMessage);
-                    }
+                    // Providers need a result for each call in the batch if the request continues.
+                    newMessages.add(fcMessage);
+                    needsFollowUp |= result.getException() != null || function.getType() == AIFunctionType.INFORMATION;
                 } catch (Exception e) {
                     chatListener.error(e);
-                    conversation.promptProcessed(true);
+                    chatListener.complete(List.of(), true, false);
                     return;
                 }
             }
             if (!conversation.isActive()) {
                 return;
             }
-            if (!newMessages.equals(messages)) {
+            if (needsFollowUp) {
                 try {
+                    conversation.clearPendingDeclinedFunctionCallMessages();
                     generateTextStream(monitor, chatSession, conversation, new AIChatRequest(context, newMessages, null), chatListener);
                 } catch (Exception e) {
                     chatListener.error(e);
+                    chatListener.complete(List.of(), true, false);
                 }
             } else {
                 // No more messages for AI
@@ -450,6 +471,13 @@ public class AIAssistantImpl implements AIAssistant {
         if (function == null) {
             throw new DBCMessageException("Function '" + functionName + "' not found");
         }
+        AIFunctionSettings settings = getToolboxManager().getFunctionSettings();
+        AIToolbox toolbox = function.getToolbox();
+        if (!settings.isFunctionsEnabled() || !toolbox.isEnabled() || !toolbox.isAccessible()
+            || !settings.getToolboxSettings(toolbox).isEnabled()
+            || !settings.getToolboxSettings(toolbox).isFunctionEnabled(function)) {
+            throw new DBCMessageException("Function '" + functionName + "' is disabled");
+        }
         Map<String, Object> arguments = functionCall.getArguments();
 
         if (isLoggingEnabled()) {
@@ -488,7 +516,6 @@ public class AIAssistantImpl implements AIAssistant {
         if (aiSettings.isAiDisabled()) {
             throw new DBException("AI integration is disabled");
         }
-        aiSettings.resolveSecrets();
     }
 
     @NotNull
@@ -530,7 +557,7 @@ public class AIAssistantImpl implements AIAssistant {
     protected static String getEngineInfo(@NotNull AIConfigurationProfile profile, @NotNull AIEngine<?> engine) {
         return "profile: " + profile.getProfileName()
             + ", engine: " + profile.getEngineId()
-            + ", model: " + engine.getProperties().getModel();
+            + ", model: " + engine.getProperties().getModelDisplayName();
     }
 
     protected boolean isLoggingEnabled() {

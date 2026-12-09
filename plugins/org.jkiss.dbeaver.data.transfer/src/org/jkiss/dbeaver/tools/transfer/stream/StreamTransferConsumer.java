@@ -24,7 +24,6 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.*;
-import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.model.exec.DBCSession;
@@ -42,10 +41,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.task.DBTTask;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI.UserChoiceResponse;
-import org.jkiss.dbeaver.tools.transfer.DTConstants;
-import org.jkiss.dbeaver.tools.transfer.DTUtils;
-import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
-import org.jkiss.dbeaver.tools.transfer.IDataTransferEventProcessor;
+import org.jkiss.dbeaver.tools.transfer.*;
 import org.jkiss.dbeaver.tools.transfer.internal.DTActivator;
 import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferEventProcessorDescriptor;
@@ -58,7 +54,6 @@ import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings.DataFileCo
 import org.jkiss.dbeaver.utils.ContentUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
-import org.jkiss.utils.Base64;
 import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.IOUtils;
 import org.jkiss.utils.io.ByteOrderMark;
@@ -378,7 +373,14 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 this.outputBuffer = new StringWriter(2048);
                 this.writer = new PrintWriter(this.outputBuffer, true);
             } else {
-                openOutputStreams(session.getProgressMonitor());
+                try {
+                    openOutputStreams(session.getProgressMonitor());
+                } finally {
+                    if (outputFile != null) {
+                        // Conflict resolution may rename the file; keep the recorded path in sync.
+                        outputFiles.set(outputFiles.size() - 1, outputFile);
+                    }
+                }
             }
         } catch (IOException e) {
             try {
@@ -424,7 +426,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             UserChoiceResponse response = DBWorkbench.getPlatformUI().showUserChoice(
                 DTMessages.data_transfer_file_conflict_ask_title, NLS.bind(DTMessages.data_transfer_file_conflict_ask_message, fileName),
                 Arrays.asList(
-                    processor instanceof IAppendableDataExporter ? DataFileConflictBehavior.APPEND.title : null,
+                    processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()
+                        ? DataFileConflictBehavior.APPEND.title : null,
                     DataFileConflictBehavior.PATCHNAME.title,
                     DataFileConflictBehavior.OVERWRITE.title,
                     DTMessages.data_transfer_file_conflict_cancel
@@ -455,13 +458,14 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         }
 
         if (behavior == DataFileConflictBehavior.APPEND) {
-            if (processor instanceof IAppendableDataExporter) {
+            if (processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()) {
                 try {
-                    ((IAppendableDataExporter) processor).importData(exportSite);
+                    appendable.importData(exportSite);
                 } catch (DBException e) {
-                    log.warn("Error importing existing data for appending, data loss might occur", e);
+                    // Never truncate the original file if preloading its data failed.
+                    throw new IllegalStateException("Error importing existing data for appending", e);
                 }
-                if (((IAppendableDataExporter) processor).shouldTruncateOutputFileBeforeExport()) {
+                if (appendable.shouldTruncateOutputFileBeforeExport()) {
                     // appendable but not patchable file should be overwritten after the old data was preloaded
                     behavior = DataFileConflictBehavior.OVERWRITE;
                 }
@@ -583,6 +587,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         outputFiles.add(outputFile);
 
         openOutputStreams(monitor);
+        // The same rename can happen when opening a split file.
+        outputFiles.set(outputFiles.size() - 1, outputFile);
     }
 
     @Override
@@ -598,8 +604,16 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         this.parameters = parameters;
         this.processor = processor;
         this.settings = settings;
-        this.processorProperties = processorProperties;
+        this.processorProperties = processorProperties == null ? new HashMap<>() : new HashMap<>(processorProperties);
+        // Expose the selected binary encoding to exporters without modifying the shared processor properties.
+        this.processorProperties.put(StreamConsumerSettings.PROP_LOB_ENCODING, settings.getLobEncoding().name());
         this.project = project;
+        this.initialized = false;
+        this.firstRow = true;
+        this.multiFileNumber = 0;
+        this.bytesWritten = 0;
+        this.statStream = null;
+        this.outputFiles.clear();
         
         if (runtimeParameters == null) {
             runtimeParameters = settings.prepareRuntimeParameters();
@@ -631,6 +645,15 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     ) throws DBException {
         List<Exception> errors = new ArrayList<>(0);
 
+        if (error != null) {
+            try {
+                closeExporter();
+            } catch (IOException e) {
+                log.warn("Error closing data exporter after failed transfer", e);
+                error.addSuppressed(e);
+            }
+        }
+
         if (!last && error == null) {
             exportFooterInFile(monitor);
 
@@ -661,6 +684,10 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             try {
                 final IDataTransferEventProcessor<StreamTransferConsumer> processor = descriptor.create();
 
+                // Batch processors run once from the task handler; local error processors have already run per pipe.
+                if (processor instanceof IDataTransferBatchEventProcessor<?> || (last && error != null)) {
+                    continue;
+                }
                 if (error == null) {
                     processor.processEvent(monitor, IDataTransferEventProcessor.Event.FINISH, this, task, entry.getValue());
                 } else {
@@ -668,8 +695,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 }
             } catch (DBException e) {
                 DBWorkbench.getPlatformUI().showError(
-                    "Transfer event processor",
-                    "Error executing data transfer event processor '" + descriptor.getLabel() + "'",
+                    DTMessages.data_transfer_event_processor_error_title,
+                    NLS.bind(DTMessages.data_transfer_event_processor_error_message, descriptor.getLabel()),
                     e
                 );
                 log.error("Error executing event processor '" + descriptor.getLabel() + "'", e);
@@ -1072,53 +1099,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                     IOUtils.copyStream(stream, exportSite.getOutputStream());
                 }
             } else {
-                try (final InputStream stream = cs.getContentStream()) {
-                    exportSite.flush();
-                    final DBPDataSource dataSource = dataContainer.getDataSource();
-                    switch (settings.getLobEncoding()) {
-                        case BASE64: {
-                            Base64.encode(stream, cs.getContentLength(), writer);
-                            break;
-                        }
-                        case HEX: {
-                            writer.write("0x"); //$NON-NLS-1$
-                            byte[] buffer = new byte[5000];
-                            for (; ; ) {
-                                int count = stream.read(buffer);
-                                if (count <= 0) {
-                                    break;
-                                }
-                                GeneralUtils.writeBytesAsHex(writer, buffer, 0, count);
-                            }
-                            break;
-                        }
-                        case NATIVE: {
-                            if (dataSource != null) {
-                                ByteArrayOutputStream buffer = new ByteArrayOutputStream((int) cs.getContentLength());
-                                IOUtils.copyStream(stream, buffer);
-
-                                final byte[] bytes = buffer.toByteArray();
-                                final String binaryString = dataSource.getSQLDialect().getNativeBinaryFormatter().toString(bytes, 0, bytes.length);
-                                writer.write(binaryString);
-                            }
-                            break;
-                        }
-                        case BINARY:
-                        default: {
-                            byte[] readBuffer = new byte[1000];
-                            for (; ; ) {
-                                int count = stream.read(readBuffer);
-                                if (count <= 0) {
-                                    break;
-                                }
-                                String content = new String(readBuffer, 0, count, cs.getCharset());
-                                String contentAfterEscaping = JSONUtils.escapeJsonString(content);
-                                writer.write(contentAfterEscaping);
-                            }
-                        }
-                        break;
-                    }
-                }
+                exportSite.flush();
+                StreamTransferUtils.writeBinaryData(cs, settings.getLobEncoding(), dataContainer.getDataSource(), writer);
             }
         }
 

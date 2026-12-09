@@ -17,7 +17,9 @@
 
 package org.jkiss.dbeaver.ext.postgresql.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreTestUtils;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -108,7 +110,7 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
 
         String expectedDDL =
                 "CREATE TABLE test_schema.test_table (" + lineBreak +
-                "\tcolumn1 int4 NULL" + lineBreak +
+                "\tcolumn1 integer NULL" + lineBreak +
                 ");" + lineBreak;
 
         String tableDDL = tableRegular.getObjectDefinitionText(monitor, Collections.emptyMap());
@@ -130,8 +132,54 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
 
         String expectedDDL =
                 "CREATE TABLE test_schema.test_table (" + lineBreak +
-                "\tcolumn1 int4 NULL," + lineBreak +
+                "\tcolumn1 integer NULL," + lineBreak +
                 "\tcolumn2 varchar NULL" + lineBreak +
+                ");" + lineBreak;
+
+        String tableDDL = tableRegular.getObjectDefinitionText(monitor, Collections.emptyMap());
+        Assertions.assertEquals(expectedDDL, tableDDL);
+    }
+
+    @Test
+    public void generateTableDDLWhenColumnHasBareBpcharKeepsTypeName() throws Exception {
+        PostgreTableRegular tableRegular = new PostgreTableRegular(testSchema) {
+            @Override
+            public boolean isTablespaceSpecified() {
+                return false;
+            }
+        };
+        tableRegular.setName("test_table");
+        tableRegular.setPartition(false);
+        PostgreTableColumn column = PostgreTestUtils.addColumn(tableRegular, "column1", "bpchar", 1);
+        setBpcharDataType(column);
+        column.setTypeMod(-1);
+
+        String expectedDDL =
+                "CREATE TABLE test_schema.test_table (" + lineBreak +
+                "\tcolumn1 bpchar NULL" + lineBreak +
+                ");" + lineBreak;
+
+        String tableDDL = tableRegular.getObjectDefinitionText(monitor, Collections.emptyMap());
+        Assertions.assertEquals(expectedDDL, tableDDL);
+    }
+
+    @Test
+    public void generateTableDDLWhenColumnHasModifiedBpcharUsesCharacterWithLength() throws Exception {
+        PostgreTableRegular tableRegular = new PostgreTableRegular(testSchema) {
+            @Override
+            public boolean isTablespaceSpecified() {
+                return false;
+            }
+        };
+        tableRegular.setName("test_table");
+        tableRegular.setPartition(false);
+        PostgreTableColumn column = PostgreTestUtils.addColumn(tableRegular, "column1", "bpchar", 1);
+        setBpcharDataType(column);
+        column.setTypeMod(14);
+
+        String expectedDDL =
+                "CREATE TABLE test_schema.test_table (" + lineBreak +
+                "\tcolumn1 character(10) NULL" + lineBreak +
                 ");" + lineBreak;
 
         String tableDDL = tableRegular.getObjectDefinitionText(monitor, Collections.emptyMap());
@@ -154,9 +202,9 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
 
         String expectedDDL =
                 "CREATE TABLE test_schema.test_table (" + lineBreak +
-                "\tcolumn1 int4 NULL, -- PM's approver of record" + lineBreak +
+                "\tcolumn1 integer NULL, -- PM's approver of record" + lineBreak +
                 "\tcolumn2 varchar NULL, -- second comment" + lineBreak +
-                "\tcolumn3 int4 NULL -- third comment" + lineBreak +
+                "\tcolumn3 integer NULL -- third comment" + lineBreak +
                 ");" + lineBreak +
                 lineBreak +
                 "-- Column comments" + lineBreak +
@@ -164,6 +212,42 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
                 "COMMENT ON COLUMN test_schema.test_table.column1 IS 'PM''s approver of record';" + lineBreak +
                 "COMMENT ON COLUMN test_schema.test_table.column2 IS 'second comment';" + lineBreak +
                 "COMMENT ON COLUMN test_schema.test_table.column3 IS 'third comment';" + lineBreak;
+
+        String tableDDL = tableRegular.getObjectDefinitionText(
+            monitor, Collections.singletonMap(DBPScriptObject.OPTION_INCLUDE_COMMENTS, true));
+        Assertions.assertEquals(expectedDDL, tableDDL);
+    }
+
+    @Test
+    public void generateTableDDLWhenColumnCommentContainsDashesReturnCommaBeforeFirstComment() throws Exception {
+        PostgreTableRegular tableRegular = new PostgreTableRegular(testSchema) {
+            @Override
+            public boolean isTablespaceSpecified() {
+                return false;
+            }
+        };
+        tableRegular.setName("test_table");
+        tableRegular.setPartition(false);
+        PostgreTestUtils.addColumn(tableRegular, "first_col", "text", 1)
+            .setDescription("Text with apostrophe: owner's value");
+        PostgreTestUtils.addColumn(tableRegular, "second_col", "text", 2)
+            .setDescription("Text containing -- inside the comment and \"double quotes\"");
+        PostgreTestUtils.addColumn(tableRegular, "third_col", "text", 3).setDescription("Final column comment");
+
+        String expectedDDL =
+                "CREATE TABLE test_schema.test_table (" + lineBreak +
+                "\tfirst_col text NULL, -- Text with apostrophe: owner's value" + lineBreak +
+                "\tsecond_col text NULL, -- Text containing -- inside the comment and \"double quotes\"" + lineBreak +
+                "\tthird_col text NULL -- Final column comment" + lineBreak +
+                ");" + lineBreak +
+                lineBreak +
+                "-- Column comments" + lineBreak +
+                lineBreak +
+                "COMMENT ON COLUMN test_schema.test_table.first_col IS 'Text with apostrophe: owner''s value';"
+                    + lineBreak +
+                "COMMENT ON COLUMN test_schema.test_table.second_col IS "
+                    + "'Text containing -- inside the comment and \"double quotes\"';" + lineBreak +
+                "COMMENT ON COLUMN test_schema.test_table.third_col IS 'Final column comment';" + lineBreak;
 
         String tableDDL = tableRegular.getObjectDefinitionText(
             monitor, Collections.singletonMap(DBPScriptObject.OPTION_INCLUDE_COMMENTS, true));
@@ -263,6 +347,13 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
                                 "VERSION null";
         String actualDDL = postgreExtension.getObjectDefinitionText(monitor, Collections.emptyMap());
         Assertions.assertEquals(expectedDDL, actualDDL);
+    }
+
+    private void setBpcharDataType(@NotNull PostgreTableColumn column) {
+        PostgreDataType dataType = testDataSource.getLocalDataType(PostgreConstants.TYPE_BPCHAR);
+        Assertions.assertNotNull(dataType);
+        dataType.setTypeId(PostgreOid.BPCHAR);
+        column.setDataType(dataType);
     }
 
 }

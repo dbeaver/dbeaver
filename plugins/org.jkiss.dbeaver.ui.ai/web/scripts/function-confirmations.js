@@ -9,9 +9,11 @@ function addFunctionConfirmation(args) {
     div.dataset.approvedText = args.approvedText;
 
     div._fnData = {
+        toolName: args.toolName,
         description: args.description,
         arguments: args.arguments,
         functionName: args.functionName,
+        functionCallId: args.functionCallId,
         paramsLabel: args.paramsLabel,
         resultLabel: args.resultLabel
     };
@@ -72,7 +74,7 @@ function addFunctionConfirmation(args) {
     const allowMenuBtn = document.createElement('button');
     allowMenuBtn.className = 'confirmation-btn confirmation-btn-allow confirmation-btn-allow-menu';
     allowMenuBtn.type = 'button';
-    allowMenuBtn.setAttribute('aria-label', 'Allow options');
+    allowMenuBtn.setAttribute('aria-label', '%#ai_chat_confirm_allow_options');
     allowMenuBtn.textContent = '\u25BE';
     allowMenuBtn.onclick = (event) => {
         event.preventDefault();
@@ -133,14 +135,14 @@ function appendConfirmationTitle(container, args) {
     const title = document.createElement('span');
     title.className = 'confirmation-title';
 
-    title.appendChild(document.createTextNode((args.titlePrefix || 'Allow') + ' '));
+    title.appendChild(document.createTextNode((args.titlePrefix || '%#ai_chat_confirm_title_prefix') + ' '));
 
     const agent = document.createElement('span');
     agent.className = 'confirmation-title-emphasis';
     agent.textContent = args.agentName || '';
     title.appendChild(agent);
 
-    title.appendChild(document.createTextNode(' ' + (args.titleMiddle || 'to run tool') + ' '));
+    title.appendChild(document.createTextNode(' ' + (args.titleMiddle || '%#ai_chat_confirm_title_middle') + ' '));
 
     const tool = document.createElement('span');
     tool.className = 'confirmation-title-emphasis';
@@ -160,8 +162,9 @@ function formatArguments(args) {
 function createCollapsibleStatus(text, statusClass, data) {
     const details = document.createElement('details');
     details.className = 'fn-collapsible';
-    if (data && data.functionName) {
-        details.setAttribute('data-function-name', data.functionName);
+    details.dataset.toolName = data?.toolName || data?.functionName || '';
+    if (data && data.functionCallId) {
+        details.setAttribute('data-function-call-id', data.functionCallId);
         if (data.awaitResult !== false) {
             details.classList.add('fn-awaiting-result');
         }
@@ -198,7 +201,7 @@ function createCollapsibleStatus(text, statusClass, data) {
         paramsDiv.className = 'fn-detail-section';
         const paramsLabel = document.createElement('div');
         paramsLabel.className = 'fn-detail-label';
-        paramsLabel.textContent = data.paramsLabel || 'Parameters';
+        paramsLabel.textContent = data.paramsLabel || '%#ai_chat_confirm_params';
         paramsDiv.appendChild(paramsLabel);
         const paramsValue = document.createElement('pre');
         paramsValue.className = 'fn-detail-value';
@@ -247,6 +250,7 @@ function replaceCardWithCollapsibleStatus(container, text, statusClass, data) {
 
     const collapsible = createCollapsibleStatus(text, statusClass, data);
     container.appendChild(collapsible);
+    refreshFunctionGroup(container);
 }
 
 function replaceCardWithStatus(container, text, statusClass) {
@@ -307,27 +311,12 @@ function updateCollapsibleStatus(collapsible, text, statusClass) {
 }
 
 function findFunctionStatusTarget(args) {
-    const candidates = Array.from(document.querySelectorAll('.fn-collapsible')).filter(el =>
-        el.getAttribute('data-function-name') === args.functionName
-    );
-
-    const awaitingCandidates = candidates.filter(el => el.classList.contains('fn-awaiting-result'));
-    if (awaitingCandidates.length > 0) {
-        return awaitingCandidates[awaitingCandidates.length - 1];
+    if (!args.functionCallId) {
+        return null;
     }
-
-    if (args.messageId !== undefined && args.messageId !== null) {
-        const messageId = String(args.messageId);
-        const messageScopedCandidates = candidates.filter(el => {
-            const container = el.closest('.message.confirmation-result, .message.confirmation');
-            return container && container.dataset.messageId === messageId;
-        });
-        if (messageScopedCandidates.length > 0) {
-            return messageScopedCandidates[messageScopedCandidates.length - 1];
-        }
-    }
-
-    return candidates.length > 0 ? candidates[candidates.length - 1] : null;
+    return Array.from(document.querySelectorAll('.fn-collapsible')).find(el =>
+        el.getAttribute('data-function-call-id') === args.functionCallId
+    ) || null;
 }
 
 function updateFunctionResult(args) {
@@ -339,6 +328,7 @@ function updateFunctionResult(args) {
             const currentLabel = el.querySelector('.fn-summary-label');
             const currentText = currentLabel ? currentLabel.textContent : '';
             updateCollapsibleStatus(el, args.text || currentText, 'confirmation-status-error');
+            refreshFunctionGroup(el.parentElement);
         }
 
         const resultDiv = el.querySelector('.fn-detail-result');
@@ -346,7 +336,7 @@ function updateFunctionResult(args) {
             if (!resultDiv.querySelector('.fn-detail-label')) {
                 const resultLabel = document.createElement('div');
                 resultLabel.className = 'fn-detail-label';
-                resultLabel.textContent = args.resultLabel || 'Result';
+                resultLabel.textContent = args.resultLabel || '%#ai_chat_confirm_result';
                 resultDiv.appendChild(resultLabel);
             }
             if (!resultDiv.querySelector('.fn-detail-value')) {
@@ -360,7 +350,7 @@ function updateFunctionResult(args) {
         return;
     }
 
-    if (!args.hasException) {
+    if (!args.hasException || !args.functionCallId) {
         return;
     }
 
@@ -382,4 +372,86 @@ function updateFunctionResult(args) {
         ...args,
         hasException: true
     });
+}
+
+const MIN_GROUPED_CALLS = 2;
+const MAX_SUMMARY_TOOL_NAMES = 3;
+const FUNCTION_GROUP_ROWS = '.confirmation-result, .fn-group';
+
+// Keep call rows in transcript order so results and deletions still address each original message.
+function refreshFunctionGroup(row) {
+    let first = row;
+    while (first.previousElementSibling?.matches(FUNCTION_GROUP_ROWS)) {
+        first = first.previousElementSibling;
+    }
+    const calls = [];
+    const headers = [];
+    for (let item = first; item?.matches(FUNCTION_GROUP_ROWS); item = item.nextElementSibling) {
+        if (item.matches('.fn-group')) {
+            headers.push(item);
+        } else {
+            calls.push(item);
+        }
+    }
+
+    let header = headers[0];
+    for (const extra of headers.slice(1)) {
+        extra.remove();
+    }
+    if (calls.length < MIN_GROUPED_CALLS) {
+        for (const call of calls) {
+            call.hidden = false;
+        }
+        header?.remove();
+        return;
+    }
+
+    if (!header) {
+        header = document.createElement('div');
+        header.className = 'fn-group';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('aria-expanded', 'false');
+        button.onclick = () => {
+            button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+            refreshFunctionGroup(header);
+        };
+        header.appendChild(button);
+        makeItemFocusable(header, 'assistant');
+    }
+    if (header.nextElementSibling !== calls[0]) {
+        calls[0].before(header);
+    }
+
+    const button = header.firstElementChild;
+    const names = new Set();
+    let failures = 0;
+    const expanded = button.getAttribute('aria-expanded') === 'true';
+    for (const call of calls) {
+        const toolName = call.firstElementChild.dataset.toolName;
+        if (toolName) {
+            names.add(toolName);
+        }
+        if (call.querySelector('.confirmation-status-error')) {
+            failures++;
+        }
+        if (!expanded && call.contains(document.activeElement)) {
+            setCurrentItem(header);
+            button.focus();
+        }
+        if (!expanded && a11yCurrentItem === call) {
+            setCurrentItem(header);
+        }
+        if (call.hidden === expanded) {
+            call.hidden = !expanded;
+        }
+    }
+    const summary = [formatChatString('%#ai_chat_group_call_count', calls.length)];
+    if (failures) summary.push(formatChatString('%#ai_chat_group_error_count', failures));
+    if (names.size) {
+        const preview = Array.from(names).slice(0, MAX_SUMMARY_TOOL_NAMES).join(', ');
+        summary.push(names.size > MAX_SUMMARY_TOOL_NAMES ? preview + '…' : preview);
+    }
+    button.textContent = summary.join(' · ');
+    updateItemAccessibleName(header);
 }

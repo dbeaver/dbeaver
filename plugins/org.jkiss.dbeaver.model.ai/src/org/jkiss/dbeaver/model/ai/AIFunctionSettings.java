@@ -27,6 +27,11 @@ import java.util.*;
  * initialized categories tracking.
  */
 public final class AIFunctionSettings {
+    private static final Map<String, String> LEGACY_FUNCTION_NAMES = Map.of(
+        "readTableSampleRows", "readTableData",
+        "executeSQL", "executeDQL"
+    );
+
     @SerializedName("enabled")
     private boolean functionsEnabled = true;
     @SerializedName("mcpEncrypted")
@@ -69,6 +74,9 @@ public final class AIFunctionSettings {
         }
 
         public void setEnabled(boolean enabled) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.enabled = enabled;
         }
 
@@ -78,6 +86,9 @@ public final class AIFunctionSettings {
         }
 
         public void setEnabledFunctions(@NotNull Collection<String> enabledFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.enabledFunctions = new LinkedHashSet<>(enabledFunctions);
         }
 
@@ -87,29 +98,34 @@ public final class AIFunctionSettings {
         }
 
         public void setDisabledFunctions(@NotNull Collection<String> disabledFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.disabledFunctions = new LinkedHashSet<>(disabledFunctions);
         }
 
         public boolean isFunctionEnabled(@NotNull AIFunctionDescriptor function) {
             if (function.isEnabledByDefault()) {
-                return !disabledFunctions.contains(function.getId());
+                return functionIds(function).stream().noneMatch(disabledFunctions::contains);
             } else {
-                return enabledFunctions.contains(function.getId());
+                return functionIds(function).stream().anyMatch(enabledFunctions::contains);
             }
         }
 
         public void setFunctionEnabled(@NotNull AIFunctionDescriptor function, boolean enabled) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
+            Set<String> functionIds = functionIds(function);
+            enabledFunctions.removeAll(functionIds);
+            disabledFunctions.removeAll(functionIds);
             if (function.isEnabledByDefault()) {
-                if (enabled) {
-                    disabledFunctions.remove(function.getId());
-                } else {
+                if (!enabled) {
                     disabledFunctions.add(function.getId());
                 }
             } else {
                 if (enabled) {
                     enabledFunctions.add(function.getId());
-                } else {
-                    enabledFunctions.remove(function.getId());
                 }
             }
         }
@@ -120,6 +136,9 @@ public final class AIFunctionSettings {
         }
 
         public void setAlwaysAllowedFunctions(@NotNull Collection<String> alwaysAllowedFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.alwaysAllowedFunctions = new LinkedHashSet<>(alwaysAllowedFunctions);
         }
 
@@ -129,17 +148,23 @@ public final class AIFunctionSettings {
         }
 
         public void setAskFunctions(@NotNull Collection<String> askFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.askFunctions = new LinkedHashSet<>(askFunctions);
         }
 
         @NotNull
         public AIFunctionAllowMode getFunctionAllowMode(@NotNull AIFunctionDescriptor function) {
-            String functionId = function.getId();
-            if (alwaysAllowedFunctions.contains(functionId) || function.isOmitConfirmation()) {
+            Set<String> functionIds = functionIds(function);
+            if (function.isOmitConfirmation()) {
                 return AIFunctionAllowMode.ALWAYS_ALLOW;
             }
-            if (askFunctions.contains(functionId)) {
+            if (functionIds.stream().anyMatch(askFunctions::contains)) {
                 return AIFunctionAllowMode.ASK;
+            }
+            if (functionIds.stream().anyMatch(alwaysAllowedFunctions::contains)) {
+                return AIFunctionAllowMode.ALWAYS_ALLOW;
             }
             return function.getDefaultAllowMode();
         }
@@ -148,19 +173,30 @@ public final class AIFunctionSettings {
             @NotNull AIFunctionDescriptor function,
             @NotNull AIFunctionAllowMode allowMode
         ) {
-            if (function.isOmitConfirmation()) {
+            if (AISettingsPolicy.isLocked() || function.isOmitConfirmation()) {
                 return;
             }
-            String functionId = function.getId();
-            alwaysAllowedFunctions.remove(functionId);
-            askFunctions.remove(functionId);
+            Set<String> functionIds = functionIds(function);
+            alwaysAllowedFunctions.removeAll(functionIds);
+            askFunctions.removeAll(functionIds);
 
             if (allowMode != function.getDefaultAllowMode()) {
                 switch (allowMode) {
-                    case ALWAYS_ALLOW -> getAlwaysAllowedFunctions().add(functionId);
-                    case ASK -> getAskFunctions().add(functionId);
+                    case ALWAYS_ALLOW -> getAlwaysAllowedFunctions().add(function.getId());
+                    case ASK -> getAskFunctions().add(function.getId());
                 }
             }
+        }
+
+        @NotNull
+        private static Set<String> functionIds(@NotNull AIFunctionDescriptor function) {
+            Set<String> ids = new LinkedHashSet<>();
+            ids.add(function.getId());
+            String legacyId = function.getLegacyId();
+            if (legacyId != null) {
+                ids.add(legacyId);
+            }
+            return ids;
         }
     }
 
@@ -169,6 +205,9 @@ public final class AIFunctionSettings {
     }
 
     public void setFunctionsEnabled(boolean functionsEnabled) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         this.functionsEnabled = functionsEnabled;
     }
 
@@ -178,6 +217,24 @@ public final class AIFunctionSettings {
 
     public void setMcpConfigEncrypted(boolean mcpConfigEncrypted) {
         this.mcpConfigEncrypted = mcpConfigEncrypted;
+    }
+
+    public void finishSettingsLoading() {
+        ToolboxSettings internalSettings = functions.get(AIConstants.INTERNAL_TOOLBOX_ID);
+        if (internalSettings != null) {
+            migrateFunctionNames(internalSettings.getEnabledFunctions());
+            migrateFunctionNames(internalSettings.getDisabledFunctions());
+            migrateFunctionNames(internalSettings.getAlwaysAllowedFunctions());
+            migrateFunctionNames(internalSettings.getAskFunctions());
+        }
+    }
+
+    private static void migrateFunctionNames(@NotNull Set<String> functionNames) {
+        for (Map.Entry<String, String> entry : LEGACY_FUNCTION_NAMES.entrySet()) {
+            if (functionNames.remove(entry.getKey())) {
+                functionNames.add(entry.getValue());
+            }
+        }
     }
 
     @NotNull
