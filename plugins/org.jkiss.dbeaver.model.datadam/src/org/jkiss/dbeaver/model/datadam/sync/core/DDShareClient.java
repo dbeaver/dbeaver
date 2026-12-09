@@ -42,6 +42,7 @@ import java.io.IOException;
 import java.io.SequenceInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -51,6 +52,7 @@ import javax.crypto.SecretKey;
 
 /** Encrypts and decrypts shared-project files around the remote project service. */
 public class DDShareClient {
+    private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(5);
     private static final Gson DOWNLOAD_GSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
 
     private final DBDamKeyBundleService keys;
@@ -181,7 +183,9 @@ public class DDShareClient {
             }
             var upload = new DDSharedProjectUpload(Objects.requireNonNull(bundle.apiKeyId()),
                 preparedFiles.configurationFingerprint(), lastKnownConfigurationFingerprint, metadata);
-            return streams().pushProjectConfiguration(projectId, upload, new SequenceInputStream(Collections.enumeration(bodies)));
+            var service = DBDamSessionService.getInstance().getRpc()
+                .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class, UPLOAD_TIMEOUT);
+            return service.pushProjectConfiguration(projectId, upload, new SequenceInputStream(Collections.enumeration(bodies)));
         } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to upload project files", e);
         }

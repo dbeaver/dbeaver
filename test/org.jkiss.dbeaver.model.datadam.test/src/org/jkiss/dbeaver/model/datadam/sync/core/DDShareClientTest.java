@@ -37,6 +37,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
@@ -86,7 +87,8 @@ class DDShareClientTest {
         var remote = Mockito.mock(DDSharedProjectStreamService.class);
         var revision = Mockito.mock(DDSharedProjectRevision.class);
         Mockito.when(session.getRpc()).thenReturn(rpc);
-        Mockito.when(rpc.proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class)).thenReturn(remote);
+        Mockito.when(rpc.proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class, Duration.ofMinutes(5)))
+            .thenReturn(remote);
         var header = ArgumentCaptor.forClass(DDSharedProjectUpload.class);
         var ciphertext = new AtomicReference<byte[]>();
         UUID projectId = UUID.fromString(PROJECT_A);
@@ -118,7 +120,6 @@ class DDShareClientTest {
             Assertions.assertArrayEquals(contents, DDCrypto.decrypt(key, ciphertext.get(),
                 DDShareClient.aad(PROJECT_A, "data-sources.json")));
             Mockito.verify(keys).getBundle();
-            Mockito.verify(rpc).proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class);
 
             Mockito.when(keys.getBundle()).thenReturn(matching(new DDKeyBundle(bundle.accountId(), "old", "old", 1)));
             Assertions.assertThrows(DDShareException.class, () -> client.pushFiles(projectId,
