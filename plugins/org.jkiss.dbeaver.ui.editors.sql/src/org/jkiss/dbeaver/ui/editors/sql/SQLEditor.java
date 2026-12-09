@@ -2904,9 +2904,15 @@ public class SQLEditor extends SQLEditorBase implements
     @Override
     public void setFocus() {
         if (!restoreResultFocus()) {
-            lastFocusedResultControl = null;
-            super.setFocus();
+            focusQueryEditor();
+        } else {
+            topBarMan.update(true);
         }
+    }
+
+    void focusQueryEditor() {
+        lastFocusedResultControl = null;
+        super.setFocus();
         topBarMan.update(true);
     }
 
