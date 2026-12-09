@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.ai.functions;
 import net.sf.jsqlparser.statement.UnsupportedStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
@@ -54,7 +55,10 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
 import java.sql.SQLException;
@@ -64,8 +68,43 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 class SQLExecutionFunctionsTest {
+
+    @Nested
+    class ExecuteDqlMaxRowsTest {
+        @Test
+        void acceptsExplicitRowLimit() {
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(
+                Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7)));
+        }
+
+        @Test
+        void acceptsRowLimitDeserializedFromToolCall() {
+            Map<String, Object> arguments = JSONUtils.GSON.fromJson("{\"maxRows\":7}", JSONUtils.MAP_TYPE_TOKEN);
+            Assertions.assertInstanceOf(Double.class, arguments.get(ExecuteDQLFunction.MAX_ROWS_PARAM));
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(arguments));
+        }
+
+        @Test
+        void acceptsOmittedRowLimit() {
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(Map.of()));
+        }
+
+        @ParameterizedTest(name = "rejects maxRows={0} before executing SQL")
+        @MethodSource("invalidRowLimits")
+        void rejectsInvalidRowLimitsBeforeExecutingSql(@NotNull Object value) {
+            AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
+            Assertions.assertThrows(DBException.class,
+                () -> new ExecuteDQLFunction().callFunction(context, Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, value)));
+        }
+
+        private static Stream<Object> invalidRowLimits() {
+            return Stream.of("1.5", "2147483648", "bad", 7.5, 2147483648.0, -1, 0);
+        }
+    }
+
     @Test
     void dataReadingDenialStopsSqlBeforeOpeningAnExecutionContext() {
         DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
@@ -220,6 +259,9 @@ class SQLExecutionFunctionsTest {
         RecordingFunction function = new RecordingFunction();
         AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
         DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
         function.verifyQuery(context, executionContext, new SQLQuery(null, "SELECT 1"));
         SQLQuery unparsed = Mockito.mock(SQLQuery.class);
         Mockito.when(unparsed.getText()).thenReturn("SELECT unsupported syntax");
@@ -287,8 +329,12 @@ class SQLExecutionFunctionsTest {
             String sql = entry.getValue();
             AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
             DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
+            DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+            Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
+            Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
             Assertions.assertThrows(DBException.class, () -> function.verifyQuery(context, executionContext, new SQLQuery(null, sql)));
-            Mockito.verifyNoInteractions(context, executionContext);
+            Mockito.verifyNoInteractions(context);
+            Mockito.verify(executionContext, Mockito.only()).getDataSource();
         }
     }
 
@@ -500,8 +546,60 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
+    void mysqlExecutableCommentMarkersRejectTheWholeScriptBeforeExecution() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
+        ExecuteDMLFunction function = new ExecuteDMLFunction();
+        for (String sql : List.of(
+            "INSERT INTO public.orders VALUES (1 /*! + 1 */)",
+            "INSERT INTO public.orders VALUES (1); INSERT INTO public.orders VALUES (2 /*!99999 + 1 */)",
+            "/*M! INSERT INTO public.orders VALUES (1) */",
+            "INSERT INTO public.orders VALUES (1 /*m!100000 + 1 */)",
+            "INSERT INTO public.orders VALUES ('/*!')"
+        )) {
+            DBException error = Assertions.assertThrows(DBException.class,
+                () -> function.callFunction(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM, sql)), sql);
+            Assertions.assertEquals("AI SQL execution does not support executable comment markers", error.getMessage());
+        }
+        Mockito.verify(fixture.executionContext, Mockito.never()).openSession(Mockito.any(), Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
+    void mysqlOrdinaryCommentsAndHintsPassValidation() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT /* comment */ 1"));
+        Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, "SELECT /*+ hint */ id FROM public.orders"));
+    }
+
+    @Test
+    void tokenizerUsesTheActiveDialectsExecutableCommentPrefixes() {
+        MySQLDialect mysql = new MySQLDialect();
+        for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
+            String sql = "SELECT 1 " + prefix + " + 1 */";
+            Assertions.assertThrows(DBException.class, () -> ExecuteSQLFunction.tokenize(mysql, sql));
+            Assertions.assertDoesNotThrow(() -> ExecuteSQLFunction.tokenize(BasicSQLDialect.INSTANCE, sql));
+        }
+    }
+
+    @Test
+    void basicDialectTreatsMySqlExecutableCommentsAsOrdinaryComments() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
+            String sql = "SELECT id " + prefix + " + 1 */ FROM public.orders";
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, sql));
+            Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, sql));
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT '" + prefix + "'"));
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT 1 /* mentions " + prefix + " */"));
+        }
+    }
+
+    @Test
     void executableCommentsAndUnterminatedStringsCannotBypassTextChecks() throws Exception {
         ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
         Assertions.assertThrows(DBException.class,
             () -> fixture.verify(new ExecuteDQLFunction(), "SELECT * FROM public.orders /*! UNION SELECT * FROM private.orders */"));
         fixture.assertTextRestricted(new ExecuteDQLFunction(), "SELECT 'unterminated FROM public.orders");

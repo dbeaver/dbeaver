@@ -55,7 +55,7 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
     @Override
     public void saveSettings() throws DBException {
         DBPDataSourceContainer dataSource = this.conversation.getDataSource();
-        if (dataSource != null) {
+        if (dataSource != null && !AISettingsPolicy.isLocked()) {
             AIContextSettingsDataSource dsSettings = new AIContextSettingsDataSource(dataSource);
             // Ordinary conversation saves must not overwrite a newer connection permission.
             boolean dataReadingChanged = !Objects.equals(initialDataReadingAllowed, getDataReadingAllowed());

@@ -31,6 +31,7 @@ import org.eclipse.jface.action.SubContributionItem;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.preference.PreferenceConverter;
 import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
@@ -63,7 +64,7 @@ import java.util.function.Function;
 /**
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
-final class IconThemeManager {
+public final class IconThemeManager {
     private static final String E4_MODEL_ELEMENT = "modelElement";
     private static final List<String> ICON_COLOR_IDS = List.of(
         BaseThemeSettings.ICON_DEFAULT,
@@ -317,9 +318,13 @@ final class IconThemeManager {
             location = getIconLocation(descriptor == null ? action.getImageDescriptor() : descriptor);
         }
         if (location == null && contributionData instanceof CommandContributionItem contribution) {
-            location = getIconLocation(contribution.getData().icon);
-            // getData() exposes the contributed icon, not a handler's later override.
-            if (refreshed == image && SVGUtils.isThemeableSvg(location) && !matchesOriginalIcon(image, location)) {
+            ImageDescriptor descriptor = contribution.getData().icon;
+            location = getIconLocation(descriptor);
+            // getData() exposes the contributed icon, not a handler's later override. Prefer
+            // checking JFace's shared image before comparing pixels across SWT render paths.
+            if (refreshed == image && SVGUtils.isThemeableSvg(location)
+                && JFaceResources.getResources(widget.getDisplay()).find(descriptor) != image
+                && !matchesOriginalIcon(image, location)) {
                 return image;
             }
         }
@@ -525,11 +530,16 @@ final class IconThemeManager {
             return;
         }
         for (MenuItem item : menu.getItems()) {
-            Image image = refreshedModelImage(item, item.getImage());
-            if (image != item.getImage()) {
-                item.setImage(image);
-            }
+            refreshMenuItemIcon(item);
             refreshMenu(item.getMenu());
+        }
+    }
+
+    public static void refreshMenuItemIcon(@NotNull MenuItem item) {
+        Image original = item.getImage();
+        Image image = refreshedModelImage(item, original);
+        if (image != original) {
+            item.setImage(image);
         }
     }
 }

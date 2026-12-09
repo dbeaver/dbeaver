@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.2"?>
+<plugin>
+    <extension point="org.eclipse.ui.commands">
+        <command id="org.jkiss.dbeaver.ui.versionUpdate"
+                 name="%command.org.jkiss.dbeaver.ui.versionUpdate.name"
+                 description="%command.org.jkiss.dbeaver.ui.versionUpdate.description"/>
+        <command id="org.jkiss.dbeaver.ui.versionUpdate.releaseNotes"
+                 name="%command.org.jkiss.dbeaver.ui.versionUpdate.releaseNotes.name"/>
+        <command id="org.jkiss.dbeaver.ui.versionUpdate.install"
+                 name="%command.org.jkiss.dbeaver.ui.versionUpdate.name"
+                 description="%command.org.jkiss.dbeaver.ui.versionUpdate.description"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.commandImages">
+        <image commandId="org.eclipse.equinox.p2.ui.sdk.update" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/software_update.svg"/>
+        <image commandId="org.eclipse.equinox.p2.ui.sdk.install" icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/software_install.svg"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.handlers">
+        <handler commandId="org.jkiss.dbeaver.ui.versionUpdate" class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateHandler"/>
+        <handler commandId="org.jkiss.dbeaver.ui.versionUpdate.releaseNotes" class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateHandler$ReleaseNotes"/>
+        <handler commandId="org.jkiss.dbeaver.ui.versionUpdate.install" class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateHandler"/>
+    </extension>
+
+    <extension point="org.eclipse.ui.menus">
+        <menuContribution allPopups="false" locationURI="toolbar:org.eclipse.ui.trim.command2">
+            <toolbar label="%toolbar.versionUpdate.label" id="dbeaver-version-update"/>
+        </menuContribution>
+        <menuContribution
+                class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateContribution"
+                locationURI="toolbar:dbeaver-version-update"/>
+        <menuContribution allPopups="false" locationURI="menu:org.jkiss.dbeaver.ui.versionUpdate.menu">
+            <command commandId="org.jkiss.dbeaver.ui.versionUpdate.releaseNotes"/>
+        </menuContribution>
+    </extension>
+
+    <extension point="org.eclipse.ui.activities">
+        <activityPatternBinding activityId="hideE4Activity" isEqualityPattern="true" pattern="org.jkiss.dbeaver.ui.app.local/org.jkiss.dbeaver.ui.versionUpdate.install"/>
+    </extension>
+
+    <extension point="org.eclipse.core.expressions.propertyTesters">
+        <propertyTester
+                class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdatePropertyTester"
+                id="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdatePropertyTester"
+                namespace="org.jkiss.dbeaver.ui.versionUpdate"
+                properties="available"
+                type="java.lang.Object"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.workbenchHandler">
+        <workbenchWindowInitializer class="org.jkiss.dbeaver.ui.app.standalone.update.WorkbenchInitializerUpdateCheck" order="5"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.service">
+        <service name="org.jkiss.dbeaver.ui.services.UIServiceApplicationVersionDialog"
+                 class="org.jkiss.dbeaver.ui.app.standalone.update.VersionUpdateUI"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.ui.propertyConfigurator">
+        <propertyConfigurator
+                class="org.jkiss.dbeaver.ui.preferences.PrefPageGeneral"
+                uiClass="org.jkiss.dbeaver.ui.app.standalone.update.UpdatePreferencesConfigurator"/>
+    </extension>
+</plugin>
