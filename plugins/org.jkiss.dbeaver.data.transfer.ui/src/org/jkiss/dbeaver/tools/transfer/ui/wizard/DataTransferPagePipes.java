@@ -469,8 +469,8 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
                     StreamConsumerSettings streamSettings = getStreamConsumerSettings();
                     StreamMappingContainer mapping = streamSettings == null || !(element instanceof DBSDataContainer source)
                         ? null : streamSettings.getDataMapping(source);
-                    if (!isDatabaseMigrationSelected() && mapping != null && DBUtils.getAdapter(SQLQueryContainer.class, element) == null) {
-                        List<StreamMappingAttribute> attributes = mapping.getAttributes(new org.jkiss.dbeaver.model.runtime.VoidProgressMonitor());
+                    if (!isDatabaseMigrationSelected() && mapping != null && !mapping.getLoadedAttributes().isEmpty()) {
+                        List<StreamMappingAttribute> attributes = mapping.getLoadedAttributes();
                         long selected = attributes.stream()
                             .filter(attribute -> attribute.getMappingType() == StreamMappingType.export).count();
                         cell.setText(selected + " / " + attributes.size());
@@ -554,7 +554,8 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
                     return;
                 }
 
-                if (new ConfigureColumnsDialog(getShell(), mappings, streamConsumerSettings).open() == org.eclipse.jface.window.Window.OK) {
+                if (!mappings.isEmpty() &&
+                    new ConfigureColumnsDialog(getShell(), mappings, streamConsumerSettings).open() == org.eclipse.jface.window.Window.OK) {
                     inputsTable.refresh();
                 }
             })
@@ -587,22 +588,20 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
             (!getWizard().isTaskEditor() || getWizard().isNewTaskEditor());
         addButton.setEnabled(editable);
         addQueryButton.setEnabled(editable);
-        DBSObject selectedSource = (DBSObject) ((IStructuredSelection) inputsTable.getSelection()).getFirstElement();
-        boolean querySelected = selectedSource != null && DBUtils.getAdapter(SQLQueryContainer.class, selectedSource) != null;
-        editQueryButton.setEnabled(editable && querySelected);
+        boolean queryEditable = getEditableQuerySource() != null;
+        editQueryButton.setEnabled(editable && queryEditable);
         removeButton.setEnabled(editable && !inputsTable.getSelection().isEmpty());
         addButton.setToolTipText(editable ? DTUIMessages.data_transfer_task_configurator_dialog_button_label_add_table :
             DTUIMessages.data_transfer_wizard_sources_locked);
         addQueryButton.setToolTipText(editable ? DTUIMessages.data_transfer_task_configurator_dialog_button_label_add_query :
             DTUIMessages.data_transfer_wizard_sources_locked);
         editQueryButton.setToolTipText(!editable ? DTUIMessages.data_transfer_wizard_sources_locked :
-            querySelected ? DTUIMessages.data_transfer_wizard_settings_button_edit : DTUIMessages.data_transfer_wizard_select_query);
+            queryEditable ? DTUIMessages.data_transfer_wizard_settings_button_edit : DTUIMessages.data_transfer_wizard_select_query);
         removeButton.setToolTipText(!editable ? DTUIMessages.data_transfer_wizard_sources_locked :
             inputsTable.getSelection().isEmpty() ? DTUIMessages.data_transfer_wizard_select_source :
                 DTUIMessages.data_transfer_task_configurator_dialog_button_label_remove);
         inputsTable.getTable().redraw();
-        setConfigureColumnsButtonVisible(!isDatabaseMigrationSelected() &&
-            ((IStructuredSelection) inputsTable.getSelection()).toList().stream().noneMatch(source -> DBUtils.getAdapter(SQLQueryContainer.class, source) != null));
+        setConfigureColumnsButtonVisible(!isDatabaseMigrationSelected());
         columnsButton.setToolTipText(!columnsButton.isEnabled() ?
             getWizard().getSettings().isPipeChangeRestricted() ? DTUIMessages.data_transfer_wizard_sources_locked :
                 inputsTable.getSelection().isEmpty() ? DTUIMessages.data_transfer_wizard_select_source :
@@ -732,9 +731,16 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
         }
     }
 
+    @Nullable
+    private SQLQueryDataContainer getEditableQuerySource() {
+        IStructuredSelection selection = (IStructuredSelection) inputsTable.getSelection();
+        return selection.size() == 1 && selection.getFirstElement() instanceof SQLQueryDataContainer querySource
+            ? querySource : null;
+    }
+
     private void editQuery() {
-        Object selected = ((IStructuredSelection) inputsTable.getSelection()).getFirstElement();
-        if (!(selected instanceof SQLQueryDataContainer querySource)) {
+        SQLQueryDataContainer querySource = getEditableQuerySource();
+        if (querySource == null) {
             return;
         }
         UIServiceSQL sqlService = DBWorkbench.getService(UIServiceSQL.class);
@@ -742,7 +748,11 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
             String query = sqlService.openSQLEditor(new DataSourceContextProvider(querySource),
                 DTUIMessages.data_transfer_task_configurator_sql_query_title, DBIcon.TREE_SCRIPT,
                 querySource.getQuery().getText());
-            if (query != null) {
+            if (query != null && !query.equals(querySource.getQuery().getText())) {
+                StreamConsumerSettings streamSettings = getStreamConsumerSettings();
+                if (streamSettings != null) {
+                    streamSettings.getDataMappings().remove(querySource);
+                }
                 querySource.setQuery(new SQLQuery(querySource.getDataSource(), query));
                 inputsTable.refresh(querySource);
             }
@@ -814,19 +824,31 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
         @NotNull List<?> sources,
         @NotNull StreamConsumerSettings settings,
         @NotNull List<StreamMappingContainer> mappings
-    ) {
+    ) throws InvocationTargetException {
         try {
             monitor.beginTask("Load mappings", sources.size());
             for (Object object : sources) {
+                if (monitor.isCanceled()) {
+                    mappings.clear();
+                    return;
+                }
                 if (!(object instanceof DBSDataContainer source)) {
                     continue;
                 }
                 StreamMappingContainer mapping = settings.getDataMapping(source);
 
-                if (mapping == null) {
+                if (mapping == null || mapping.getLoadedAttributes().isEmpty()) {
                     mapping = new StreamMappingContainer(source);
-
-                    for (StreamMappingAttribute attribute : mapping.getAttributes(monitor)) {
+                    mapping.loadAttributes(monitor);
+                    if (monitor.isCanceled()) {
+                        mappings.clear();
+                        return;
+                    }
+                    if (mapping.getLoadedAttributes().isEmpty()) {
+                        throw new DBException(NLS.bind(
+                            DTMessages.stream_transfer_consumer_message_cannot_get_attributes_from, mapping.getName()));
+                    }
+                    for (StreamMappingAttribute attribute : mapping.getLoadedAttributes()) {
                         attribute.setMappingType(StreamMappingType.export);
                     }
                 } else {
@@ -837,6 +859,8 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
                 mappings.add(mapping);
                 monitor.worked(1);
             }
+        } catch (DBException e) {
+            throw new InvocationTargetException(e);
         } finally {
             monitor.done();
         }

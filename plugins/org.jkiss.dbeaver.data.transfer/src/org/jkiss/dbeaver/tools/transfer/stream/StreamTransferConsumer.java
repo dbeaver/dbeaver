@@ -170,6 +170,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
 
         final StreamMappingContainer mapping = settings.getDataMapping(dataContainer);
         if (mapping != null && mapping.isComplete()) {
+            mapping.validateQueryColumns(columnMetas);
             // That's a dirty way of doing things ...
             columnBindings = Arrays.stream(columnBindings)
                 .filter(attr -> {

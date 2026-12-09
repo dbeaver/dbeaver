@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,8 +21,26 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.*;
+import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
+import org.jkiss.dbeaver.model.data.DBDResultSetModel;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
+import org.jkiss.dbeaver.model.exec.DBCAttributeMetaData;
+import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.impl.data.AttributeMetaDataProxy;
+import org.jkiss.dbeaver.model.impl.struct.AbstractAttribute;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLDialect;
+import org.jkiss.dbeaver.model.sql.SQLQueryContainer;
+import org.jkiss.dbeaver.model.sql.SQLScriptElement;
+import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
+import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
+import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultColumn;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQuerySelectIntoModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.struct.DBSAttributeBase;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -33,8 +51,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider {
+    private static final String QUERY_ATTRIBUTES = "queryAttributes";
+
     private final DBSDataContainer source;
     private final List<StreamMappingAttribute> attributes;
 
@@ -86,6 +107,15 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
 
     @Nullable
     public StreamMappingAttribute getAttribute(@NotNull DBSAttributeBase sourceAttribute) {
+        if (DBUtils.getAdapter(SQLQueryContainer.class, source) != null) {
+            int position = getQueryColumnPosition(sourceAttribute);
+            for (StreamMappingAttribute attribute : attributes) {
+                if (getQueryColumnPosition(attribute.getAttribute()) == position) {
+                    return attribute;
+                }
+            }
+            return null;
+        }
         for (StreamMappingAttribute mappingAttribute : attributes) {
             if (mappingAttribute.getAttribute().getName().equals(sourceAttribute.getName())) {
                 return mappingAttribute;
@@ -95,14 +125,118 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
         return null;
     }
 
+    static int getQueryColumnPosition(@NotNull DBSAttributeBase attribute) {
+        if (attribute instanceof DBDAttributeBinding binding) {
+            // A selected result column includes its descendants. Local result sets can also
+            // renumber visible columns, so use the ordinal of the original metadata.
+            DBDAttributeBinding root = binding.getTopParent();
+            if (root.getMetaAttribute() != null) {
+                attribute = root.getMetaAttribute();
+            } else {
+                attribute = root;
+            }
+        }
+        while (attribute instanceof AttributeMetaDataProxy proxy) {
+            attribute = proxy.getProxyAttribute();
+        }
+        return attribute.getOrdinalPosition();
+    }
+
+    @NotNull
+    public List<StreamMappingAttribute> getLoadedAttributes() {
+        return attributes;
+    }
+
+    public void loadAttributes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (!attributes.isEmpty()) {
+            return;
+        }
+        SQLQueryContainer query = DBUtils.getAdapter(SQLQueryContainer.class, source);
+        List<? extends DBSAttributeBase> sourceAttributes = query == null
+            ? DTUtils.getAttributes(monitor, source, this)
+            : getQueryAttributes(monitor, query);
+        for (DBSAttributeBase attribute : sourceAttributes) {
+            if (!DBUtils.isHiddenObject(attribute)) {
+                attributes.add(new StreamMappingAttribute(this, attribute, StreamMappingType.unspecified));
+            }
+        }
+    }
+
+    @NotNull
+    private List<? extends DBSAttributeBase> getQueryAttributes(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull SQLQueryContainer query
+    ) throws DBException {
+        DBDResultSetModel resultSet = DBUtils.getAdapter(DBDResultSetModel.class, source);
+        if (resultSet != null) {
+            return List.of(resultSet.getAttributes());
+        }
+
+        // Never call readData or prepare the user's SQL to discover its columns. Some drivers
+        // execute SQL even when asked only for prepared-statement metadata.
+        DBCExecutionContext context = query.getExecutionContext();
+        if (context == null) {
+            return List.of();
+        }
+        DBPDataSource dataSource = context.getDataSource();
+        SQLDialect dialect = dataSource.getSQLDialect();
+        List<SQLScriptElement> statements = SQLScriptParser.parseScript(dataSource, query.getQuery().getText());
+        if (statements.size() != 1) {
+            return List.of();
+        }
+        SQLSyntaxManager syntaxManager = new SQLSyntaxManager();
+        syntaxManager.init(dialect, dataSource.getContainer().getPreferenceStore());
+        SQLQueryRecognitionContext recognition = new SQLQueryRecognitionContext(monitor, context, true, false, syntaxManager, dialect);
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(recognition, statements.getFirst().getText());
+        if (model == null || !(model.getQueryModel() instanceof SQLQueryRowsSourceModel rows)
+            || rows instanceof SQLQuerySelectIntoModel || !rows.isResolved()) {
+            return List.of();
+        }
+        return rows.getRowsDataContext().getColumnsList().stream().map(column -> new QueryColumn(dialect, column)).toList();
+    }
+
+    void validateQueryColumns(@NotNull DBDAttributeBinding[] actualColumns) throws DBCException {
+        if (attributes.isEmpty() || !(attributes.getFirst().getAttribute() instanceof QueryColumn)) {
+            return;
+        }
+        // A changed wildcard expansion must not silently apply the selection to different columns.
+        if (attributes.size() != actualColumns.length) {
+            throw new DBCException("The query result columns differ from the configured export columns");
+        }
+        for (int i = 0; i < actualColumns.length; i++) {
+            QueryColumn expected = (QueryColumn) attributes.get(i).getAttribute();
+            DBCAttributeMetaData actual = actualColumns[i].getMetaAttribute();
+            if (expected.hasKnownName && (actual == null || !expected.getName().equalsIgnoreCase(actual.getLabel()))) {
+                throw new DBCException("The query result columns differ from the configured export columns");
+            }
+        }
+    }
+
+    private static final class QueryColumn extends AbstractAttribute {
+        private final DBPDataKind dataKind;
+        private final boolean hasKnownName;
+
+        private QueryColumn(@NotNull SQLDialect dialect, @NotNull SQLQueryResultColumn column) {
+            super(dialect.getUnquotedIdentifier(column.symbol.getName(), true),
+                Objects.toString(column.type.getDisplayName(), ""), 0, column.index, 0, null, null, false, false);
+            this.dataKind = column.type.getDataKind();
+            // The semantic model uses "?" for expressions without a driver-assigned label.
+            this.hasKnownName = !"?".equals(column.symbol.getName());
+        }
+
+        @NotNull
+        @Override
+        public DBPDataKind getDataKind() {
+            return dataKind;
+        }
+    }
+
     @NotNull
     public List<StreamMappingAttribute> getAttributes(@NotNull DBRProgressMonitor monitor) {
         if (attributes.isEmpty()) {
             try {
                 monitor.beginTask("Load attributes from '" + getName() + "'", 1);
-                for (DBSAttributeBase attribute : DTUtils.getAttributes(monitor, source, this)) {
-                    attributes.add(new StreamMappingAttribute(this, attribute, StreamMappingType.unspecified));
-                }
+                loadAttributes(monitor);
             } catch (DBException e) {
                 DBWorkbench.getPlatformUI().showError(
                     DTMessages.stream_transfer_consumer_title_attributes_read_failed,
@@ -137,9 +271,11 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
     }
 
     public void loadSettings(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> containerSettings) {
-        final Map<String, Object> attributes = JSONUtils.getObject(containerSettings, "attributes");
+        boolean queryMapping = containerSettings.containsKey(QUERY_ATTRIBUTES);
+        final Map<String, Object> attributes = JSONUtils.getObject(containerSettings, queryMapping ? QUERY_ATTRIBUTES : "attributes");
         for (StreamMappingAttribute attribute : getAttributes(monitor)) {
-            final Map<String, Object> attributeSettings = JSONUtils.getObjectOrNull(attributes, attribute.getName());
+            String key = queryMapping ? getQueryColumnKey(attribute) : attribute.getName();
+            final Map<String, Object> attributeSettings = JSONUtils.getObjectOrNull(attributes, key);
             if (attributeSettings != null) {
                 attribute.loadSettings(monitor, attributeSettings);
             }
@@ -147,13 +283,19 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
     }
 
     public void saveSettings(@NotNull Map<String, Object> containerSettings) {
+        boolean queryMapping = DBUtils.getAdapter(SQLQueryContainer.class, source) != null;
         final Map<String, Object> attributesSettings = new LinkedHashMap<>();
         for (StreamMappingAttribute attribute : attributes) {
             final Map<String, Object> attributeSettings = new LinkedHashMap<>();
             attribute.saveSettings(attributeSettings);
-            attributesSettings.put(attribute.getName(), attributeSettings);
+            attributesSettings.put(queryMapping ? getQueryColumnKey(attribute) : attribute.getName(), attributeSettings);
         }
-        containerSettings.put("attributes", attributesSettings);
+        containerSettings.put(queryMapping ? QUERY_ATTRIBUTES : "attributes", attributesSettings);
+    }
+
+    @NotNull
+    private static String getQueryColumnKey(@NotNull StreamMappingAttribute attribute) {
+        return Integer.toString(getQueryColumnPosition(attribute.getAttribute()));
     }
 }
 

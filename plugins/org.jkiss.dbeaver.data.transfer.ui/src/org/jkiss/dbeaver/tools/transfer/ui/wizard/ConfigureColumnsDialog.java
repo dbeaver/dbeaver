@@ -31,7 +31,6 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPNamedObject;
 import org.jkiss.dbeaver.model.DBValueFormatting;
-import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamMappingAttribute;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamMappingContainer;
@@ -87,7 +86,7 @@ class ConfigureColumnsDialog extends BaseDialog {
             public Object[] getChildren(Object element) {
                 // We have preloaded the attributes before, so it is 'safe' to use void monitor here
                 return element instanceof StreamMappingContainer container
-                    ? container.getAttributes(new VoidProgressMonitor()).toArray()
+                    ? container.getLoadedAttributes().toArray()
                     : new Object[0];
             }
 
@@ -101,7 +100,7 @@ class ConfigureColumnsDialog extends BaseDialog {
                 viewer.setSubtreeChecked(container, event.getChecked());
             } else if (event.getElement() instanceof StreamMappingAttribute attribute) {
                 StreamMappingContainer container = attribute.getContainer();
-                boolean hasCheckedColumns = container.getAttributes(new VoidProgressMonitor()).stream().anyMatch(viewer::getChecked);
+                boolean hasCheckedColumns = container.getLoadedAttributes().stream().anyMatch(viewer::getChecked);
                 viewer.setChecked(container, hasCheckedColumns);
             }
             updateCompletion();
@@ -114,7 +113,7 @@ class ConfigureColumnsDialog extends BaseDialog {
                 public void update(ViewerCell cell) {
                     final Object element = cell.getElement();
                     final DBPNamedObject object = (DBPNamedObject) element;
-                    cell.setText(object.getName());
+                    cell.setText(object instanceof StreamMappingAttribute attribute ? attribute.getDisplayName() : object.getName());
                     cell.setImage(DBeaverIcons.getImage(DBValueFormatting.getObjectImage(object)));
                 }
             });
@@ -145,7 +144,7 @@ class ConfigureColumnsDialog extends BaseDialog {
             List<Object> checked = new ArrayList<>();
             for (StreamMappingContainer element : mappings) {
                 boolean hasCheckedColumns = false;
-                for (StreamMappingAttribute attr : element.getAttributes(new VoidProgressMonitor())) {
+                for (StreamMappingAttribute attr : element.getLoadedAttributes()) {
                     if (attr.getMappingType() == StreamMappingType.export) {
                         checked.add(attr);
                         hasCheckedColumns = true;
@@ -182,7 +181,7 @@ class ConfigureColumnsDialog extends BaseDialog {
         Set<Object> checkedElements = Set.of(viewer.getCheckedElements());
         for (StreamMappingContainer container : mappings) {
             container.setMappingType(checkedElements.contains(container) ? StreamMappingType.export : StreamMappingType.skip);
-            for (StreamMappingAttribute attr : container.getAttributes(new VoidProgressMonitor())) {
+            for (StreamMappingAttribute attr : container.getLoadedAttributes()) {
                 attr.setMappingType(checkedElements.contains(attr) ? StreamMappingType.export : StreamMappingType.skip);
             }
         }
@@ -196,7 +195,7 @@ class ConfigureColumnsDialog extends BaseDialog {
 
     private void updateCompletion() {
         final boolean isComplete = mappings.stream().allMatch(container ->
-            container.getAttributes(new VoidProgressMonitor()).stream().anyMatch(viewer::getChecked));
+            container.getLoadedAttributes().stream().anyMatch(viewer::getChecked));
         errorLabel.setVisible(!isComplete);
         enableButton(IDialogConstants.OK_ID, isComplete);
     }
