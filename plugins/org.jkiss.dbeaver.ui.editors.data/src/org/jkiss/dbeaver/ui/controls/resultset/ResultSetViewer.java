@@ -937,7 +937,8 @@ public class ResultSetViewer extends Viewer
                         }
                     }
                 } else {
-                    ResultSetPresentationDescriptor preferredPresentation = ResultSetPresentationRegistry.getInstance().getPresentation(preferredPresentationId);
+                    ResultSetPresentationDescriptor preferredPresentation =
+                        ResultSetPresentationRegistry.getInstance().getPresentation(preferredPresentationId);
                     if (preferredPresentation != null) {
                         newPresentations = Collections.singletonList(preferredPresentation);
                     } else {
@@ -1332,20 +1333,20 @@ public class ResultSetViewer extends Viewer
 
     private void savePresentationSettings() {
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS)) {
-            IDialogSettings pSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
-            for (Map.Entry<ResultSetPresentationDescriptor, PresentationSettings> pEntry : presentationSettings.entrySet()) {
-                if (pEntry.getKey() == null || !pEntry.getKey().supportsPanels()) {
+            IDialogSettings presentationSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
+            for (Map.Entry<ResultSetPresentationDescriptor, PresentationSettings> entry : presentationSettings.entrySet()) {
+                ResultSetPresentationDescriptor descriptor = entry.getKey();
+                if (descriptor == null || !descriptor.supportsPanels()) {
                     continue;
                 }
-                String pId = pEntry.getKey().getId();
-                PresentationSettings settings = pEntry.getValue();
-                IDialogSettings pSection = UIUtils.getSettingsSection(pSections, pId);
+                PresentationSettings settings = entry.getValue();
+                IDialogSettings section = UIUtils.getSettingsSection(presentationSections, descriptor.getId());
 
-                pSection.put("enabledPanelIds", CommonUtils.joinStrings(",", settings.enabledPanelIds));
-                pSection.put("activePanelId", settings.activePanelId);
-                pSection.put("panelRatio", settings.panelRatio);
-                pSection.put("panelsVisible", settings.panelsVisible);
-                pSection.put("verticalLayout", settings.verticalLayout);
+                section.put("enabledPanelIds", CommonUtils.joinStrings(",", settings.enabledPanelIds));
+                section.put("activePanelId", settings.activePanelId);
+                section.put("panelRatio", settings.panelRatio);
+                section.put("panelsVisible", settings.panelsVisible);
+                section.put("verticalLayout", settings.verticalLayout);
             }
         }
     }
@@ -1478,7 +1479,7 @@ public class ResultSetViewer extends Viewer
         return true;
     }
 
-    private void activateDefaultPanels(PresentationSettings settings) {
+    private void activateDefaultPanels(@NotNull PresentationSettings settings) {
         // Cleanup unavailable panels
         settings.enabledPanelIds.removeIf(panelId -> getPanelDescriptor(panelId) == null);
 
