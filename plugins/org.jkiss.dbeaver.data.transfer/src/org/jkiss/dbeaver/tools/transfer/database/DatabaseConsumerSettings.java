@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.*;
+import org.jkiss.dbeaver.tools.transfer.internal.DTActivator;
 import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferEventProcessorDescriptor;
 import org.jkiss.utils.CommonUtils;
@@ -56,6 +57,8 @@ public class DatabaseConsumerSettings implements IDataTransferConsumerSettings {
     private String entityId;
     private DBSObjectContainer container;
     private final Map<DBSDataContainer, DatabaseMappingContainer> dataMappings = new LinkedHashMap<>();
+    public static final String SETTINGS_COLUMN_RULES = "columnMappingRules";
+    private DatabaseColumnRules columnRules = DatabaseColumnRules.EMPTY;
     private boolean openNewConnections = true;
     private boolean useTransactions = true;
     private int commitAfterRows = 10000;
@@ -85,6 +88,49 @@ public class DatabaseConsumerSettings implements IDataTransferConsumerSettings {
 
     public void setContainer(DBSObjectContainer container) {
         this.container = container;
+    }
+
+    @NotNull
+    public Map<String, String> getColumnRenames() {
+        return columnRules.renames();
+    }
+
+    public boolean isSkipMissingColumns() {
+        return columnRules.skipMissing();
+    }
+
+    public boolean hasColumnRules() {
+        return !columnRules.equals(DatabaseColumnRules.EMPTY);
+    }
+
+    public void updateColumnRules(
+        @NotNull DBRProgressMonitor monitor,
+        boolean skipMissing,
+        @NotNull Map<String, String> renames
+    ) throws DBException {
+        DatabaseColumnRules previousRules = columnRules;
+        setColumnRules(skipMissing, renames);
+        try {
+            refreshColumnRules(monitor);
+        } catch (DBException e) {
+            columnRules = previousRules;
+            try {
+                refreshColumnRules(monitor);
+            } catch (DBException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            throw e;
+        }
+    }
+
+    private void refreshColumnRules(@NotNull DBRProgressMonitor monitor) throws DBException {
+        for (DatabaseMappingContainer mapping : dataMappings.values()) {
+            mapping.refreshColumnRules(monitor);
+        }
+    }
+
+    void setColumnRules(boolean skipMissingColumns, @NotNull Map<String, String> renames) {
+        columnRules = new DatabaseColumnRules(skipMissingColumns, renames);
     }
 
     public Map<DBSDataContainer, DatabaseMappingContainer> getDataMappings() {
@@ -295,6 +341,11 @@ public class DatabaseConsumerSettings implements IDataTransferConsumerSettings {
         @NotNull Map<String, Object> settings
     ) {
         this.dialogSettings = settings;
+        if (!settings.containsKey(SETTINGS_COLUMN_RULES) && dataTransferSettings.isNewDatabaseTransfer()) {
+            columnRules = DatabaseColumnRules.readDefaults(DTActivator.getDefault().getPreferences());
+        } else {
+            columnRules = DatabaseColumnRules.fromSettings(JSONUtils.getObject(settings, SETTINGS_COLUMN_RULES));
+        }
 
         containerNodePath = CommonUtils.toString(settings.get("container"), containerNodePath);
         entityId = CommonUtils.toString(settings.get("entityId"), entityId);
@@ -387,6 +438,10 @@ public class DatabaseConsumerSettings implements IDataTransferConsumerSettings {
         settings.put("truncateBeforeLoad", truncateBeforeLoad);
         settings.put("openTableOnFinish", openTableOnFinish);
         settings.put("enableQmLogging", enableQmLogging);
+
+        if (hasColumnRules()) {
+            settings.put(SETTINGS_COLUMN_RULES, columnRules.toSettings());
+        }
 
         // Load all data mappings
         Map<String, Object> mappings = new LinkedHashMap<>();
