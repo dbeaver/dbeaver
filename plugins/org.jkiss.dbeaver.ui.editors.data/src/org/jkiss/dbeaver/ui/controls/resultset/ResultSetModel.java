@@ -67,8 +67,9 @@ public class ResultSetModel implements DBDResultSetModel {
     private Long totalRowCount = null;
     private int changesCount = 0;
     private volatile boolean hasData = false;
-    // Set when the current row order was produced by client-side ordering
-    private volatile boolean localOrderingApplied = false;
+    // Attribute used for the last client-side ordering, null when rows are not ordered locally
+    @Nullable
+    private volatile DBDAttributeBinding localOrderingAttribute = null;
     // Flag saying that edited values update is in progress
     private volatile DataSourceJob updateInProgress = null;
 
@@ -943,8 +944,11 @@ public class ResultSetModel implements DBDResultSetModel {
 
         refreshHintsInfo(monitor, newRows, resetOldRows);
 
-        if (localOrderingApplied) {
-            reapplyLocalOrdering();
+        DBDAttributeBinding orderingAttribute = localOrderingAttribute;
+        if (orderingAttribute != null && dataFilter.hasOrdering()) {
+            // Rows fetched after a client-side ordering must be ordered the same way
+            resetOrderingImpl(orderingAttribute);
+            applyQuickFilter();
         }
     }
 
@@ -965,7 +969,7 @@ public class ResultSetModel implements DBDResultSetModel {
         this.curRows = new ArrayList<>();
         this.totalRowCount = null;
         this.singleSourceEntity = null;
-        this.localOrderingApplied = false;
+        this.localOrderingAttribute = null;
 
         if (this.filteredRows != null) {
             this.filteredRows = new ArrayList<>();
@@ -1303,25 +1307,7 @@ public class ResultSetModel implements DBDResultSetModel {
             });
         }
         colorHelper.handlePostOrdering(resolveVirtualEntity());
-        this.localOrderingApplied = hasOrdering;
-    }
-
-    private void reapplyLocalOrdering() {
-        List<DBDAttributeConstraint> orderConstraints = dataFilter.getOrderConstraints();
-        if (CommonUtils.isEmpty(orderConstraints)) {
-            return;
-        }
-        DBDAttributeBinding orderAttribute = null;
-        for (DBDAttributeConstraint constraint : orderConstraints) {
-            orderAttribute = getAttributeBinding(constraint.getAttribute());
-            if (orderAttribute != null) {
-                break;
-            }
-        }
-        if (orderAttribute != null) {
-            resetOrderingImpl(orderAttribute);
-            applyQuickFilter();
-        }
+        this.localOrderingAttribute = hasOrdering ? columnElement : null;
     }
 
     private void updateAllVisualNumbers() {
