@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui;
 
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.core.services.events.IEventBroker;
+import org.eclipse.e4.ui.css.swt.internal.theme.ThemeEngine;
 import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
 import org.eclipse.e4.ui.model.application.ui.MUILabel;
@@ -42,6 +43,7 @@ import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.internal.WorkbenchPlugin;
+import org.eclipse.ui.internal.themes.ThemeElementHelper;
 import org.eclipse.ui.internal.themes.WorkbenchThemeManager;
 import org.eclipse.ui.internal.util.PrefUtil;
 import org.eclipse.ui.menus.CommandContributionItem;
@@ -199,7 +201,23 @@ final class IconThemeManager {
 
     private static void updateColorDefaults() {
         var registry = WorkbenchPlugin.getDefault().getThemeRegistry();
-        updateColorDefaults(PrefUtil.getInternalPreferenceStore(), colorId -> {
+        var store = PrefUtil.getInternalPreferenceStore();
+        var cssTheme = UIStyles.getCurrentTheme();
+        if (cssTheme != null && ThemeEngine.E4_DARK_THEME_ID.equals(cssTheme.getId())) {
+            var background = registry.findColor(BaseThemeSettings.ICON_BACKGROUND);
+            var dark = registry.findColor(BaseThemeSettings.ICON_BACKGROUND + ".dark");
+            if (background != null && dark != null && !background.isOverridden()) {
+                var theme = UIUtils.getCurrentTheme();
+                var colors = theme.getColorRegistry();
+                // Set the shared default, then restore any color saved for this workbench theme.
+                background.setValue(dark.getValue());
+                ThemeElementHelper.populateDefinition(cssTheme, theme, colors, background, store);
+                if (!background.isModifiedByUser()) {
+                    colors.put(background.getId(), background.getValue());
+                }
+            }
+        }
+        updateColorDefaults(store, colorId -> {
             var definition = registry.findColor(colorId);
             return definition == null ? null : definition.getValue();
         });

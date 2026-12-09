@@ -102,7 +102,7 @@ public class UIStyles {
         return theme != null && theme.getId().equals(THEME_HIGH_CONTRAST_ID);
     }
 
-    private static @Nullable org.eclipse.e4.ui.css.swt.theme.ITheme getCurrentTheme() {
+    static @Nullable org.eclipse.e4.ui.css.swt.theme.ITheme getCurrentTheme() {
         IThemeEngine themeEngine = getThemeEngine();
         if (themeEngine != null) {
             return themeEngine.getActiveTheme();

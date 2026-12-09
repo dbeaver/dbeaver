@@ -31,11 +31,6 @@
         </provider>
     </extension>
     <extension point="org.eclipse.e4.ui.css.core.propertyHandler">
-        <handler
-            adapter="org.eclipse.e4.ui.css.swt.dom.definition.ColorDefinitionElement"
-            handler="org.jkiss.dbeaver.ui.css.ColorDefinitionReferenceHandler">
-            <property-name name="dbeaver-color-ref"/>
-        </handler>
         <!-- Any control handler. Sets background if parent control is ConComposite or has CSS style. -->
         <handler
             adapter="org.eclipse.e4.ui.css.swt.dom.ControlElement"
