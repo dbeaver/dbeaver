@@ -33,7 +33,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Base64;
@@ -126,7 +128,7 @@ class DDShareClientTest {
     }
 
     @Test
-    void pullFilesDecryptsRpcResponseAndReturnsItsRevision() throws Exception {
+    void pullFilesDecryptsTheStreamAndRejectsAnIncompleteFile() throws Exception {
         SecretKey key = generateKey();
         UUID projectId = UUID.fromString(PROJECT_A);
         var bundle = new DDKeyBundle(UUID.randomUUID(), "unused", Base64.getEncoder().encodeToString(key.getEncoded()), 1);
@@ -134,23 +136,31 @@ class DDShareClientTest {
         Mockito.when(keys.getBundle()).thenReturn(matching(bundle));
         var session = Mockito.mock(DBDamSessionService.class);
         var rpc = Mockito.mock(MessagingRpcEndpoint.class);
-        var remote = Mockito.mock(DDSharedProjectService.class);
+        var remote = Mockito.mock(DDSharedProjectStreamService.class);
         Mockito.when(session.getRpc()).thenReturn(rpc);
-        Mockito.when(rpc.proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectService.class)).thenReturn(remote);
+        Mockito.when(rpc.proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class)).thenReturn(remote);
         byte[] plaintext = "content".getBytes(StandardCharsets.UTF_8);
         byte[] encrypted = DDCrypto.encrypt(key, plaintext, DDShareClient.aad(PROJECT_A, "data-sources.json"));
         var revision = new DDSharedProjectRevision(UUID.randomUUID(), UUID.randomUUID(),
             LocalDateTime.parse("2026-01-01T02:00:00"), "fingerprint");
-        Mockito.when(remote.pullProjectConfiguration(projectId)).thenReturn(new DDSharedProjectPullResponse(
-            List.of(new DDSharedProjectFile("data-sources.json", Base64.getEncoder().encodeToString(encrypted), "file")), revision));
+        byte[] header = """
+            {"currentRevision":{"revisionId":"%s","userId":"%s","updateTime":"2026-01-01T02:00:00Z",
+                "configurationFingerprint":"fingerprint"},
+             "files":[{"fileName":"data-sources.json","fingerprint":"file","ciphertextBytes":%d}]}
+            """.formatted(revision.id(), revision.userId(), encrypted.length).getBytes(StandardCharsets.UTF_8);
+        byte[] body = ByteBuffer.allocate(Integer.BYTES + header.length + encrypted.length)
+            .putInt(header.length).put(header).put(encrypted).array();
+        Mockito.when(remote.pullProjectConfigurationStream(projectId)).thenReturn(
+            new ByteArrayInputStream(body), new ByteArrayInputStream(body, 0, body.length - 1));
 
         try (var sessions = Mockito.mockStatic(DBDamSessionService.class)) {
             sessions.when(DBDamSessionService::getInstance).thenReturn(session);
-            DDSharedProjectPullResult result = new DDShareClient(keys).pullFiles(projectId);
+            var client = new DDShareClient(keys);
+            DDSharedProjectPullResult result = client.pullFiles(projectId);
             Assertions.assertArrayEquals(plaintext, result.files().get("data-sources.json"));
-            Assertions.assertSame(revision, result.currentRevision());
-            Mockito.verify(remote).pullProjectConfiguration(projectId);
+            Assertions.assertEquals(revision, result.currentRevision());
             Mockito.verify(keys).getBundle();
+            Assertions.assertThrows(DDShareException.class, () -> client.pullFiles(projectId));
         }
     }
 

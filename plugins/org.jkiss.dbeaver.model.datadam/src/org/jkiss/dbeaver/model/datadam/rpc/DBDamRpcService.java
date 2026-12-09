@@ -18,8 +18,6 @@ package org.jkiss.dbeaver.model.datadam.rpc;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
-import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamRpcTransport;
-import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import com.google.gson.Gson;
 import org.eclipse.core.runtime.jobs.Job;
@@ -29,12 +27,14 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 
+import java.util.UUID;
+
 final class DBDamRpcService implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamRpcService.class);
 
     private final Object lock = new Object();
     private final Object initializationLock = new Object();
-    private final DDRemoteDamChannel channel;
+    private final DBDamChannel channel;
     private final DBDamRpcRegistrationRegistry registrations;
     @Nullable
     private MessagingRpcEndpoint endpoint;
@@ -43,7 +43,7 @@ final class DBDamRpcService implements AutoCloseable {
     private boolean active;
     private boolean closed;
 
-    DBDamRpcService(@NotNull DDRemoteDamChannel channel, @NotNull DBDamRpcRegistrationRegistry registrations) {
+    DBDamRpcService(@NotNull DBDamChannel channel, @NotNull DBDamRpcRegistrationRegistry registrations) {
         this.channel = channel;
         this.registrations = registrations;
     }
@@ -103,11 +103,10 @@ final class DBDamRpcService implements AutoCloseable {
                 if (!status.isReady()) {
                     throw new DBException("DataDam RPC requires a ready message channel");
                 }
-                opened = MessagingRpcEndpoint.openForStreamUploads(
-                    topic -> channel instanceof DBDamChannel desktop
-                        ? desktop.rpcTransport(topic, DBDamRpcService::executeRequest)
-                        : DDRemoteDamRpcTransport.forChannel(channel, topic, DBDamRpcService::executeRequest),
-                    new DDRemoteDamGsonRpcCodec(new Gson()));
+                opened = MessagingRpcEndpoint.openForStreams(
+                    topic -> channel.rpcTransport(topic, DBDamRpcService::executeRequest),
+                    new DDRemoteDamGsonRpcCodec(new Gson()),
+                    reference -> channel.registerIncomingStream(transferId(reference)));
                 log.debug("Opening DataDam RPC endpoint");
                 endpoint = opened;
                 invalidated = false;
@@ -135,6 +134,18 @@ final class DBDamRpcService implements AutoCloseable {
         Job.createSystem("Handle DataDam RPC request", monitor -> {
             request.run();
         }).schedule();
+    }
+
+    @NotNull
+    private static UUID transferId(@Nullable Object reference) {
+        if (!(reference instanceof String value) || value.length() != 36) {
+            throw new IllegalArgumentException("Expected a stream transfer ID");
+        }
+        UUID id = UUID.fromString(value);
+        if (!id.toString().equalsIgnoreCase(value)) {
+            throw new IllegalArgumentException("Invalid stream transfer ID");
+        }
+        return id;
     }
 
     private void requireActive() throws DBException {

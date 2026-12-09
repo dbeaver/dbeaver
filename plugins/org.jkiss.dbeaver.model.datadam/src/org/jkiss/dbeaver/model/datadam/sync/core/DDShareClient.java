@@ -21,6 +21,10 @@ import com.dbeaver.datadam.share.api.model.*;
 import com.dbeaver.datadam.share.api.service.web.DDSharedProjectService;
 import com.dbeaver.datadam.share.api.service.web.DDSharedProjectStreamService;
 import com.dbeaver.messaging.rpc.MessagingRpcException;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import com.google.gson.Strictness;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -32,14 +36,23 @@ import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.utils.Pair;
 
 import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.IOException;
 import java.io.SequenceInputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import javax.crypto.SecretKey;
 
 /** Encrypts and decrypts shared-project files around the remote project service. */
 public class DDShareClient {
+    private static final Gson DOWNLOAD_GSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
+
     private final DBDamKeyBundleService keys;
 
     public DDShareClient() {
@@ -104,20 +117,47 @@ public class DDShareClient {
 
     @NotNull
     public DDSharedProjectPullResult pullFiles(@NotNull UUID projectId) throws DDShareException {
-        try {
-            DDSharedProjectPullResponse response = remote().pullProjectConfiguration(projectId);
+        try (var input = new DataInputStream(streams().pullProjectConfigurationStream(projectId))) {
+            var download = readDownloadHeader(input);
+            var revision = download.currentRevision().toRevision();
             Map<String, byte[]> files = new LinkedHashMap<>();
-            if (!response.files().isEmpty()) {
+            if (!download.files().isEmpty()) {
                 SecretKey key = getDataKey();
-                for (DDSharedProjectFile file : response.files()) {
-                    files.put(file.fileName(), DDCrypto.decrypt(key, decodeBase64(file.encryptedContents()),
-                        aad(projectId.toString(), file.fileName())));
+                for (var file : download.files()) {
+                    if (file == null || file.fileName() == null || file.fileName().isEmpty()
+                        || file.ciphertextBytes() <= 0 || files.containsKey(file.fileName())) {
+                        throw new IOException("Invalid project download file metadata");
+                    }
+                    byte[] ciphertext = input.readNBytes(file.ciphertextBytes());
+                    if (ciphertext.length != file.ciphertextBytes()) {
+                        throw new EOFException("Project file ended before its declared size");
+                    }
+                    files.put(file.fileName(), DDCrypto.decrypt(key, ciphertext, aad(projectId.toString(), file.fileName())));
                 }
             }
-            return new DDSharedProjectPullResult(files, response.currentRevision());
-        } catch (DBException | MessagingRpcException e) {
+            if (input.read() != -1) {
+                throw new IOException("Unexpected data after the declared project files");
+            }
+            return new DDSharedProjectPullResult(files, revision);
+        } catch (DBException | MessagingRpcException | IOException | JsonParseException | DateTimeParseException e) {
             throw new DDShareException("Failed to pull project files", e);
         }
+    }
+
+    @NotNull
+    private static DownloadHeader readDownloadHeader(@NotNull DataInputStream input) throws IOException {
+        int length = input.readInt();
+        if (length < 1 || length > DDSharedProjectStreamService.MAX_DOWNLOAD_HEADER_BYTES) {
+            throw new IOException("Invalid project download header length");
+        }
+        byte[] header = new byte[length];
+        input.readFully(header);
+        var download = DOWNLOAD_GSON.fromJson(
+            StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(header)).toString(), DownloadHeader.class);
+        if (download == null || download.currentRevision() == null || download.files() == null) {
+            throw new IOException("Missing project download metadata");
+        }
+        return download;
     }
 
     @NotNull
@@ -141,9 +181,7 @@ public class DDShareClient {
             }
             var upload = new DDSharedProjectUpload(Objects.requireNonNull(bundle.apiKeyId()),
                 preparedFiles.configurationFingerprint(), lastKnownConfigurationFingerprint, metadata);
-            var service = DBDamSessionService.getInstance().getRpc()
-                .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class);
-            return service.pushProjectConfiguration(projectId, upload, new SequenceInputStream(Collections.enumeration(bodies)));
+            return streams().pushProjectConfiguration(projectId, upload, new SequenceInputStream(Collections.enumeration(bodies)));
         } catch (DBException | MessagingRpcException e) {
             throw new DDShareException("Failed to upload project files", e);
         }
@@ -158,6 +196,12 @@ public class DDShareClient {
     private DDSharedProjectService remote() throws DBException {
         return DBDamSessionService.getInstance().getRpc()
             .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectService.class);
+    }
+
+    @NotNull
+    private DDSharedProjectStreamService streams() throws DBException {
+        return DBDamSessionService.getInstance().getRpc()
+            .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class);
     }
 
     @NotNull
@@ -180,12 +224,25 @@ public class DDShareClient {
         return new DDBundleCredentials(bundle).getDataKey();
     }
 
-    @NotNull
-    private static byte[] decodeBase64(@NotNull String value) throws DBException {
-        try {
-            return Base64.getDecoder().decode(value);
-        } catch (IllegalArgumentException e) {
-            throw new DBException("Invalid ciphertext encoding", e);
+    private record DownloadHeader(@NotNull DownloadRevision currentRevision, @NotNull List<DownloadFile> files) {
+    }
+
+    private record DownloadRevision(
+        @NotNull UUID revisionId,
+        @NotNull UUID userId,
+        @NotNull String updateTime,
+        @NotNull String configurationFingerprint
+    ) {
+        @NotNull
+        private DDSharedProjectRevision toRevision() throws IOException {
+            if (revisionId == null || userId == null || updateTime == null || configurationFingerprint == null) {
+                throw new IOException("Invalid project download revision");
+            }
+            return new DDSharedProjectRevision(revisionId, userId,
+                OffsetDateTime.parse(updateTime).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(), configurationFingerprint);
         }
+    }
+
+    private record DownloadFile(@NotNull String fileName, int ciphertextBytes) {
     }
 }

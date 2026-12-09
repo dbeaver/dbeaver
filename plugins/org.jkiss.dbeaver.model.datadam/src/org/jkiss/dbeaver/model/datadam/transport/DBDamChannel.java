@@ -30,6 +30,7 @@ import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Cr
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.End;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Error;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Start;
+import com.dbeaver.messaging.requestreply.MessagingRequestReplyOptions;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.osgi.util.NLS;
@@ -47,6 +48,7 @@ import org.jkiss.utils.HttpConstants;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.URI;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
@@ -60,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
@@ -451,6 +454,53 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     @NotNull
+    public InputStream registerIncomingStream(@NotNull UUID transferId) {
+        var expected = expectStream(transferId);
+        if (expected.isCompletedExceptionally()) {
+            expected.join();
+        }
+        expected.orTimeout(MessagingRequestReplyOptions.DEFAULT.timeout().toNanos(), TimeUnit.NANOSECONDS);
+        return new InputStream() {
+            @Override
+            public int read() throws IOException {
+                byte[] single = new byte[1];
+                return read(single, 0, 1) == -1 ? -1 : Byte.toUnsignedInt(single[0]);
+            }
+
+            @Override
+            public int read(@NotNull byte[] bytes, int offset, int length) throws IOException {
+                var target = ByteBuffer.wrap(bytes, offset, length);
+                if (length == 0) {
+                    return 0;
+                }
+                try {
+                    var stream = expected.get();
+                    int count;
+                    while ((count = stream.read(target)) == 0) {
+                        stream.whenReadable().toCompletableFuture().get();
+                    }
+                    return count;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    close();
+                    throw new InterruptedIOException("Interrupted while reading a Remote Dam response stream");
+                } catch (ExecutionException e) {
+                    throw new IOException("Could not read a Remote Dam response stream", e.getCause());
+                } catch (CancellationException e) {
+                    throw new IOException("The Remote Dam response stream was closed", e);
+                }
+            }
+
+            @Override
+            public void close() {
+                if (!expected.cancel(false)) {
+                    expected.thenAccept(IncomingStream::cancel);
+                }
+            }
+        };
+    }
+
+    @NotNull
     CompletionStage<OutgoingStream> openStream(@NotNull Start start) {
         Attempt attempt;
         synchronized (lock) {
@@ -818,8 +868,24 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             case Start start -> acceptStream(attempt, start);
             case Credit credit -> attempt.streams.receive(credit);
             case End end -> attempt.streams.receive(end);
-            case Error error -> attempt.streams.receive(error);
-            case Cancel cancel -> attempt.streams.receive(cancel);
+            case Error error -> {
+                rejectExpectedStream(attempt, error.transferId());
+                attempt.streams.receive(error);
+            }
+            case Cancel cancel -> {
+                rejectExpectedStream(attempt, cancel.transferId());
+                attempt.streams.receive(cancel);
+            }
+        }
+    }
+
+    private void rejectExpectedStream(@NotNull Attempt attempt, @NotNull UUID transferId) {
+        CompletableFuture<IncomingStream> expected;
+        synchronized (lock) {
+            expected = attempt.expectedStreams.remove(transferId);
+        }
+        if (expected != null) {
+            expected.completeExceptionally(new IOException("Remote Dam response stream stopped before START"));
         }
     }
 

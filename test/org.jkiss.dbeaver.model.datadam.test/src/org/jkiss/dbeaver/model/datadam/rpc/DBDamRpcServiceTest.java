@@ -529,8 +529,9 @@ class DBDamRpcServiceTest {
     void suspendingOrClosingStopsMcpWithoutWaitingForReconnect(boolean close) throws Exception {
         try (var statistics = Mockito.mockStatic(DBRFeatureRegistry.class);
             var functions = Mockito.mockConstruction(DDMcpDesktopFunctionService.class)) {
-            var channel = new MemoryChannel();
-            channel.ready("first");
+            var messages = new MemoryChannel();
+            messages.ready("first");
+            var channel = mockDesktopChannel(messages);
             var registration = new DDMcpDesktopRpcRegistration();
             var registry = Mockito.mock(DBDamRpcRegistrationRegistry.class);
             var enabled = new DDRemoteDamSettings(Map.of(), Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "true"));
@@ -762,20 +763,28 @@ class DBDamRpcServiceTest {
     public record FileInfo(String id, long size) {
     }
 
+    @NotNull
+    private static DBDamChannel mockDesktopChannel(@NotNull MemoryChannel messages) {
+        var channel = Mockito.mock(DBDamChannel.class);
+        Mockito.when(channel.getStatus()).thenAnswer(invocation -> messages.getStatus());
+        Mockito.when(channel.observeState(Mockito.any())).thenAnswer(invocation ->
+            messages.observeState(invocation.getArgument(0)));
+        Mockito.when(channel.subscribe(Mockito.anyString(), Mockito.any())).thenAnswer(invocation ->
+            messages.subscribe(invocation.getArgument(0), invocation.getArgument(1)));
+        Mockito.when(channel.subscribeDirect(Mockito.any())).thenAnswer(invocation ->
+            messages.subscribeDirect(invocation.getArgument(0)));
+        Mockito.when(channel.send(Mockito.any())).thenAnswer(invocation -> messages.send(invocation.getArgument(0)));
+        Mockito.when(channel.rpcTransport(Mockito.anyString(), Mockito.any())).thenCallRealMethod();
+        return channel;
+    }
+
     private static final class Desktop implements AutoCloseable {
-        private final DBDamChannel channel = Mockito.mock(DBDamChannel.class);
+        private final DBDamChannel channel;
         private final DBDamSessionService session;
 
         private Desktop(@NotNull MemoryChannel messages) {
+            channel = mockDesktopChannel(messages);
             Mockito.when(channel.getMonitor()).thenReturn(new DDConnectionMonitor());
-            Mockito.when(channel.getStatus()).thenAnswer(invocation -> messages.getStatus());
-            Mockito.when(channel.observeState(Mockito.any())).thenAnswer(invocation ->
-                messages.observeState(invocation.getArgument(0)));
-            Mockito.when(channel.subscribe(Mockito.anyString(), Mockito.any())).thenAnswer(invocation ->
-                messages.subscribe(invocation.getArgument(0), invocation.getArgument(1)));
-            Mockito.when(channel.subscribeDirect(Mockito.any())).thenAnswer(invocation ->
-                messages.subscribeDirect(invocation.getArgument(0)));
-            Mockito.when(channel.send(Mockito.any())).thenAnswer(invocation -> messages.send(invocation.getArgument(0)));
             Mockito.doAnswer(invocation -> {
                 messages.disconnected();
                 return null;
