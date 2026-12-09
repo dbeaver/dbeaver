@@ -20,6 +20,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
+import org.eclipse.swt.widgets.Slider;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.controls.lightgrid.GridCell;
@@ -32,7 +33,11 @@ import org.jkiss.dbeaver.ui.controls.lightgrid.LightGrid;
  */
 public abstract class SpreadsheetBase extends LightGrid {
     protected SpreadsheetBase(@NotNull Composite parent, int style) {
-        super(parent, style);
+        this(parent, style, null);
+    }
+
+    protected SpreadsheetBase(@NotNull Composite parent, int style, @Nullable Slider verticalSlider) {
+        super(parent, style, verticalSlider);
     }
 
     /**
