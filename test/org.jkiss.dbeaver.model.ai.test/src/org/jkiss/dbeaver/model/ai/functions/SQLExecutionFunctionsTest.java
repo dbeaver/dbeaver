@@ -55,7 +55,10 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
 import java.sql.SQLException;
@@ -65,8 +68,43 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 class SQLExecutionFunctionsTest {
+
+    @Nested
+    class ExecuteDqlMaxRowsTest {
+        @Test
+        void acceptsExplicitRowLimit() {
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(
+                Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7)));
+        }
+
+        @Test
+        void acceptsRowLimitDeserializedFromToolCall() {
+            Map<String, Object> arguments = JSONUtils.GSON.fromJson("{\"maxRows\":7}", JSONUtils.MAP_TYPE_TOKEN);
+            Assertions.assertInstanceOf(Double.class, arguments.get(ExecuteDQLFunction.MAX_ROWS_PARAM));
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(arguments));
+        }
+
+        @Test
+        void acceptsOmittedRowLimit() {
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(Map.of()));
+        }
+
+        @ParameterizedTest(name = "rejects maxRows={0} before executing SQL")
+        @MethodSource("invalidRowLimits")
+        void rejectsInvalidRowLimitsBeforeExecutingSql(@NotNull Object value) {
+            AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
+            Assertions.assertThrows(DBException.class,
+                () -> new ExecuteDQLFunction().callFunction(context, Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, value)));
+        }
+
+        private static Stream<Object> invalidRowLimits() {
+            return Stream.of("1.5", "2147483648", "bad", 7.5, 2147483648.0, -1, 0);
+        }
+    }
+
     @Test
     void dataReadingDenialStopsSqlBeforeOpeningAnExecutionContext() {
         DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);

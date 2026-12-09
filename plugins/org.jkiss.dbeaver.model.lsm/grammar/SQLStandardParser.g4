@@ -318,7 +318,7 @@ quantifiedComparisonPredicate: compOp quantifier tableSubquery?;
 matchPredicate: MATCH (UNIQUE)? (matchType)? tableSubquery?;
 overlapsPredicate: OVERLAPS rowValueConstructor?;
 
-compOp: (EqualsOperator|NotEqualsOperator|LessThanOperator|GreaterThanOperator|LessThanOrEqualsOperator|GreaterThanOrEqualsOperator|Tilda|REGEXP);
+compOp: (EqualsOperator|NotEqualsOperator|LessThanOperator|GreaterThanOperator|LessThanOrEqualsOperator|GreaterThanOrEqualsOperator|Tilda|REGEXP|Ampersand Ampersand);
 quantifier: (ALL|SOME|ANY);
 truthValue: (TRUE|FALSE|UNKNOWN);
 existsPredicate: EXISTS tableSubquery;
@@ -447,7 +447,7 @@ valueExpressionPrimary: valueExpressionAtom valueExpressionAttributeSpec? valueE
 valueExpressionAttributeSpec: Colon Identifier; // https://docs.snowflake.com/en/user-guide/tutorials/json-basics-tutorial
 valueExpressionCastSpec: TypeCast dataType typeModifier*;
 valueExpressionAtom: unsignedNumericLiteral|generalLiteral|countAllExpression
-    |scalarSubquery|caseExpression|LeftParen valueExpression anyUnexpected?? RightParen|castSpecification
+    |scalarSubquery|NOT? existsPredicate|caseExpression|LeftParen valueExpression anyUnexpected?? RightParen|castSpecification
     |nullSpecification|truthValue|variableExpression|generalValueSpecification|functionCallExpression|aggregateExpression|valueReference|anyWordsWithProperty;
 
 variableExpression: BatchVariableName|ClientVariableName|namedParameter|anonymouseParameter;
