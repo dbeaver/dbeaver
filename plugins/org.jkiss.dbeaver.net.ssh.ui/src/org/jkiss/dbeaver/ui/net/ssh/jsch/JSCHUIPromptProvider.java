@@ -66,7 +66,7 @@ public class JSCHUIPromptProvider implements JSCHUserInfoPromptProvider {
 
             try {
                 return super.promptPassword(message);
-            } catch(OperationCanceledException e) {
+            } catch (OperationCanceledException e) {
                 return false;
             }
         }
