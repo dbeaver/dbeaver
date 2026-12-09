@@ -841,20 +841,18 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
                 if (mapping == null || mapping.hasInvalidQueryProjection() || mapping.getLoadedAttributes().isEmpty()) {
                     mapping = new StreamMappingContainer(source);
                     mapping.loadAttributes(monitor);
-                    if (monitor.isCanceled()) {
-                        mappings.clear();
-                        return;
-                    }
-                    if (mapping.getLoadedAttributes().isEmpty()) {
-                        throw new DBException(NLS.bind(
-                            DTMessages.stream_transfer_consumer_message_cannot_get_attributes_from, mapping.getName()));
-                    }
-                    for (StreamMappingAttribute attribute : mapping.getLoadedAttributes()) {
-                        attribute.setMappingType(StreamMappingType.export);
-                    }
+                    mapping.setMappingType(StreamMappingType.export);
                 } else {
                     // Create a copy to avoid direct modifications
-                    mapping = new StreamMappingContainer(mapping);
+                    mapping = mapping.copyForConfiguration(monitor);
+                }
+                if (monitor.isCanceled()) {
+                    mappings.clear();
+                    return;
+                }
+                if (mapping.getLoadedAttributes().isEmpty()) {
+                    throw new DBException(NLS.bind(
+                        DTMessages.stream_transfer_consumer_message_cannot_get_attributes_from, mapping.getName()));
                 }
 
                 mappings.add(mapping);

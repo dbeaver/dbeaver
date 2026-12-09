@@ -119,13 +119,14 @@ class StreamMappingContainerTest extends DBeaverUnitTest {
             Mockito.when(model.getAttributes()).thenReturn(projection);
             var restored = new StreamMappingContainer(source);
             restored.loadSettings(monitor, settings);
-            Assertions.assertTrue(restored.hasInvalidQueryProjection());
-            Assertions.assertFalse(restored.isComplete());
+            Assertions.assertTrue(restored.isComplete());
+            restored.validateQueryColumns(new DBDAttributeBinding[]{first, second});
             Assertions.assertThrows(DBCException.class, () -> restored.validateQueryColumns(projection));
             Map<String, Object> savedAgain = new LinkedHashMap<>();
             restored.saveSettings(savedAgain);
             Assertions.assertEquals(settings, savedAgain);
         }
+        Mockito.verify(model).getAttributes();
     }
 
     @Test
@@ -151,9 +152,11 @@ class StreamMappingContainerTest extends DBeaverUnitTest {
         DBCExecutionContext context = executionContext();
         var restoredSource = new SQLQueryDataContainer(
             () -> context, new SQLQuery(context.getDataSource(), "SELECT 1 + 1, 3 AS retained"), null, Log.getLog(getClass()));
+        Mockito.clearInvocations(context);
         var restored = new StreamMappingContainer(restoredSource);
         restored.loadSettings(monitor, settings);
         Assertions.assertTrue(restored.isComplete());
+        Mockito.verifyNoInteractions(context);
         Assertions.assertEquals(StreamMappingType.skip, restored.getAttribute(expression).getMappingType());
         restored.validateQueryColumns(cursorColumns);
 
@@ -180,7 +183,10 @@ class StreamMappingContainerTest extends DBeaverUnitTest {
         var first = binding(new LocalResultSetColumn(null, 0, "new_value", DBPDataKind.NUMERIC));
         var second = binding(new LocalResultSetColumn(null, 1, "other_value", DBPDataKind.NUMERIC));
         edited.validateQueryColumns(new DBDAttributeBinding[]{first, second});
-        Assertions.assertThrows(DBCException.class, () -> edited.validateQueryColumns(new DBDAttributeBinding[]{second, first}));
+        var reorderedFirst = binding(new LocalResultSetColumn(null, 0, "other_value", DBPDataKind.NUMERIC));
+        var reorderedSecond = binding(new LocalResultSetColumn(null, 1, "new_value", DBPDataKind.NUMERIC));
+        Assertions.assertThrows(DBCException.class,
+            () -> edited.validateQueryColumns(new DBDAttributeBinding[]{reorderedFirst, reorderedSecond}));
         Mockito.verify(context, Mockito.never()).openSession(Mockito.any(), Mockito.any(), Mockito.anyString());
     }
 
