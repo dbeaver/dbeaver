@@ -51,16 +51,21 @@ class DatabaseColumnMappingRulesTest {
             public void save() {
             }
         };
+        class TestConsumerSettings extends DatabaseConsumerSettings {
+            @NotNull
+            @Override
+            DatabaseColumnRules readDefaultColumnRules() {
+                return DatabaseColumnRules.readDefaults(preferences);
+            }
+        }
         var firstDefaults = new DatabaseColumnRules(true, Map.of("objectid", "fid", "shape", "geom"));
         firstDefaults.writeDefaults(preferences);
         var fresh = mock(DataTransferSettings.class);
         when(fresh.isNewDatabaseTransfer()).thenReturn(true);
         var context = mock(DBRRunnableContext.class);
-        var first = spy(new DatabaseConsumerSettings());
-        doAnswer(invocation -> DatabaseColumnRules.readDefaults(preferences)).when(first).readDefaultColumnRules();
+        var first = new TestConsumerSettings();
         first.loadSettings(context, fresh, Map.of());
-        var second = spy(new DatabaseConsumerSettings());
-        doAnswer(invocation -> DatabaseColumnRules.readDefaults(preferences)).when(second).readDefaultColumnRules();
+        var second = new TestConsumerSettings();
         second.loadSettings(context, fresh, Map.of());
         assertEquals(firstDefaults.renames(), first.getColumnRenames());
         assertTrue(second.isSkipMissingColumns());
