@@ -4,7 +4,6 @@ setlocal DisableDelayedExpansion
 for %%D in ("%~dp0..") do set "projectDir=%%~fD"
 for %%D in ("%projectDir%\..") do set "workspaceDir=%%~fD"
 for %%D in ("%projectDir%") do set "visitedDependency.%%~nxD=1"
-if not defined DATADAM_API_REF set "DATADAM_API_REF=main"
 
 where git >nul 2>&1
 if errorlevel 1 (
@@ -39,7 +38,11 @@ if exist "%dependencyDir%\.git" (
 echo Cloning %~1 repository...
 set "dependencyUrl=https://github.com/dbeaver/%~1.git"
 if /i "%~1"=="datadam-api" (
-    git clone --depth 1 --branch "%DATADAM_API_REF%" "%dependencyUrl%" "%dependencyDir%"
+    if defined DATADAM_API_REF (
+        git clone --depth 1 --branch "%DATADAM_API_REF%" "%dependencyUrl%" "%dependencyDir%"
+    ) else (
+        git clone --depth 1 "%dependencyUrl%" "%dependencyDir%"
+    )
 ) else (
     git clone "%dependencyUrl%" "%dependencyDir%"
 )
