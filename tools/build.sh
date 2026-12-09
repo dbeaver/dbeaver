@@ -48,12 +48,7 @@ clone_dependencies() {
             log "$dependency repository already exists at $dependency_dir"
         else
             log "Cloning $dependency repository..."
-            dependency_url="https://github.com/dbeaver/$dependency.git"
-            if [ "$dependency" = datadam-api ]; then
-                git clone --depth 1 --branch "${DATADAM_API_REF:-devel}" "$dependency_url" "$dependency_dir"
-            else
-                git clone --branch devel "$dependency_url" "$dependency_dir"
-            fi
+            git clone --branch devel "https://github.com/dbeaver/$dependency.git" "$dependency_dir"
         fi
 
         clone_dependencies "$dependency_dir"
