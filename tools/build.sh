@@ -50,13 +50,9 @@ clone_dependencies() {
             log "Cloning $dependency repository..."
             dependency_url="https://github.com/dbeaver/$dependency.git"
             if [ "$dependency" = datadam-api ]; then
-                if [ -n "${DATADAM_API_REF:-}" ]; then
-                    git clone --depth 1 --branch "$DATADAM_API_REF" "$dependency_url" "$dependency_dir"
-                else
-                    git clone --depth 1 "$dependency_url" "$dependency_dir"
-                fi
+                git clone --depth 1 --branch "${DATADAM_API_REF:-devel}" "$dependency_url" "$dependency_dir"
             else
-                git clone "$dependency_url" "$dependency_dir"
+                git clone --branch devel "$dependency_url" "$dependency_dir"
             fi
         fi
 
