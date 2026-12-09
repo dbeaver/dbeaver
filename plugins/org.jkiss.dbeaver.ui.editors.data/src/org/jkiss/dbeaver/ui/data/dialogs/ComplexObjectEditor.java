@@ -85,6 +85,7 @@ import java.util.stream.Stream;
 public class ComplexObjectEditor extends TreeViewer {
 
     private static final Log log = Log.getLog(ComplexObjectEditor.class);
+    private static final int MAX_ALIGNMENT_CELLS = 100_000;
 
     private final IValueController parentController;
     private final IValueEditor editor;
@@ -232,164 +233,147 @@ public class ComplexObjectEditor extends TreeViewer {
         control.addDisposeListener(e -> menuMgr.dispose());
     }
 
-    public void setModel(DBCExecutionContext executionContext, final Object value)
+    public void setModel(@Nullable DBCExecutionContext executionContext, @Nullable Object value)
     {
-        setModel(executionContext, value, null, false);
+        setModel(executionContext, value, null);
     }
 
     public void setModel(
-        DBCExecutionContext executionContext,
-        final Object value,
-        @Nullable Object originalValue,
-        boolean highlightChanges
+        @Nullable DBCExecutionContext executionContext,
+        @Nullable Object value,
+        @Nullable Object originalValue
     ) {
         getTree().setRedraw(false);
         try {
             this.executionContext = executionContext;
             this.cache.clear();
-            setInput(wrap(null, value));
-            expandAll();
-            if (highlightChanges) {
-                if (!markChanges(getInput(), originalValue)) {
-                    // No diff found though the value was changed and not committed yet.
-                    // Mark the whole structure as modified to keep pending changes highlighting
-                    // even if the value can't be compared with the original one (e.g. no DBDComposite support).
-                    markAllModified(getInput());
-                }
+            Object input = wrap(null, value);
+            if (originalValue != null) {
+                markChanges(input, originalValue);
             }
+            setInput(input);
+            expandAll();
             updateActions();
         } finally {
             getTree().setRedraw(true);
         }
     }
 
-    /**
-     * Marks elements of the structure editor which differ from the original (committed) value.
-     * Pending changes highlighting stays until the value is committed or rejected.
-     *
-     * @return true if the node content differs from the original value
-     */
-    private boolean markChanges(@Nullable Object node, @Nullable Object originalValue) {
-        if (node instanceof CollectionRootElement rootElement) {
-            // The root element wraps the whole edited value in a single item
-            return markChanges(rootElement.items.getFirst(), originalValue);
+    private boolean markChanges(@Nullable Object value, @Nullable Object original) {
+        if (value instanceof CollectionRootElement root) {
+            return markItemChanges(root.items.getFirst(), original);
         }
-        if (node instanceof ComplexElementItem item) {
-            if (item.created || item.modified) {
-                return true;
-            }
-            final boolean changed = markChanges(item.value, originalValue);
-            if (changed) {
-                item.modified = true;
-            }
-            return changed;
+        if (value instanceof CollectionElement collection && original instanceof Collection<?> previous) {
+            return markCollectionChanges(collection.items, previous.toArray());
         }
-        if (node instanceof CollectionElement collection) {
-            boolean changed = false;
-            if (originalValue instanceof Collection<?> originalCollection) {
-                final int originalSize = originalCollection.size();
-                final int size = collection.items.size();
-                // Size difference means that some elements were added or removed
-                changed = size != originalSize;
-                if (originalCollection instanceof Set<?> || collection.source instanceof Set<?>) {
-                    // Sets have no stable iteration order, so elements cannot be paired by index.
-                    // Mark the whole collection instead of highlighting unrelated members.
-                    return changed || !CommonUtils.equalObjects(collection.source, originalCollection);
+        if (value instanceof CompositeElement composite && original instanceof DBDComposite previous) {
+            boolean changed = composite.items.size() != previous.getAttributeCount();
+            for (CompositeElement.Item item : composite.items) {
+                Object originalChild = null;
+                try {
+                    originalChild = previous.getAttributeValue(item.attribute);
+                } catch (DBCException e) {
+                    log.error("Error reading original attribute value", e);
                 }
-                final Object[] originalItems = originalCollection.toArray();
-                for (int i = 0; i < size; i++) {
-                    if (i < originalSize) {
-                        if (markChanges(collection.items.get(i), originalItems[i])) {
-                            changed = true;
-                        }
-                    } else {
-                        // Element doesn't exist in the original value
-                        markAdded(collection.items.get(i));
-                        changed = true;
-                    }
-                }
-            } else {
-                // The whole collection was added
-                for (ComplexElementItem child : collection.items) {
-                    markAdded(child);
-                }
-                changed = !collection.items.isEmpty();
+                changed |= markItemChanges(item, originalChild);
             }
             return changed;
         }
-        if (node instanceof CompositeElement composite) {
-            final DBDComposite originalComposite = originalValue instanceof DBDComposite compositeValue ? compositeValue : null;
-            if (originalComposite == null) {
-                // The whole composite value was added
-                for (ComplexElementItem child : composite.getChildren()) {
-                    markAdded(child);
-                }
-                return composite.getChildren().length > 0;
-            }
-            final ComplexElementItem[] children = composite.getChildren();
-            // Attribute count difference means that some attributes were added or removed
-            boolean changed = children.length != originalComposite.getAttributeCount();
-            for (ComplexElementItem child : children) {
-                Object originalAttributeValue = null;
-                if (child instanceof CompositeElement.Item compoundItem) {
-                    try {
-                        originalAttributeValue = originalComposite.getAttributeValue(compoundItem.attribute);
-                    } catch (DBCException e) {
-                        log.error("Error reading original attribute value", e);
-                    }
-                }
-                if (markChanges(child, originalAttributeValue)) {
-                    changed = true;
-                }
-            }
-            return changed;
+        if (value instanceof ComplexElement element) {
+            return markAddedChildren(element);
         }
-        if (node instanceof ReferenceElement) {
-            // References are read-only, do not mark them as modified
-            return false;
-        }
-        // Leaf value
-        return !CommonUtils.equalObjects(originalValue, node);
+        return isComparable(value) && isComparable(original) && !equalValues(original, value);
     }
 
-    /**
-     * Marks the given element subtree as added (doesn't exist in the original value).
-     */
-    private void markAdded(@Nullable Object node) {
-        if (node instanceof ComplexElementItem item) {
-            item.modified = false;
-            item.created = true;
-            markAdded(item.value);
-        } else if (node instanceof CollectionElement collection) {
-            for (ComplexElementItem child : collection.items) {
-                markAdded(child);
+    private boolean markItemChanges(@NotNull ComplexElementItem item, @Nullable Object original) {
+        if (!item.created && !item.modified) {
+            item.modified = markChanges(item.value, original);
+        }
+        return item.created || item.modified;
+    }
+
+    private boolean markAddedChildren(@NotNull ComplexElement element) {
+        ComplexElementItem[] children = element.getChildren();
+        for (ComplexElementItem child : children) {
+            markAddedItem(child);
+        }
+        return children.length > 0;
+    }
+
+    private boolean markCollectionChanges(@NotNull List<CollectionElement.Item> items, @NotNull Object[] original) {
+        boolean added = items.size() > original.length;
+        boolean changed = items.size() != original.length;
+        int pairs = Math.min(items.size(), original.length);
+        int[] offsets = findAlignmentOffsets(items, original, pairs);
+        int current = 0;
+        for (int pair = 0; pair < pairs; pair++) {
+            int offset = offsets.length == 0 ? 0 : offsets[pair];
+            int matched = added ? pair + offset : pair;
+            for (; current < matched; current++) {
+                markAddedItem(items.get(current));
             }
-        } else if (node instanceof CompositeElement composite) {
-            for (ComplexElementItem child : composite.getChildren()) {
-                markAdded(child);
-            }
+            changed |= markItemChanges(items.get(current), original[added ? pair : pair + offset]);
+            current++;
+        }
+        for (; current < items.size(); current++) {
+            markAddedItem(items.get(current));
+        }
+        return changed;
+    }
+
+    private void markAddedItem(@NotNull ComplexElementItem item) {
+        item.created = true;
+        item.modified = false;
+        if (item.value instanceof ComplexElement element) {
+            markAddedChildren(element);
         }
     }
 
-    /**
-     * Marks the given element subtree as modified.
-     */
-    private void markAllModified(@Nullable Object node) {
-        if (node instanceof ComplexElementItem item) {
-            if (item.created || item.modified) {
-                return;
-            }
-            item.modified = true;
-            markAllModified(item.value);
-        } else if (node instanceof CollectionElement collection) {
-            for (ComplexElementItem child : collection.items) {
-                markAllModified(child);
-            }
-        } else if (node instanceof CompositeElement composite) {
-            for (ComplexElementItem child : composite.getChildren()) {
-                markAllModified(child);
+    // Pair each shorter-side item, maximizing equal pairs without counting replacements as additions.
+    @NotNull
+    private int[] findAlignmentOffsets(@NotNull List<CollectionElement.Item> items, @NotNull Object[] original, int pairs) {
+        int extra = Math.abs(items.size() - original.length);
+        if (pairs == 0 || extra == 0 || pairs * (extra + 1L) > MAX_ALIGNMENT_CELLS) {
+            return new int[0];
+        }
+        boolean added = items.size() > original.length;
+        int[] matches = new int[extra + 1];
+        boolean[][] skip = new boolean[pairs][extra];
+        // Score suffixes from right to left, favoring a pair over a skip when their scores tie.
+        for (int pair = pairs - 1; pair >= 0; pair--) {
+            for (int offset = extra; offset >= 0; offset--) {
+                Object value = items.get(added ? pair + offset : pair).value;
+                Object previous = original[added ? pair : pair + offset];
+                if (isComparable(value) && isComparable(previous) && equalValues(previous, value)) {
+                    matches[offset]++;
+                }
+                if (offset < extra && matches[offset] < matches[offset + 1]) {
+                    matches[offset] = matches[offset + 1];
+                    skip[pair][offset] = true;
+                }
             }
         }
+        int[] offsets = new int[pairs];
+        int offset = 0;
+        for (int pair = 0; pair < pairs; pair++) {
+            while (offset < extra && skip[pair][offset]) {
+                offset++;
+            }
+            offsets[pair] = offset;
+        }
+        return offsets;
+    }
+
+    private static boolean isComparable(@Nullable Object value) {
+        // Editor wrappers and cloned leaves need not implement value equality.
+        return value instanceof DBDContentCached || !(value instanceof ComplexElement || value instanceof DBDValueCloneable);
+    }
+
+    private static boolean equalValues(@Nullable Object first, @Nullable Object second) {
+        if (first instanceof DBDContentCached left && second instanceof DBDContentCached right) {
+            return Objects.deepEquals(left.getCachedValue(), right.getCachedValue());
+        }
+        return CommonUtils.equalObjects(first, second);
     }
 
     private void showEditor(final TreeItem item, boolean advanced) {

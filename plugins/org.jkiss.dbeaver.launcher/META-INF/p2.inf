@@ -1,0 +1,7 @@
+# Select the installed DBeaver launcher during Tycho/p2 product materialization.
+# The framework administrator writes @artifact relative to the native launcher.
+instructions.configure=\
+  removeProgramArg(programArg:-startup);\
+  addProgramArg(programArg:-startup,programArgValue:@artifact);
+instructions.unconfigure=\
+  removeProgramArg(programArg:-startup);

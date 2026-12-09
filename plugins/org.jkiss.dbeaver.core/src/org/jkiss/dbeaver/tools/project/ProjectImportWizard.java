@@ -21,6 +21,7 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.QualifiedName;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.wizard.Wizard;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.ui.IImportWizard;
 import org.eclipse.ui.IWorkbench;
@@ -215,7 +216,7 @@ public class ProjectImportWizard extends Wizard implements IImportWizard {
         if (dataSourceProvider == null) {
             throw new DBException("Cannot find data source provider '" + providerId + "' for driver '" + driverName + "'");
         }
-        monitor.subTask(CoreMessages.dialog_project_import_wizard_monitor_load_driver + driverName);
+        monitor.subTask(NLS.bind(CoreMessages.dialog_project_import_wizard_monitor_load_driver, driverName));
 
         DBPDriver curDriver = null;
         if (!isCustom) {
