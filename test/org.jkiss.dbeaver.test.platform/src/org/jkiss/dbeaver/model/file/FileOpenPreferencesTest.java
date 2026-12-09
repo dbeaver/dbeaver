@@ -84,4 +84,51 @@ class FileOpenPreferencesTest {
             FileOpenPreferences.getAvailableActions(Set.of(FileTypeAction.INTERNAL_EDITOR)));
         assertEquals(List.of(), FileOpenPreferences.getAvailableActions(Set.of()));
     }
+
+    @Test
+    void splitHandlersInheritPreviouslyRememberedAction() {
+        new FileOpenPreferences(store, "ff").setSavedAction(FileTypeAction.DATABASE);
+        assertEquals(FileTypeAction.DATABASE, new FileOpenPreferences(store, "ff.csv", "ff").getSavedAction(actions));
+        assertEquals(FileTypeAction.DATABASE, new FileOpenPreferences(store, "ff.json", "ff").getSavedAction(actions));
+    }
+
+    @Test
+    void splitHandlersAskWhenNoPreviousChoiceExists() {
+        assertNull(new FileOpenPreferences(store, "ff.csv", "ff").getSavedAction(actions));
+    }
+
+    @Test
+    void formatChoiceDoesNotChangeOtherFormats() {
+        new FileOpenPreferences(store, "ff").setSavedAction(FileTypeAction.DATABASE);
+        new FileOpenPreferences(store, "ff.csv", "ff").setSavedAction(FileTypeAction.INTERNAL_EDITOR);
+        assertEquals(FileTypeAction.INTERNAL_EDITOR, new FileOpenPreferences(store, "ff.csv", "ff").getSavedAction(actions));
+        assertEquals(FileTypeAction.DATABASE, new FileOpenPreferences(store, "ff.json", "ff").getSavedAction(actions));
+        assertEquals(FileTypeAction.DATABASE, new FileOpenPreferences(store, "ff").getSavedAction(actions));
+    }
+
+    @Test
+    void alwaysAskOverridesLegacyChoiceAcrossInstances() {
+        new FileOpenPreferences(store, "ff").setSavedAction(FileTypeAction.DATABASE);
+        new FileOpenPreferences(store, "ff.csv", "ff").setSavedAction(null);
+        assertNull(new FileOpenPreferences(store, "ff.csv", "ff").getSavedAction(actions));
+        assertEquals(FileTypeAction.DATABASE, new FileOpenPreferences(store, "ff.json", "ff").getSavedAction(actions));
+    }
+
+    @Test
+    void formatChoiceCanBeResetToAlwaysAskWithoutRestoringLegacyChoice() {
+        new FileOpenPreferences(store, "ff").setSavedAction(FileTypeAction.DATABASE);
+        FileOpenPreferences csv = new FileOpenPreferences(store, "ff.csv", "ff");
+        csv.setSavedAction(FileTypeAction.EXTERNAL_EDITOR);
+        csv.setSavedAction(null);
+        assertNull(new FileOpenPreferences(store, "ff.csv", "ff").getSavedAction(actions));
+    }
+
+    @Test
+    void unavailableFormatChoiceDoesNotFallBackToLegacyChoice() {
+        new FileOpenPreferences(store, "ff").setSavedAction(FileTypeAction.INTERNAL_EDITOR);
+        new FileOpenPreferences(store, "ff.csv", "ff").setSavedAction(FileTypeAction.EXTERNAL_EDITOR);
+        FileOpenPreferences csv = new FileOpenPreferences(store, "ff.csv", "ff");
+        assertNull(csv.getSavedAction(Set.of(FileTypeAction.INTERNAL_EDITOR)));
+        assertEquals(FileTypeAction.EXTERNAL_EDITOR, csv.getSavedAction(actions));
+    }
 }

@@ -23,7 +23,6 @@ import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -347,7 +346,8 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
             connectionNameText.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
             connectionNameText.setText(CommonUtils.toString(connectionName));
             UIUtils.setDefaultTextControlWidthHint(connectionNameText);
-            UIUtils.createPushButton(nameGroup, null,
+            ToolBar nameToolBar = new ToolBar(nameGroup, SWT.FLAT | SWT.HORIZONTAL);
+            UIUtils.createToolItem(nameToolBar,
                 UIConnectionMessages.dialog_connection_name_pattern_settings, UIIcon.CONFIGURATION,
                 SelectionListener.widgetSelectedAdapter(e -> {
                     UIUtils.showPreferencesFor(getShell(), null, UIEditorsWorkbenchInitializer.MAIN_PAGE);
@@ -402,9 +402,9 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
                 }));
 
                 Composite ctGroup = connectionTypeCombo.getParent();
-                UIUtils.createPushButton(
-                    ctGroup,
-                    null,
+                ToolBar connectionTypeToolBar = new ToolBar(ctGroup, SWT.FLAT | SWT.HORIZONTAL);
+                UIUtils.createToolItem(
+                    connectionTypeToolBar,
                     UIConnectionMessages.dialog_connection_wizard_final_label_connection_types_edit,
                     UIIcon.CONFIGURATION,
                     SelectionListener.widgetSelectedAdapter(selectionEvent -> {
@@ -613,9 +613,9 @@ public class ConnectionPageGeneral extends ConnectionWizardPage implements Navig
             }
         }));
 
-        UIUtils.createPushButton(
-            ctGroup,
-            null,
+        ToolBar navigatorSettingsToolBar = new ToolBar(ctGroup, SWT.FLAT | SWT.HORIZONTAL);
+        UIUtils.createToolItem(
+            navigatorSettingsToolBar,
             UIConnectionMessages.dialog_connection_wizard_final_label_navigator_settings_customize,
             UIIcon.CONFIGURATION,
             SelectionListener.widgetSelectedAdapter(e ->

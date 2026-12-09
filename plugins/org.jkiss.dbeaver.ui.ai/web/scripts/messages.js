@@ -238,7 +238,7 @@ function calculateIconsContainerOffset(messageDiv, iconsContainer) {
 function removeMessage(args) {
     removeFunctionArtifacts(args.id);
     const el = document.getElementById(args.id);
-    if (el) el.remove();
+    if (el) removeChatRow(el);
     streamingMessages.delete(args.id);
     if (currentStreamingMessageId === String(args.id)) {
         currentStreamingMessageId = null;
@@ -252,8 +252,16 @@ function removeFunctionArtifacts(messageId) {
     const confirmationPrefix = 'confirm-' + id + '-';
     document.querySelectorAll('.message.confirmation, .message.confirmation-result').forEach(el => {
         if (el.dataset.messageId === id || el.id.startsWith(confirmationPrefix)) {
-            el.remove();
+            removeChatRow(el);
         }
     });
 }
 
+
+function removeChatRow(row) {
+    const neighbor = row.previousElementSibling || row.nextElementSibling;
+    row.remove();
+    if (neighbor?.matches(FUNCTION_GROUP_ROWS)) {
+        refreshFunctionGroup(neighbor);
+    }
+}

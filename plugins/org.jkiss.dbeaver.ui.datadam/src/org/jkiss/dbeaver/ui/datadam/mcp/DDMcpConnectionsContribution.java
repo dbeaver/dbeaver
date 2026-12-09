@@ -24,7 +24,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceListener;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -45,7 +45,7 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
     public boolean isVisible() {
         DDRemoteDamSettings settings = DBDamSettingsStore.getInstance().getSettings();
         return DDProductConfig.isIntegrationEnabled()
-            && DBDamAccessService.getInstance().getStatus() == DBDamAccessService.Status.SIGNED_IN
+            && DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN
             && settings != null && settings.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false);
     }
 
@@ -61,7 +61,7 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
             }
 
             @Override
-            public void accessChanged() {
+            public void accessChanged(@NotNull DBDamTokenManager.Status status) {
                 listener.run();
             }
         };
@@ -72,7 +72,7 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
         };
         visibilityListeners.put(listener, new VisibilityListeners(settingsListener, accessListener, preferenceListener));
         DBDamSettingsStore.getInstance().addListener(settingsListener);
-        DBDamAccessService.getInstance().addAccessListener(accessListener);
+        DBDamTokenManager.getInstance().addAccessListener(accessListener);
         DBWorkbench.getPlatform().getPreferenceStore().addPropertyChangeListener(preferenceListener);
     }
 
@@ -81,7 +81,7 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
         VisibilityListeners listeners = visibilityListeners.remove(listener);
         if (listeners != null) {
             DBDamSettingsStore.getInstance().removeListener(listeners.settings());
-            DBDamAccessService.getInstance().removeAccessListener(listeners.access());
+            DBDamTokenManager.getInstance().removeAccessListener(listeners.access());
             DBWorkbench.getPlatform().getPreferenceStore().removePropertyChangeListener(listeners.preferences());
         }
     }

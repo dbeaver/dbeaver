@@ -114,6 +114,21 @@ public class DataExporterDbUnitExpertRowTest extends DBeaverUnitTest {
         Assertions.assertEquals("    <T _1ST=\"value\"/>", exportWithNames("t", "1st").get(2));
     }
 
+    @Test
+    public void tableNamesNotEncodableInOutputEncodingAreEscaped() throws DBException, IOException {
+        Assertions.assertEquals("    <_ ID=\"value\"/>", exportWithNames("商品", "id", "US-ASCII").get(2));
+    }
+
+    @Test
+    public void upperCaseTableNamesAreCheckedAgainstTheOutputEncoding() throws DBException, IOException {
+        Assertions.assertEquals("    <_ ID=\"value\"/>", exportWithNames("ÿ", "id", "ISO-8859-1").get(2));
+    }
+
+    @Test
+    public void tableNamesStartingWithDigitGetUnderscorePrefix() throws DBException, IOException {
+        Assertions.assertEquals("    <_1ST ID=\"value\"/>", exportWithNames("1st", "id").get(2));
+    }
+
     @BeforeEach
     public void setUp() throws DBException {
         stringWriter = new StringWriter();

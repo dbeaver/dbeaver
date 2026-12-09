@@ -16,7 +16,11 @@
  */
 package org.jkiss.dbeaver.ui.datadam;
 
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
+import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Status;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
@@ -25,9 +29,13 @@ import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Link;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
+import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
+import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithResult;
@@ -43,13 +51,113 @@ import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 public class DDUIUtils {
     private DDUIUtils() {
     }
 
+    public enum ConnectionStatus {
+        DISCONNECTED,
+        CONNECTING,
+        CONNECTED,
+        CLOSED,
+        RECONNECTING
+    }
+
+    /** Distinguishes an initial connection from a retry after a recorded channel failure. */
+    @NotNull
+    public static ConnectionStatus getConnectionStatus() throws DBException {
+        DDConnectionMonitor.Snapshot snapshot = DBDamSessionService.getInstance().getMonitor().snapshot();
+        return classifyConnectionStatus(snapshot.state(), snapshot.error());
+    }
+
+    @NotNull
+    private static ConnectionStatus classifyConnectionStatus(@NotNull DDRemoteDamChannelState state, @Nullable String error) {
+        return switch (state) {
+            case DISCONNECTED -> ConnectionStatus.DISCONNECTED;
+            case CONNECTING -> error == null ? ConnectionStatus.CONNECTING : ConnectionStatus.RECONNECTING;
+            case CONNECTED -> ConnectionStatus.CONNECTED;
+            case CLOSED -> ConnectionStatus.CLOSED;
+        };
+    }
+
+    @NotNull
+    public static DDRemoteDamSubscription observeConnectionStatus(@NotNull Consumer<ConnectionStatus> onChange) throws DBException {
+        DBDamSessionService session = DBDamSessionService.getInstance();
+        AtomicBoolean closed = new AtomicBoolean();
+        DDRemoteDamSubscription observation = session.getChannel().observeState(status -> {
+            ConnectionStatus uiStatus = classifyConnectionStatus(status.state(), session.getMonitor().snapshot().error());
+            UIUtils.asyncExec(() -> {
+                if (!closed.get()) {
+                    onChange.accept(uiStatus);
+                }
+            });
+        });
+        return () -> {
+            if (closed.compareAndSet(false, true)) {
+                observation.close();
+            }
+        };
+    }
+
+    @NotNull
+    public static String getDocumentationUrl(@NotNull String page) {
+        return DDEndpoints.DATADAM_DOCS_URL + page;
+    }
+
+    @FunctionalInterface
+    public interface RpcCall<S, R> {
+        @Nullable
+        R run(@NotNull S service) throws Exception;
+    }
+
+    @NotNull
+    public static <S, R> AbstractJob createRpcJob(
+        @NotNull String jobName,
+        @NotNull String serviceId,
+        @NotNull Class<S> serviceType,
+        @NotNull RpcCall<S, R> operation,
+        @NotNull Consumer<R> onSuccess,
+        @NotNull Consumer<DBException> onFailure
+    ) {
+        return new AbstractJob(jobName) {
+            @NotNull
+            @Override
+            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
+                if (monitor.isCanceled()) {
+                    return Status.CANCEL_STATUS;
+                }
+                try {
+                    MessagingRpcEndpoint rpc = DBDamSessionService.getInstance().getRpc();
+                    // RPC methods can wait for remote replies; invoke them only in this job.
+                    R result = operation.run(rpc.proxy(serviceId, serviceType));
+                    UIUtils.asyncExec(() -> {
+                        if (!monitor.isCanceled() && !isCanceled()) {
+                            onSuccess.accept(result);
+                        }
+                    });
+                } catch (DBException e) {
+                    notifyFailure(e, monitor);
+                } catch (Exception e) {
+                    notifyFailure(new DBException(jobName + " failed", e), monitor);
+                }
+                return Status.OK_STATUS;
+            }
+
+            private void notifyFailure(@NotNull DBException failure, @NotNull DBRProgressMonitor monitor) {
+                UIUtils.asyncExec(() -> {
+                    if (!monitor.isCanceled() && !isCanceled()) {
+                        onFailure.accept(failure);
+                    }
+                });
+            }
+        };
+    }
+
     public static void openCredentialReset() {
-        UIUtils.openWebBrowser(URI.create(DDEndpoints.getAccountBaseUrl()).resolve(DDUIConstants.SHARED_PROJECTS_PATH).toString());
+        UIUtils.openWebBrowser(URI.create(DDEndpoints.getAccountBaseUrl()).resolve(DDEndpoints.SHARED_PROJECTS_PATH).toString());
     }
 
     public static void showNotification(

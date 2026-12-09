@@ -80,11 +80,10 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
     {
         DBPNamedObject sourceObject = getSite().getSource();
         String result = sourceObject.getName();
-        result = CommonUtils.escapeIdentifier(result);
         if (upperCaseTableName) {
             result = result.toUpperCase();
         }
-        return result;
+        return DTUtils.escapeXmlElementName(result, getSite().getOutputEncoding());
     }
 
     @Override

@@ -29,6 +29,7 @@ import org.eclipse.ui.dialogs.PreferencesUtil;
 import org.eclipse.ui.forms.events.ExpansionAdapter;
 import org.eclipse.ui.forms.events.ExpansionEvent;
 import org.eclipse.ui.forms.widgets.ExpandableComposite;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPDataFormatterRegistry;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
@@ -50,6 +51,7 @@ import org.jkiss.dbeaver.ui.properties.PropertyTreeViewer;
 public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
 
     private static final Log log = Log.getLog(StreamConsumerPageSettings.class);
+    private static final String ADVANCED_SETTINGS_STATE_KEY = StreamConsumerPageSettings.class.getName() + ".advancedSettings";
 
     private static final int EXTRACT_LOB_SKIP = 0;
     private static final int EXTRACT_LOB_FILES = 1;
@@ -76,7 +78,7 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
     }
 
     @Override
-    public void createControl(Composite parent) {
+    public void createControl(@NotNull Composite parent) {
 
         DBPDataFormatterRegistry dataFormatterRegistry = DBPPlatformDesktop.getInstance().getDataFormatterRegistry();
 
@@ -95,15 +97,16 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
         {
             final ExpandableCompositeEx generalExpander = new ExpandableCompositeEx(
                 composite,
-                ExpandableComposite.CLIENT_INDENT | SWT.SEPARATOR,
+                SWT.NONE,
                 ExpandableComposite.TWISTIE
             );
+            generalExpander.setPersistenceKey(ADVANCED_SETTINGS_STATE_KEY);
             generalExpander.setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, false));
             generalExpander.setText(UIConnectionMessages.dialog_connection_advanced_settings);
             generalExpander.setFont(BaseThemeSettings.instance.baseFontBold);
             generalExpander.addExpansionListener(new ExpansionAdapter() {
                 @Override
-                public void expansionStateChanged(ExpansionEvent e) {
+                public void expansionStateChanged(@NotNull ExpansionEvent e) {
                     UIUtils.resizeShell(parent.getShell());
                 }
             });

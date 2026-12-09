@@ -18,21 +18,18 @@ package org.jkiss.dbeaver.model.datadam.auth.desktop;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDGatewayKeyMaterial;
 import com.dbeaver.datadam.dam.remote.api.model.DDGatewayKeyRegistrationStatus;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDGatewayKeyService;
-import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import com.dbeaver.messaging.rpc.MessagingRpcException;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.DDAccountClient;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.keys.DDEncryptionKeyGenerator;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.keys.DDGatewayKeyMaterialGenerator;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
-import java.net.URI;
 import java.util.UUID;
 
 /** Desktop entry point for account encryption-key operations. Call its remote checks outside the UI thread. */
@@ -42,18 +39,15 @@ public final class DBDamEncryptionKeyService {
     private static final Log log = Log.getLog(DBDamEncryptionKeyService.class);
     private static DBDamEncryptionKeyService instance;
 
-    private final DDAccountClient account;
-    private final DBDamAccessService access;
+    private final DBDamKeyBundleService keys;
     private final DDEncryptionKeyGenerator phraseGenerator;
     private final DDGatewayKeyMaterialGenerator materialGenerator;
     DBDamEncryptionKeyService(
-        @NotNull DDAccountClient account,
-        @NotNull DBDamAccessService access,
+        @NotNull DBDamKeyBundleService keys,
         @NotNull DDEncryptionKeyGenerator phraseGenerator,
         @NotNull DDGatewayKeyMaterialGenerator materialGenerator
     ) {
-        this.account = account;
-        this.access = access;
+        this.keys = keys;
         this.phraseGenerator = phraseGenerator;
         this.materialGenerator = materialGenerator;
     }
@@ -61,31 +55,10 @@ public final class DBDamEncryptionKeyService {
     @NotNull
     public static synchronized DBDamEncryptionKeyService getInstance() {
         if (instance == null) {
-            DBDamAccessService access = DBDamAccessService.getInstance();
             instance = new DBDamEncryptionKeyService(
-                new DDAccountClient(URI.create(DDEndpoints.getAccountBaseUrl()), access), access,
-                new DDEncryptionKeyGenerator(), new DDGatewayKeyMaterialGenerator());
+                DBDamKeyBundleService.getInstance(), new DDEncryptionKeyGenerator(), new DDGatewayKeyMaterialGenerator());
         }
         return instance;
-    }
-
-    /** Checks the account's encrypted bundle, not whether this installation has imported the keys. */
-    public boolean isKeysPresent() throws DBException {
-        try {
-            return getGatewayKeyService().isKeysPresent();
-        } catch (MessagingRpcException e) {
-            throw new DBException("Could not read DataDam encryption key status", e);
-        }
-    }
-
-    /** Checks the current account permission for server-side key management. */
-    public boolean canManageKeys() throws DBException {
-        return account.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE);
-    }
-
-    /** Checks both permissions required to reset the server key and shared projects. */
-    public boolean canResetKeys() throws DBException {
-        return canManageKeys() && account.hasPermission(DDPermissionIds.PROJECT_MANAGE);
     }
 
     /**
@@ -123,12 +96,22 @@ public final class DBDamEncryptionKeyService {
 
     @NotNull
     private UUID prepareAccountForGeneration(@NotNull DBRProgressMonitor monitor) throws DBException, InterruptedException {
-        UUID accountId = account.getAccountId();
-        if (!canManageKeys()) {
-            throw new DBException("DataDam account cannot generate encryption keys");
+        var localKeys = keys.getBundle();
+        if (localKeys.status() == DBDamKeyBundleService.Status.UNLOADED) {
+            throw new DBException("DataDam local keys have not been loaded");
         }
-        if (isKeysPresent()) {
-            throw new DBException("DataDam encryption keys already exist for this account");
+        if (localKeys.status() == DBDamKeyBundleService.Status.OTHER_ACCOUNT) {
+            throw new DBException("Stored DataDam encryption keys belong to another account");
+        }
+        UUID accountId;
+        try {
+            var info = getAccountService().getAccountInfo();
+            if (info == null) {
+                throw new DBException("Could not read DataDam account information");
+            }
+            accountId = info.accountId();
+        } catch (MessagingRpcException e) {
+            throw new DBException("Could not read DataDam account information", e);
         }
         monitor.worked(1);
         requireNotCanceled(monitor);
@@ -159,6 +142,12 @@ public final class DBDamEncryptionKeyService {
             .proxy(DDGatewayKeyService.SERVICE_ID, DDGatewayKeyService.class);
     }
 
+    @NotNull
+    private DDAccountService getAccountService() throws DBException {
+        return DBDamSessionService.getInstance().getRpc()
+            .proxy(DDAccountService.SERVICE_ID, DDAccountService.class);
+    }
+
     private void requireNotCanceled(@NotNull DBRProgressMonitor monitor) throws InterruptedException {
         if (monitor.isCanceled()) {
             throw new InterruptedException("DataDam encryption key generation was canceled");
@@ -170,7 +159,7 @@ public final class DBDamEncryptionKeyService {
         @NotNull UUID accountId, @NotNull String phrase, @NotNull Exception registrationFailure
     ) throws DBException {
         try {
-            DDKeyBundle verified = access.prepareKeyImport(phrase);
+            DDKeyBundle verified = keys.prepareKeyImport(phrase);
             if (!accountId.equals(verified.accountId())) {
                 throw new DBException("DataDam account changed during encryption key generation");
             }

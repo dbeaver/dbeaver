@@ -108,7 +108,7 @@ public class DatabaseNodeEditorInput extends DatabaseEditorInput<DBNDatabaseNode
         final DBCExecutionContext context = Objects.requireNonNull(getExecutionContext());
         final DBPDataSourceContainer container = context.getDataSource().getContainer();
 
-        return new DatabaseLazyEditorInput(
+        DatabaseLazyEditorInput input = new DatabaseLazyEditorInput(
             nodePath,
             nodeName,
             getDefaultPageId(),
@@ -120,5 +120,7 @@ public class DatabaseNodeEditorInput extends DatabaseEditorInput<DBNDatabaseNode
             container,
             false
         );
+        input.setIconLocation(Objects.requireNonNull(getNavigatorNode()).getNodeIconDefault().getLocation());
+        return input;
     }
 }

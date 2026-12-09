@@ -28,16 +28,19 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.ui.IWorkbenchWindowInitializer;
 import org.jkiss.dbeaver.ui.datadam.internal.DDUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
+import org.jkiss.dbeaver.ui.workbench.WorkbenchUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DBDamInitializer implements IWorkbenchWindowInitializer {
 
     private static final Log log = Log.getLog(DBDamInitializer.class);
+    private static final String DATADAM_TOOLBAR_ID = "dbeaver-datadam-monitor";
     private static final AtomicBoolean INITIALIZED = new AtomicBoolean(false);
 
     @Override
     public void initializeWorkbenchWindow(@NotNull IWorkbenchWindowConfigurer configurer) {
+        WorkbenchUtils.positionNotificationToolbar(configurer.getWindow(), DATADAM_TOOLBAR_ID);
         if (!DDProductConfig.isIntegrationEnabled() || !INITIALIZED.compareAndSet(false, true)) {
             return;
         }

@@ -479,6 +479,7 @@ class FilterSettingsDialog extends AbstractPopupPanel {
     @Override
     protected void createButtonsForButtonBar(@NotNull Composite parent) {
         createButton(parent, IDialogConstants.OK_ID, UIStandardLabel.APPLY.getLabel(), true);
+        createButton(parent, IDialogConstants.CANCEL_ID, IDialogConstants.CANCEL_LABEL, false);
     }
 
     @Override

@@ -83,9 +83,11 @@ public class STMKnownRuleNames {
     public static final String columnDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_columnDefinition];
     public static final String columnName = SQLStandardParser.ruleNames[SQLStandardParser.RULE_columnName];
     public static final String columnIndex = SQLStandardParser.ruleNames[SQLStandardParser.RULE_columnIndex];
+    public static final String columnAttribute = SQLStandardParser.ruleNames[SQLStandardParser.RULE_columnAttribute];
 
-    // default
+    // column values
     public static final String defaultClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_defaultClause];
+    public static final String onUpdateClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_onUpdateClause];
 
     // column constraints
     public static final String columnConstraintDefinition = SQLStandardParser.ruleNames[SQLStandardParser.RULE_columnConstraintDefinition];

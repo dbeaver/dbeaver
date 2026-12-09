@@ -37,6 +37,12 @@ public class SQLEditorMessages extends NLS {
     public static String sql_editor_open_new_error;
     public static String sql_editor_open_title;
     public static String sql_editor_open_error;
+    public static String sql_editor_large_file_title;
+    public static String sql_editor_large_file_message;
+    public static String sql_editor_large_file_open_anyway;
+    public static String sql_editor_large_file_open_externally;
+    public static String sql_editor_large_file_open_cancelled;
+    public static String sql_editor_large_file_external_error;
     public static String sql_console_open_title;
     public static String sql_outline_toggle_title;
     public static String sql_outline_open_error;
@@ -568,6 +574,23 @@ public class SQLEditorMessages extends NLS {
     public static String controls_querylog_savepoint;
     public static String controls_querylog_shell_text;
     public static String controls_querylog_transaction;
+
+    public static String sql_variables_panel_label_value;
+    public static String sql_variables_panel_column_variable;
+    public static String sql_variables_panel_column_variable_tip;
+    public static String sql_variables_panel_column_value;
+    public static String sql_variables_panel_column_value_tip;
+    public static String sql_variables_panel_column_type;
+    public static String sql_variables_panel_column_type_tip;
+    public static String sql_variables_panel_action_find_variable;
+    public static String sql_variables_panel_action_add_variable;
+    public static String sql_variables_panel_action_delete_variable;
+    public static String sql_variables_panel_action_show_parameters;
+    public static String sql_variables_panel_action_show_parameters_tip;
+
+    public static String script_selector_panel_dialog_title;
+    public static String script_selector_panel_dialog_title_datasource;
+    public static String script_selector_panel_hint_text;
 
     static {
         // initialize resource bundle

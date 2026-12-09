@@ -61,7 +61,7 @@ public class NNAHDataSourceAI extends NavigatorNodeActionHandlerAbstract {
         }
         String tooltip = NLS.bind(
             AIUIMessages.ai_navigator_settings_tooltip, getEnablement(settings.isMetaTransferConfirmed()), scope);
-        if (settings.isMcpEnabled()) {
+        if (settings.isMcpEnabled() && !DBWorkbench.isDistributed()) {
             tooltip += "\n" + AIUIMessages.ai_navigator_settings_mcp;
         }
         if (settings.isDatadamMcpEnabled()) {

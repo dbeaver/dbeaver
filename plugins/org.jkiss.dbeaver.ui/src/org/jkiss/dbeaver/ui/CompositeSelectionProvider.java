@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import org.eclipse.jface.viewers.*;
 import org.eclipse.swt.events.FocusAdapter;
 import org.eclipse.swt.events.FocusEvent;
 import org.eclipse.swt.widgets.Control;
+import org.jkiss.code.NotNull;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -46,15 +47,18 @@ public class CompositeSelectionProvider implements ISelectionProvider {
     }
 
     @Override
-    public void addSelectionChangedListener(ISelectionChangedListener listener)
-    {
+    public void addSelectionChangedListener(@NotNull ISelectionChangedListener listener) {
         listeners.add(listener);
+        if (provider != null) {
+            provider.addSelectionChangedListener(listener);
+        }
     }
 
     @Override
-    public void removeSelectionChangedListener(ISelectionChangedListener listener)
-    {
-        listeners.remove(listener);
+    public void removeSelectionChangedListener(@NotNull ISelectionChangedListener listener) {
+        if (listeners.remove(listener) && provider != null) {
+            provider.removeSelectionChangedListener(listener);
+        }
     }
 
     @Override

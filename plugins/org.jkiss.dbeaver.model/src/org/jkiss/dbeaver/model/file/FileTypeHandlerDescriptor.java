@@ -38,16 +38,21 @@ public class FileTypeHandlerDescriptor extends AbstractDescriptor {
     public static final String EXTENSION_ID = "org.jkiss.dbeaver.fileTypeHandler"; //$NON-NLS-1$
 
     private final String id;
+    private final String name;
+    @Nullable
+    private final String legacyHandlerId;
     private final ObjectType handlerType;
     private final int order;
     private final boolean supportsRemote;
     private final boolean isDatabaseHandler;
     private final Extension[] extensions;
 
-    public FileTypeHandlerDescriptor(IConfigurationElement config) {
+    public FileTypeHandlerDescriptor(@NotNull IConfigurationElement config) {
         super(config);
 
         this.id = config.getAttribute("id");
+        this.name = CommonUtils.isEmpty(config.getAttribute("name")) ? id : config.getAttribute("name");
+        this.legacyHandlerId = config.getAttribute("legacyHandlerId");
         this.handlerType = new ObjectType(config.getAttribute("class"));
         this.supportsRemote = CommonUtils.toBoolean(config.getAttribute("remote"), true);
         this.isDatabaseHandler = CommonUtils.toBoolean(config.getAttribute("databaseHandler"), true);
@@ -61,6 +66,16 @@ public class FileTypeHandlerDescriptor extends AbstractDescriptor {
 
     public String getId() {
         return id;
+    }
+
+    @NotNull
+    public String getName() {
+        return name;
+    }
+
+    @Nullable
+    public String getLegacyHandlerId() {
+        return legacyHandlerId;
     }
 
     public Extension[] getExtensions() {

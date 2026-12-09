@@ -325,7 +325,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             configureButton = UIUtils.createDialogButton(
                 buttonsPanel,
                 DTUIMessages.data_transfer_db_consumer_button_customise,
-                DBIcon.TREE_COLUMNS,
+                null,
                 DTUIMessages.data_transfer_db_consumer_button_customise_description,
                 SelectionListener.widgetSelectedAdapter(selectionEvent -> {
                     DatabaseMappingObject selectedMapping = getSelectedMapping();
@@ -338,10 +338,11 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             previewButton = UIUtils.createDialogButton(
                 buttonsPanel,
                 DTUIMessages.data_transfer_wizard_page_preview_name,
-                UIIcon.SQL_PREVIEW,
+                null,
                 DTUIMessages.data_transfer_wizard_page_preview_description,
                 SelectionListener.widgetSelectedAdapter(e -> {
-                    DBPDataSourceContainer dataSourceContainer = getDatabaseConsumerSettings().getContainer().getDataSource().getContainer();
+                    DBPDataSourceContainer dataSourceContainer = getDatabaseConsumerSettings()
+                        .getContainer().getDataSource().getContainer();
                     if (!dataSourceContainer.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)) {
                         UIUtils.showMessageBox(
                             getShell(),
@@ -365,7 +366,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             mappingRules = UIUtils.createDialogButton(
                 buttonsPanel,
                 DTUIMessages.data_transfer_db_consumer_mapping_rules_button,
-                UIIcon.CONFIGURATION,
+                null,
                 DTUIMessages.data_transfer_db_consumer_mapping_rules_button_tip,
                 SelectionListener.widgetSelectedAdapter(selectionEvent -> updateMappingRules()));
             mappingRules.setEnabled(false);
