@@ -18,14 +18,18 @@ package org.jkiss.dbeaver.ui.workbench;
 
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
+import org.eclipse.e4.ui.model.application.ui.basic.MTrimElement;
 import org.eclipse.jface.preference.IPreferenceNode;
 import org.eclipse.jface.preference.IPreferencePage;
 import org.eclipse.jface.preference.PreferenceManager;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IWorkbenchPartSite;
+import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.internal.PartSite;
+import org.eclipse.ui.internal.WorkbenchWindow;
 import org.eclipse.ui.internal.dialogs.PropertyPageContributorManager;
 import org.eclipse.ui.internal.dialogs.RegistryPageContributor;
 import org.eclipse.ui.internal.dialogs.WorkbenchPreferenceNode;
@@ -44,6 +48,24 @@ import java.util.*;
 
 public class WorkbenchUtils {
     private static final Log log = Log.getLog(WorkbenchUtils.class);
+    private static final String PERSPECTIVE_SPACER_ID = "PerspectiveSpacer";
+
+    public static void positionNotificationToolbar(@NotNull IWorkbenchWindow window, @NotNull String toolbarId) {
+        if (!(window instanceof WorkbenchWindow workbenchWindow)) {
+            return;
+        }
+        var topTrim = workbenchWindow.getTopTrim();
+        if (topTrim.getChildren().stream().noneMatch(element -> PERSPECTIVE_SPACER_ID.equals(element.getElementId()))) {
+            return;
+        }
+        // TrimBarLayout uses SWT child order; moving only the model does not fix first-launch positioning.
+        for (MTrimElement element : topTrim.getChildren()) {
+            if (toolbarId.equals(element.getElementId()) && element.getWidget() instanceof Control control) {
+                control.moveBelow(null);
+                control.getParent().layout(true, true);
+            }
+        }
+    }
 
     @Nullable
     public static String getEditorIconLocation(@NotNull IWorkbenchPartSite site) {

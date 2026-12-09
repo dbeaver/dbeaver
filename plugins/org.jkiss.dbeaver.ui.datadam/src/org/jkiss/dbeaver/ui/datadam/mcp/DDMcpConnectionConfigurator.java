@@ -99,7 +99,10 @@ public class DDMcpConnectionConfigurator implements IObjectPropertyConfigurator<
             })
         );
         preferencesLink.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-        enableCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> updatePreferencesVisibility()));
+        enableCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> {
+            updatePreferencesVisibility();
+            UIUtils.resizeShell(settingsControls.getShell());
+        }));
         updatePreferencesVisibility();
         showStatus(section, page, settingsStore.getSettings());
         DBDamSettingsStore.Listener listener = settings -> UIUtils.asyncExec(() -> showStatus(section, page, settings));
