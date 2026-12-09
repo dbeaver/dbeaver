@@ -18,12 +18,13 @@ package org.jkiss.dbeaver.model.security.macos;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 
-class MacOSKeychainTest {
+class MacOSKeychainTest extends DBeaverUnitTest {
 
     @Test
     void readsProvisionedPasswordWithoutAccessingLoginKeychain() {
