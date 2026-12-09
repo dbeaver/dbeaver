@@ -21,6 +21,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.activities.WorkbenchActivityHelper;
+import org.eclipse.ui.internal.dialogs.PreferenceNodeFilter;
 import org.eclipse.ui.internal.dialogs.WorkbenchPreferenceDialog;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -58,7 +59,12 @@ public class WizardDialogModeless extends WorkbenchPreferenceDialog {
             dialog.open();
         } else {
             // Preference links may have restricted the shared dialog to a subset of pages.
-            dialog.showOnly(null);
+            // showOnly requires non-null page IDs; remove only page restrictions, keeping capability and search filters.
+            for (var filter : dialog.getTreeViewer().getFilters()) {
+                if (filter instanceof PreferenceNodeFilter) {
+                    dialog.getTreeViewer().removeFilter(filter);
+                }
+            }
             if (pageId != null) {
                 if (dialog.findNodeMatching(pageId) == null) {
                     throw new DBException("Preference page not found: " + pageId);

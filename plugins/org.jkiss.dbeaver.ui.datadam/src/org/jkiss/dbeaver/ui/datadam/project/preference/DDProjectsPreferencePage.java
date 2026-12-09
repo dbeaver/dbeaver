@@ -18,7 +18,10 @@ package org.jkiss.dbeaver.ui.datadam.project.preference;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
+import com.dbeaver.datadam.dam.remote.api.service.web.DDDamService;
 import com.dbeaver.datadam.share.api.model.DDSharedProject;
+import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.MultiStatus;
@@ -48,7 +51,7 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPProjectListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.LocalProjectInfo;
@@ -62,8 +65,6 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.datadam.DBDamService;
-import org.jkiss.dbeaver.ui.datadam.DDUIConstants;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIIcons;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
@@ -72,14 +73,18 @@ import org.jkiss.dbeaver.ui.datadam.project.DDProjectEditDialog;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectView;
+import org.jkiss.dbeaver.ui.datadam.project.event.actions.ProjectDeletedAction;
 import org.jkiss.dbeaver.ui.dialogs.StandardErrorDialog;
 import org.jkiss.dbeaver.ui.preferences.AbstractPrefPage;
 import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -93,7 +98,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
     private final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
     private final DDProjectConflictResolver conflictResolver = new DDProjectConflictResolver(uiManager);
-    private final DBDamAccessService accessService = DBDamAccessService.getInstance();
+    private final DBDamKeyBundleService keyBundles = DBDamKeyBundleService.getInstance();
     private final DBDamSettingsStore settingsStore = DBDamSettingsStore.getInstance();
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
@@ -110,7 +115,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private boolean streamSyncEnabled;
     private Label projectsDescription;
     @Nullable
-    private UUID displayedAccountId;
+    private DBDamKeyBundleService.BundleState displayedKeys;
     private TableViewer viewer;
     private Button showRemote;
     private Button refreshButton;
@@ -163,8 +168,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
         projectsDescription = DDUIUtils.create(content, DDTrackingUIMessages.projects_page_description,
-            DDTrackingUIMessages.projects_page_about_link, DDUIConstants.DATADAM_DOCS_URL + "Projects");
-        keysSection = new DDEncryptionKeysSection(content, accessService, this::refreshKeys, this::showError);
+            DDTrackingUIMessages.projects_page_about_link, DDUIUtils.getDocumentationUrl("Shared-Projects"));
+        keysSection = new DDEncryptionKeysSection(content, this::refreshKeys, this::reloadAfterConnection, this::showError);
 
         streamSyncCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.projects_stream_sync_checkbox,
             DDTrackingUIMessages.projects_stream_sync_description, false, 1);
@@ -182,12 +187,18 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         showRemote.setText(DDTrackingUIMessages.projects_show_remote);
         showRemote.setSelection(DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS));
         showRemote.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+            DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
+            store.setValue(PREF_SHOW_REMOTE_PROJECTS, showRemote.getSelection());
+            PrefUtils.savePreferenceStore(store);
             viewer.refresh();
             updateTableHeight();
             updateSelectionActions();
         }));
         streamSyncInfo = UIUtils.createInfoLabel(controlsRow, DDTrackingUIMessages.projects_stream_sync_active);
-        streamSyncInfo.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, true, false));
+        GridData streamSyncInfoLayout = new GridData(SWT.BEGINNING, SWT.CENTER, true, false);
+        streamSyncInfoLayout.exclude = true;
+        streamSyncInfo.setLayoutData(streamSyncInfoLayout);
+        streamSyncInfo.setVisible(false);
         refreshButton = iconButton(controlsRow, UIIcon.REFRESH, DDTrackingUIMessages.projects_refresh, this::loadProjects);
         refreshButton.setLayoutData(new GridData(SWT.END, SWT.CENTER, false, false));
 
@@ -232,13 +243,12 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         addColumn(DDTrackingUIMessages.projects_status, 175, this::statusText, this::statusIcon);
         addColumn(
             DDTrackingUIMessages.projects_last_revision, 170,
-            row -> row.lastSyncedRevision() == null ? "—" : dateFormatter.format(row.lastSyncedRevision()), null
+            row -> row.lastSyncTime() == null ? "—" : dateFormatter.format(row.lastSyncTime()), null
         );
         viewer.addSelectionChangedListener(e -> updateSelectionActions());
 
         settingsStore.addListener(settingsListener);
         DBPPlatformDesktop.getInstance().getWorkspace().addProjectListener(projectListener);
-        refreshKeys();
         return content;
     }
 
@@ -246,7 +256,11 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     public void setVisible(boolean visible) {
         super.setVisible(visible);
         if (visible && viewer != null && !viewer.getControl().isDisposed()) {
-            refreshKeys();
+            UIUtils.asyncExec(() -> {
+                if (!viewer.getControl().isDisposed() && content.isVisible()) {
+                    refreshKeys();
+                }
+            });
         }
     }
 
@@ -361,6 +375,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean download = syncAction == SelectionSyncAction.DOWNLOAD;
         this.syncAction.setImageDescriptor(DBeaverIcons.getImageDescriptor(
             download ? DDTrackingUIIcons.IMPORT_PROJECT : DDTrackingUIIcons.PROJECT_SYNC));
+        this.syncAction.setText(download ? DDTrackingUIMessages.projects_download : DDTrackingUIMessages.projects_sync);
         this.syncAction.setToolTipText(download ? DDTrackingUIMessages.projects_download : DDTrackingUIMessages.projects_sync);
         boolean selected = !selection.isEmpty();
         unbindAction.setEnabled(available && selected && selection.stream().allMatch(this::canUnbind));
@@ -370,7 +385,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean hasRemote = false;
         for (var item : viewer.getTable().getItems()) {
             DDProjectView view = (DDProjectView) item.getData();
-            hasLocal |= canSynchronize(view);
+            hasLocal |= canSynchronize(view) || isMissingOnServer(view);
             hasRemote |= canImport(view);
         }
         syncAllAction.setEnabled(available && hasLocal);
@@ -385,9 +400,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void updateStreamSyncStatus() {
-        UUID accountId = accessService.getAccountId();
+        var keys = keyBundles.getBundle();
         DDRemoteDamSettings settings = settingsStore.getSettings();
-        if (accountId == null || settings == null || !canManageStreamSync) {
+        if (keys.status() != DBDamKeyBundleService.Status.MATCHES_SESSION || settings == null || !canManageStreamSync) {
             showStreamSyncStatus(settings);
             return;
         }
@@ -397,25 +412,28 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean enabled = streamSyncCheck.getSelection();
         streamSyncUpdating = true;
         streamSyncCheck.setEnabled(false);
-        streamSyncJob = DBDamService.getInstance().createJob(
+        streamSyncJob = DDUIUtils.createRpcJob(
             "Update DataDam project stream sync setting",
-            account -> account.setDamSetting(
+            DDDamService.SERVICE_ID, DDDamService.class,
+            dam -> dam.setDamSetting(
                 DBDamSessionService.getInstance().getClientDamId(), DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC,
-                Boolean.toString(enabled), accountId),
+                Boolean.toString(enabled)),
             ignored -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, accessService.getAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     streamSyncUpdating = false;
                     showStreamSyncStatus(settingsStore.getSettings());
                 }
             },
             error -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, accessService.getAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     streamSyncUpdating = false;
                     showStreamSyncStatus(settingsStore.getSettings());
                     DDUIUtils.showError(DDTrackingUIMessages.project_sync_title,
                         DDTrackingUIMessages.projects_stream_sync_update_failed, error);
                 }
             });
+        streamSyncJob.setSystem(true);
+        streamSyncJob.schedule();
     }
 
     private void showStreamSyncStatus(@Nullable DDRemoteDamSettings settings) {
@@ -438,10 +456,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void refreshKeys() {
-        UUID accountId = accessService.getAccountId();
-        boolean present = accountId != null;
-        boolean signedIn = accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN;
-        keysSection.refresh(accountId, signedIn);
+        var keys = keyBundles.getBundle();
+        boolean present = keys.status() == DBDamKeyBundleService.Status.MATCHES_SESSION;
+        keysSection.refresh();
         boolean ready = uiManager.isProjectSyncReady();
         projectsDescription.setText(ready
             ? DDTrackingUIMessages.projects_page_sync_help : DDTrackingUIMessages.projects_page_description);
@@ -449,9 +466,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         viewer.getTable().setEnabled(present);
         content.layout(true, true);
 
-        if (!Objects.equals(displayedAccountId, accountId)) {
+        if (!Objects.equals(displayedKeys, keys)) {
             projectRefreshVersion++;
-            displayedAccountId = accountId;
+            displayedKeys = keys;
             if (streamSyncJob != null) {
                 streamSyncJob.cancel();
             }
@@ -467,7 +484,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 updateTableHeight();
             }
         }
-        if (!present || !signedIn) {
+        if (!present) {
             if (streamSyncJob != null) {
                 streamSyncJob.cancel();
             }
@@ -477,32 +494,43 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             canManageStreamSync = false;
             streamSyncUpdating = false;
         } else {
-            loadStreamSyncPermission(accountId);
+            loadStreamSyncPermission(keys);
         }
         showStreamSyncStatus(settingsStore.getSettings());
         updateSelectionActions();
     }
 
-    private void loadStreamSyncPermission(@NotNull UUID accountId) {
+    private void reloadAfterConnection() {
+        var previousKeys = displayedKeys;
+        refreshKeys();
+        if (Objects.equals(previousKeys, displayedKeys) && uiManager.isProjectSyncReady()) {
+            loadProjects();
+        }
+    }
+
+    private void loadStreamSyncPermission(@NotNull DBDamKeyBundleService.BundleState keys) {
         if (streamSyncPermissionJob != null) {
             streamSyncPermissionJob.cancel();
         }
         canManageStreamSync = false;
-        streamSyncPermissionJob = DBDamService.getInstance().createJob(
+        streamSyncPermissionJob = DDUIUtils.createRpcJob(
             "Check DataDam project sync setting permission",
-            account -> account.canManageDamSettings(),
+            DDAccountService.SERVICE_ID, DDAccountService.class,
+            account -> account.getPermissions().contains(DDPermissionIds.SETTINGS_MANAGE),
             allowed -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, accessService.getAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     canManageStreamSync = allowed;
                     showStreamSyncStatus(settingsStore.getSettings());
                 }
             },
             error -> {
-                if (!streamSyncCheck.isDisposed() && Objects.equals(accountId, accessService.getAccountId())) {
+                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
                     log.debug("Cannot check DataDam project sync setting permission", error);
                     showStreamSyncStatus(settingsStore.getSettings());
                 }
             });
+        streamSyncPermissionJob.setSystem(true);
+        streamSyncPermissionJob.schedule();
     }
 
     private void loadProjects() {
@@ -537,7 +565,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 viewer.setInput(loader.getResult());
             }
         } catch (InvocationTargetException e) {
-            showError(DDTrackingUIMessages.project_sync_import_list_failed, e.getTargetException());
+            if (isServerReady()) {
+                showError(DDTrackingUIMessages.project_sync_import_list_failed, e.getTargetException());
+            }
         } finally {
             loadingProjects = false;
             if (!viewer.getControl().isDisposed()) {
@@ -548,6 +578,15 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         }
     }
 
+    private boolean isServerReady() {
+        try {
+            return DDUIUtils.getConnectionStatus() == DDUIUtils.ConnectionStatus.CONNECTED;
+        } catch (DBException e) {
+            log.debug("Cannot read DataDam server status", e);
+            return false;
+        }
+    }
+
     private void scheduleProjectRefresh() {
         if (!projectRefreshPending || projectRefreshJob != null || loadingProjects || operationRunning
             || viewer.getControl().isDisposed()) {
@@ -555,7 +594,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         }
         projectRefreshPending = false;
         long version = projectRefreshVersion;
-        var keys = accessService.getKeyBundle();
+        var keys = keyBundles.getBundle();
         projectRefreshJob = new AbstractJob(DDTrackingUIMessages.project_sync_import_list_job) {
             @NotNull
             @Override
@@ -573,7 +612,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                         }
                         projectRefreshJob = null;
                         if (!monitor.isCanceled() && version == projectRefreshVersion
-                            && Objects.equals(keys, accessService.getKeyBundle()) && result != null) {
+                            && keys.status() == DBDamKeyBundleService.Status.MATCHES_SESSION
+                            && keys.equals(keyBundles.getBundle()) && result != null) {
                             viewer.setInput(result);
                             updateTableHeight();
                             updateSelectionActions();
@@ -693,7 +733,28 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void syncProjects(@NotNull List<DBPProject> projects) {
-        ProjectJobBatchResult<?> result = runOperation(monitor -> uiManager.synchronizeProjects(projects, monitor));
+        syncProjects(projects, List.of());
+    }
+
+    private void syncProjects(@NotNull List<DBPProject> projects, @NotNull List<UUID> missingProjectIds) {
+        ProjectJobBatchResult<?> result = runOperation(monitor -> {
+            ProjectJobBatchResult<?> synced = uiManager.synchronizeProjects(projects, monitor);
+            if (!synced.canceled()) {
+                for (UUID projectId : missingProjectIds) {
+                    if (monitor.isCanceled()) {
+                        break;
+                    }
+                    IStatus status = new ProjectDeletedAction(uiManager, projectId).runDirectly(monitor);
+                    if (status.matches(IStatus.CANCEL)) {
+                        continue;
+                    }
+                    if (status.getSeverity() == IStatus.ERROR) {
+                        break;
+                    }
+                }
+            }
+            return synced;
+        });
         if (result != null) {
             List<DBPProject> conflicts = getConflictedProjects(result);
             if (conflicts.size() == 1) {
@@ -759,7 +820,19 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void syncAll() {
         List<DBPProject> projects = getProjectViews(this::canSynchronize).stream()
             .map(DDProjectView::localProject).toList();
-        syncProjects(projects);
+        List<UUID> missingProjectIds = new ArrayList<>();
+        try {
+            for (DDProjectView view : getProjectViews(this::isMissingOnServer)) {
+                UUID projectId = uiManager.getProjectManager().getLocalProject(view.localProject()).remoteProjectId();
+                if (projectId != null) {
+                    missingProjectIds.add(projectId);
+                }
+            }
+        } catch (DBException e) {
+            showError(DDTrackingUIMessages.project_sync_deleted_failed, e);
+            return;
+        }
+        syncProjects(projects, missingProjectIds);
     }
 
     private void importAll() {
@@ -783,6 +856,10 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private boolean canSynchronize(@NotNull DDProjectView view) {
         return view.localProject() != null && view.status() != ProjectStatus.NOT_SYNC
             && view.status() != ProjectStatus.MISSING_ON_SERVER;
+    }
+
+    private boolean isMissingOnServer(@NotNull DDProjectView view) {
+        return view.localProject() != null && view.status() == ProjectStatus.MISSING_ON_SERVER;
     }
 
     private boolean canImport(@NotNull DDProjectView view) {
@@ -888,17 +965,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void showError(@NotNull String message, @NotNull Throwable error) {
         UIUtils.asyncExec(() ->
             DDUIUtils.showError(DDTrackingUIMessages.project_sync_title, message, error));
-    }
-
-    @Override
-    public boolean performOk() {
-        if (!super.performOk()) {
-            return false;
-        }
-        DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        store.setValue(PREF_SHOW_REMOTE_PROJECTS, showRemote.getSelection());
-        PrefUtils.savePreferenceStore(store);
-        return true;
     }
 
 }

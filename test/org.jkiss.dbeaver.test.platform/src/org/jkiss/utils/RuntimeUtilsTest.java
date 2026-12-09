@@ -16,18 +16,65 @@
  */
 package org.jkiss.utils;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.app.DBPPlatform;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils.MacCandidate;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class RuntimeUtilsTest extends DBeaverUnitTest {
+
+    @Test
+    public void testRunTaskContinuesAfterEventDispatchException() {
+        assertRunTaskContinuesAfterEventDispatchFailure(new IllegalStateException("UI callback failed"));
+    }
+
+    @Test
+    public void testRunTaskContinuesAfterEventDispatchError() {
+        assertRunTaskContinuesAfterEventDispatchFailure(new AssertionError("UI callback failed"));
+    }
+
+    private void assertRunTaskContinuesAfterEventDispatchFailure(@NotNull Throwable failure) {
+        DBPPlatform platform = Mockito.mock(DBPPlatform.class, Mockito.RETURNS_DEEP_STUBS);
+        DBPPlatformUI platformUI = Mockito.mock(DBPPlatformUI.class);
+        CountDownLatch releaseTask = new CountDownLatch(1);
+        AtomicInteger dispatchCount = new AtomicInteger();
+        Mockito.when(platform.getApplication().isHeadlessMode()).thenReturn(false);
+        Mockito.when(platformUI.readAndDispatchEvents()).thenAnswer(invocation -> {
+            if (dispatchCount.incrementAndGet() == 1) {
+                throw failure;
+            }
+            releaseTask.countDown();
+            return false;
+        });
+
+        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.withSettings().mockMaker("mock-maker-inline"))) {
+            workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
+            workbench.when(DBWorkbench::getPlatformUI).thenReturn(platformUI);
+            Assertions.assertTrue(RuntimeUtils.runTask(
+                monitor -> releaseTask.await(2, TimeUnit.SECONDS),
+                "Wait through UI callback failure",
+                1000,
+                true
+            ));
+            Assertions.assertTrue(dispatchCount.get() >= 2);
+        } finally {
+            releaseTask.countDown();
+        }
+    }
 
     @Test
     public void testHashMacAddressKeepsExistingFormat() throws NoSuchAlgorithmException {

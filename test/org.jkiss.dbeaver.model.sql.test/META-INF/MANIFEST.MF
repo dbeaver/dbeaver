@@ -10,4 +10,9 @@ Fragment-Host: org.jkiss.dbeaver.model
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.jkiss.dbeaver.test.platform,
  org.jkiss.dbeaver.model,
- org.jkiss.dbeaver.model.sql
+ org.jkiss.dbeaver.model.sql,
+ org.jkiss.dbeaver.ext.h2,
+ org.jkiss.dbeaver.ext.mssql,
+ org.jkiss.dbeaver.ext.mysql,
+ org.jkiss.dbeaver.ext.oracle,
+ org.jkiss.dbeaver.ext.postgresql
