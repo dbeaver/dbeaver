@@ -28,6 +28,38 @@ command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
+clone_dependencies() {
+    [ -f "$1/project.deps" ] || return 0
+
+    while IFS= read -r dependency || [ -n "$dependency" ]; do
+        dependency=${dependency#"${dependency%%[![:space:]]*}"}
+        dependency=${dependency%"${dependency##*[![:space:]]}"}
+        case "$dependency" in
+            ''|'#'*) continue ;;
+        esac
+        case "$visited_dependencies" in
+            *" $dependency "*) continue ;;
+        esac
+        visited_dependencies="$visited_dependencies$dependency "
+
+        dependency_dir="$WORKSPACE_DIR/$dependency"
+        if git_prefix=$(git -C "$dependency_dir" rev-parse --show-prefix 2>/dev/null) &&
+            [ -z "$git_prefix" ]; then
+            log "$dependency repository already exists at $dependency_dir"
+        else
+            log "Cloning $dependency repository..."
+            dependency_url="https://github.com/dbeaver/$dependency.git"
+            if [ "$dependency" = datadam-api ]; then
+                git clone --depth 1 --branch "${DATADAM_API_REF:-main}" "$dependency_url" "$dependency_dir"
+            else
+                git clone "$dependency_url" "$dependency_dir"
+            fi
+        fi
+
+        clone_dependencies "$dependency_dir"
+    done < "$1/project.deps"
+}
+
 ###############################################################################
 # Dependency Checks
 ###############################################################################
@@ -43,10 +75,10 @@ fi
 ###############################################################################
 
 # Define paths relative to the script location
-WORKSPACE_DIR="$(dirname "$(dirname "$SCRIPT_DIR")")"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+WORKSPACE_DIR="$(dirname "$PROJECT_DIR")"
 DBEAVER_COMMON_DIR="${WORKSPACE_DIR}/dbeaver-common"
-DATADAM_API_DIR="${WORKSPACE_DIR}/datadam-api"
-PRODUCT_DIR="${SCRIPT_DIR}/../product"
+PRODUCT_DIR="${PROJECT_DIR}/product"
 AGGREGATE_DIR="${PRODUCT_DIR}/aggregate"
 
 # Simple check for product directory
@@ -56,25 +88,11 @@ if [ ! -d "$PRODUCT_DIR" ]; then
 fi
 
 ###############################################################################
-# DBeaver Common Repository Management
+# Repository Dependencies
 ###############################################################################
 
-# Clone or verify dbeaver-common repository
-if [ ! -d "$DBEAVER_COMMON_DIR" ]; then
-    log "Cloning dbeaver-common repository..."
-    git clone https://github.com/dbeaver/dbeaver-common.git "$DBEAVER_COMMON_DIR"
-else
-    log "DBeaver common directory already exists at $DBEAVER_COMMON_DIR"
-fi
-
-# Clone or verify datadam-api repository
-DATADAM_API_REF="${DATADAM_API_REF:-main}"
-if [ ! -d "$DATADAM_API_DIR/.git" ]; then
-    log "Cloning datadam-api repository ($DATADAM_API_REF)..."
-    git clone --depth 1 --branch "$DATADAM_API_REF" https://github.com/dbeaver/datadam-api.git "$DATADAM_API_DIR"
-else
-    log "DataDam API directory already exists at $DATADAM_API_DIR"
-fi
+visited_dependencies=" $(basename "$PROJECT_DIR") "
+clone_dependencies "$PROJECT_DIR"
 
 ###############################################################################
 # Build Process
