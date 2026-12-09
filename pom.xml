@@ -21,12 +21,19 @@
 
         <key.storage.path>/etc/</key.storage.path>
         <tsa/>
+        <!-- With no platform only independent outputs (such as Eclipse sites) are selected. -->
+        <applications.module>product</applications.module>
+        <desktop.products.module>${applications.module}</desktop.products.module>
+        <!-- Store products use only Windows. A single Windows profile points the other
+             slot at the same architecture; Tycho materializes each distinct target once. -->
+        <store.x86_64>x86_64</store.x86_64>
+        <store.aarch64>aarch64</store.aarch64>
     </properties>
 
     <modules>
         <module>plugins</module>
         <module>features</module>
-        <module>product</module>
+        <module>${desktop.products.module}</module>
     </modules>
 
     <build>
@@ -40,7 +47,7 @@
                 <version>${tycho-version}</version>
                 <configuration>
                     <pomDependencies>consider</pomDependencies>
-                    <environments>
+                    <environments combine.self="override">
                         <environment>
                             <os>win32</os>
                             <ws>win32</ws>
@@ -127,6 +134,166 @@
             </modules>
         </profile>
 
+        <!-- Application POMs remove the inherited fixed matrix to use this managed selection. -->
+        <profile>
+            <id>build-windows-x86_64</id>
+            <properties>
+                <applications.module>product/applications</applications.module>
+                <desktop.products.module>product/store-applications</desktop.products.module>
+                <store.aarch64>x86_64</store.aarch64>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.eclipse.tycho</groupId>
+                            <artifactId>target-platform-configuration</artifactId>
+                            <configuration>
+                                <environments combine.children="append">
+                                    <environment><os>win32</os><ws>win32</ws><arch>x86_64</arch></environment>
+                                </environments>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
+            <id>build-windows-aarch64</id>
+            <properties>
+                <applications.module>product/applications</applications.module>
+                <desktop.products.module>product/store-applications</desktop.products.module>
+                <store.x86_64>aarch64</store.x86_64>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.eclipse.tycho</groupId>
+                            <artifactId>target-platform-configuration</artifactId>
+                            <configuration>
+                                <environments combine.children="append">
+                                    <environment><os>win32</os><ws>win32</ws><arch>aarch64</arch></environment>
+                                </environments>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
+            <id>build-macos-x86_64</id>
+            <properties>
+                <applications.module>product/applications</applications.module>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.eclipse.tycho</groupId>
+                            <artifactId>target-platform-configuration</artifactId>
+                            <configuration>
+                                <environments combine.children="append">
+                                    <environment><os>macosx</os><ws>cocoa</ws><arch>x86_64</arch></environment>
+                                </environments>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
+            <id>build-macos-aarch64</id>
+            <properties>
+                <applications.module>product/applications</applications.module>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.eclipse.tycho</groupId>
+                            <artifactId>target-platform-configuration</artifactId>
+                            <configuration>
+                                <environments combine.children="append">
+                                    <environment><os>macosx</os><ws>cocoa</ws><arch>aarch64</arch></environment>
+                                </environments>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
+            <id>build-linux-x86_64</id>
+            <properties>
+                <applications.module>product/applications</applications.module>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.eclipse.tycho</groupId>
+                            <artifactId>target-platform-configuration</artifactId>
+                            <configuration>
+                                <environments combine.children="append">
+                                    <environment><os>linux</os><ws>gtk</ws><arch>x86_64</arch></environment>
+                                </environments>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
+            <id>build-linux-aarch64</id>
+            <properties>
+                <applications.module>product/applications</applications.module>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.eclipse.tycho</groupId>
+                            <artifactId>target-platform-configuration</artifactId>
+                            <configuration>
+                                <environments combine.children="append">
+                                    <environment><os>linux</os><ws>gtk</ws><arch>aarch64</arch></environment>
+                                </environments>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <profile>
+            <id>all-platforms</id>
+            <properties>
+                <applications.module>product/applications</applications.module>
+                <desktop.products.module>product/store-applications</desktop.products.module>
+                <store.x86_64>x86_64</store.x86_64>
+                <store.aarch64>aarch64</store.aarch64>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.eclipse.tycho</groupId>
+                            <artifactId>target-platform-configuration</artifactId>
+                            <configuration>
+                                <environments combine.children="append">
+                                    <environment><os>win32</os><ws>win32</ws><arch>x86_64</arch></environment>
+                                    <environment><os>win32</os><ws>win32</ws><arch>aarch64</arch></environment>
+                                    <environment><os>macosx</os><ws>cocoa</ws><arch>x86_64</arch></environment>
+                                    <environment><os>macosx</os><ws>cocoa</ws><arch>aarch64</arch></environment>
+                                    <environment><os>linux</os><ws>gtk</ws><arch>x86_64</arch></environment>
+                                    <environment><os>linux</os><ws>gtk</ws><arch>aarch64</arch></environment>
+                                </environments>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
     </profiles>
 
 </project>

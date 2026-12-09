@@ -49,6 +49,7 @@
                 <artifactId>target-platform-configuration</artifactId>
                 <version>${tycho-version}</version>
                 <configuration>
+                    <environments combine.self="remove"/>
                     <filters>
                         <filter>
                             <type>eclipse-plugin</type>
