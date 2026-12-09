@@ -135,6 +135,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
                         AIFunctionResult functionResult = message.message().getFunctionResult();
                         if (functionResult != null && functionResult.getException() != null) {
                             resultArgs.put("hasException", true);
+                            resultArgs.put("toolName", fc.getFunctionDisplayName());
                             resultArgs.put("text", NLS.bind(AIChatMessagesUI.ai_chat_confirm_failed, fc.getFunctionDisplayName()));
                             resultArgs.put("paramsLabel", AIChatMessagesUI.ai_chat_confirm_params);
                             Map<String, Object> arguments = fc.getArguments();
@@ -686,6 +687,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             Map<String, Object> args = new HashMap<>();
             args.put("messageId", message.id());
             args.put("text", text);
+            args.put("toolName", toolName);
             args.put("functionName", functionName);
             args.put("functionCallId", fc.getId().toString());
             args.put("confirmed", true);

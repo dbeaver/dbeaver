@@ -22,11 +22,19 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPNamedObject;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
+import org.jkiss.dbeaver.model.data.DBDContent;
+import org.jkiss.dbeaver.model.data.DBDContentStorage;
 import org.jkiss.dbeaver.model.data.DBDValueHandler;
+import org.jkiss.dbeaver.model.data.storage.BytesContentStorage;
+import org.jkiss.dbeaver.model.data.storage.StreamContentStorage;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.model.exec.DBCSession;
+import org.jkiss.dbeaver.model.impl.data.formatters.BinaryFormatterHexString;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.tools.transfer.stream.IStreamDataExporterSite;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings.LobEncoding;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,11 +42,13 @@ import org.mockito.Mockito;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipFile;
@@ -245,6 +255,103 @@ class XlsxWorksheetTest {
     private DataExporterXLSX exporter(@NotNull ByteArrayOutputStream output, @NotNull Map<String, Object> properties)
         throws Exception {
         return exporter(output, properties, null);
+    }
+
+    @Test
+    void exportsBinaryValuesUsingSelectedEncoding() throws Exception {
+        byte[] bytes = "a\"b\\c\n水".getBytes(StandardCharsets.UTF_8);
+        for (LobEncoding encoding : LobEncoding.values()) {
+            String expected = switch (encoding) {
+                case BINARY -> new String(bytes, StandardCharsets.UTF_8);
+                case BASE64 -> java.util.Base64.getEncoder().encodeToString(bytes);
+                case HEX -> "0x" + HexFormat.of().formatHex(bytes);
+                case NATIVE -> BinaryFormatterHexString.INSTANCE.toString(bytes, 0, bytes.length);
+            };
+            Assertions.assertEquals(expected, exportBinary(
+                new BytesContentStorage(bytes, StandardCharsets.UTF_8), encoding, Mockito.mock(DBRProgressMonitor.class)
+            ), encoding.name());
+        }
+    }
+
+    @Test
+    void boundsUnknownLengthBinaryReadsAndPreservesCompleteEncodings() throws Exception {
+        for (LobEncoding encoding : List.of(LobEncoding.HEX, LobEncoding.BASE64, LobEncoding.NATIVE)) {
+            ByteArrayInputStream stream = new ByteArrayInputStream(new byte[100_000]);
+            String value = exportBinary(new StreamContentStorage(stream), encoding, Mockito.mock(DBRProgressMonitor.class));
+            Assertions.assertEquals(100_000 - 32_768, stream.available(), encoding.name());
+            Assertions.assertTrue(value.length() <= 32_767, encoding.name());
+            switch (encoding) {
+                case HEX -> {
+                    Assertions.assertTrue(value.startsWith("0x"));
+                    Assertions.assertEquals(16_382, HexFormat.of().parseHex(value.substring(2)).length);
+                }
+                case BASE64 -> Assertions.assertEquals(24_573, java.util.Base64.getDecoder().decode(value).length);
+                case NATIVE -> {
+                    Assertions.assertTrue(value.startsWith("x'") && value.endsWith("'"));
+                    Assertions.assertEquals(16_382, HexFormat.of().parseHex(value.substring(2, value.length() - 1)).length);
+                }
+                default -> Assertions.fail("Unexpected encoding");
+            }
+        }
+    }
+
+    @Test
+    void boundsDecodedBinaryTextAndSkipsCanceledReads() throws Exception {
+        String text = "水".repeat(40_000);
+        ByteArrayInputStream stream = new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
+        Assertions.assertEquals(text.substring(0, 32_767), exportBinary(
+            new StreamContentStorage(stream), LobEncoding.BINARY, Mockito.mock(DBRProgressMonitor.class)
+        ));
+        Assertions.assertTrue(stream.available() > 0);
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        Mockito.when(monitor.isCanceled()).thenReturn(true);
+        for (LobEncoding encoding : LobEncoding.values()) {
+            DBDContentStorage storage = Mockito.mock(DBDContentStorage.class);
+            exportBinary(storage, encoding, monitor);
+            Mockito.verify(storage, Mockito.never()).getContentStream();
+        }
+    }
+
+    @Test
+    void closesBinaryStreamAndReleasesContentAfterCancellation() throws Exception {
+        DBRProgressMonitor monitor = Mockito.mock(DBRProgressMonitor.class);
+        for (LobEncoding encoding : LobEncoding.values()) {
+            Mockito.when(monitor.isCanceled()).thenReturn(false, false, true);
+            InputStream stream = Mockito.spy(new ByteArrayInputStream(new byte[40_000]));
+            Assertions.assertEquals("", exportBinary(new StreamContentStorage(stream), encoding, monitor));
+            Mockito.verify(stream, Mockito.atLeastOnce()).close();
+        }
+    }
+
+    @NotNull
+    private String exportBinary(
+        @NotNull DBDContentStorage storage, @NotNull LobEncoding encoding, @NotNull DBRProgressMonitor monitor
+    ) throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        DBCSession session = Mockito.mock(DBCSession.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
+        Mockito.when(session.getDataSource().getSQLDialect().getNativeBinaryFormatter())
+            .thenReturn(BinaryFormatterHexString.INSTANCE);
+        DBDContent content = Mockito.mock(DBDContent.class);
+        Mockito.when(content.getContentType()).thenReturn("application/octet-stream");
+        Mockito.when(content.getContents(monitor)).thenReturn(storage);
+        DataExporterXLSX exporter = exporter(output, Map.of(
+            "header", "none", StreamConsumerSettings.PROP_LOB_ENCODING, encoding.name()
+        ), session);
+        try {
+            exporter.exportRow(session, null, new Object[] {content});
+        } finally {
+            exporter.dispose();
+        }
+        Mockito.verify(content).release();
+        String xml = entries(output.toByteArray()).get("xl/worksheets/sheet1.xml");
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        var document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var values = document.getElementsByTagName("t");
+        return values.getLength() == 0 ? "" : values.item(0).getTextContent();
     }
 
     @NotNull

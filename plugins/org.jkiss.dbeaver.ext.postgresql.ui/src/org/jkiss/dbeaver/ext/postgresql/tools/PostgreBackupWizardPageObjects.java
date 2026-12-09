@@ -326,6 +326,7 @@ class PostgreBackupWizardPageObjects extends AbstractNativeToolWizardPage<Postgr
                     }
                     if (showViews) {
                         objects.addAll(schema.getViews(monitor));
+                        objects.addAll(schema.getMaterializedViews(monitor));
                     }
                     objects.sort(DBUtils.nameComparator());
                     UIUtils.syncExec(() -> {
