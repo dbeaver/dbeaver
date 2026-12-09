@@ -273,6 +273,16 @@ public class TabbedFolderComposite extends ConComposite implements ITabbedFolder
     }
 
     /**
+     * Aligns the navigation column with another folder composite.
+     */
+    public void setTabsWidth(int width) {
+        for (FolderPane pane : folderPanes) {
+            ((GridData) pane.folderList.getLayoutData()).widthHint = width;
+        }
+        reLayout();
+    }
+
+    /**
      * @param objectId ID used to save/load folders state
      * @param folders  list of folders
      */

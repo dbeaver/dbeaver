@@ -25,9 +25,12 @@ import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.e4.ui.workbench.IPresentationEngine;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
+import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.action.SubContributionItem;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.preference.PreferenceConverter;
+import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
@@ -40,10 +43,12 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.internal.WorkbenchPlugin;
 import org.eclipse.ui.internal.themes.WorkbenchThemeManager;
 import org.eclipse.ui.internal.util.PrefUtil;
+import org.eclipse.ui.menus.CommandContributionItem;
 import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.ui.controls.VerticalButton;
 import org.osgi.service.event.EventHandler;
 
 import java.net.URL;
@@ -267,6 +272,10 @@ final class IconThemeManager {
             return refreshed;
         }
         Object model = widget.getData(E4_MODEL_ELEMENT);
+        if (model == null && widget instanceof ToolItem) {
+            // Eclipse TrimStack stores minimized view models as the item's unnamed data.
+            model = widget.getData();
+        }
         if (model instanceof MPlaceholder placeholder) {
             model = placeholder.getRef();
         }
@@ -297,12 +306,29 @@ final class IconThemeManager {
         } else if (model instanceof MUILabel label) {
             location = label.getIconURI();
         }
+        Object contributionData = widget.getData();
+        while (contributionData instanceof SubContributionItem contribution) {
+            contributionData = contribution.getInnerItem();
+        }
+        if (location == null && contributionData instanceof ActionContributionItem contribution) {
+            var action = contribution.getAction();
+            // JFace prefers the hover descriptor for menu items, but the regular descriptor for toolbars.
+            ImageDescriptor descriptor = widget instanceof MenuItem ? action.getHoverImageDescriptor() : null;
+            location = getIconLocation(descriptor == null ? action.getImageDescriptor() : descriptor);
+        }
+        if (location == null && contributionData instanceof CommandContributionItem contribution) {
+            location = getIconLocation(contribution.getData().icon);
+            // getData() exposes the contributed icon, not a handler's later override.
+            if (refreshed == image && SVGUtils.isThemeableSvg(location) && !matchesOriginalIcon(image, location)) {
+                return image;
+            }
+        }
         if (location == null && widget instanceof MenuItem item) {
             // JFace stores the manager on the submenu, even when its header has no contribution data.
             Menu submenu = item.getMenu();
             if (submenu != null && !submenu.isDisposed()
                 && submenu.getData(MenuManager.MANAGER_KEY) instanceof MenuManager manager) {
-                location = getMenuIconLocation(manager);
+                location = getIconLocation(manager.getImageDescriptor());
             }
         }
         if (refreshed != image || !SVGUtils.isThemeableSvg(location)) {
@@ -313,10 +339,10 @@ final class IconThemeManager {
     }
 
     @Nullable
-    private static String getMenuIconLocation(@NotNull MenuManager manager) {
+    private static String getIconLocation(@Nullable ImageDescriptor descriptor) {
         // URL descriptors expose the source without rasterizing or allocating an SWT image.
         // Leave opaque/custom descriptors alone so their artwork and overlays are preserved.
-        if (manager.getImageDescriptor() instanceof IAdaptable adaptable) {
+        if (descriptor instanceof IAdaptable adaptable) {
             URL url = adaptable.getAdapter(URL.class);
             if (url != null) {
                 return url.toExternalForm();
@@ -348,6 +374,11 @@ final class IconThemeManager {
                 label.setImage(image);
             }
         } else if (control instanceof Button button) {
+            Image image = refreshedImage(button.getImage());
+            if (image != button.getImage()) {
+                button.setImage(image);
+            }
+        } else if (control instanceof VerticalButton button) {
             Image image = refreshedImage(button.getImage());
             if (image != button.getImage()) {
                 button.setImage(image);
@@ -408,14 +439,21 @@ final class IconThemeManager {
     private static void refreshToolbarIcons(@NotNull ToolBar toolbar) {
         for (ToolItem item : toolbar.getItems()) {
             Image image = refreshedModelImage(item, item.getImage());
-            if (image != item.getImage()) {
+            boolean imageChanged = image != item.getImage();
+            if (imageChanged) {
                 item.setImage(image);
             }
             image = refreshedImage(item.getHotImage());
             if (image != item.getHotImage()) {
                 item.setHotImage(image);
             }
-            image = refreshedImage(item.getDisabledImage());
+            image = item.getDisabledImage();
+            if (imageChanged && image != null && !trackedImages.containsKey(image)) {
+                // Eclipse-generated disabled images are untracked. Let SWT derive them from the themed image.
+                image = null;
+            } else {
+                image = refreshedImage(image);
+            }
             if (image != item.getDisabledImage()) {
                 item.setDisabledImage(image);
             }

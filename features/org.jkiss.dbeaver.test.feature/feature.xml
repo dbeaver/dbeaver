@@ -30,6 +30,7 @@
     <plugin id="org.jkiss.dbeaver.ext.altibase.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.clickhouse.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.firebird.test" version="0.0.0"/>
+    <plugin id="org.jkiss.dbeaver.ext.starrocks.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.gbase8s.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.generic.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.ext.timeplus.test" version="0.0.0"/>
@@ -40,7 +41,5 @@
     <plugin id="org.jkiss.dbeaver.launcher.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.model.sql.test" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.data.transfer.test" version="0.0.0"/>
-    <plugin id="org.jkiss.dbeaver.data.office" version="0.0.0"/>
-    <plugin id="org.jkiss.bundle.fastexcel" version="0.0.0"/>
     <plugin id="org.jkiss.dbeaver.model.datadam.test" version="0.0.0"/>
 </feature>

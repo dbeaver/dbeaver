@@ -89,7 +89,20 @@ public class Spreadsheet extends SpreadsheetBase implements Listener {
         @NotNull IGridLabelProvider labelProvider,
         @NotNull IGridController gridController
     ) {
-        super(parent, style);
+        this(parent, style, site, presentation, contentProvider, labelProvider, gridController, null);
+    }
+
+    Spreadsheet(
+        @NotNull Composite parent,
+        int style,
+        @NotNull IWorkbenchPartSite site,
+        @NotNull SpreadsheetPresentation presentation,
+        @NotNull IGridContentProvider contentProvider,
+        @NotNull IGridLabelProvider labelProvider,
+        @NotNull IGridController gridController,
+        @Nullable Slider verticalSlider
+    ) {
+        super(parent, style, verticalSlider);
         GridLayout layout = new GridLayout(1, true);
         layout.numColumns = 1;
         layout.makeColumnsEqualWidth = false;
@@ -325,10 +338,10 @@ public class Spreadsheet extends SpreadsheetBase implements Listener {
     }
 
     @Override
-    protected void paintTopLeftCellCustom(GC gc, int y) {
+    protected void paintTopLeftCellCustom(@NotNull GC gc, int x, int y) {
         if (presentation.getController().isRecordMode() && getColumnCount() > 1) {
             Image searchIcon = DBeaverIcons.getImage(UIIcon.SEARCH);
-            gc.drawImage(searchIcon, 3, y + 3);
+            gc.drawImage(searchIcon, x + 3, y + 3);
         }
     }
 
@@ -442,8 +455,8 @@ public class Spreadsheet extends SpreadsheetBase implements Listener {
     }
 
     public void redrawGrid() {
-        Rectangle bounds = super.getBounds();
-        super.redraw(bounds.x, bounds.y, bounds.width, bounds.height, true);
+        Rectangle clientArea = getClientArea();
+        super.redraw(clientArea.x, clientArea.y, clientArea.width, clientArea.height, true);
     }
 
     public boolean isRowVisible(int rowNum) {
@@ -474,6 +487,9 @@ public class Spreadsheet extends SpreadsheetBase implements Listener {
 
     public void packColumns(boolean fitValue) {
         refreshData(true, false, fitValue);
+        if (!fitValue) {
+            expandColumnsToFit();
+        }
     }
 
     private void hookAccessibility() {
