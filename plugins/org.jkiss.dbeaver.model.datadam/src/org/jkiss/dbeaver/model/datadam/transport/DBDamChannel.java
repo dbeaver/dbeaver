@@ -22,6 +22,7 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
+import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamRpcTransport;
 import com.dbeaver.datadam.dam.remote.api.transport.*;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Cancel;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Control;
@@ -45,6 +46,7 @@ import org.jkiss.utils.BaseWebSocketClient;
 import org.jkiss.utils.HttpConstants;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
@@ -60,8 +62,11 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public final class DBDamChannel implements DDRemoteDamChannel {
@@ -300,6 +305,81 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     @NotNull
     public CompletionStage<Void> send(@NotNull DDRemoteDamMessage message) {
         return send(message, null);
+    }
+
+    @NotNull
+    public DDRemoteDamRpcTransport rpcTransport(@NotNull String topic, @Nullable Executor requestExecutor) {
+        return DDRemoteDamRpcTransport.forChannel(this, topic, requestExecutor, this::send);
+    }
+
+    @NotNull
+    private CompletionStage<Void> send(
+        @NotNull Function<UUID, DDRemoteDamMessage> header,
+        @NotNull InputStream input,
+        @NotNull CompletionStage<Void> callDone
+    ) {
+        Attempt attempt;
+        synchronized (lock) {
+            attempt = current;
+            if (attempt == null || attempt.session == null) {
+                return failed("Desktop message channel is not connected");
+            }
+        }
+        var completed = callDone.toCompletableFuture();
+        var result = new CompletableFuture<Void>();
+        var job = new ChannelJob("Send Desktop RPC stream", () -> {
+            try {
+                if (completed.isDone()) {
+                    throw new IOException("The Remote Dam call has already completed");
+                }
+                sendStream(attempt, header, input);
+                result.complete(null);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                result.completeExceptionally(e);
+            } catch (IOException | RuntimeException e) {
+                result.completeExceptionally(e);
+            } catch (ExecutionException e) {
+                result.completeExceptionally(Objects.requireNonNullElse(e.getCause(), e));
+            }
+        });
+        completed.whenComplete((ignored, failure) -> job.interruptRunner());
+        job.schedule();
+        return result;
+    }
+
+    private void sendStream(
+        @NotNull Attempt attempt,
+        @NotNull Function<UUID, DDRemoteDamMessage> header,
+        @NotNull InputStream input
+    ) throws IOException, InterruptedException, ExecutionException {
+        UUID transferId = UUID.randomUUID();
+        var start = new Start(transferId, null);
+        try (var stream = attempt.streams.open(start)) {
+            var outgoing = new OutgoingStream(attempt, transferId, stream);
+            var sent = send(header.apply(transferId), attempt).toCompletableFuture();
+            try {
+                sent.get();
+                sendStreamControl(attempt, start).toCompletableFuture().get();
+                byte[] bytes = new byte[DDRemoteDamStreamProtocol.MAX_CHUNK_BYTES];
+                while (true) {
+                    int writable = outgoing.whenWritable().toCompletableFuture().get();
+                    int count = input.read(bytes, 0, Math.min(writable, bytes.length));
+                    if (count < 0) {
+                        outgoing.end().toCompletableFuture().get();
+                        return;
+                    }
+                    if (count == 0) {
+                        throw new IOException("No data read from the Remote Dam input stream");
+                    }
+                    outgoing.send(ByteBuffer.wrap(bytes, 0, count)).toCompletableFuture().get();
+                }
+            } finally {
+                if (!sent.isCompletedExceptionally()) {
+                    outgoing.cancel();
+                }
+            }
+        }
     }
 
     @NotNull

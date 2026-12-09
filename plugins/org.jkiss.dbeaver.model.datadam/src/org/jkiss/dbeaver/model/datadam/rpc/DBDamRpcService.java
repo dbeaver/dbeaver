@@ -27,6 +27,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 
 final class DBDamRpcService implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamRpcService.class);
@@ -102,8 +103,10 @@ final class DBDamRpcService implements AutoCloseable {
                 if (!status.isReady()) {
                     throw new DBException("DataDam RPC requires a ready message channel");
                 }
-                opened = MessagingRpcEndpoint.open(
-                    topic -> DDRemoteDamRpcTransport.forChannel(channel, topic, DBDamRpcService::executeRequest),
+                opened = MessagingRpcEndpoint.openForStreamUploads(
+                    topic -> channel instanceof DBDamChannel desktop
+                        ? desktop.rpcTransport(topic, DBDamRpcService::executeRequest)
+                        : DDRemoteDamRpcTransport.forChannel(channel, topic, DBDamRpcService::executeRequest),
                     new DDRemoteDamGsonRpcCodec(new Gson()));
                 log.debug("Opening DataDam RPC endpoint");
                 endpoint = opened;

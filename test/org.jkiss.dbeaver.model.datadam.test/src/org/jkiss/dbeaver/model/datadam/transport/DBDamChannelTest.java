@@ -24,16 +24,20 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
+import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamMessageListener;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Cancel;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Control;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Credit;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.End;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Error;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Start;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
+import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import com.google.gson.Gson;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
@@ -52,7 +56,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
@@ -1094,6 +1100,61 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void sendsDeclaredRpcInputWithCreditAndStopsItOnEarlyReply(boolean earlyReply) throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, resource -> "token");
+             var worker = Executors.newVirtualThreadPerTaskExecutor()) {
+            channel.observeState(events);
+            channel.start();
+            Peer peer = ready(clients, events, "upload");
+            BlockingQueue<ByteBuffer> binary = new LinkedBlockingQueue<>();
+            Mockito.when(peer.socket.sendBinary(ArgumentMatchers.any(), ArgumentMatchers.eq(true))).thenAnswer(invocation -> {
+                binary.add(invocation.getArgument(0));
+                return CompletableFuture.completedFuture(peer.socket);
+            });
+
+            try (var rpc = MessagingRpcEndpoint.openForStreamUploads(
+                topic -> channel.rpcTransport(topic, null), new DDRemoteDamGsonRpcCodec(new Gson()))) {
+                var proxy = rpc.proxy("upload", Upload.class);
+                var closed = new AtomicBoolean();
+                var body = new ByteArrayInputStream(new byte[] {1, 2, 3}) {
+                    @Override
+                    public void close() {
+                        closed.set(true);
+                    }
+                };
+                var call = worker.submit(() -> proxy.push("example", body));
+                var request = DDRemoteDamProtocol.decode(peer.nextSent().text());
+                var start = Assertions.assertInstanceOf(Start.class,
+                    DDRemoteDamStreamProtocol.decodeControl(DDRemoteDamProtocol.decode(peer.nextSent().text())));
+                var arguments = Assertions.assertInstanceOf(Map.class, request.payload().get("data")).get("data");
+                Assertions.assertEquals(List.of("example", start.transferId().toString()), arguments);
+                Assertions.assertNull(binary.poll(100, TimeUnit.MILLISECONDS));
+                if (!earlyReply) {
+                    peer.text(encodeStreamControl(new Credit(start.transferId(), 1L, null)));
+                    Assertions.assertEquals(DDRemoteDamStreamProtocol.encodeChunk(start.transferId(), 0, ByteBuffer.wrap(new byte[] {1})),
+                        take(binary));
+                    peer.text(encodeStreamControl(new Credit(start.transferId(), 4L, null)));
+                    Assertions.assertEquals(DDRemoteDamStreamProtocol.encodeChunk(start.transferId(), 1, ByteBuffer.wrap(new byte[] {2, 3})),
+                        take(binary));
+                    Assertions.assertEquals(encodeStreamControl(new End(start.transferId(), 3)), peer.nextSent().text());
+                }
+
+                peer.text(DDRemoteDamProtocol.encode(new DDRemoteDamMessage(null, request.type(), Map.of(
+                    "requestId", request.payload().get("requestId"), "type", "RESPONSE",
+                    "data", Map.of("protocol", "dbeaver.rpc.v2", "type", "RESPONSE", "data", "accepted")))));
+                Assertions.assertEquals("accepted", call.get(1, TimeUnit.SECONDS));
+                Assertions.assertTrue(closed.get());
+                if (earlyReply) {
+                    Assertions.assertEquals(encodeStreamControl(new Cancel(start.transferId())), peer.nextSent().text());
+                }
+            }
+        }
+    }
+
     @Test
     void doesNotCarryAnOutboundStreamAcrossResume() throws Exception {
         Clients clients = new Clients();
@@ -1725,6 +1786,11 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         private Sent nextSent() throws InterruptedException {
             return take(sent);
         }
+    }
+
+    public interface Upload {
+        @NotNull
+        String push(@NotNull String name, @NotNull InputStream input);
     }
 
     private record Sent(@NotNull String text, @NotNull CompletableFuture<WebSocket> result) {
