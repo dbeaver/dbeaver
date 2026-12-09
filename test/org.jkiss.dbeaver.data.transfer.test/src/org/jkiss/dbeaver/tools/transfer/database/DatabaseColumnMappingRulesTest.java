@@ -27,7 +27,6 @@ import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityAttribute;
 import org.jkiss.dbeaver.tools.transfer.DataTransferSettings;
-import org.jkiss.dbeaver.tools.transfer.internal.DTActivator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -54,34 +53,31 @@ class DatabaseColumnMappingRulesTest {
         };
         var firstDefaults = new DatabaseColumnRules(true, Map.of("objectid", "fid", "shape", "geom"));
         firstDefaults.writeDefaults(preferences);
-        var plugin = mock(DTActivator.class);
-        when(plugin.getPreferences()).thenReturn(preferences);
-        try (var activator = mockStatic(DTActivator.class)) {
-            activator.when(DTActivator::getDefault).thenReturn(plugin);
-            var fresh = mock(DataTransferSettings.class);
-            when(fresh.isNewDatabaseTransfer()).thenReturn(true);
-            var context = mock(DBRRunnableContext.class);
-            var first = new DatabaseConsumerSettings();
-            first.loadSettings(context, fresh, Map.of());
-            var second = new DatabaseConsumerSettings();
-            second.loadSettings(context, fresh, Map.of());
-            assertEquals(firstDefaults.renames(), first.getColumnRenames());
-            assertTrue(second.isSkipMissingColumns());
-            assertEquals(firstDefaults.renames(), second.getColumnRenames());
+        var fresh = mock(DataTransferSettings.class);
+        when(fresh.isNewDatabaseTransfer()).thenReturn(true);
+        var context = mock(DBRRunnableContext.class);
+        var first = spy(new DatabaseConsumerSettings());
+        doAnswer(invocation -> DatabaseColumnRules.readDefaults(preferences)).when(first).readDefaultColumnRules();
+        first.loadSettings(context, fresh, Map.of());
+        var second = spy(new DatabaseConsumerSettings());
+        doAnswer(invocation -> DatabaseColumnRules.readDefaults(preferences)).when(second).readDefaultColumnRules();
+        second.loadSettings(context, fresh, Map.of());
+        assertEquals(firstDefaults.renames(), first.getColumnRenames());
+        assertTrue(second.isSkipMissingColumns());
+        assertEquals(firstDefaults.renames(), second.getColumnRenames());
 
-            Map<String, Object> snapshot = new LinkedHashMap<>();
-            first.saveSettings(snapshot);
-            DatabaseColumnRules.EMPTY.writeDefaults(preferences);
-            second.loadSettings(context, fresh, Map.of());
-            assertFalse(second.hasColumnRules());
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        first.saveSettings(snapshot);
+        DatabaseColumnRules.EMPTY.writeDefaults(preferences);
+        second.loadSettings(context, fresh, Map.of());
+        assertFalse(second.hasColumnRules());
 
-            var existing = mock(DataTransferSettings.class);
-            first.loadSettings(context, existing, snapshot);
-            assertEquals(firstDefaults.renames(), first.getColumnRenames());
-            firstDefaults.writeDefaults(preferences);
-            second.loadSettings(context, existing, Map.of());
-            assertFalse(second.hasColumnRules());
-        }
+        var existing = mock(DataTransferSettings.class);
+        first.loadSettings(context, existing, snapshot);
+        assertEquals(firstDefaults.renames(), first.getColumnRenames());
+        firstDefaults.writeDefaults(preferences);
+        second.loadSettings(context, existing, Map.of());
+        assertFalse(second.hasColumnRules());
     }
 
     @ParameterizedTest
@@ -93,6 +89,17 @@ class DatabaseColumnMappingRulesTest {
         var mapping = new DatabaseMappingContainer(monitor, settings, source, table(List.of(targetColumn)));
         assertSame(targetColumn, mapping.getAttributeMapping(objectId).getTarget());
         assertEquals(DatabaseMappingType.skip, mapping.getAttributeMapping(fid).getMappingType());
+    }
+
+    @Test
+    void rejectRenamesResolvingToTheSameColumnUnlessOverridden() throws DBException {
+        settings.setColumnRules(false, Map.of("objectid", "FID", "fid", "fid"));
+        var mapping = new DatabaseMappingContainer(monitor, settings, table(List.of(objectId, fid)), table(List.of(column("fid"))));
+        assertThrows(DBException.class, () -> mapping.validateColumnRules(monitor));
+        mapping.getAttributeMapping(objectId).setMappingType(DatabaseMappingType.skip);
+        mapping.refreshColumnRules(monitor);
+        mapping.validateColumnRules(monitor);
+        assertEquals(DatabaseMappingType.existing, mapping.getAttributeMapping(fid).getMappingType());
     }
 
     @Test

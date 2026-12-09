@@ -195,6 +195,24 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
         }
     }
 
+    void validateColumnRules(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (!usesColumnRules() || consumerSettings.getColumnRenames().size() < 2) {
+            return;
+        }
+        if (attributeMappings.isEmpty()) {
+            readAttributes(monitor);
+        }
+        Set<String> targets = new HashSet<>();
+        for (DatabaseMappingAttribute attr : attributeMappings) {
+            if (!attr.isManualMapping() && attr.getRuleTargetName() != null && attr.getMappingType().isValid()) {
+                String name = attr.getMappedColumnName();
+                if (!targets.add(name)) {
+                    throw new DBException("Multiple column mapping rules resolve to target column '" + name + "' in " + getTargetName());
+                }
+            }
+        }
+    }
+
     void setMappingType(DatabaseMappingType mappingType) {
         this.mappingType = mappingType;
     }

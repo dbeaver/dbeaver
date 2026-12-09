@@ -334,6 +334,11 @@ public class DatabaseConsumerSettings implements IDataTransferConsumerSettings {
         this.enableQmLogging = enableQmLogging;
     }
 
+    @NotNull
+    DatabaseColumnRules readDefaultColumnRules() {
+        return DatabaseColumnRules.readDefaults(DTActivator.getDefault().getPreferences());
+    }
+
     @Override
     public void loadSettings(
         @NotNull DBRRunnableContext runnableContext,
@@ -342,7 +347,7 @@ public class DatabaseConsumerSettings implements IDataTransferConsumerSettings {
     ) {
         this.dialogSettings = settings;
         if (!settings.containsKey(SETTINGS_COLUMN_RULES) && dataTransferSettings.isNewDatabaseTransfer()) {
-            columnRules = DatabaseColumnRules.readDefaults(DTActivator.getDefault().getPreferences());
+            columnRules = readDefaultColumnRules();
         } else {
             columnRules = DatabaseColumnRules.fromSettings(JSONUtils.getObject(settings, SETTINGS_COLUMN_RULES));
         }
