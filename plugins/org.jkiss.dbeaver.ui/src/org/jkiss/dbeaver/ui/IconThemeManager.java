@@ -68,7 +68,7 @@ import java.util.function.Function;
 /**
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
-final class IconThemeManager {
+public final class IconThemeManager {
     private static final String MENU_BAR_SHOW_LISTENER = IconThemeManager.class.getName() + ".menuBarShowListener";
     private static final String E4_MODEL_ELEMENT = "modelElement";
     private static final List<String> ICON_COLOR_IDS = List.of(
@@ -331,9 +331,13 @@ final class IconThemeManager {
             location = getIconLocation(descriptor == null ? action.getImageDescriptor() : descriptor);
         }
         if (location == null && contributionData instanceof CommandContributionItem contribution) {
-            location = getIconLocation(contribution.getData().icon);
-            // getData() exposes the contributed icon, not a handler's later override.
-            if (refreshed == image && SVGUtils.isThemeableSvg(location) && !matchesOriginalIcon(image, location)) {
+            ImageDescriptor descriptor = contribution.getData().icon;
+            location = getIconLocation(descriptor);
+            // getData() exposes the contributed icon, not a handler's later override. Prefer
+            // checking JFace's shared image before comparing pixels across SWT render paths.
+            if (refreshed == image && SVGUtils.isThemeableSvg(location)
+                && JFaceResources.getResources(widget.getDisplay()).find(descriptor) != image
+                && !matchesOriginalIcon(image, location)) {
                 return image;
             }
         }
@@ -538,27 +542,41 @@ final class IconThemeManager {
         if (menu == null || menu.isDisposed()) {
             return;
         }
-        String fill = null;
+        String fill = getMenuBarFill(menu);
+        for (MenuItem item : menu.getItems()) {
+            refreshMenuItemIcon(item, fill);
+            refreshMenu(item.getMenu());
+        }
+    }
+
+    public static void refreshMenuItemIcon(@NotNull MenuItem item) {
+        refreshMenuItemIcon(item, getMenuBarFill(item.getParent()));
+    }
+
+    private static void refreshMenuItemIcon(@NotNull MenuItem item, @Nullable String fill) {
+        Image original = item.getImage();
+        Image image = refreshedModelImage(item, original);
+        if (fill != null && image != null && trackedImages.get(image) instanceof DBIcon icon) {
+            image = menuBarImage(icon, fill, image);
+        }
+        if (image != original) {
+            item.setImage(image);
+        }
+    }
+
+    @Nullable
+    private static String getMenuBarFill(@NotNull Menu menu) {
         if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
             boolean systemDark = Display.isSystemDarkTheme();
             if (systemDark != UIStyles.isDarkTheme()) {
                 RGB background = systemDark ? UIStyles.getDarkMenuIconBackground()
                     : UIUtils.getColorRegistry().getRGB(BaseThemeSettings.ICON_BACKGROUND + ".source");
                 if (background != null) {
-                    fill = SVGUtils.toHex(background);
+                    return SVGUtils.toHex(background);
                 }
             }
         }
-        for (MenuItem item : menu.getItems()) {
-            Image image = refreshedModelImage(item, item.getImage());
-            if (fill != null && image != null && trackedImages.get(image) instanceof DBIcon icon) {
-                image = menuBarImage(icon, fill, image);
-            }
-            if (image != item.getImage()) {
-                item.setImage(image);
-            }
-            refreshMenu(item.getMenu());
-        }
+        return null;
     }
 
     private static boolean isMenuBar(@NotNull Menu menu) {

@@ -98,6 +98,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     @Nullable
     private Boolean canManageMcp;
     @Nullable
+    private Boolean pendingMcpEnabled;
+    @Nullable
     private DDRemoteDamSubscription damConnectionObservation;
     private boolean damReady;
 
@@ -218,7 +220,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             DDTrackingUIMessages.sync_preference_page_mcp_hint, false, 1);
         mcpCheck.setEnabled(false);
         mcpCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e ->
-            updateMcpStatus(mcpCheck.getSelection())));
+            pendingMcpEnabled = mcpCheck.getSelection()));
         return mcpCheck;
     }
 
@@ -402,6 +404,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             observeDamRegistration();
             loadMcpStatus();
         } else {
+            pendingMcpEnabled = null;
             stopObservingDamConnection();
             showDamRegistrationWarning(null);
             cancelDamNameJob();
@@ -655,34 +658,29 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         mcpJob.schedule();
     }
 
-    private void updateMcpStatus(boolean enabled) {
-        if (!Boolean.TRUE.equals(canManageMcp)) {
-            return;
+    @Override
+    public boolean performOk() {
+        if (pendingMcpEnabled != null) {
+            boolean enabled = pendingMcpEnabled;
+            try {
+                DDUIUtils.runWithProgressBlocking(DDTrackingUIMessages.sync_preference_page_mcp_enabled, monitor -> {
+                    try {
+                        var session = DBDamSessionService.getInstance();
+                        var settings = session.getRpc().proxy(DDDamService.SERVICE_ID, DDDamService.class).setDamSetting(
+                            session.getClientDamId(), DDRemoteDamSettingKeys.MCP_ENABLED, Boolean.toString(enabled));
+                        settingsStore.updateSettings(settings);
+                    } catch (Exception e) {
+                        throw new InvocationTargetException(e);
+                    }
+                });
+            } catch (InvocationTargetException e) {
+                DDUIUtils.showError(
+                    SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_mcp_update_failed, e.getTargetException());
+                return false;
+            }
+            pendingMcpEnabled = null;
         }
-        if (mcpJob != null) {
-            mcpJob.cancel();
-        }
-        showMcpLoading();
-        mcpJob = DDUIUtils.createRpcJob(
-            "Update DataDam MCP status",
-            DDDamService.SERVICE_ID, DDDamService.class,
-            dam -> dam.setDamSetting(
-                DBDamSessionService.getInstance().getClientDamId(), DDRemoteDamSettingKeys.MCP_ENABLED,
-                Boolean.toString(enabled)),
-            ignored -> {
-                if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
-                    showMcpStatus();
-                }
-            },
-            error -> {
-                if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
-                    showMcpStatus();
-                    DDUIUtils.showError(
-                        SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_mcp_update_failed, error);
-                }
-            });
-        mcpJob.setSystem(true);
-        mcpJob.schedule();
+        return super.performOk();
     }
 
     private void showMcpLoading() {
@@ -696,7 +694,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private void showMcpStatus() {
         var settings = settingsStore.getSettings();
         boolean accountEnabled = settings != null && settings.isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true);
-        mcpCheck.setSelection(accountEnabled && settings.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false));
+        mcpCheck.setSelection(accountEnabled && (pendingMcpEnabled != null
+            ? pendingMcpEnabled : settings.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false)));
         mcpCheck.setEnabled(DDProductConfig.isIntegrationEnabled() && accountEnabled && Boolean.TRUE.equals(canManageMcp));
         mcpLoading.set(false);
         mcpUnavailable.set(settings == null || canManageMcp == null);

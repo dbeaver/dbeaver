@@ -15,6 +15,9 @@ function ensureBusyIndicator() {
 function appendChatNode(node, scrollToBottom = true) {
     chat.appendChild(node);
     ensureBusyIndicator();
+    if (node.matches('.confirmation-result')) {
+        refreshFunctionGroup(node);
+    }
     updateAiNoticeVisibility();
     if (scrollToBottom) {
         chat.scrollTop = chat.scrollHeight;

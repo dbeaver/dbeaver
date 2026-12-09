@@ -192,7 +192,7 @@ public abstract class PostgreTable extends PostgreTableReal
     @Override
     protected void fetchStatistics(JDBCResultSet dbResult) throws DBException, SQLException {
         super.fetchStatistics(dbResult);
-        if (diskSpace != null && diskSpace == 0 && hasSubClasses) {
+        if (diskSpace != null && diskSpace == 0 && hasSubClasses && !hasPartitions) {
             // Prefetch partitions (shouldn't be too expensive, we already have all tables in cache)
             getPartitions(dbResult.getSession().getProgressMonitor());
         }
@@ -200,6 +200,10 @@ public abstract class PostgreTable extends PostgreTableReal
 
     @Override
     public long getStatObjectSize() {
+        if (hasPartitions) {
+            // The size of a partitioned table already includes all its partitions
+            return super.getStatObjectSize();
+        }
         if (diskSpace != null && subTables != null) {
             long partSizeSum = diskSpace;
             for (PostgreTableInheritance ti : subTables) {
