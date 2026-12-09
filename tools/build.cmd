@@ -14,7 +14,7 @@ if errorlevel 1 (
 call :cloneDependencies "%projectDir%"
 if errorlevel 1 goto exitWithStatus
 
-call "%workspaceDir%\dbeaver-common\mvnw.cmd" clean package -Pproduct-dbeaver-ce,product-dbeaver-eclipse-ce,appstore,eclipse-babel -T 1C -f "%projectDir%\product\aggregate"
+call "%workspaceDir%\dbeaver-common\mvnw.cmd" clean package -Pproduct-dbeaver-ce,product-dbeaver-eclipse-ce,eclipse-babel -T 1C -f "%projectDir%\product\aggregate"
 exit /b %errorlevel%
 
 :cloneDependencies

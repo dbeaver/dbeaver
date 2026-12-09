@@ -96,6 +96,6 @@ clone_dependencies "$PROJECT_DIR"
 # Execute Maven build
 log "Starting Maven build..."
 
-"$DBEAVER_COMMON_DIR/mvnw" clean install -Pproduct-dbeaver-ce,product-dbeaver-eclipse-ce,appstore,eclipse-babel -T 1C -f "$AGGREGATE_DIR"
+"$DBEAVER_COMMON_DIR/mvnw" clean install -Pproduct-dbeaver-ce,product-dbeaver-eclipse-ce,eclipse-babel -T 1C -f "$AGGREGATE_DIR"
 
 log "Build completed successfully"
