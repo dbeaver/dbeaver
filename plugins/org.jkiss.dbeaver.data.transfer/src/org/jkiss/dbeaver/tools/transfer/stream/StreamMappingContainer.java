@@ -55,9 +55,12 @@ import java.util.Objects;
 
 public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider {
     private static final String QUERY_ATTRIBUTES = "queryAttributes";
+    private static final String COLUMN_LABEL = "label";
 
     private final DBSDataContainer source;
     private final List<StreamMappingAttribute> attributes;
+    @Nullable
+    private Map<String, Object> rejectedQueryAttributes;
 
     public StreamMappingContainer(@NotNull DBSDataContainer source) {
         this.source = source;
@@ -67,6 +70,7 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
     public StreamMappingContainer(@NotNull StreamMappingContainer other) {
         this.source = other.source;
         this.attributes = new ArrayList<>();
+        this.rejectedQueryAttributes = other.rejectedQueryAttributes;
         for (StreamMappingAttribute attribute : other.attributes) {
             this.attributes.add(new StreamMappingAttribute(this, attribute));
         }
@@ -196,6 +200,9 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
     }
 
     void validateQueryColumns(@NotNull DBDAttributeBinding[] actualColumns) throws DBCException {
+        if (hasInvalidQueryProjection()) {
+            throw new DBCException("The saved export columns do not match the query projection. Configure the export columns again.");
+        }
         if (attributes.isEmpty() || !(attributes.getFirst().getAttribute() instanceof QueryColumn)) {
             return;
         }
@@ -272,25 +279,70 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
 
     public void loadSettings(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> containerSettings) {
         boolean queryMapping = containerSettings.containsKey(QUERY_ATTRIBUTES);
-        final Map<String, Object> attributes = JSONUtils.getObject(containerSettings, queryMapping ? QUERY_ATTRIBUTES : "attributes");
-        for (StreamMappingAttribute attribute : getAttributes(monitor)) {
+        Map<String, Object> savedAttributes = JSONUtils.getObject(containerSettings, queryMapping ? QUERY_ATTRIBUTES : "attributes");
+        List<StreamMappingAttribute> currentAttributes = getAttributes(monitor);
+        rejectedQueryAttributes = null;
+        if (queryMapping && !matchesQueryProjection(savedAttributes, currentAttributes)) {
+            rejectedQueryAttributes = savedAttributes;
+            return;
+        }
+        for (StreamMappingAttribute attribute : currentAttributes) {
             String key = queryMapping ? getQueryColumnKey(attribute) : attribute.getName();
-            final Map<String, Object> attributeSettings = JSONUtils.getObjectOrNull(attributes, key);
+            final Map<String, Object> attributeSettings = JSONUtils.getObjectOrNull(savedAttributes, key);
             if (attributeSettings != null) {
                 attribute.loadSettings(monitor, attributeSettings);
             }
         }
+        if (queryMapping && !isComplete()) {
+            rejectedQueryAttributes = savedAttributes;
+        }
     }
 
     public void saveSettings(@NotNull Map<String, Object> containerSettings) {
+        if (rejectedQueryAttributes != null) {
+            // Keep the original mapping if the task is saved without reconfiguring its columns.
+            containerSettings.put(QUERY_ATTRIBUTES, rejectedQueryAttributes);
+            return;
+        }
         boolean queryMapping = DBUtils.getAdapter(SQLQueryContainer.class, source) != null;
         final Map<String, Object> attributesSettings = new LinkedHashMap<>();
         for (StreamMappingAttribute attribute : attributes) {
             final Map<String, Object> attributeSettings = new LinkedHashMap<>();
             attribute.saveSettings(attributeSettings);
+            if (queryMapping) {
+                attributeSettings.put(COLUMN_LABEL, getQueryColumnLabel(attribute.getAttribute()));
+            }
             attributesSettings.put(queryMapping ? getQueryColumnKey(attribute) : attribute.getName(), attributeSettings);
         }
         containerSettings.put(queryMapping ? QUERY_ATTRIBUTES : "attributes", attributesSettings);
+    }
+
+    public boolean hasInvalidQueryProjection() {
+        return rejectedQueryAttributes != null;
+    }
+
+    private static boolean matchesQueryProjection(
+        @NotNull Map<String, Object> savedAttributes,
+        @NotNull List<StreamMappingAttribute> currentAttributes
+    ) {
+        if (savedAttributes.size() != currentAttributes.size()) {
+            return false;
+        }
+        for (StreamMappingAttribute attribute : currentAttributes) {
+            Map<String, Object> settings = JSONUtils.getObjectOrNull(savedAttributes, getQueryColumnKey(attribute));
+            if (settings == null || !getQueryColumnLabel(attribute.getAttribute()).equals(JSONUtils.getString(settings, COLUMN_LABEL))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @NotNull
+    private static String getQueryColumnLabel(@NotNull DBSAttributeBase attribute) {
+        if (attribute instanceof DBDAttributeBinding binding && binding.getMetaAttribute() != null) {
+            return binding.getMetaAttribute().getLabel();
+        }
+        return attribute.getName();
     }
 
     @NotNull

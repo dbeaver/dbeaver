@@ -90,6 +90,45 @@ class StreamMappingContainerTest extends DBeaverUnitTest {
     }
 
     @Test
+    void savedSelectionRejectsReorderedOrResizedProjection() throws DBException {
+        DBSDataContainer source = Mockito.mock(DBSDataContainer.class, Mockito.withSettings().extraInterfaces(DBPAdaptable.class));
+        DBPAdaptable adaptable = (DBPAdaptable) source;
+        SQLQueryContainer query = Mockito.mock(SQLQueryContainer.class);
+        DBDResultSetModel model = Mockito.mock(DBDResultSetModel.class);
+        Mockito.when(adaptable.getAdapter(SQLQueryContainer.class)).thenReturn(query);
+        Mockito.when(adaptable.getAdapter(DBDResultSetModel.class)).thenReturn(model);
+        var first = binding(new LocalResultSetColumn(null, 0, "col_a", DBPDataKind.NUMERIC));
+        var second = binding(new LocalResultSetColumn(null, 1, "col_b", DBPDataKind.NUMERIC));
+        Mockito.when(model.getAttributes()).thenReturn(new DBDAttributeBinding[]{first, second});
+        var monitor = new VoidProgressMonitor();
+        var mapping = new StreamMappingContainer(source);
+        mapping.loadAttributes(monitor);
+        mapping.getLoadedAttributes().get(0).setMappingType(StreamMappingType.skip);
+        mapping.getLoadedAttributes().get(1).setMappingType(StreamMappingType.export);
+        Map<String, Object> settings = new LinkedHashMap<>();
+        mapping.saveSettings(settings);
+
+        var reorderedFirst = binding(new LocalResultSetColumn(null, 0, "col_b", DBPDataKind.NUMERIC));
+        var reorderedSecond = binding(new LocalResultSetColumn(null, 1, "col_a", DBPDataKind.NUMERIC));
+        var added = binding(new LocalResultSetColumn(null, 2, "col_c", DBPDataKind.NUMERIC));
+        for (DBDAttributeBinding[] projection : List.of(
+            new DBDAttributeBinding[]{reorderedFirst, reorderedSecond},
+            new DBDAttributeBinding[]{first, second, added},
+            new DBDAttributeBinding[]{first}
+        )) {
+            Mockito.when(model.getAttributes()).thenReturn(projection);
+            var restored = new StreamMappingContainer(source);
+            restored.loadSettings(monitor, settings);
+            Assertions.assertTrue(restored.hasInvalidQueryProjection());
+            Assertions.assertFalse(restored.isComplete());
+            Assertions.assertThrows(DBCException.class, () -> restored.validateQueryColumns(projection));
+            Map<String, Object> savedAgain = new LinkedHashMap<>();
+            restored.saveSettings(savedAgain);
+            Assertions.assertEquals(settings, savedAgain);
+        }
+    }
+
+    @Test
     void editedQueryProjectionIsInferredWithoutOpeningAStatement() throws DBException {
         DBCExecutionContext context = executionContext();
         SQLQueryDataContainer source = new SQLQueryDataContainer(

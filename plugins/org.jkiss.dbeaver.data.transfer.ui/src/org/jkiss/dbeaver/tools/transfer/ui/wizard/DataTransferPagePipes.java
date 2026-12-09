@@ -469,7 +469,8 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
                     StreamConsumerSettings streamSettings = getStreamConsumerSettings();
                     StreamMappingContainer mapping = streamSettings == null || !(element instanceof DBSDataContainer source)
                         ? null : streamSettings.getDataMapping(source);
-                    if (!isDatabaseMigrationSelected() && mapping != null && !mapping.getLoadedAttributes().isEmpty()) {
+                    if (!isDatabaseMigrationSelected() && mapping != null
+                        && !mapping.hasInvalidQueryProjection() && !mapping.getLoadedAttributes().isEmpty()) {
                         List<StreamMappingAttribute> attributes = mapping.getLoadedAttributes();
                         long selected = attributes.stream()
                             .filter(attribute -> attribute.getMappingType() == StreamMappingType.export).count();
@@ -837,7 +838,7 @@ public class DataTransferPagePipes extends ActiveWizardPage<DataTransferWizard> 
                 }
                 StreamMappingContainer mapping = settings.getDataMapping(source);
 
-                if (mapping == null || mapping.getLoadedAttributes().isEmpty()) {
+                if (mapping == null || mapping.hasInvalidQueryProjection() || mapping.getLoadedAttributes().isEmpty()) {
                     mapping = new StreamMappingContainer(source);
                     mapping.loadAttributes(monitor);
                     if (monitor.isCanceled()) {
