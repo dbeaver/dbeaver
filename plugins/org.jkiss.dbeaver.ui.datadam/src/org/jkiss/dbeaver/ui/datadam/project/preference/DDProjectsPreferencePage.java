@@ -30,6 +30,7 @@ import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.action.ToolBarManager;
+import org.eclipse.jface.dialogs.ControlEnableState;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.viewers.*;
 import org.eclipse.jface.window.Window;
@@ -65,6 +66,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.datadam.DDIntegrationPreferenceState;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIIcons;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
@@ -103,6 +105,11 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private Composite content;
+    @Nullable
+    private DDIntegrationPreferenceState integrationState;
+    private final Runnable integrationListener = this::updateIntegrationEnabled;
+    @Nullable
+    private ControlEnableState contentEnableState;
     private DDEncryptionKeysSection keysSection;
     private Button streamSyncCheck;
     private Control streamSyncInfo;
@@ -166,10 +173,12 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     protected Control createPreferenceContent(@NotNull Composite parent) {
         content = UIUtils.createPlaceholder(parent, 1);
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+        integrationState = DDIntegrationPreferenceState.get(parent.getShell());
 
         projectsDescription = DDUIUtils.create(content, DDTrackingUIMessages.projects_page_description,
             DDTrackingUIMessages.projects_page_about_link, DDUIUtils.getDocumentationUrl("Shared-Projects"));
-        keysSection = new DDEncryptionKeysSection(content, this::refreshKeys, this::reloadAfterConnection, this::showError);
+        keysSection = new DDEncryptionKeysSection(
+            content, this::refreshKeys, this::reloadAfterConnection, this::keepContentDisabled, this::showError);
 
         streamSyncCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.projects_stream_sync_checkbox,
             DDTrackingUIMessages.projects_stream_sync_description, false, 1);
@@ -249,6 +258,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
         settingsStore.addListener(settingsListener);
         DBPPlatformDesktop.getInstance().getWorkspace().addProjectListener(projectListener);
+        integrationState.addListener(integrationListener);
+        updateIntegrationEnabled();
         return content;
     }
 
@@ -264,8 +275,31 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         }
     }
 
+    private void updateIntegrationEnabled() {
+        if (integrationState == null) {
+            return;
+        }
+        boolean enabled = integrationState.isEnabled();
+        if (enabled && contentEnableState != null) {
+            contentEnableState.restore();
+            contentEnableState = null;
+            refreshKeys();
+        } else if (!enabled && contentEnableState == null) {
+            contentEnableState = ControlEnableState.disable(content);
+        }
+    }
+
+    private void keepContentDisabled() {
+        if (contentEnableState != null) {
+            ControlEnableState.disable(content);
+        }
+    }
+
     @Override
     public void dispose() {
+        if (integrationState != null) {
+            integrationState.removeListener(integrationListener);
+        }
         DBPPlatformDesktop.getInstance().getWorkspace().removeProjectListener(projectListener);
         if (projectRefreshJob != null) {
             projectRefreshJob.cancel();
@@ -452,6 +486,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         viewer.refresh();
         updateTableHeight();
         updateSelectionActions();
+        keepContentDisabled();
         content.layout(true, true);
     }
 
@@ -498,6 +533,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         }
         showStreamSyncStatus(settingsStore.getSettings());
         updateSelectionActions();
+        keepContentDisabled();
     }
 
     private void reloadAfterConnection() {

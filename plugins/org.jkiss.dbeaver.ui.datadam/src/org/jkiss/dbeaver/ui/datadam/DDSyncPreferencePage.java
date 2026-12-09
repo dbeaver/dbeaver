@@ -105,6 +105,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private boolean damReady;
 
     private Composite content;
+    private DDIntegrationPreferenceState integrationState;
     private Button integrationCheck;
     private Control settingsForm;
     @Nullable
@@ -162,10 +163,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         content = UIUtils.createPlaceholder(parent, 1);
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
         ((GridLayout) content.getLayout()).verticalSpacing = 8;
+        integrationState = DDIntegrationPreferenceState.get(parent.getShell());
         integrationCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.integration_enabled,
-            DDProductConfig.isIntegrationEnabled());
+            integrationState.isEnabled());
         integrationCheck.setEnabled(DDProductConfig.isIntegrationAvailable());
         integrationCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> {
+            integrationState.setEnabled(integrationCheck.getSelection());
             if (integrationCheck.getSelection()) {
                 if (settingsEnableState != null) {
                     settingsEnableState.restore();

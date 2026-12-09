@@ -66,6 +66,7 @@ final class DDEncryptionKeysSection {
     private final DBDamTokenManager tokens = DBDamTokenManager.getInstance();
     private final DDProjectKeyUIManager keyManager = DDProjectKeyUIManager.getInstance();
     private final Runnable onKeysChanged;
+    private final Runnable onControlsUpdated;
     private final BiConsumer<String, Throwable> onError;
     private final Composite accountRow;
     private final Text accountText;
@@ -127,10 +128,12 @@ final class DDEncryptionKeysSection {
         @NotNull Composite parent,
         @NotNull Runnable onKeysChanged,
         @NotNull Runnable onServerConnected,
+        @NotNull Runnable onControlsUpdated,
         @NotNull BiConsumer<String, Throwable> onError
     ) {
         this.content = parent;
         this.onKeysChanged = onKeysChanged;
+        this.onControlsUpdated = onControlsUpdated;
         this.onError = onError;
 
         Composite keysGroup = UIUtils.createTitledComposite(
@@ -385,6 +388,7 @@ final class DDEncryptionKeysSection {
             && (statusUnavailableFlag || !localKeysLoaded));
         setVisible(statusRetryButton, signedIn && serverAvailable && DDProductConfig.isIntegrationEnabled()
             && (statusUnavailableFlag || !localKeysLoaded));
+        onControlsUpdated.run();
         content.layout(true, true);
     }
 
