@@ -28,7 +28,6 @@ import org.eclipse.core.runtime.MultiStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ActionContributionItem;
-import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.dialogs.ControlEnableState;
 import org.eclipse.jface.dialogs.MessageDialog;
@@ -37,8 +36,10 @@ import org.eclipse.jface.window.Window;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
@@ -52,6 +53,7 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPProjectListener;
+import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
@@ -66,6 +68,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.CInfoLabel;
 import org.jkiss.dbeaver.ui.datadam.DDIntegrationPreferenceState;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIIcons;
@@ -82,11 +85,8 @@ import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.*;
 import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -105,6 +105,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private Composite content;
+    private Composite settingsContent;
+    private Control integrationHelp;
     @Nullable
     private DDIntegrationPreferenceState integrationState;
     private final Runnable integrationListener = this::updateIntegrationEnabled;
@@ -112,21 +114,25 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private ControlEnableState contentEnableState;
     private DDEncryptionKeysSection keysSection;
     private Button streamSyncCheck;
-    private Control streamSyncInfo;
-    @Nullable
-    private AbstractJob streamSyncJob;
     @Nullable
     private AbstractJob streamSyncPermissionJob;
     private boolean canManageStreamSync;
-    private boolean streamSyncUpdating;
     private boolean streamSyncEnabled;
+    @Nullable
+    private Boolean pendingStreamSyncEnabled;
+    @Nullable
+    private Boolean pendingShowRemote;
     private Label projectsDescription;
     @Nullable
     private DBDamKeyBundleService.BundleState displayedKeys;
     private TableViewer viewer;
+    @Nullable
+    private Color tableForeground;
+    @Nullable
+    private Color tableBackground;
     private Button showRemote;
-    private Button refreshButton;
     private ToolBarManager actionsToolbar;
+    private ToolBarManager primaryToolbar;
     private Action editAction;
     private Action syncAction;
     private Action unbindAction;
@@ -145,7 +151,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         @Override
         public void handleProjectVisibilityChange() {
             UIUtils.asyncExec(() -> {
-                if (viewer != null && !viewer.getControl().isDisposed()) {
+                if (isIntegrationEnabled() && viewer != null && !viewer.getControl().isDisposed()) {
                     projectRefreshVersion++;
                     projectRefreshPending = true;
                     scheduleProjectRefresh();
@@ -160,7 +166,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     });
 
     public DDProjectsPreferencePage() {
-        noDefaultAndApplyButton();
+        noDefaultButton();
     }
 
     @Override
@@ -173,45 +179,44 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     protected Control createPreferenceContent(@NotNull Composite parent) {
         content = UIUtils.createPlaceholder(parent, 1);
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+        ((GridLayout) content.getLayout()).verticalSpacing = 10;
         integrationState = DDIntegrationPreferenceState.get(parent.getShell());
+        integrationHelp = new CInfoLabel(
+            content, DDTrackingUIMessages.projects_enable_integration, DBIcon.SMALL_INFO, 480);
+        settingsContent = UIUtils.createPlaceholder(content, 1);
+        settingsContent.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
-        projectsDescription = DDUIUtils.create(content, DDTrackingUIMessages.projects_page_description,
+        projectsDescription = DDUIUtils.create(settingsContent, DDTrackingUIMessages.projects_page_description,
             DDTrackingUIMessages.projects_page_about_link, DDUIUtils.getDocumentationUrl("Shared-Projects"));
         keysSection = new DDEncryptionKeysSection(
-            content, this::refreshKeys, this::reloadAfterConnection, this::keepContentDisabled, this::showError);
+            settingsContent, this::refreshKeys, this::reloadAfterConnection, this::keepContentDisabled, this::showError);
 
-        streamSyncCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.projects_stream_sync_checkbox,
+        streamSyncCheck = UIUtils.createCheckbox(settingsContent, DDTrackingUIMessages.projects_stream_sync_checkbox,
             DDTrackingUIMessages.projects_stream_sync_description, false, 1);
         streamSyncCheck.setEnabled(false);
-        streamSyncCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> updateStreamSyncStatus()));
+        streamSyncCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+            pendingStreamSyncEnabled = streamSyncCheck.getSelection();
+            showStreamSyncStatus(settingsStore.getSettings());
+        }));
 
-        Composite projectsSection = UIUtils.createPlaceholder(content, 1);
+        Composite projectsSection = UIUtils.createPlaceholder(settingsContent, 1);
         GridData projectsLayout = new GridData(SWT.FILL, SWT.FILL, true, true);
         projectsLayout.verticalIndent = 3;
         projectsSection.setLayoutData(projectsLayout);
-        Composite controlsRow = UIUtils.createComposite(projectsSection, 2);
+        Composite controlsRow = UIUtils.createComposite(projectsSection, 1);
         controlsRow.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
         showRemote = new Button(controlsRow, SWT.CHECK);
         showRemote.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, true, false));
         showRemote.setText(DDTrackingUIMessages.projects_show_remote);
         showRemote.setSelection(DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS));
         showRemote.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-            DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-            store.setValue(PREF_SHOW_REMOTE_PROJECTS, showRemote.getSelection());
-            PrefUtils.savePreferenceStore(store);
+            pendingShowRemote = showRemote.getSelection();
             viewer.refresh();
             updateTableHeight();
             updateSelectionActions();
         }));
-        streamSyncInfo = UIUtils.createInfoLabel(controlsRow, DDTrackingUIMessages.projects_stream_sync_active);
-        GridData streamSyncInfoLayout = new GridData(SWT.BEGINNING, SWT.CENTER, true, false);
-        streamSyncInfoLayout.exclude = true;
-        streamSyncInfo.setLayoutData(streamSyncInfoLayout);
-        streamSyncInfo.setVisible(false);
-        refreshButton = iconButton(controlsRow, UIIcon.REFRESH, DDTrackingUIMessages.projects_refresh, this::loadProjects);
-        refreshButton.setLayoutData(new GridData(SWT.END, SWT.CENTER, false, false));
-
-        actionsToolbar = new ToolBarManager(SWT.FLAT | SWT.HORIZONTAL);
+        actionsToolbar = new ToolBarManager(SWT.FLAT | SWT.VERTICAL);
+        primaryToolbar = new ToolBarManager(SWT.FLAT | SWT.HORIZONTAL);
         editAction = toolbarAction(DDTrackingUIMessages.projects_edit, UIIcon.EDIT, this::editProject);
         syncAction = toolbarAction(DDTrackingUIMessages.projects_sync, DDTrackingUIIcons.PROJECT_SYNC, this::syncSelected);
         unbindAction = toolbarAction(
@@ -224,24 +229,26 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         actionsToolbar.add(editAction);
         actionsToolbar.add(syncAction);
         actionsToolbar.add(unbindItem);
-        actionsToolbar.add(new Separator());
-        actionsToolbar.add(connectAction);
-        actionsToolbar.add(syncAllAction);
-        actionsToolbar.add(importAllItem);
-        actionsToolbar.createControl(projectsSection).setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        primaryToolbar.add(connectAction);
+        primaryToolbar.add(syncAllAction);
+        primaryToolbar.add(importAllItem);
+        primaryToolbar.createControl(projectsSection).setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
-        viewer = new TableViewer(projectsSection, SWT.MULTI | SWT.FULL_SELECTION | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        Composite tableRow = UIUtils.createComposite(projectsSection, 2);
+        tableRow.setLayoutData(new GridData(SWT.FILL, SWT.BEGINNING, true, false));
+        viewer = new TableViewer(tableRow, SWT.MULTI | SWT.FULL_SELECTION | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
         Table table = viewer.getTable();
         table.setHeaderVisible(true);
         GridData tableData = new GridData(SWT.FILL, SWT.BEGINNING, true, false);
         tableData.heightHint = table.getHeaderHeight() + MIN_VISIBLE_ROWS * table.getItemHeight()
             + 2 * table.getBorderWidth();
         table.setLayoutData(tableData);
+        actionsToolbar.createControl(tableRow).setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, false));
         viewer.setContentProvider(ArrayContentProvider.getInstance());
         viewer.addFilter(new ViewerFilter() {
             @Override
             public boolean select(@NotNull Viewer viewer, @Nullable Object parentElement, @NotNull Object element) {
-                return !streamSyncEnabled && showRemote.getSelection() || ((DDProjectView) element).localProject() != null;
+                return showRemote.getSelection() || ((DDProjectView) element).localProject() != null;
             }
         });
         addNameColumn();
@@ -267,31 +274,131 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     public void setVisible(boolean visible) {
         super.setVisible(visible);
         if (visible && viewer != null && !viewer.getControl().isDisposed()) {
+            updateIntegrationEnabled();
+            updateApplyButton();
             UIUtils.asyncExec(() -> {
-                if (!viewer.getControl().isDisposed() && content.isVisible()) {
+                if (!viewer.getControl().isDisposed() && content.isVisible() && isIntegrationEnabled()) {
                     refreshKeys();
                 }
             });
         }
     }
 
+    @Override
+    public boolean performOk() {
+        if (!isIntegrationEnabled()) {
+            discardPendingChanges();
+            return super.performOk();
+        }
+        if (pendingStreamSyncEnabled != null) {
+            boolean enabled = pendingStreamSyncEnabled;
+            try {
+                DDUIUtils.runWithProgressBlocking(DDTrackingUIMessages.projects_stream_sync_checkbox, monitor -> {
+                    try {
+                        var session = DBDamSessionService.getInstance();
+                        var settings = session.getRpc().proxy(DDDamService.SERVICE_ID, DDDamService.class).setDamSetting(
+                            session.getClientDamId(), DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, Boolean.toString(enabled));
+                        settingsStore.updateSettings(settings);
+                    } catch (Exception e) {
+                        throw new InvocationTargetException(e);
+                    }
+                });
+            } catch (InvocationTargetException e) {
+                showError(DDTrackingUIMessages.projects_stream_sync_update_failed, e.getTargetException());
+                return false;
+            }
+            pendingStreamSyncEnabled = null;
+        }
+        if (pendingShowRemote != null) {
+            DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
+            store.setValue(PREF_SHOW_REMOTE_PROJECTS, pendingShowRemote);
+            PrefUtils.savePreferenceStore(store);
+            pendingShowRemote = null;
+        }
+        showStreamSyncStatus(settingsStore.getSettings());
+        return super.performOk();
+    }
+
     private void updateIntegrationEnabled() {
         if (integrationState == null) {
             return;
         }
-        boolean enabled = integrationState.isEnabled();
-        if (enabled && contentEnableState != null) {
+        boolean enabled = isIntegrationEnabled();
+        integrationHelp.setVisible(!enabled);
+        ((GridData) integrationHelp.getLayoutData()).exclude = enabled;
+        if (!enabled) {
+            discardPendingChanges();
+            projectRefreshVersion++;
+            projectRefreshPending = false;
+            if (projectRefreshJob != null) {
+                projectRefreshJob.cancel();
+                projectRefreshJob = null;
+            }
+            if (streamSyncPermissionJob != null) {
+                streamSyncPermissionJob.cancel();
+                streamSyncPermissionJob = null;
+            }
+            keysSection.suspend();
+            if (contentEnableState == null) {
+                contentEnableState = ControlEnableState.disable(settingsContent);
+            }
+        } else if (contentEnableState != null) {
             contentEnableState.restore();
             contentEnableState = null;
-            refreshKeys();
-        } else if (!enabled && contentEnableState == null) {
-            contentEnableState = ControlEnableState.disable(content);
+            if (content.isVisible()) {
+                refreshKeys();
+            }
+        }
+        content.layout(true, true);
+        updateTableAppearance();
+        updateApplyButton();
+    }
+
+    private boolean isIntegrationEnabled() {
+        return integrationState != null && integrationState.isEnabled() && DDProductConfig.isIntegrationEnabled();
+    }
+
+    private void updateTableAppearance() {
+        Table table = viewer.getTable();
+        boolean enabled = contentEnableState == null && table.getEnabled();
+        if (enabled) {
+            if (tableForeground != null) {
+                table.setForeground(tableForeground);
+                table.setBackground(tableBackground);
+                tableForeground = null;
+                tableBackground = null;
+            }
+        } else {
+            if (tableForeground == null) {
+                tableForeground = table.getForeground();
+                tableBackground = table.getBackground();
+            }
+            table.setForeground(table.getDisplay().getSystemColor(SWT.COLOR_WIDGET_DISABLED_FOREGROUND));
+            table.setBackground(table.getDisplay().getSystemColor(SWT.COLOR_WIDGET_BACKGROUND));
+        }
+    }
+
+    @Override
+    protected void updateApplyButton() {
+        super.updateApplyButton();
+        Button applyButton = getApplyButton();
+        if (applyButton != null && !applyButton.isDisposed() && content != null && !content.isDisposed() && content.isVisible()) {
+            applyButton.setEnabled(applyButton.getEnabled() && isIntegrationEnabled()
+                && keyBundles.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION);
+        }
+    }
+
+    private void discardPendingChanges() {
+        if (pendingStreamSyncEnabled != null || pendingShowRemote != null) {
+            pendingStreamSyncEnabled = null;
+            pendingShowRemote = null;
+            showStreamSyncStatus(settingsStore.getSettings());
         }
     }
 
     private void keepContentDisabled() {
         if (contentEnableState != null) {
-            ControlEnableState.disable(content);
+            ControlEnableState.disable(settingsContent);
         }
     }
 
@@ -308,8 +415,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         if (actionsToolbar != null) {
             actionsToolbar.dispose();
         }
-        if (streamSyncJob != null) {
-            streamSyncJob.cancel();
+        if (primaryToolbar != null) {
+            primaryToolbar.dispose();
         }
         if (streamSyncPermissionJob != null) {
             streamSyncPermissionJob.cancel();
@@ -370,21 +477,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     @NotNull
-    private Button iconButton(
-        @NotNull Composite parent,
-        @NotNull DBPImage icon,
-        @NotNull String tooltip,
-        @NotNull Runnable action
-    ) {
-        Button button = new Button(parent, SWT.PUSH);
-        button.setImage(DBeaverIcons.getImage(icon));
-        button.setToolTipText(tooltip);
-        button.setLayoutData(new GridData(SWT.FILL, SWT.BEGINNING, false, false));
-        button.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> action.run()));
-        return button;
-    }
-
-    @NotNull
     private Action toolbarAction(@NotNull String label, @Nullable DBPImage icon, @NotNull Runnable callback) {
         Action action = new Action(label) {
             @Override
@@ -403,7 +495,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         List<DDProjectView> selection = selectedRows();
         SelectionSyncAction syncAction = selectionSyncAction(selection);
         boolean available = !operationRunning && uiManager.isProjectSyncReady();
-        refreshButton.setEnabled(available);
         editAction.setEnabled(available && selection.size() == 1 && selection.get(0).remoteProject() != null);
         this.syncAction.setEnabled(available && !streamSyncEnabled && syncAction != SelectionSyncAction.NONE);
         boolean download = syncAction == SelectionSyncAction.DOWNLOAD;
@@ -425,62 +516,29 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         syncAllAction.setEnabled(available && hasLocal);
         importAllAction.setEnabled(available && hasRemote);
         boolean showImportAll = !streamSyncEnabled && showRemote.getSelection();
-        if (unbindItem.isVisible() != showUnbind || importAllItem.isVisible() != showImportAll) {
+        if (unbindItem.isVisible() != showUnbind) {
             unbindItem.setVisible(showUnbind);
-            importAllItem.setVisible(showImportAll);
             actionsToolbar.update(true);
             actionsToolbar.getControl().getParent().layout(true, true);
         }
-    }
-
-    private void updateStreamSyncStatus() {
-        var keys = keyBundles.getBundle();
-        DDRemoteDamSettings settings = settingsStore.getSettings();
-        if (keys.status() != DBDamKeyBundleService.Status.MATCHES_SESSION || settings == null || !canManageStreamSync) {
-            showStreamSyncStatus(settings);
-            return;
+        if (importAllItem.isVisible() != showImportAll) {
+            importAllItem.setVisible(showImportAll);
+            primaryToolbar.update(true);
+            primaryToolbar.getControl().getParent().layout(true, true);
         }
-        if (streamSyncJob != null) {
-            streamSyncJob.cancel();
-        }
-        boolean enabled = streamSyncCheck.getSelection();
-        streamSyncUpdating = true;
-        streamSyncCheck.setEnabled(false);
-        streamSyncJob = DDUIUtils.createRpcJob(
-            "Update DataDam project stream sync setting",
-            DDDamService.SERVICE_ID, DDDamService.class,
-            dam -> dam.setDamSetting(
-                DBDamSessionService.getInstance().getClientDamId(), DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC,
-                Boolean.toString(enabled)),
-            ignored -> {
-                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
-                    streamSyncUpdating = false;
-                    showStreamSyncStatus(settingsStore.getSettings());
-                }
-            },
-            error -> {
-                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
-                    streamSyncUpdating = false;
-                    showStreamSyncStatus(settingsStore.getSettings());
-                    DDUIUtils.showError(DDTrackingUIMessages.project_sync_title,
-                        DDTrackingUIMessages.projects_stream_sync_update_failed, error);
-                }
-            });
-        streamSyncJob.setSystem(true);
-        streamSyncJob.schedule();
     }
 
     private void showStreamSyncStatus(@Nullable DDRemoteDamSettings settings) {
         boolean ready = uiManager.isProjectSyncReady();
         streamSyncEnabled = settings != null && ready
-            && settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
+            && (pendingStreamSyncEnabled != null ? pendingStreamSyncEnabled
+                : settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false));
         streamSyncCheck.setSelection(streamSyncEnabled);
-        streamSyncCheck.setEnabled(settings != null && ready && canManageStreamSync && !streamSyncUpdating);
-        streamSyncInfo.setVisible(streamSyncEnabled);
-        ((GridData) streamSyncInfo.getLayoutData()).exclude = !streamSyncEnabled;
-        boolean showRemoteProjects = !streamSyncEnabled;
-        showRemote.setVisible(showRemoteProjects);
-        ((GridData) showRemote.getLayoutData()).exclude = !showRemoteProjects;
+        streamSyncCheck.setEnabled(settings != null && ready && canManageStreamSync);
+        showRemote.setSelection(streamSyncEnabled
+            || (pendingShowRemote != null ? pendingShowRemote
+                : DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS)));
+        showRemote.setEnabled(keyBundles.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION && !streamSyncEnabled);
         syncAllAction.setText(streamSyncEnabled
             ? DDTrackingUIMessages.projects_push_changes : DDTrackingUIMessages.projects_sync_all);
         viewer.refresh();
@@ -491,6 +549,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void refreshKeys() {
+        if (!isIntegrationEnabled()) {
+            return;
+        }
         var keys = keyBundles.getBundle();
         boolean present = keys.status() == DBDamKeyBundleService.Status.MATCHES_SESSION;
         keysSection.refresh();
@@ -504,14 +565,11 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         if (!Objects.equals(displayedKeys, keys)) {
             projectRefreshVersion++;
             displayedKeys = keys;
-            if (streamSyncJob != null) {
-                streamSyncJob.cancel();
-            }
+            pendingStreamSyncEnabled = null;
             if (streamSyncPermissionJob != null) {
                 streamSyncPermissionJob.cancel();
             }
             canManageStreamSync = false;
-            streamSyncUpdating = false;
             if (present) {
                 loadProjects();
             } else {
@@ -520,23 +578,24 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             }
         }
         if (!present) {
-            if (streamSyncJob != null) {
-                streamSyncJob.cancel();
-            }
             if (streamSyncPermissionJob != null) {
                 streamSyncPermissionJob.cancel();
             }
             canManageStreamSync = false;
-            streamSyncUpdating = false;
         } else {
             loadStreamSyncPermission(keys);
         }
         showStreamSyncStatus(settingsStore.getSettings());
         updateSelectionActions();
         keepContentDisabled();
+        updateTableAppearance();
+        updateApplyButton();
     }
 
     private void reloadAfterConnection() {
+        if (!isIntegrationEnabled()) {
+            return;
+        }
         var previousKeys = displayedKeys;
         refreshKeys();
         if (Objects.equals(previousKeys, displayedKeys) && uiManager.isProjectSyncReady()) {
@@ -570,6 +629,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void loadProjects() {
+        if (!isIntegrationEnabled()) {
+            return;
+        }
         projectRefreshVersion++;
         projectRefreshPending = false;
         if (!uiManager.isProjectSyncReady()) {
@@ -624,7 +686,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void scheduleProjectRefresh() {
-        if (!projectRefreshPending || projectRefreshJob != null || loadingProjects || operationRunning
+        if (!isIntegrationEnabled() || !projectRefreshPending || projectRefreshJob != null || loadingProjects || operationRunning
             || viewer.getControl().isDisposed()) {
             return;
         }
@@ -647,7 +709,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                             return;
                         }
                         projectRefreshJob = null;
-                        if (!monitor.isCanceled() && version == projectRefreshVersion
+                        if (!monitor.isCanceled() && isIntegrationEnabled() && version == projectRefreshVersion
                             && keys.status() == DBDamKeyBundleService.Status.MATCHES_SESSION
                             && keys.equals(keyBundles.getBundle()) && result != null) {
                             viewer.setInput(result);

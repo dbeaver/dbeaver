@@ -141,7 +141,7 @@ final class DDEncryptionKeysSection {
             2, GridData.FILL_HORIZONTAL, SWT.DEFAULT
         );
         GridData keysGroupLayout = (GridData) keysGroup.getParent().getLayoutData();
-        keysGroupLayout.verticalIndent = 5;
+        keysGroupLayout.verticalIndent = 12;
         registrationWarning = new CInfoLabel(keysGroup, "", DBIcon.SMALL_WARNING, 480);
         GridData registrationLayout = (GridData) registrationWarning.getLayoutData();
         registrationLayout.horizontalSpan = 2;
@@ -256,6 +256,13 @@ final class DDEncryptionKeysSection {
         if (DDProductConfig.isIntegrationEnabled() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
             loadAccountInfo();
             loadKeyStatus();
+        }
+    }
+
+    void suspend() {
+        cancelJobs();
+        if (serverStatus != null) {
+            serverStatus.setActive(false);
         }
     }
 
