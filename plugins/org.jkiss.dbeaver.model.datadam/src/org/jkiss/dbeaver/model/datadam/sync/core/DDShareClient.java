@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.sync.core;
 import com.dbeaver.datadam.share.api.exception.DDShareException;
 import com.dbeaver.datadam.share.api.model.*;
 import com.dbeaver.datadam.share.api.service.web.DDSharedProjectService;
+import com.dbeaver.datadam.share.api.service.web.DDSharedProjectStreamService;
 import com.dbeaver.messaging.rpc.MessagingRpcException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -30,6 +31,8 @@ import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.utils.Pair;
 
+import java.io.ByteArrayInputStream;
+import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -125,21 +128,24 @@ public class DDShareClient {
     ) throws DDShareException {
         try {
             DDKeyBundle bundle = requireCredentialBundle();
-            List<DDSharedProjectFile> projectFiles = new ArrayList<>();
+            var metadata = new ArrayList<DDSharedProjectUpload.FileMetadata>();
+            var bodies = new ArrayList<ByteArrayInputStream>();
             if (!preparedFiles.files().isEmpty()) {
                 SecretKey key = new DDBundleCredentials(bundle).getDataKey();
                 for (Map.Entry<String, Pair<String, byte[]>> file : preparedFiles.files().entrySet()) {
                     Pair<String, byte[]> preparedFile = file.getValue();
-                    projectFiles.add(new DDSharedProjectFile(file.getKey(),
-                        Base64.getEncoder().encodeToString(DDCrypto.encrypt(key, preparedFile.getSecond(),
-                            aad(projectId.toString(), file.getKey()))), preparedFile.getFirst()));
+                    byte[] ciphertext = DDCrypto.encrypt(key, preparedFile.getSecond(), aad(projectId.toString(), file.getKey()));
+                    metadata.add(new DDSharedProjectUpload.FileMetadata(file.getKey(), preparedFile.getFirst(), ciphertext.length));
+                    bodies.add(new ByteArrayInputStream(ciphertext));
                 }
             }
-            return remote().pushProjectConfiguration(Objects.requireNonNull(bundle.apiKeyId()), projectId,
-                new DDSharedProjectConfiguration(preparedFiles.configurationFingerprint(), projectFiles),
-                lastKnownConfigurationFingerprint);
+            var upload = new DDSharedProjectUpload(Objects.requireNonNull(bundle.apiKeyId()),
+                preparedFiles.configurationFingerprint(), lastKnownConfigurationFingerprint, metadata);
+            var service = DBDamSessionService.getInstance().getRpc()
+                .proxy(DDSharedProjectService.SERVICE_ID, DDSharedProjectStreamService.class);
+            return service.pushProjectConfiguration(projectId, upload, new SequenceInputStream(Collections.enumeration(bodies)));
         } catch (DBException | MessagingRpcException e) {
-            throw new DDShareException("Failed to encrypt project files", e);
+            throw new DDShareException("Failed to upload project files", e);
         }
     }
 
