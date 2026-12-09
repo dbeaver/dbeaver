@@ -235,6 +235,7 @@ public class MySQLConstants {
 
     public static final String BIN_FOLDER = "bin";
     public static final String ENV_VAR_MYSQL_PWD = "MYSQL_PWD";
+    public static final String ENV_VAR_MYSQL_TEST_LOGIN_FILE = "MYSQL_TEST_LOGIN_FILE";
 
     public static final String FLAG_VERSION = "-V";
 

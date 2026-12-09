@@ -98,7 +98,7 @@ public class PostgreIndexManager extends SQLIndexManager<PostgreIndex, PostgreTa
     @Override
     public void deleteObject(@NotNull DBECommandContext commandContext, @NotNull PostgreIndex object, @NotNull Map<String, Object> options) throws DBException {
         if (object.isPrimaryKeyIndex()) {
-            throw new DBException("You can not drop constraint-based unique index.\n" +
+            throw new DBException("You can not drop constraint-based index.\n" +
                 "Try to drop constraint '" + object.getName() + "'.");
         }
         super.deleteObject(commandContext, object, options);

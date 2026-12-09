@@ -91,11 +91,14 @@ public class SQLPragmaExport implements SQLPragmaHandler {
             throw new DBException("Can't find processor of type '" + type + "'");
         }
 
+        // Only a wizard with a target selection page needs pages for alternative targets.
+        List<StreamTransferConsumer> consumers = includePipes ? null : new ArrayList<>(containers.size());
         List<DatabaseTransferProducer> producers = new ArrayList<>(containers.size());
-        List<StreamTransferConsumer> consumers = new ArrayList<>(containers.size());
         for (DBSDataContainer container : containers) {
             producers.add(new DatabaseTransferProducer(container, null));
-            consumers.add(new StreamTransferConsumer());
+            if (consumers != null) {
+                consumers.add(new StreamTransferConsumer());
+            }
         }
 
         final DataTransferSettings settings = new DataTransferSettings(

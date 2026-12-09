@@ -54,6 +54,20 @@ public final class McpBooleanColumn {
         @NotNull BiConsumer<DBPDataSourceContainer, Boolean> setValue,
         @NotNull BooleanSupplier visible
     ) {
+        return create(viewer, controller, title, tooltip, getValue, setValue, visible, () -> true);
+    }
+
+    @NotNull
+    public static McpBooleanColumn create(
+        @NotNull TreeViewer viewer,
+        @NotNull ViewerColumnController<McpBooleanColumn, Object> controller,
+        @NotNull String title,
+        @NotNull String tooltip,
+        @NotNull Function<DBPDataSourceContainer, Boolean> getValue,
+        @NotNull BiConsumer<DBPDataSourceContainer, Boolean> setValue,
+        @NotNull BooleanSupplier visible,
+        @NotNull BooleanSupplier editable
+    ) {
         McpBooleanColumn key = new McpBooleanColumn();
         ColumnLabelProvider labelProvider = new ColumnLabelProvider() {
             @NotNull
@@ -86,7 +100,7 @@ public final class McpBooleanColumn {
             }
         };
         tree.addDisposeListener(event -> renderer.dispose());
-        tree.addListener(SWT.PaintItem, event -> paintCell(event, controller, key, getValue, visible, renderer));
+        tree.addListener(SWT.PaintItem, event -> paintCell(event, controller, key, getValue, visible, editable, renderer));
         EditingSupport editingSupport = new EditingSupport(viewer) {
             @NotNull
             @Override
@@ -96,7 +110,7 @@ public final class McpBooleanColumn {
 
             @Override
             protected boolean canEdit(Object element) {
-                return element instanceof DBPDataSourceContainer && visible.getAsBoolean();
+                return element instanceof DBPDataSourceContainer && visible.getAsBoolean() && editable.getAsBoolean();
             }
 
             @NotNull
@@ -107,7 +121,8 @@ public final class McpBooleanColumn {
 
             @Override
             protected void setValue(Object element, Object value) {
-                if (element instanceof DBPDataSourceContainer connection && value instanceof Boolean checked && visible.getAsBoolean()) {
+                if (element instanceof DBPDataSourceContainer connection && value instanceof Boolean checked
+                    && visible.getAsBoolean() && editable.getAsBoolean()) {
                     setValue.accept(connection, checked);
                     key.changeListener.accept(connection);
                     tree.redraw();
@@ -124,12 +139,13 @@ public final class McpBooleanColumn {
         @NotNull McpBooleanColumn key,
         @NotNull Function<DBPDataSourceContainer, Boolean> getValue,
         @NotNull BooleanSupplier visible,
+        @NotNull BooleanSupplier editable,
         @NotNull ObjectViewerRenderer renderer
     ) {
         if (controller.getColumnData(event.index) == key && visible.getAsBoolean() && event.item instanceof TreeItem item
             && item.getData() instanceof DBPDataSourceContainer connection) {
             renderer.paintCell(event, connection, getValue.apply(connection), item, Boolean.class, event.index,
-                true, (event.detail & SWT.SELECTED) != 0);
+                editable.getAsBoolean(), (event.detail & SWT.SELECTED) != 0);
         }
     }
 }

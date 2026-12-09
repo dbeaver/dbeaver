@@ -246,6 +246,7 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     };
 
     private static final Pattern ONE_OR_MORE_DIGITS_PATTERN = Pattern.compile("[0-9]+");
+    private static final List<String> EXECUTABLE_COMMENT_PREFIXES = List.of("/*!", "/*M!", "/*m!");
 
     private static final String[] EXEC_KEYWORDS =  { "CALL" };
     private int lowerCaseTableNames;
@@ -397,6 +398,12 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     @Override
     public String[] getSingleLineComments() {
         return new String[] { "-- ", "--\t", "#" };
+    }
+
+    @NotNull
+    @Override
+    public List<String> getExecutableCommentPrefixes() {
+        return EXECUTABLE_COMMENT_PREFIXES;
     }
 
     @Override

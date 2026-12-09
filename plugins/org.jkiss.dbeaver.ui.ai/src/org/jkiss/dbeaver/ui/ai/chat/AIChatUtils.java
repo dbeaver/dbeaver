@@ -65,6 +65,9 @@ public class AIChatUtils {
         @Nullable AIChatConversation conversation,
         @Nullable DBRRunnableContext runnableContext
     ) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         selectCustomScope(shell, settings, container, contextProvider, runnableContext, ids -> {
             settings.setScope(AIDatabaseScope.CUSTOM);
             settings.setCustomObjectIds(ids.toArray(String[]::new));
@@ -81,6 +84,9 @@ public class AIChatUtils {
         @Nullable DBRRunnableContext runnableContext,
         @NotNull Consumer<List<String>> onSelection
     ) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         DBRRunnableContext context = runnableContext != null ? runnableContext : UIUtils.getDefaultRunnableContext();
         Set<String> passedObjects = ArrayUtils.isEmpty(settings.getCustomObjectIds()) ?
             Set.of() : Set.of(settings.getCustomObjectIds());
