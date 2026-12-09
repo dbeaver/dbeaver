@@ -54,6 +54,7 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
     private final List<ObjectType> adaptsTypes = new ArrayList<>();
     private final boolean supportsRecordMode;
     private final boolean supportsPanels;
+    private final boolean showPanelsByDefault;
     private final boolean supportsNavigation;
     private final boolean supportsEdit;
     private final boolean supportsHints;
@@ -71,6 +72,8 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
         this.presentationType = IResultSetPresentation.PresentationType.valueOf(config.getAttribute("type").toUpperCase(Locale.ENGLISH));
         this.supportsRecordMode = CommonUtils.toBoolean(config.getAttribute("supportsRecordMode"), false);
         this.supportsPanels = CommonUtils.getBoolean(config.getAttribute("supportsPanels"), true);
+        this.showPanelsByDefault = CommonUtils.getBoolean(
+            config.getAttribute("showPanelsByDefault"), presentationType == IResultSetPresentation.PresentationType.COLUMNS);
         this.supportsNavigation = CommonUtils.getBoolean(config.getAttribute("supportsNavigation"), true);
         this.supportsEdit = CommonUtils.getBoolean(config.getAttribute("supportsEdit"), true);
         this.supportsHints = CommonUtils.getBoolean(config.getAttribute("supportsHints"), false);
@@ -172,6 +175,10 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
         return supportsPanels;
     }
 
+    public boolean showPanelsByDefault() {
+        return showPanelsByDefault;
+    }
+
     public boolean supportsNavigation() {
         return supportsNavigation;
     }
@@ -191,6 +198,7 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
         return requiresExplicitActivation;
     }
 
+    @NotNull
     @Override
     public String toString() {
         return id;

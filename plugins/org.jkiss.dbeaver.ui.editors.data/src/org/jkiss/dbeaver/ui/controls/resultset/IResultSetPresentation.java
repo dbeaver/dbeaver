@@ -102,6 +102,14 @@ public interface IResultSetPresentation {
 
     void clearMetaData();
 
+    /**
+     * Returns the presentation's status bar message, or {@code null} to use the viewer's execution summary.
+     */
+    @Nullable
+    default String getStatusMessage() {
+        return null;
+    }
+
     void updateValueView();
 
     boolean isDirty();

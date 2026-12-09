@@ -40,6 +40,10 @@ public abstract class SpreadsheetBase extends LightGrid {
         super(parent, style, verticalSlider);
     }
 
+    protected static boolean isOddRow(int rowNumber, int batchSize) {
+        return rowNumber / Math.max(1, batchSize) % 2 == 0;
+    }
+
     /**
      * The returned position is mutable and changes when the focus cell changes.
      */
@@ -53,8 +57,8 @@ public abstract class SpreadsheetBase extends LightGrid {
         return isDisposed() ? null : getFocusCell();
     }
 
-    public boolean shiftCursor(int xOffset, int yOffset, boolean keepSelection) {
-        if (xOffset == 0 && yOffset == 0) {
+    public boolean shiftCursor(int columnOffset, int rowOffset, boolean keepSelection) {
+        if (columnOffset == 0 && rowOffset == 0) {
             return false;
         }
         if (getColumnCount() == 0) {
@@ -65,11 +69,11 @@ public abstract class SpreadsheetBase extends LightGrid {
             return false;
         }
         GridPos newPos = new GridPos(curPos.col, curPos.row);
-        if (yOffset != 0) {
-            newPos.row = Math.min(Math.max(curPos.row + yOffset, 0), getItemCount() - 1);
+        if (rowOffset != 0) {
+            newPos.row = Math.min(Math.max(curPos.row + rowOffset, 0), getItemCount() - 1);
         }
-        if (xOffset != 0) {
-            newPos.col = Math.min(Math.max(curPos.col + xOffset, 0), getColumnCount() - 1);
+        if (columnOffset != 0) {
+            newPos.col = Math.min(Math.max(curPos.col + columnOffset, 0), getColumnCount() - 1);
         }
         GridCell newCell = posToCell(newPos);
         if (newCell != null) {
