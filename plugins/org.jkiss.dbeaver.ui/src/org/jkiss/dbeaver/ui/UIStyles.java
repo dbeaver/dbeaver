@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.ui;
 
 import org.eclipse.core.runtime.preferences.InstanceScope;
+import org.eclipse.e4.ui.css.swt.engine.CSSSWTEngineImpl;
+import org.eclipse.e4.ui.css.swt.helpers.CSSSWTColorHelper;
 import org.eclipse.e4.ui.css.swt.internal.theme.Theme;
 import org.eclipse.e4.ui.css.swt.internal.theme.ThemeEngine;
 import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
@@ -26,17 +28,20 @@ import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.editors.text.EditorsUI;
 import org.eclipse.ui.internal.IWorkbenchThemeConstants;
+import org.eclipse.ui.internal.WorkbenchPlugin;
 import org.eclipse.ui.preferences.ScopedPreferenceStore;
 import org.eclipse.ui.texteditor.AbstractTextEditor;
 import org.eclipse.ui.themes.ITheme;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 import org.osgi.framework.Bundle;
@@ -44,6 +49,7 @@ import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.ServiceReference;
 
+import java.io.IOException;
 import java.util.Collection;
 
 /**
@@ -97,12 +103,43 @@ public class UIStyles {
             (THEME_HIGH_CONTRAST_ID.equals(curThemeId) && UIUtils.isDark(getDefaultTextBackground().getRGB()));
     }
 
+    @Nullable
+    static RGB getDarkMenuIconBackground() {
+        return DarkMenuIconBackground.COLOR;
+    }
+
+    // Only needed when Cocoa shows a dark menu over a light workbench.
+    private static final class DarkMenuIconBackground {
+        private static final @Nullable RGB COLOR = computeColor();
+
+        @Nullable
+        private static RGB computeColor() {
+            var definition = WorkbenchPlugin.getDefault().getThemeRegistry().findColor(BaseThemeSettings.ICON_BACKGROUND);
+            var stylesheet = UIStyles.class.getResource("/css/e4-dark-dbeaver-widgets.css");
+            if (definition == null || stylesheet == null) {
+                return null;
+            }
+            var engine = new CSSSWTEngineImpl(Display.getCurrent());
+            try (var stream = stylesheet.openStream()) {
+                engine.parseStyleSheet(stream, stylesheet.toExternalForm());
+                var style = engine.computeStyle(engine.getElement(definition), null);
+                var color = style == null ? null : CSSSWTColorHelper.getRGBA(style.getPropertyCSSValue("color"));
+                return color == null ? null : color.rgb;
+            } catch (IOException e) {
+                Log.getLog(UIStyles.class).debug("Cannot read dark menu icon fill", e);
+                return null;
+            } finally {
+                engine.dispose();
+            }
+        }
+    }
+
     public static boolean isHighContrastTheme() {
         var theme = getCurrentTheme();
         return theme != null && theme.getId().equals(THEME_HIGH_CONTRAST_ID);
     }
 
-    static @Nullable org.eclipse.e4.ui.css.swt.theme.ITheme getCurrentTheme() {
+    private static @Nullable org.eclipse.e4.ui.css.swt.theme.ITheme getCurrentTheme() {
         IThemeEngine themeEngine = getThemeEngine();
         if (themeEngine != null) {
             return themeEngine.getActiveTheme();
