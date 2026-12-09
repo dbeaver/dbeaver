@@ -50,5 +50,5 @@ ColorDefinition#org-jkiss-dbeaver-ui-icons-danger {
 }
 
 ColorDefinition#org-jkiss-dbeaver-ui-icons-background {
-    color: #434349;
+    dbeaver-color-ref: "org.jkiss.dbeaver.ui.icons.background.dark";
 }
