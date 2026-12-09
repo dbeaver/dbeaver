@@ -632,7 +632,9 @@ public class SQLQueryJob extends DataSourceJob {
             }
         }
         catch (Throwable ex) {
-            if (DBExecUtils.isExecutionCanceled(dataSource, ex) || monitor.isCanceled()) {
+            // Statement timeouts raise the same SQL state as a user cancel (e.g. 57014 in PostgreSQL),
+            // so only a canceled monitor means that the user stopped the query
+            if (monitor.isCanceled()) {
                 executionCanceled = true;
             } else if (!(ex instanceof DBException)) {
                 log.error("Unexpected error while processing SQL", ex);
