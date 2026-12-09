@@ -209,6 +209,8 @@ public class SQLEditor extends SQLEditorBase implements
 
     private CTabFolder resultTabs;
     private TabFolderReorder resultTabsReorder;
+    @Nullable
+    private Control lastFocusedResultControl;
 
     private SQLLogPanel logViewer;
     private SQLEditorOutputViewer outputViewer;
@@ -1342,6 +1344,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         // Context listener
         EditorUtils.trackControlContext(getSite(), textWidget, SQLEditorContributions.SQL_EDITOR_CONTROL_CONTEXT);
+        trackResultFocus();
     }
 
     protected boolean isHideQueryText() {
@@ -2864,9 +2867,46 @@ public class SQLEditor extends SQLEditorBase implements
         ));
     }
 
+    private void trackResultFocus() {
+        Display display = resultsSash.getDisplay();
+        // Focus events don't bubble up from result controls. Ignore focus changes outside this editor.
+        Listener listener = event -> {
+            if (event.widget instanceof Control control && !control.isDisposed() && UIUtils.isParent(resultsSash, control)) {
+                Control resultControl = getActiveQueryResultControl();
+                lastFocusedResultControl = resultControl != null && UIUtils.isParent(resultControl, control) ? control : null;
+            }
+        };
+        display.addFilter(SWT.FocusIn, listener);
+        resultsSash.addDisposeListener(event -> {
+            display.removeFilter(SWT.FocusIn, listener);
+            lastFocusedResultControl = null;
+        });
+    }
+
+    @Nullable
+    private Control getActiveQueryResultControl() {
+        CTabItem tab = getActiveResultsTab();
+        if (tab != null && (tab.getData() instanceof QueryResultsContainer || tab.getData() instanceof SingleTabQueryProcessor)) {
+            return tab.getControl();
+        }
+        return null;
+    }
+
+    private boolean restoreResultFocus() {
+        Control control = lastFocusedResultControl;
+        if (control == null || control.isDisposed() || !control.isVisible() || !control.isEnabled()) {
+            return false;
+        }
+        Control resultControl = getActiveQueryResultControl();
+        return resultControl != null && UIUtils.isParent(resultControl, control) && control.setFocus();
+    }
+
     @Override
     public void setFocus() {
-        super.setFocus();
+        if (!restoreResultFocus()) {
+            lastFocusedResultControl = null;
+            super.setFocus();
+        }
         topBarMan.update(true);
     }
 
