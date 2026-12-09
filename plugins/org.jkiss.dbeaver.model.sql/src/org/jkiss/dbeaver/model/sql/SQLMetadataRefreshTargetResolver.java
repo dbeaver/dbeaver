@@ -24,17 +24,34 @@ import org.jkiss.dbeaver.model.DBPRefreshableObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
+import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Resolves the narrowest metadata container affected by a SQL object operation. */
 public final class SQLMetadataRefreshTargetResolver {
     private static final Log log = Log.getLog(SQLMetadataRefreshTargetResolver.class);
 
     private SQLMetadataRefreshTargetResolver() {
+    }
+
+    /** Includes connection-local objects alongside the catalog or schema affected by each completed operation. */
+    public static void collectTargets(
+        @NotNull DBCSession session,
+        @NotNull List<SQLObjectOperation> operations,
+        @NotNull List<? extends DBPRefreshableObject> sessionObjects,
+        @NotNull Consumer<RefreshTarget> collector
+    ) {
+        for (var object : sessionObjects) {
+            collector.accept(new RefreshTarget.SessionObject(object));
+        }
+        for (var operation : operations) {
+            collector.accept(createTarget(session.getProgressMonitor(), session.getExecutionContext(), operation));
+        }
     }
 
     @NotNull

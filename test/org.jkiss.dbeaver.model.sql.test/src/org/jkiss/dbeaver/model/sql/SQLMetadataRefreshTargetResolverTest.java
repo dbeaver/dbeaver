@@ -20,8 +20,10 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
+import org.jkiss.dbeaver.model.DBPRefreshableObject;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
+import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLMetadataRefreshTargetResolver.RefreshTarget;
@@ -35,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class SQLMetadataRefreshTargetResolverTest extends DBeaverUnitTest {
@@ -51,6 +54,19 @@ public class SQLMetadataRefreshTargetResolverTest extends DBeaverUnitTest {
         Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
         Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
         Mockito.when(executionContext.getContextDefaults()).thenReturn(defaults);
+    }
+
+    @Test
+    void temporaryTableCreateIncludesSessionTableAndCatalog() {
+        var session = Mockito.mock(DBCSession.class);
+        Mockito.when(session.getExecutionContext()).thenReturn(executionContext);
+        Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
+        var table = Mockito.mock(DBPRefreshableObject.class);
+        Mockito.when(defaults.supportsCatalogChange()).thenReturn(true);
+        var create = operation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, List.of("catalog", "t"));
+        var targets = new ArrayList<RefreshTarget>();
+        SQLMetadataRefreshTargetResolver.collectTargets(session, List.of(create), List.of(table), targets::add);
+        Assertions.assertEquals(List.of(new RefreshTarget.SessionObject(table), catalogTarget("CATALOG")), targets);
     }
 
     @ParameterizedTest

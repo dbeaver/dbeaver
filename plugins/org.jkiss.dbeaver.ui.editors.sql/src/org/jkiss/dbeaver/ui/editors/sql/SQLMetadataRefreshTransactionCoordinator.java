@@ -24,13 +24,17 @@ import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.model.sql.SQLMetadataRefreshTargetResolver;
 import org.jkiss.dbeaver.model.sql.SQLMetadataRefreshTargetResolver.RefreshTarget;
+import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
+import org.jkiss.dbeaver.model.sql.SQLQueryResult;
 import org.jkiss.dbeaver.runtime.DBeaverNotifications;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants.MetadataRefreshBehavior;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorMessages;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -39,23 +43,50 @@ final class SQLMetadataRefreshTransactionCoordinator {
     private static final String STATE_ATTRIBUTE = SQLMetadataRefreshTransactionCoordinator.class.getName();
     private static final RefreshRequest UNTRACKED_REFRESH = new RefreshRequest(null);
 
-    private SQLMetadataRefreshTransactionCoordinator() {
+    private Handling handling;
+
+    void queryExecuted(@NotNull SQLEditor editor, @NotNull DBCSession session, @NotNull SQLQueryResult result) {
+        var context = session.getExecutionContext();
+        var preferences = editor.getActivePreferenceStore();
+        var cache = DBUtils.getAdapter(DBCTemporaryTableCache.class, context);
+        boolean refreshEnabled = getRefreshBehavior(preferences) != MetadataRefreshBehavior.NEVER;
+        if (cache == null && (!refreshEnabled || result.hasError())) {
+            return;
+        }
+
+        var query = result.getStatement();
+        List<SQLObjectOperation> operations = query.mayBeDDLStatement() ? editor.recognizeObjectOperations(query) : List.of();
+        List<? extends DBCTemporaryTableCache.TemporaryTable> sessionTables =
+            cache == null ? List.of() : cache.handleSessionQuery(query, !result.hasError(), operations);
+        List<SQLObjectOperation> completedOperations = result.hasError() ? List.of() : operations;
+        if (!refreshEnabled || (completedOperations.isEmpty() && sessionTables.isEmpty())) {
+            return;
+        }
+        if (handling == null || !handling.acceptsTargets()) {
+            handling = begin(context, session, preferences);
+        }
+        SQLMetadataRefreshTargetResolver.collectTargets(session, completedOperations, sessionTables, handling::add);
+    }
+
+    void finish() {
+        if (handling != null) {
+            handling.finish();
+        }
     }
 
     @NotNull
-    static Handling begin(
-        @NotNull SQLEditor editor,
+    private static Handling begin(
         @NotNull DBCExecutionContext context,
-        @NotNull DBCSession session
+        @NotNull DBCSession session,
+        @NotNull DBPPreferenceStore preferences
     ) {
-        DBPPreferenceStore preferences = editor.getActivePreferenceStore();
         DBCTransactionManager transactionManager = DBUtils.getTransactionManager(context);
         if (transactionManager == null || isAutoCommit(transactionManager)) {
             return new Handling(context, DBCDDLTransactionBehavior.IMMEDIATE, null, false, preferences);
         }
 
         DBCDDLTransactionBehavior behavior = DBCDDLTransactionBehavior.parse(
-            editor.getActivePreferenceStore().getString(ModelPreferences.TRANSACTIONS_DDL_BEHAVIOR)
+            preferences.getString(ModelPreferences.TRANSACTIONS_DDL_BEHAVIOR)
         );
         if (behavior == DBCDDLTransactionBehavior.AUTO) {
             behavior = transactionManager.getDDLTransactionBehavior();
@@ -103,7 +134,7 @@ final class SQLMetadataRefreshTransactionCoordinator {
         }
     }
 
-    static final class Handling {
+    private static final class Handling {
         private final DBCExecutionContext context;
         private final DBCDDLTransactionBehavior behavior;
         private final State state;

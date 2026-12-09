@@ -78,7 +78,6 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
 import org.jkiss.dbeaver.model.sql.*;
-import org.jkiss.dbeaver.model.sql.SQLMetadataRefreshTargetResolver.RefreshTarget;
 import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.dbeaver.model.struct.DBSInstance;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -3423,7 +3422,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     @NotNull
-    private List<SQLObjectOperation> recognizeObjectOperations(@NotNull SQLQuery query) {
+    List<SQLObjectOperation> recognizeObjectOperations(@NotNull SQLQuery query) {
         SQLSyntaxManager syntaxManager = getSyntaxManager();
         List<SQLObjectOperation> operations = SQLObjectOperationRecognizer.recognizeAll(
             getDataSource(),
@@ -4470,8 +4469,7 @@ public class SQLEditor extends SQLEditorBase implements
         private final ITextSelection originalSelection;
         private int topOffset, visibleLength;
         private final boolean closeTabOnError;
-        private boolean metadataChanged;
-        private SQLMetadataRefreshTransactionCoordinator.Handling metadataRefreshHandling;
+        private final SQLMetadataRefreshTransactionCoordinator metadataRefresh = new SQLMetadataRefreshTransactionCoordinator();
         private SQLQueryListener extListener;
 
         SQLEditorQueryListener(QueryProcessor queryProcessor, boolean closeTabOnError) {
@@ -4557,32 +4555,7 @@ public class SQLEditor extends SQLEditorBase implements
             try {
                 SQLEditor owner = getOwner();
                 try {
-                    SQLPreferenceConstants.MetadataRefreshBehavior refreshBehavior = SQLPreferenceConstants.MetadataRefreshBehavior.parse(
-                        owner.getActivePreferenceStore().getString(SQLPreferenceConstants.SHOW_METADATA_REFRESH_NOTIFICATION)
-                    );
-                    SQLQuery query = result.getStatement();
-                    var temporaryTables = DBUtils.getAdapter(DBCTemporaryTableCache.class, session.getExecutionContext());
-                    boolean refreshEnabled = refreshBehavior != SQLPreferenceConstants.MetadataRefreshBehavior.NEVER;
-                    boolean successful = !result.hasError();
-                    List<SQLObjectOperation> operations = query.mayBeDDLStatement() && (temporaryTables != null || refreshEnabled && successful)
-                        ? owner.recognizeObjectOperations(query) : List.of();
-                    List<? extends DBPRefreshableObject> sessionTables = temporaryTables == null ? List.of() :
-                        temporaryTables.handleSessionQuery(query, successful, operations);
-                    boolean ddl = refreshEnabled && successful && (!operations.isEmpty() || query.getType() == SQLQueryType.DDL);
-                    if (ddl || refreshEnabled && !sessionTables.isEmpty()) {
-                        metadataChanged = true;
-                        if (metadataRefreshHandling == null || !metadataRefreshHandling.acceptsTargets()) {
-                            metadataRefreshHandling = SQLMetadataRefreshTransactionCoordinator.begin(owner, session.getExecutionContext(), session);
-                        }
-                        for (var table : sessionTables) {
-                            metadataRefreshHandling.add(new RefreshTarget.SessionObject(table));
-                        }
-                        if (successful) {
-                            for (var operation : operations) {
-                                rememberMetadataRefreshTarget(session.getProgressMonitor(), session.getExecutionContext(), operation);
-                            }
-                        }
-                    }
+                    metadataRefresh.queryExecuted(owner, session, result);
                 } finally {
                     synchronized (owner.runningQueries) {
                         owner.runningQueries.remove(result.getStatement());
@@ -4637,19 +4610,6 @@ public class SQLEditor extends SQLEditorBase implements
                     }
                 }
             }
-        }
-
-        private void rememberMetadataRefreshTarget(
-            @NotNull DBRProgressMonitor monitor,
-            @NotNull DBCExecutionContext executionContext,
-            @Nullable SQLObjectOperation objectOperation
-        ) {
-            if (objectOperation == null) {
-                return;
-            }
-            SQLMetadataRefreshTargetResolver.RefreshTarget target =
-                SQLMetadataRefreshTargetResolver.createTarget(monitor, executionContext, objectOperation);
-            metadataRefreshHandling.add(target);
         }
 
         private void processQueryResult(
@@ -4810,9 +4770,7 @@ public class SQLEditor extends SQLEditorBase implements
         public void onEndSqlJob(@NotNull DBCSession session, @NotNull SqlJobResult result) {
             if (result == SqlJobResult.SUCCESS || result == SqlJobResult.PARTIAL_SUCCESS) {
                 refreshContextDefaults(session);
-                if (metadataChanged && metadataRefreshHandling != null) {
-                    metadataRefreshHandling.finish();
-                }
+                metadataRefresh.finish();
             }
             if (extListener != null) {
                 extListener.onEndSqlJob(session, result);
