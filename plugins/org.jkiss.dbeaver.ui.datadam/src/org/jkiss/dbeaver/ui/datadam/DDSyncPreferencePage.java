@@ -109,6 +109,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private Button mcpCheck;
     private Text userText;
     private Button accountActionButton;
+    private Link accountLink;
     private Composite damRegistrationWarning;
     private Label damRegistrationWarningText;
     private Text damIdText;
@@ -268,10 +269,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             id -> UIUtils.asyncExec(this::updateAccountActionBackground),
             accountActionButton
         );
-        Link accountLink = UIUtils.createLink(accountActions,
+        accountLink = UIUtils.createLink(accountActions,
             "<a>" + DDTrackingUIMessages.sync_preference_page_open_account + "</a>",
             SelectionListener.widgetSelectedAdapter(e -> UIUtils.openWebBrowser(
-                URI.create(DDEndpoints.getAccountBaseUrl()).resolve("/account").toString())));
+                tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
+                    ? URI.create(DDEndpoints.getAccountBaseUrl()).resolve("/account").toString()
+                    : DDEndpoints.getAccountBaseUrl())));
         accountLink.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
         return authenticationGroup.getParent();
     }
@@ -392,6 +395,9 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         accountActionButton.setText(signedIn
             ? DDTrackingUIMessages.sync_preference_page_desktop_sign_out
             : DDTrackingUIMessages.sync_preference_page_desktop_sign_in);
+        accountLink.setText("<a>" + (signedIn
+            ? DDTrackingUIMessages.sync_preference_page_open_account
+            : DDTrackingUIMessages.sync_preference_page_open_datadam) + "</a>");
         // Apply after the dialog's initial CSS pass, which otherwise resets the background.
         UIUtils.asyncExec(this::updateAccountActionBackground);
         accountActionButton.setEnabled(enabled);
