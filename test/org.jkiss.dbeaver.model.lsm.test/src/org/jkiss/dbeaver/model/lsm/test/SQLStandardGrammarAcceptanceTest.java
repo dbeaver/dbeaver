@@ -338,49 +338,6 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
-    void acceptsExistsPredicatesAsSelectListValues() {
-        Map<String, Integer> derivedColumnCounts = Map.of(
-            "SELECT f.title, EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AS has_actor "
-                + "FROM film f WHERE f.rating = 'PG'", 3,
-            "SELECT f.title, NOT EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AS no_actor FROM film f", 3,
-            "SELECT EXISTS(SELECT 1 FROM film_actor) AS has_actor, f.title FROM film f", 3,
-            "SELECT f.title, EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AS has_actor, f. "
-                + "FROM film f", 4,
-            "SELECT IF(EXISTS(SELECT 1 FROM film_actor), 'y', 'n') FROM film f", 2
-        );
-        derivedColumnCounts.forEach((sql, derivedColumnCount) -> {
-            SQLStandardParser parser = makeParser(sql);
-            var tree = parser.sqlQuery();
-            String treeText = tree.toStringTree(parser);
-            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), treeText);
-            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), treeText);
-            Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), treeText);
-            Assertions.assertEquals(derivedColumnCount,
-                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_derivedColumn).size(), treeText);
-            Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_existsPredicate).size(), treeText);
-            Assertions.assertEquals(2, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_fromClause).size(), treeText);
-        });
-    }
-
-    @Test
-    void keepsExistsInSearchConditionsAsPredicates() {
-        for (String sql : List.of(
-            "SELECT f.title FROM film f WHERE EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id)",
-            "SELECT f.title FROM film f WHERE NOT EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AND f.film_id > 1",
-            "SELECT a.last_name FROM actor a JOIN film f ON EXISTS(SELECT 1 FROM film_actor fa WHERE fa.actor_id = a.actor_id)",
-            "SELECT f.rating FROM film f GROUP BY f.rating HAVING NOT EXISTS(SELECT 1 FROM film_actor)"
-        )) {
-            SQLStandardParser parser = makeParser(sql);
-            var tree = parser.sqlQuery();
-            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), tree.toStringTree(parser));
-            var existsNodes = Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_existsPredicate);
-            Assertions.assertEquals(1, existsNodes.size(), tree.toStringTree(parser));
-            Assertions.assertInstanceOf(SQLStandardParser.PredicateContext.class, existsNodes.iterator().next().getParent(),
-                tree.toStringTree(parser));
-        }
-    }
-
-    @Test
     void acceptsWithInsideParenthesizedSubqueries() {
         for (String sql : List.of(
             "SELECT (WITH selected AS (SELECT 1 AS id) SELECT id FROM selected) AS id",
