@@ -478,6 +478,9 @@ public abstract class SQLQueryCompletionContext {
                             filterOrNull,
                             items
                         );
+                        // Routines are not part of the container children, but functions may serve as row sources
+                        // (dbeaver/dbeaver#20261)
+                        this.collectProcedures(monitor, request, List.of(container), prefixInfo, filterOrNull, false, items);
                     } catch (DBException e) {
                         log.error(e);
                     }
@@ -829,9 +832,6 @@ public abstract class SQLQueryCompletionContext {
                                     ),
                                     results
                                 );
-                                if (origin.getObject() instanceof DBSObjectContainer c) {
-                                    prepareProceduresCompletions(monitor, request, contextInfo.getKnownSources(), List.of(c), filterOrNull);
-                                }
                             }
                             case VALUE, FUNCTION -> {
                                 makeFilteredCompletionSet(
@@ -846,8 +846,19 @@ public abstract class SQLQueryCompletionContext {
                                     ),
                                     results
                                 );
-                                if (origin.getObject() instanceof DBSObjectContainer c) {
-                                    prepareProceduresCompletions(monitor, request, contextInfo.getKnownSources(), List.of(c), filterOrNull);
+                                if (request.getContext().isSearchProcedures() && origin.getObject() instanceof DBSObjectContainer c) {
+                                    makeFilteredCompletionSet(
+                                        filterOrNull,
+                                        prepareProceduresCompletions(
+                                            monitor,
+                                            request,
+                                            contextInfo.getKnownSources(),
+                                            List.of(c),
+                                            filterOrNull,
+                                            false
+                                        ),
+                                        results
+                                    );
                                 }
                             }
                             case OBJECT, TABLE, TYPE -> {
@@ -1152,7 +1163,8 @@ public abstract class SQLQueryCompletionContext {
                         request,
                         context.getKnownSources(),
                         null,
-                        filterOrNull
+                        filterOrNull,
+                        true
                     );
                     LinkedList<SQLQueryCompletionItem> sequenceItems = this.prepareSequencesCompletions(
                         monitor,
@@ -1240,7 +1252,8 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull SQLCompletionRequest request,
                 @NotNull SQLQuerySourcesInfoCollection knownSources,
                 @Nullable List<DBSObjectContainer> container,
-                @Nullable SQLQueryWordEntry filterOrNull
+                @Nullable SQLQueryWordEntry filterOrNull,
+                boolean includeBuiltinFunctions
             ) {
                 Collection<DBSObjectContainer> objectContainers = container;
                 if (objectContainers == null) {
@@ -1248,7 +1261,15 @@ public abstract class SQLQueryCompletionContext {
                 }
                 LinkedList<SQLQueryCompletionItem> proceduresItems = new LinkedList<>();
                 try {
-                    this.collectProcedures(monitor, request, objectContainers, null, filterOrNull, proceduresItems);
+                    this.collectProcedures(
+                        monitor,
+                        request,
+                        objectContainers,
+                        null,
+                        filterOrNull,
+                        includeBuiltinFunctions,
+                        proceduresItems
+                    );
                     this.collectPackages(monitor, request, knownSources, this.exposedContexts, null, filterOrNull, proceduresItems);
                 } catch (DBException ex) {
                     log.error(ex);
@@ -1340,8 +1361,8 @@ public abstract class SQLQueryCompletionContext {
                     try {
                         Collection<DBSObjectContainer> containers = this.obtainDefaultContext(monitor, request);
                         this.collectTables(monitor, knownSources, containers, null, filterOrNull, completions);
-                        // usually we don't want procedures in FROM
-                        //this.collectProcedures(monitor, request, containers, null, filterOrNull, completions);
+                        // Functions may serve as row sources (dbeaver/dbeaver#20261)
+                        this.collectProcedures(monitor, request, containers, null, filterOrNull, false, completions);
                         this.collectPackages(monitor, request, knownSources, this.exposedContexts,  null, filterOrNull, completions);
                     } catch (DBException e) {
                         log.error(e);
@@ -1381,7 +1402,7 @@ public abstract class SQLQueryCompletionContext {
                     if (request.getContext().isSearchProcedures()
                         && objectTypes.stream().anyMatch(t -> DBSProcedure.class.isAssignableFrom(t.getTypeClass()))
                     ) {
-                        this.collectProcedures(monitor, request, contexts, contextObjext, filterOrNull, completions);
+                        this.collectProcedures(monitor, request, contexts, contextObjext, filterOrNull, true, completions);
                     }
                 } catch (DBException e) {
                     log.error(e);
@@ -1534,6 +1555,7 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull Collection<DBSObjectContainer> containers,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
+                boolean includeBuiltinFunctions,
                 @NotNull LinkedList<SQLQueryCompletionItem> accumulator
             ) throws DBException {
                 for (DBSObjectContainer container : containers) {
@@ -1551,7 +1573,7 @@ public abstract class SQLQueryCompletionContext {
                             }
                         }
                     }
-                    if (filterOrNull != null && contextObjext == null) {
+                    if (includeBuiltinFunctions && filterOrNull != null && contextObjext == null) {
                         for (String fname : request.getContext().getDataSource().getSQLDialect().getFunctions()) {
                             SQLQueryWordEntry childName = makeFilterInfo(filterOrNull, fname);
                             int score = childName.matches(filterOrNull, this.searchInsideWords);

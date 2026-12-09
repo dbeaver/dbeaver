@@ -829,6 +829,59 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void testRowSourceFunctionCompletion() throws DBException {
+        RequestResult request = createProceduresRequest(true, true);
+
+        assertFunctionProposed(request.requestNewStrings("SELECT * FROM te|"));
+        assertFunctionProposed(request.requestNewStrings("SELECT * FROM public.te|"));
+        // Qualified function call: the name is resolved through the value/function origin (dbeaver/dbeaver#20261)
+        assertFunctionProposed(request.requestNewStrings("SELECT * FROM public.te|(10)"));
+    }
+
+    @Test
+    public void testRowSourceFunctionCompletionWithoutFunctionValidation() throws DBException {
+        RequestResult request = createProceduresRequest(true, false);
+
+        assertFunctionProposed(request.requestNewStrings("SELECT * FROM public.te|"));
+        assertFunctionProposed(request.requestNewStrings("SELECT * FROM public.te|(10)"));
+    }
+
+    @Test
+    public void testRowSourceFunctionCompletionDisabled() throws DBException {
+        RequestResult request = createProceduresRequest(false, true);
+
+        assertFunctionNotProposed(request.requestNewStrings("SELECT * FROM te|"));
+        assertFunctionNotProposed(request.requestNewStrings("SELECT * FROM public.te|"));
+        assertFunctionNotProposed(request.requestNewStrings("SELECT * FROM public.te|(10)"));
+    }
+
+    @NotNull
+    private static RequestResult createProceduresRequest(boolean searchProcedures, boolean validateFunctions) throws DBException {
+        return RequestBuilder
+            .schemas(d -> d.schema("public", s -> {
+                s.table("table1", empty());
+                s.procedure("test_func");
+            }))
+            .prepare()
+            .setSearchProcedures(searchProcedures)
+            .setValidateFunctions(validateFunctions);
+    }
+
+    private static void assertFunctionProposed(@NotNull Set<String> proposals) {
+        Assertions.assertTrue(
+            proposals.stream().anyMatch(p -> p.contains("test_func")),
+            proposals.toString()
+        );
+    }
+
+    private static void assertFunctionNotProposed(@NotNull Set<String> proposals) {
+        Assertions.assertTrue(
+            proposals.stream().noneMatch(p -> p.contains("test_func")),
+            proposals.toString()
+        );
+    }
+
+    @Test
     public void testPro3816ColumnsBetweenCommasHaveNoGeneratedAliases() throws DBException {
         RequestResult request = RequestBuilder.tables(s -> {
             s.table("J1_TBL", t -> {

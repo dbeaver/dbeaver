@@ -59,9 +59,23 @@ import static org.mockito.Mockito.when;
 
 public class RequestResult {
     private final DBPDataSource dataSource;
+    private boolean searchProcedures;
+    private boolean validateFunctions = true;
 
     public RequestResult(@NotNull DBPDataSource dataSource) {
         this.dataSource = dataSource;
+    }
+
+    @NotNull
+    public RequestResult setSearchProcedures(boolean searchProcedures) {
+        this.searchProcedures = searchProcedures;
+        return this;
+    }
+
+    @NotNull
+    public RequestResult setValidateFunctions(boolean validateFunctions) {
+        this.validateFunctions = validateFunctions;
+        return this;
     }
 
     @NotNull
@@ -183,7 +197,7 @@ public class RequestResult {
         SQLDialect dialect = this.dataSource.getSQLDialect();
         DBRProgressMonitor monitor = new VoidProgressMonitor();
         SQLQueryRecognitionContext recognitionContext = new SQLQueryRecognitionContext(
-            monitor, request.getContext().getExecutionContext(), true, true,
+            monitor, request.getContext().getExecutionContext(), true, this.validateFunctions,
             request.getContext().getSyntaxManager(), dialect
         );
         SQLScriptVariablesTracker variablesTracker = SQLScriptVariablesTracker.create(dialect.getScriptVariableScope());
@@ -258,7 +272,7 @@ public class RequestResult {
             monitor,
             request.getContext().getExecutionContext(),
             true,
-            true,
+            this.validateFunctions,
             request.getContext().getSyntaxManager(),
             request.getContext().getDataSource().getSQLDialect()
         );
@@ -322,7 +336,8 @@ public class RequestResult {
             dataSource,
             syntaxManager,
             ruleManager,
-            executionContext
+            executionContext,
+            searchProcedures
         );
 
         final SQLCompletionRequest request = new SQLCompletionRequest(
@@ -349,17 +364,20 @@ public class RequestResult {
         private final SQLSyntaxManager syntaxManager;
         private final SQLRuleManager ruleManager;
         private final DBCExecutionContext executionContext;
+        private final boolean searchProcedures;
 
         private CompletionContext(
             DBPDataSource dataSource,
             SQLSyntaxManager syntaxManager,
             SQLRuleManager ruleManager,
-            DBCExecutionContext executionContext
+            DBCExecutionContext executionContext,
+            boolean searchProcedures
         ) {
             this.dataSource = dataSource;
             this.syntaxManager = syntaxManager;
             this.ruleManager = ruleManager;
             this.executionContext = executionContext;
+            this.searchProcedures = searchProcedures;
         }
 
         @Override
@@ -409,7 +427,7 @@ public class RequestResult {
 
         @Override
         public boolean isSearchProcedures() {
-            return false;
+            return searchProcedures;
         }
 
         @Override

@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.sql.analyzer;
 
 import org.eclipse.core.runtime.Platform;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.DBPKeywordType;
@@ -589,5 +590,46 @@ public class SQLCompletionAnalyzerTest extends DBeaverUnitTest {
         List<SQLCompletionProposalBase> proposals = modelDataRequest
             .request("SELECT * FROM table1 a, table2 b WHERE c.|");
         Assertions.assertTrue(proposals.isEmpty());
+    }
+
+    @Test
+    public void testRowSourceFunctionCompletion() throws DBException {
+        RequestResult request = createProceduresRequest(true);
+
+        assertFunctionProposed(request.request("SELECT * FROM te|"));
+        assertFunctionProposed(request.request("SELECT * FROM public.te|"));
+    }
+
+    @Test
+    public void testRowSourceFunctionCompletionDisabled() throws DBException {
+        RequestResult request = createProceduresRequest(false);
+
+        assertFunctionNotProposed(request.request("SELECT * FROM te|"));
+        assertFunctionNotProposed(request.request("SELECT * FROM public.te|"));
+    }
+
+    @NotNull
+    private static RequestResult createProceduresRequest(boolean searchProcedures) throws DBException {
+        return RequestBuilder
+            .schemas(d -> d.schema("public", s -> {
+                s.table("table1", empty());
+                s.procedure("test_func");
+            }))
+            .prepare()
+            .setSearchProcedures(searchProcedures);
+    }
+
+    private static void assertFunctionProposed(@NotNull List<SQLCompletionProposalBase> proposals) {
+        Assertions.assertTrue(
+            proposals.stream().anyMatch(p -> p.getReplacementString().startsWith("test_func")),
+            () -> proposals.stream().map(SQLCompletionProposalBase::getReplacementString).toList().toString()
+        );
+    }
+
+    private static void assertFunctionNotProposed(@NotNull List<SQLCompletionProposalBase> proposals) {
+        Assertions.assertTrue(
+            proposals.stream().noneMatch(p -> p.getReplacementString().contains("test_func")),
+            () -> proposals.stream().map(SQLCompletionProposalBase::getReplacementString).toList().toString()
+        );
     }
 }
