@@ -57,6 +57,7 @@ public class DorisTable extends GenericTable {
     private static final String COL_INDEX_NAME = "Key_name"; //$NON-NLS-1$
     private static final String COL_INDEX_COLUMN_NAME = "Column_name"; //$NON-NLS-1$
     private static final String COL_INDEX_TYPE = "Index_type"; //$NON-NLS-1$
+    private static final String COL_INDEX_COMMENT = "Comment"; //$NON-NLS-1$
 
     private String ddl;
     private final DorisIndexCache indexCache;
@@ -145,6 +146,29 @@ public class DorisTable extends GenericTable {
             monitor, this, "Load table DDL", "SHOW CREATE TABLE", COL_CREATE_TABLE); //$NON-NLS-1$ //$NON-NLS-2$
     }
 
+    public static class DorisIndex extends GenericTableIndex {
+
+        @Nullable
+        private final String comment;
+
+        DorisIndex(
+            @NotNull DorisTable table,
+            @NotNull String indexName,
+            @NotNull DBSIndexType indexType,
+            @Nullable String comment
+        ) {
+            super(table, true, null, 0, indexName, indexType, true);
+            this.comment = comment;
+        }
+
+        @Nullable
+        @Override
+        @Property(viewable = true, length = PropertyLength.MULTILINE, order = 100)
+        public String getDescription() {
+            return comment;
+        }
+    }
+
     private static class DorisIndexCache
         extends JDBCCompositeCache<GenericStructContainer, DorisTable, GenericTableIndex, GenericTableIndexColumn> {
 
@@ -176,9 +200,13 @@ public class DorisTable extends GenericTable {
             @NotNull JDBCResultSet dbResult
         ) {
             String type = CommonUtils.notEmpty(JDBCUtils.safeGetString(dbResult, COL_INDEX_TYPE));
-            // Doris indexes are never unique. SHOW INDEX leaves Non_unique empty, so it must not be read:
+            // SHOW INDEX leaves Non_unique empty, so it must not be read:
             // a unique index could be used to identify rows in the data editor
-            return new GenericTableIndex(parent, true, null, 0, indexName, new DBSIndexType(type, type), true);
+            return new DorisIndex(
+                parent,
+                indexName,
+                new DBSIndexType(type, type),
+                JDBCUtils.safeGetString(dbResult, COL_INDEX_COMMENT));
         }
 
         @Nullable
