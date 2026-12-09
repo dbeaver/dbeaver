@@ -161,7 +161,6 @@ public class SQLEditor extends SQLEditorBase implements
 
     private static final long SCRIPT_UI_UPDATE_PERIOD = 100;
     private static final int MAX_QUERY_PREVIEW_LENGTH = 8192;
-    private static final int MAX_AUTO_WRAP_LINE_LENGTH = 16 * 1024;
     static final String NOTIFICATION_SQL_METADATA_REFRESH = "sql.metadata.refresh";
 
     private static final String PANEL_ITEM_PREFIX = "SQLPanelToggle:";
@@ -249,6 +248,7 @@ public class SQLEditor extends SQLEditorBase implements
     private boolean isShowScriptRulerOnExecution = true;
     private Boolean isDisableFetchResultSet = null;
     private boolean datasourceChanged;
+    private boolean deferWordWrap;
     private volatile boolean isPartControlInitialized = false;
 
     private final ArrayList<SQLEditorAddIn> addIns = new ArrayList<>();
@@ -1183,28 +1183,44 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     @Override
-    protected boolean getInitialWordWrapStatus() {
-        if (!super.getInitialWordWrapStatus()) {
-            return false;
-        }
-        IDocument document = getDocument();
-        if (document == null) {
-            return true;
-        }
+    public void restoreState(@Nullable IMemento memento) {
+        super.restoreState(memento);
+        deferWordWrap = memento != null && containsSavedState(memento) && getInitialWordWrapStatus();
+    }
 
-        // SWT can spend minutes laying out wrapped lines when restoring a saved selection.
-        // Every line longer than the limit contains at least one of these evenly spaced offsets.
-        try {
-            int lastOffset = document.getLength() - MAX_AUTO_WRAP_LINE_LENGTH;
-            for (int offset = lastOffset; offset > 0; offset -= MAX_AUTO_WRAP_LINE_LENGTH) {
-                if (document.getLineInformationOfOffset(offset).getLength() > MAX_AUTO_WRAP_LINE_LENGTH) {
-                    return false;
-                }
-            }
-        } catch (BadLocationException e) {
-            log.debug("Cannot check SQL line length for word wrap", e);
+    @Override
+    public void setWordWrap(boolean enable) {
+        // During restore, even positioning the initial caret can trigger wrapping at a width of one pixel.
+        if (deferWordWrap && enable) {
+            return;
         }
-        return true;
+        deferWordWrap = false;
+        super.setWordWrap(enable);
+    }
+
+    @Override
+    protected void doRestoreState(@NotNull IMemento memento) {
+        if (!deferWordWrap) {
+            super.doRestoreState(memento);
+            return;
+        }
+        deferWordWrap = false;
+        restoreWrappedState(getSourceViewer().getTextWidget(), getEditorInput(), memento);
+    }
+
+    private void restoreWrappedState(@NotNull StyledText text, @NotNull IEditorInput input, @NotNull IMemento memento) {
+        if (text.isDisposed()) {
+            return;
+        }
+        if (text.getClientArea().width <= text.getLeftMargin() + text.getRightMargin()) {
+            // Let the workbench finish layout before computing the saved caret and scroll positions.
+            UIUtils.executeOnResize(text, () -> UIUtils.asyncExec(() -> restoreWrappedState(text, input, memento)));
+            return;
+        }
+        setWordWrap(true);
+        if (getEditorInput() == input) {
+            super.doRestoreState(memento);
+        }
     }
 
     @Override
