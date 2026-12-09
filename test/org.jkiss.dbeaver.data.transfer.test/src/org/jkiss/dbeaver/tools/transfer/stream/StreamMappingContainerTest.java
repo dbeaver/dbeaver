@@ -129,6 +129,42 @@ class StreamMappingContainerTest extends DBeaverUnitTest {
     }
 
     @Test
+    void savedCursorLabelSurvivesRestoringAnUnaliasedExpression() throws DBException {
+        DBSDataContainer source = Mockito.mock(DBSDataContainer.class, Mockito.withSettings().extraInterfaces(DBPAdaptable.class));
+        DBPAdaptable adaptable = (DBPAdaptable) source;
+        SQLQueryContainer query = Mockito.mock(SQLQueryContainer.class);
+        DBDResultSetModel model = Mockito.mock(DBDResultSetModel.class);
+        Mockito.when(adaptable.getAdapter(SQLQueryContainer.class)).thenReturn(query);
+        Mockito.when(adaptable.getAdapter(DBDResultSetModel.class)).thenReturn(model);
+        var expression = binding(new LocalResultSetColumn(null, 0, "?column?", DBPDataKind.NUMERIC));
+        var alias = binding(new LocalResultSetColumn(null, 1, "retained", DBPDataKind.NUMERIC));
+        var cursorColumns = new DBDAttributeBinding[]{expression, alias};
+        Mockito.when(model.getAttributes()).thenReturn(cursorColumns);
+        var monitor = new VoidProgressMonitor();
+        var original = new StreamMappingContainer(source);
+        original.loadAttributes(monitor);
+        original.getLoadedAttributes().get(0).setMappingType(StreamMappingType.skip);
+        original.getLoadedAttributes().get(1).setMappingType(StreamMappingType.export);
+        Map<String, Object> settings = new LinkedHashMap<>();
+        original.saveSettings(settings);
+
+        DBCExecutionContext context = executionContext();
+        var restoredSource = new SQLQueryDataContainer(
+            () -> context, new SQLQuery(context.getDataSource(), "SELECT 1 + 1, 3 AS retained"), null, Log.getLog(getClass()));
+        var restored = new StreamMappingContainer(restoredSource);
+        restored.loadSettings(monitor, settings);
+        Assertions.assertTrue(restored.isComplete());
+        Assertions.assertEquals(StreamMappingType.skip, restored.getAttribute(expression).getMappingType());
+        restored.validateQueryColumns(cursorColumns);
+
+        var changed = binding(new LocalResultSetColumn(null, 0, "different_column", DBPDataKind.NUMERIC));
+        Assertions.assertThrows(DBCException.class, () -> restored.validateQueryColumns(new DBDAttributeBinding[]{changed, alias}));
+        Map<String, Object> savedAgain = new LinkedHashMap<>();
+        restored.saveSettings(savedAgain);
+        Assertions.assertEquals(settings, savedAgain);
+    }
+
+    @Test
     void editedQueryProjectionIsInferredWithoutOpeningAStatement() throws DBException {
         DBCExecutionContext context = executionContext();
         SQLQueryDataContainer source = new SQLQueryDataContainer(

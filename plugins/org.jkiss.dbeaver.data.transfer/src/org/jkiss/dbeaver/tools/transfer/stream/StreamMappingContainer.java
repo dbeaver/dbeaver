@@ -56,11 +56,14 @@ import java.util.Objects;
 public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider {
     private static final String QUERY_ATTRIBUTES = "queryAttributes";
     private static final String COLUMN_LABEL = "label";
+    private static final String INFERRED_LABEL = "inferredLabel";
 
     private final DBSDataContainer source;
     private final List<StreamMappingAttribute> attributes;
     @Nullable
     private Map<String, Object> rejectedQueryAttributes;
+    @Nullable
+    private Map<String, Object> restoredQueryAttributes;
 
     public StreamMappingContainer(@NotNull DBSDataContainer source) {
         this.source = source;
@@ -71,6 +74,7 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
         this.source = other.source;
         this.attributes = new ArrayList<>();
         this.rejectedQueryAttributes = other.rejectedQueryAttributes;
+        this.restoredQueryAttributes = other.restoredQueryAttributes;
         for (StreamMappingAttribute attribute : other.attributes) {
             this.attributes.add(new StreamMappingAttribute(this, attribute));
         }
@@ -211,9 +215,16 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
             throw new DBCException("The query result columns differ from the configured export columns");
         }
         for (int i = 0; i < actualColumns.length; i++) {
-            QueryColumn expected = (QueryColumn) attributes.get(i).getAttribute();
+            StreamMappingAttribute attribute = attributes.get(i);
+            QueryColumn expected = (QueryColumn) attribute.getAttribute();
             DBCAttributeMetaData actual = actualColumns[i].getMetaAttribute();
-            if (expected.hasKnownName && (actual == null || !expected.getName().equalsIgnoreCase(actual.getLabel()))) {
+            Map<String, Object> saved = getRestoredQueryColumn(attribute);
+            // A cached result knows labels the SQL analyzer cannot infer. Keep those labels
+            // for validation against the actual cursor rather than discarding them at load time.
+            boolean matches = saved != null && isDriverLabel(saved)
+                ? actual != null && JSONUtils.getString(saved, COLUMN_LABEL).equals(actual.getLabel())
+                : !expected.hasKnownName || actual != null && expected.getName().equalsIgnoreCase(actual.getLabel());
+            if (!matches) {
                 throw new DBCException("The query result columns differ from the configured export columns");
             }
         }
@@ -282,6 +293,7 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
         Map<String, Object> savedAttributes = JSONUtils.getObject(containerSettings, queryMapping ? QUERY_ATTRIBUTES : "attributes");
         List<StreamMappingAttribute> currentAttributes = getAttributes(monitor);
         rejectedQueryAttributes = null;
+        restoredQueryAttributes = null;
         if (queryMapping && !matchesQueryProjection(savedAttributes, currentAttributes)) {
             rejectedQueryAttributes = savedAttributes;
             return;
@@ -295,6 +307,8 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
         }
         if (queryMapping && !isComplete()) {
             rejectedQueryAttributes = savedAttributes;
+        } else if (queryMapping) {
+            restoredQueryAttributes = savedAttributes;
         }
     }
 
@@ -310,7 +324,11 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
             final Map<String, Object> attributeSettings = new LinkedHashMap<>();
             attribute.saveSettings(attributeSettings);
             if (queryMapping) {
-                attributeSettings.put(COLUMN_LABEL, getQueryColumnLabel(attribute.getAttribute()));
+                Map<String, Object> saved = getRestoredQueryColumn(attribute);
+                boolean driverLabel = saved != null && isDriverLabel(saved);
+                attributeSettings.put(COLUMN_LABEL, driverLabel
+                    ? JSONUtils.getString(saved, COLUMN_LABEL) : getQueryColumnLabel(attribute.getAttribute()));
+                attributeSettings.put(INFERRED_LABEL, !driverLabel && attribute.getAttribute() instanceof QueryColumn);
             }
             attributesSettings.put(queryMapping ? getQueryColumnKey(attribute) : attribute.getName(), attributeSettings);
         }
@@ -330,11 +348,32 @@ public class StreamMappingContainer implements DBPNamedObject, DBPImageProvider 
         }
         for (StreamMappingAttribute attribute : currentAttributes) {
             Map<String, Object> settings = JSONUtils.getObjectOrNull(savedAttributes, getQueryColumnKey(attribute));
-            if (settings == null || !getQueryColumnLabel(attribute.getAttribute()).equals(JSONUtils.getString(settings, COLUMN_LABEL))) {
+            if (settings == null || !matchesQueryColumnLabel(attribute.getAttribute(), settings)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean matchesQueryColumnLabel(
+        @NotNull DBSAttributeBase attribute,
+        @NotNull Map<String, Object> settings
+    ) {
+        String current = getQueryColumnLabel(attribute);
+        String saved = JSONUtils.getString(settings, COLUMN_LABEL);
+        if (settings.containsKey(COLUMN_LABEL) && attribute instanceof QueryColumn column && isDriverLabel(settings)) {
+            return !column.hasKnownName || current.equalsIgnoreCase(saved);
+        }
+        return current.equals(saved);
+    }
+
+    private static boolean isDriverLabel(@NotNull Map<String, Object> settings) {
+        return Boolean.FALSE.equals(settings.get(INFERRED_LABEL));
+    }
+
+    @Nullable
+    private Map<String, Object> getRestoredQueryColumn(@NotNull StreamMappingAttribute attribute) {
+        return restoredQueryAttributes == null ? null : JSONUtils.getObjectOrNull(restoredQueryAttributes, getQueryColumnKey(attribute));
     }
 
     @NotNull
