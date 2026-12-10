@@ -20,6 +20,7 @@ import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
@@ -43,12 +44,15 @@ import java.util.Map;
 public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     private static final Log log = Log.getLog(DDMcpDesktopRpcRegistration.class);
     private final Object subscriptionLock = new Object();
+    private final DDMcpDatabaseSessions.BrowserSignIns browserSignIns = new DDMcpDatabaseSessions.BrowserSignIns();
 
     @Nullable
     private MessagingRpcEndpoint endpoint;
     @Nullable
     private MessagingSubscription subscription;
     private boolean executionEnabled;
+    @Nullable
+    private DDMcpDesktopFunctionService functions;
 
     @NotNull
     @Override
@@ -83,16 +87,31 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
             .serializeNulls()
             .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
             .create());
-        DDMcpFunctionService service = enableExecution
-            ? new DDMcpTrackingFunctionService(new DDMcpDesktopFunctionService())
-            : new CatalogOnly();
-        var registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
+        DDMcpDesktopFunctionService execution = enableExecution ? new DDMcpDesktopFunctionService(browserSignIns) : null;
+        MessagingSubscription registered = null;
+        try {
+            var functionCodec = new DDMcpDesktopFunctionCodec(codec);
+            DDMcpFunctionService service = execution == null ? new CatalogOnly() : new DDMcpTrackingFunctionService(execution);
+            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, functionCodec);
+        } catch (RuntimeException e) {
+            if (registered != null) {
+                registered.close();
+            }
+            if (execution != null) {
+                execution.close();
+            }
+            throw e;
+        }
         synchronized (subscriptionLock) {
             if (this.endpoint != endpoint || endpoint.isClosed()) {
                 registered.close();
+                if (execution != null) {
+                    execution.close();
+                }
                 return;
             }
             subscription = registered;
+            functions = execution;
             executionEnabled = enableExecution;
             if (enableExecution) {
                 AIBaseFeatures.MCP_SERVER.use(Map.of("accessPath", "datadam", "action", "start"));
@@ -111,6 +130,10 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     }
 
     private void unregister() {
+        if (functions != null) {
+            functions.close();
+            functions = null;
+        }
         if (subscription != null) {
             subscription.close();
             subscription = null;
@@ -132,6 +155,19 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         @Override
         @NotNull
         public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
+        }
+
+        @Override
+        @NotNull
+        public DDMcpFunctionResult callAuthenticatedFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
+        }
+
+        @Override
+        @NotNull
+        public DDMcpDatabaseAuthentication.Response authenticateDatabase(@NotNull DDMcpDatabaseAuthentication.Request request)
+            throws DDMcpFunctionException {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
         }
     }

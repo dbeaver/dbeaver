@@ -708,6 +708,29 @@ public final class DBUtils {
                 throw new DBException("Error connecting to datasource '" + dataSourceContainer.getName() + "'", e);
             }
         }
+        return findObjectByPath(monitor, dataSourceContainer, names, tryRefreshContainers);
+    }
+
+    @Nullable
+    public static DBSObject findObjectById(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSourceContainer connection,
+        @NotNull String objectId
+    ) throws DBException {
+        String[] names = objectId.split("/");
+        if (names.length == 0 || !connection.getId().equals(names[0])) {
+            return null;
+        }
+        return names.length == 1 ? connection : findObjectByPath(monitor, connection, names, false);
+    }
+
+    @Nullable
+    private static DBSObject findObjectByPath(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSourceContainer dataSourceContainer,
+        @NotNull String[] names,
+        boolean tryRefreshContainers
+    ) throws DBException {
         DBPDataSource dataSource = dataSourceContainer.getDataSource();
         if (dataSource == null) {
             log.debug("Null datasource in container " + dataSourceContainer.getId());
