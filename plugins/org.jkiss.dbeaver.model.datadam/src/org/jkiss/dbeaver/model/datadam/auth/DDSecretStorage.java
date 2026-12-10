@@ -21,6 +21,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.impl.app.SecurePreferencesSecretController;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.model.secret.DBSSecretObject;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
@@ -53,35 +54,48 @@ public final class DDSecretStorage implements DBSSecretController {
         return INSTANCE;
     }
 
+    @NotNull
+    private String scopedSecretId(@NotNull String secretId, @NotNull String damId) {
+        return secretId + "." + damId;
+    }
+
+    @NotNull
+    private String currentDamSecretId(@NotNull String secretId) {
+        return scopedSecretId(secretId, DBDamSessionService.getCurrentClientDamId());
+    }
+
     /** Checks the secure-storage index without decrypting a value. */
     public static boolean hasStoredSecret(@NotNull String secretId) throws DBException {
-        return INSTANCE.defaultController.listSecrets(null).stream().anyMatch(secret -> secretId.equals(secret.getName()));
+        String scopedId = INSTANCE.currentDamSecretId(secretId);
+        return INSTANCE.defaultController.listSecrets(null).stream().anyMatch(secret -> scopedId.equals(secret.getName()));
     }
 
     @Nullable
     @Override
     public String getPrivateSecretValue(@NotNull String secretId) throws DBException {
-        return defaultController.getPrivateSecretValue(secretId);
+        return defaultController.getPrivateSecretValue(currentDamSecretId(secretId));
     }
 
     @Nullable
-    String getEncryptedSecretValue(@NotNull String secretId) throws DBException {
-        String value = getPrivateSecretValue(secretId);
-        if (value != null && !defaultController.isPrivateSecretEncrypted(secretId)) {
+    String getEncryptedSecretValue(@NotNull String secretId, @NotNull String damId) throws DBException {
+        String scopedId = scopedSecretId(secretId, damId);
+        String value = defaultController.getPrivateSecretValue(scopedId);
+        if (value != null && !defaultController.isPrivateSecretEncrypted(scopedId)) {
             throw new DBException("Stored Dam secret is not encrypted");
         }
         return value;
     }
 
-    void setEncryptedSecretValue(@NotNull String secretId, @NotNull String value) throws DBException {
-        setPrivateSecretValue(secretId, value);
+    void setEncryptedSecretValue(@NotNull String secretId, @NotNull String damId, @NotNull String value) throws DBException {
+        String scopedId = scopedSecretId(secretId, damId);
+        writePrivateSecretValue(scopedId, value);
         if (nativeController == null) {
             boolean encrypted = false;
             try {
-                encrypted = defaultController.isPrivateSecretEncrypted(secretId);
+                encrypted = defaultController.isPrivateSecretEncrypted(scopedId);
             } finally {
                 if (!encrypted) {
-                    defaultController.setPrivateSecretValue(secretId, null);
+                    defaultController.setPrivateSecretValue(scopedId, null);
                 }
             }
             if (!encrypted) {
@@ -92,6 +106,10 @@ public final class DDSecretStorage implements DBSSecretController {
 
     @Override
     public void setPrivateSecretValue(@NotNull String secretId, @Nullable String secretValue) throws DBException {
+        writePrivateSecretValue(currentDamSecretId(secretId), secretValue);
+    }
+
+    private void writePrivateSecretValue(@NotNull String secretId, @Nullable String secretValue) throws DBException {
         if (nativeController != null && secretValue != null) {
             log.debug("Writing DataDam secret with native secure storage provider");
             nativeController.setPrivateSecretValue(secretId, secretValue);
