@@ -31,6 +31,7 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
 
     private final AIChatSession session;
     private final AIChatConversation conversation;
+    private boolean initialMetaTransferConfirmed;
     private Boolean initialDataReadingAllowed;
 
     public AIContextSettingsChatConversation(
@@ -41,7 +42,10 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
         this.conversation = conversation;
         DBPDataSourceContainer dataSource = conversation.getDataSource();
         if (dataSource != null) {
-            setDataReadingAllowed(new AIContextSettingsDataSource(dataSource).getDataReadingAllowed());
+            AIContextSettingsDataSource dsSettings = new AIContextSettingsDataSource(dataSource);
+            setMetaTransferConfirmed(dsSettings.isMetaTransferConfirmed());
+            initialMetaTransferConfirmed = isMetaTransferConfirmed();
+            setDataReadingAllowed(dsSettings.getDataReadingAllowed());
             initialDataReadingAllowed = getDataReadingAllowed();
         }
     }
@@ -58,14 +62,18 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
         if (dataSource != null && !AISettingsPolicy.isLocked()) {
             AIContextSettingsDataSource dsSettings = new AIContextSettingsDataSource(dataSource);
             // Ordinary conversation saves must not overwrite a newer connection permission.
+            boolean metaTransferChanged = initialMetaTransferConfirmed != isMetaTransferConfirmed();
             boolean dataReadingChanged = !Objects.equals(initialDataReadingAllowed, getDataReadingAllowed());
-            if (dsSettings.isMetaTransferConfirmed() != this.isMetaTransferConfirmed() || dataReadingChanged) {
+            if (metaTransferChanged || dataReadingChanged) {
                 // Update DS settings
-                dsSettings.setMetaTransferConfirmed(this.isMetaTransferConfirmed());
+                if (metaTransferChanged) {
+                    dsSettings.setMetaTransferConfirmed(isMetaTransferConfirmed());
+                }
                 if (dataReadingChanged) {
                     dsSettings.setDataReadingAllowed(getDataReadingAllowed());
                 }
                 dsSettings.saveSettings();
+                initialMetaTransferConfirmed = isMetaTransferConfirmed();
                 initialDataReadingAllowed = getDataReadingAllowed();
             }
         }
@@ -78,6 +86,7 @@ public class AIContextSettingsChatConversation extends AIContextSettings {
         if (dataSourceContainer != null) {
             AIContextSettingsDataSource dsSettings = new AIContextSettingsDataSource(dataSourceContainer);
             setMetaTransferConfirmed(dsSettings.isMetaTransferConfirmed());
+            initialMetaTransferConfirmed = isMetaTransferConfirmed();
             setDataReadingAllowed(dsSettings.getDataReadingAllowed());
             initialDataReadingAllowed = getDataReadingAllowed();
             if (getScope() == null && dsSettings.getScope() != null) {
