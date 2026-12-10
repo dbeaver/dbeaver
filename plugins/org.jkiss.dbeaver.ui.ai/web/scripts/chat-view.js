@@ -15,6 +15,9 @@ function ensureBusyIndicator() {
 function appendChatNode(node, scrollToBottom = true) {
     chat.appendChild(node);
     ensureBusyIndicator();
+    if (node.matches('.confirmation-result')) {
+        refreshFunctionGroup(node);
+    }
     updateAiNoticeVisibility();
     if (scrollToBottom) {
         chat.scrollTop = chat.scrollHeight;
@@ -22,6 +25,7 @@ function appendChatNode(node, scrollToBottom = true) {
 }
 
 function clearChat() {
+    hideCenterText();
     chat.replaceChildren();
     streamingMessages.clear();
     currentStreamingMessageId = null;
@@ -48,10 +52,12 @@ function getClassName(role) {
 }
 
 function setBusy(args) {
-    hideCenterText();
-
     const wasBusy = isBusy;
     isBusy = Boolean(args.busy);
+    const centerText = document.getElementById('center-text-content');
+    if (centerText) {
+        centerText.hidden = isBusy;
+    }
     ensureBusyIndicator();
     if (isBusy) {
         if (!wasBusy) {
@@ -66,6 +72,7 @@ function showCenterText(args) {
 
     const centerDiv = document.createElement('div');
     centerDiv.id = 'center-text-content';
+    centerDiv.hidden = isBusy;
     centerDiv.innerHTML = `<div class="center-text-content">${args.text}</div>`;
 
     document.body.appendChild(centerDiv);

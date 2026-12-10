@@ -32,7 +32,13 @@ public class AIUIMessages extends NLS {
     public static String ai_mcp_connections_scope;
     public static String ai_mcp_connections_add;
     public static String ai_mcp_connections_remove;
-    public static String ai_mcp_connections_count;
+    public static String ai_data_reading_group;
+    public static String ai_data_reading_label;
+    public static String ai_data_reading_tip;
+    public static String ai_data_reading_default;
+    public static String ai_data_reading_enabled;
+    public static String ai_data_reading_disabled;
+    public static String confirm_meta_transfer_metadata_label;
     public static String ai_connection_settings_group;
     public static String ai_connection_settings_mcp_group;
     public static String ai_connection_settings_enable_label;
@@ -41,6 +47,11 @@ public class AIUIMessages extends NLS {
     public static String ai_connection_settings_scope_tip;
     public static String ai_connection_settings_custom_scope_label;
     public static String ai_connection_settings_custom_scope_tip;
+    public static String ai_navigator_settings_tooltip;
+    public static String ai_navigator_settings_mcp;
+    public static String ai_navigator_settings_datadam_mcp;
+    public static String ai_navigator_settings_enabled;
+    public static String ai_navigator_settings_disabled;
     public static String ollama_preference_page_hostname;
     public static String ollama_preference_page_hostname_required;
     public static String ollama_preference_page_temperature;
@@ -97,6 +108,8 @@ public class AIUIMessages extends NLS {
 
     public static String gpt_preference_page_prompts_hint;
 
+    public static String confirm_meta_transfer_allow_selected;
+    public static String confirm_meta_transfer_deny;
     public static String confirm_meta_transfer_usage_title;
     public static String confirm_meta_transfer_usage_message;
 

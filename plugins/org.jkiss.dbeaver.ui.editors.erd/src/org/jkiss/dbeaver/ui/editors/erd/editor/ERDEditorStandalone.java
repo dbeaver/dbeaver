@@ -22,11 +22,14 @@ import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IContributionManager;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.IURIEditorInput;
+import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.part.FileEditorInput;
 import org.jkiss.code.NotNull;
@@ -43,15 +46,17 @@ import org.jkiss.dbeaver.ui.LoadingJob;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
+import org.jkiss.dbeaver.ui.editors.DatabaseEditorUtils;
 import org.jkiss.dbeaver.ui.editors.EditorUtils;
+import org.jkiss.dbeaver.ui.editors.IRevertableEditor;
 import org.jkiss.dbeaver.ui.editors.erd.internal.ERDUIMessages;
 import org.jkiss.dbeaver.ui.editors.erd.model.DiagramLoader;
 import org.jkiss.dbeaver.ui.editors.erd.model.EntityDiagram;
-import org.jkiss.dbeaver.ui.editors.erd.part.DiagramPart;
 import org.jkiss.dbeaver.ui.navigator.NavigatorPreferences;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.xml.XMLUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStreamReader;
@@ -62,9 +67,16 @@ import java.nio.file.Files;
 /**
  * Standalone ERD editor
  */
-public class ERDEditorStandalone extends ERDEditorPart implements IResourceChangeListener {
+public class ERDEditorStandalone extends ERDEditorPart implements IResourceChangeListener, IRevertableEditor {
 
     private static final Log log = Log.getLog(ERDEditorStandalone.class);
+
+    private final Action revertAction = new Action() {
+        @Override
+        public void run() {
+            doRevertToSaved();
+        }
+    };
 
     /**
      * No-arg constructor
@@ -79,9 +91,28 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
     }
 
     @Override
-    public void init(IEditorSite site, IEditorInput input) throws PartInitException {
+    public void init(@NotNull IEditorSite site, @NotNull IEditorInput input) throws PartInitException {
         super.init(site, input);
+        revertAction.setActionDefinitionId(IWorkbenchCommandConstants.FILE_REVERT);
+        revertAction.setEnabled(isDirty());
+        UIUtils.registerKeyBinding(site, revertAction);
         ResourcesPlugin.getWorkspace().addResourceChangeListener(this);
+    }
+
+    @Override
+    protected void fillDefaultEditorContributions(@NotNull IContributionManager toolBarManager) {
+        DatabaseEditorUtils.contributeStandardEditorActions(getSite(), toolBarManager);
+        super.fillDefaultEditorContributions(toolBarManager);
+    }
+
+    @Override
+    public void setDirty(boolean dirty) {
+        super.setDirty(dirty);
+        boolean enabled = isDirty();
+        if (revertAction.isEnabled() != enabled) {
+            revertAction.setEnabled(enabled);
+            updateToolbarActions();
+        }
     }
 
     @Override
@@ -101,18 +132,44 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
 
     @Override
     public void refreshDiagram(boolean force, boolean refreshMetadata) {
-        if (isDirty()) {
-            if (ConfirmationDialog.confirmAction(
-                null,
-                NavigatorPreferences.CONFIRM_ENTITY_REVERT,
-                ConfirmationDialog.QUESTION,
-                getTitle()
-            ) != IDialogConstants.YES_ID) {
-                return;
-            }
-
+        if (confirmRevert()) {
+            super.refreshDiagram(force, refreshMetadata);
         }
-        super.refreshDiagram(force, refreshMetadata);
+    }
+
+    @Override
+    public void doRevertToSaved() {
+        if (!isDirty() || diagramLoadingJob != null || !confirmRevert()) {
+            return;
+        }
+        try {
+            // Keep the editor unavailable while loading so new edits cannot be discarded by Revert.
+            UIUtils.runInProgressDialog(monitor -> {
+                try {
+                    EntityDiagram entityDiagram = loadContentFromFile(monitor);
+                    if (monitor.isCanceled()) {
+                        return;
+                    }
+                    if (!entityDiagram.getErrorMessages().isEmpty()) {
+                        throw new DBException(String.join(System.lineSeparator(), entityDiagram.getErrorMessages()));
+                    }
+                    visuallize(monitor, entityDiagram, false);
+                } catch (DBException e) {
+                    throw new InvocationTargetException(e);
+                }
+            });
+        } catch (InvocationTargetException e) {
+            DBWorkbench.getPlatformUI().showError(ERDUIMessages.erd_diagram_load_error_title, null, e.getTargetException());
+        }
+    }
+
+    private boolean confirmRevert() {
+        return !isDirty() || ConfirmationDialog.confirmAction(
+            null,
+            NavigatorPreferences.CONFIRM_ENTITY_REVERT,
+            ConfirmationDialog.QUESTION,
+            getTitle()
+        ) == IDialogConstants.YES_ID;
     }
 
     @Override
@@ -157,15 +214,6 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
             DBWorkbench.getPlatformUI().showError(ERDUIMessages.erd_save_diagram_title, null, e);
         }
     }
-
-/*
-    protected void createActions()
-    {
-        super.createActions();
-
-        //addEditorAction(new SaveAction(this));
-    }
-*/
 
     @Override
     protected synchronized void loadDiagram(boolean refreshMetadata) {
@@ -217,7 +265,6 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
     private EntityDiagram loadContentFromFile(@NotNull DBRProgressMonitor progressMonitor) throws DBException {
         IStorage storage = EditorUtils.getStorageFromInput(getEditorInput());
 
-        final DiagramPart diagramPart = getDiagramPart();
         EntityDiagram entityDiagram = new EntityDiagram(
             null,
             storage == null ? CommonUtils.toString(getEditorInput()) : storage.getName(),
@@ -227,11 +274,10 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
         entityDiagram.clear();
         entityDiagram.setLayoutManualAllowed(true);
         entityDiagram.setLayoutManualDesired(true);
-        diagramPart.setModel(entityDiagram);
 
         if (storage != null) {
             try (final InputStreamReader isr = new InputStreamReader(storage.getContents(), GeneralUtils.UTF8_CHARSET)) {
-                DiagramLoader.load(progressMonitor, getDiagramProject(), diagramPart, isr);
+                DiagramLoader.loadDiagram(progressMonitor, XMLUtils.parseDocument(isr), getDiagramProject(), entityDiagram);
             } catch (Exception e) {
                 throw new DBException("Error loading ER diagram from '" + storage.getName() + "'", e);
             }

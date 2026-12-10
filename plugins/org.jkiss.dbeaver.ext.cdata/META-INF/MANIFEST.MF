@@ -9,7 +9,7 @@ Require-Bundle: org.jkiss.dbeaver.model,
  org.jkiss.dbeaver.registry,
  org.jkiss.dbeaver.ext.generic
 Bundle-Vendor: DBeaver Corp
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ActivationPolicy: lazy
 Bundle-Activator: org.jkiss.dbeaver.ext.cdata.internal.CDataActivator
 Export-Package: org.jkiss.dbeaver.ext.cdata,

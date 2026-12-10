@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,6 +32,7 @@ import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.ui.services.IServiceLocator;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -121,6 +122,7 @@ public class VerticalButton extends Canvas {
         });
 
         this.addDisposeListener(e -> {
+            UIUtils.dispose(imageDisabled);
             getFolder().removeItem(this);
             if (commandId != null) {
                 removeCommandListener(commandId);
@@ -161,14 +163,25 @@ public class VerticalButton extends Canvas {
         redraw();
     }
 
-    public void setImage(Image image) {
+    @Nullable
+    public Image getImage() {
+        return image;
+    }
+
+    public void setImage(@Nullable Image image) {
+        if (this.image == image) {
+            return;
+        }
+        UIUtils.dispose(imageDisabled);
+        imageDisabled = null;
         this.image = image;
         redraw();
     }
 
-    private void setImage(ImageDescriptor imageDescriptor) {
+    private void setImage(@Nullable ImageDescriptor imageDescriptor) {
         if (imageDescriptor != null) {
-            this.image = imageDescriptor.createImage(true);
+            Image image = imageDescriptor.createImage(true);
+            setImage(image);
             addDisposeListener(e -> {
                 UIUtils.dispose(image);
             });
@@ -247,8 +260,10 @@ public class VerticalButton extends Canvas {
                     e.gc.setBackground(selectedBackColor);
                     e.gc.fillRectangle(0, 0, size.x, size.y);
                 }
-                e.gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-                e.gc.drawRectangle(0, 0, size.x - 1, size.y - 1);
+                if ((getStyle() & SWT.FLAT) == 0) {
+                    e.gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
+                    e.gc.drawRectangle(0, 0, size.x - 1, size.y - 1);
+                }
             }
         }
 
@@ -279,7 +294,6 @@ public class VerticalButton extends Canvas {
             if (!enabled) {
                 if (imageDisabled == null) {
                     imageDisabled = new Image(e.display, this.image, SWT.IMAGE_GRAY);
-                    addDisposeListener(e1 -> imageDisabled.dispose());
                 }
                 image = imageDisabled;
             } else {

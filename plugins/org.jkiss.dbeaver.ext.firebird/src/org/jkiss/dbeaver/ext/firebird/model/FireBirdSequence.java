@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericSequence;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.model.DBPSystemObject;
@@ -34,6 +35,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 
 /**
  * Firebird sequence (generator).
@@ -171,5 +173,13 @@ public class FireBirdSequence extends GenericSequence implements DBPSystemObject
     @Override
     public boolean isSystem() {
         return isSystem;
+    }
+
+    /**
+     * Objects that use this sequence, from RDB$DEPENDENCIES
+     */
+    @NotNull
+    public List<FireBirdDependency> getDependents(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return FireBirdDependency.readDependencies(monitor, this, new int[] {FireBirdDependency.TYPE_GENERATOR}, true);
     }
 }
