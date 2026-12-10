@@ -17,7 +17,7 @@ Export-Package: org.jkiss.dbeaver.ui.ai,
  org.jkiss.dbeaver.ui.ai.internal,
  org.jkiss.dbeaver.ui.ai.model
 Bundle-Release-Date: 20261221
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.jkiss.dbeaver.model.ai,
  org.jkiss.dbeaver.ui.navigator,

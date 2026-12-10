@@ -7,7 +7,7 @@ Bundle-Version: 1.0.187.qualifier
 Bundle-Release-Date: 20261221
 Bundle-ActivationPolicy: lazy
 Bundle-Activator: org.jkiss.dbeaver.registry.internal.RegistryActivator
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Export-Package: org.jkiss.dbeaver.registry,
  org.jkiss.dbeaver.registry.datatype,
  org.jkiss.dbeaver.registry.driver,
