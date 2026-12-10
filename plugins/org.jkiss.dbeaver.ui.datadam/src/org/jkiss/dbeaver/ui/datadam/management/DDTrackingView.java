@@ -17,10 +17,12 @@
 package org.jkiss.dbeaver.ui.datadam.management;
 
 import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.LegacyActionTools;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
+import org.eclipse.jface.viewers.ColumnViewerToolTipSupport;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TableViewer;
 import org.eclipse.jface.viewers.Viewer;
@@ -58,6 +60,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.StringUtils;
 
 import java.time.ZoneId;
@@ -130,10 +133,18 @@ public class DDTrackingView extends ViewPart {
         createColumn(DDTrackingUIMessages.event_type, false, event -> eventLabel(event.type()));
         createColumn(DDTrackingUIMessages.mcp_request_id, true, event -> event.requestId() == 0 ? "" : Long.toString(event.requestId()));
         createColumn(DDTrackingUIMessages.mcp_result_code, false, DDTrackingView::formatResult);
-        createColumn(DDTrackingUIMessages.event_details, false, event -> event.requestId() != 0
-            ? event.details().lines().findFirst().orElse("")
-                + (event.response() == null || event.response().error() == null ? "" : ": " + event.response().error())
-            : event.details());
+        createColumn(DDTrackingUIMessages.event_details, false, new EventLabelProvider(DDTrackingView::formatDetailsPreview) {
+            @Override
+            @Nullable
+            public String getToolTipText(@NotNull Object element) {
+                var event = (DDConnectionMonitor.Event) element;
+                var response = event.response();
+                String error = response == null
+                    ? (event.type() == DDConnectionMonitor.EventType.ERROR ? event.details() : null)
+                    : response.error();
+                return error == null ? null : LegacyActionTools.escapeMnemonics(GeneralUtils.normalizeLineEndings(error));
+            }
+        });
         createColumn(DDTrackingUIMessages.event_database, false, new EventLabelProvider(event -> {
             var connection = getConnection(event);
             return connection == null ? "" : connection.getName();
@@ -146,6 +157,7 @@ public class DDTrackingView extends ViewPart {
             }
         });
         columnController.createColumns(false);
+        ColumnViewerToolTipSupport.enableFor(viewer);
         viewer.addDoubleClickListener(event -> showDetails());
         table.addListener(SWT.KeyDown, event -> {
             if (event.keyCode == SWT.CR || event.keyCode == SWT.KEYPAD_CR) {
@@ -348,6 +360,17 @@ public class DDTrackingView extends ViewPart {
         } finally {
             table.setRedraw(true);
         }
+    }
+
+    @NotNull
+    private static String formatDetailsPreview(@NotNull DDConnectionMonitor.Event event) {
+        if (event.requestId() == 0) {
+            return event.details();
+        }
+        String operation = event.details().lines().findFirst().orElse("");
+        var response = event.response();
+        String error = response == null ? null : response.error();
+        return error == null ? operation : operation + ": " + error.lines().findFirst().orElse("");
     }
 
     @NotNull
