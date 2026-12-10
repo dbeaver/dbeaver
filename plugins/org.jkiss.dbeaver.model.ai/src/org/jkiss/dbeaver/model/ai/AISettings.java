@@ -22,7 +22,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPAdaptable;
-import org.jkiss.dbeaver.model.ai.app.config.AIProductConfigFeatureTester;
 import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIConstants;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIProperties;
@@ -270,16 +269,6 @@ public class AISettings implements DBPAdaptable {
         customInstructions.putAll(instructions);
     }
 
-    /**
-     * Returns whether AI can be used under both the product policy and the user's preference.
-     */
-    public boolean isAiEnabled() {
-        return !isAiDisabled() && AIProductConfigFeatureTester.isEnabledByPolicy();
-    }
-
-    /**
-     * Returns the user preference used by AI settings and to initialize Product Configuration.
-     */
     public boolean isAiDisabled() {
         return aiDisabled;
     }

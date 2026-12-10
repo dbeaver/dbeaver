@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsEventListener;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.ui.IActionConstants;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -47,7 +48,7 @@ public class AIChatView extends ViewPart {
     @Override
     public void createPartControl(@NotNull Composite parent) {
         chatParent = parent;
-        if (!AISettingsManager.getStaticSettings().isAiEnabled()) {
+        if (!AIUtils.isAiEnabled()) {
             // A persisted workbench layout can restore the view before its activity is evaluated.
             UIUtils.asyncExec(() -> {
                 if (!parent.isDisposed()) {
@@ -92,7 +93,7 @@ public class AIChatView extends ViewPart {
         AIUIFeatures.AI_CHAT.use(AIUIFeatures.buildFeatureParameters(container));
 
         aiSettingsEventListener = registry -> {
-            if (!registry.getSettings().isAiEnabled()) {
+            if (!AIUtils.isAiEnabled()) {
                 // What are we doing here?
                 hide();
             }
@@ -124,7 +125,7 @@ public class AIChatView extends ViewPart {
 
     @NotNull
     public static AIChatView show() throws DBException {
-        if (!AISettingsManager.getStaticSettings().isAiEnabled()) {
+        if (!AIUtils.isAiEnabled()) {
             throw new DBException("AI integration is disabled");
         }
         IWorkbenchWindow window = UIUtils.getActiveWorkbenchWindow();

@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.model.ai.app.config;
 
 import org.jkiss.dbeaver.model.ai.AISettings;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.config.ProductConfigFeatureDescriptor;
 import org.jkiss.dbeaver.model.config.ProductConfigRegistry;
@@ -60,16 +62,19 @@ public class AIProductConfigFeatureTesterTest {
 
         try (var workbench = Mockito.mockStatic(DBWorkbench.class, inline);
              var productConfig = Mockito.mockStatic(ProductConfigUtils.class, inline);
-             var registries = Mockito.mockStatic(ProductConfigRegistry.class, inline)) {
+             var registries = Mockito.mockStatic(ProductConfigRegistry.class, inline);
+             var settingsManager = Mockito.mockStatic(AISettingsManager.class, inline)) {
             workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
             productConfig.when(ProductConfigUtils::isAvailable).thenReturn(true);
             registries.when(ProductConfigRegistry::getInstance).thenReturn(registry);
 
             var settings = JSONUtils.GSON.fromJson("{\"aiDisabled\":" + !userEnabled + "}", AISettings.class);
 
+            settingsManager.when(AISettingsManager::getStaticSettings).thenReturn(settings);
+
             Assertions.assertEquals(!userEnabled, settings.isAiDisabled());
             Assertions.assertEquals(productEnabled && !globallyDisabled, AIProductConfigFeatureTester.isEnabledByPolicy());
-            Assertions.assertEquals(expected, settings.isAiEnabled());
+            Assertions.assertEquals(expected, AIUtils.isAiEnabled());
         }
     }
 }
