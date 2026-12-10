@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.StringTokenizer;
 
 /**
@@ -132,19 +133,14 @@ public final class ShellUtils {
      */
     public static void showInSystemExplorer(@NotNull File file) {
         try {
-            final String cmd = formShowInSystemExplorerCommand(file);
-            final Process process;
-
-            if (Util.isLinux() || Util.isMac()) {
-                process = Runtime.getRuntime().exec(new String[]{"/bin/sh", "-c", cmd}); //$NON-NLS-1$
-            } else {
-                process = Runtime.getRuntime().exec(splitCommand(cmd));
+            final List<String> command = formShowInSystemExplorerCommand(file);
+            if (command.isEmpty() || command.getFirst().isEmpty()) {
+                throw new IOException("The system explorer command is empty");
             }
-
-            int code = process.waitFor();
+            int code = new ProcessBuilder(command).start().waitFor();
 
             if (code != 0 && !Util.isWindows()) {
-                log.debug("Execution of '" + cmd + "' failed with return code: " + code);
+                log.debug("Execution of " + command + " failed with return code: " + code);
             }
         } catch (IOException | InterruptedException e) {
             log.debug("Error opening file in explorer", e);
@@ -158,13 +154,13 @@ public final class ShellUtils {
     }
 
     @NotNull
-    private static String[] splitCommand(@NotNull String cmd) {
-        StringTokenizer st = new StringTokenizer(cmd);
-        String[] ca = new String[st.countTokens()];
-        for (int i = 0; st.hasMoreTokens(); i++) {
-            ca[i] = st.nextToken();
+    private static List<String> splitCommand(@NotNull String command) {
+        var tokenizer = new StringTokenizer(command);
+        List<String> arguments = new ArrayList<>(tokenizer.countTokens());
+        while (tokenizer.hasMoreTokens()) {
+            arguments.add(tokenizer.nextToken());
         }
-        return ca;
+        return arguments;
     }
 
     private static void executeWithReturnCodeCheck(@NotNull String... cmd) throws IOException, InterruptedException {
@@ -184,28 +180,27 @@ public final class ShellUtils {
      * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
      */
     @NotNull
-    private static String formShowInSystemExplorerCommand(@NotNull File path) throws IOException {
+    private static List<String> formShowInSystemExplorerCommand(@NotNull File path) throws IOException {
         String command = IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
-        command = Util.replaceAll(command, "${selected_resource_loc}", quotePath(path.getCanonicalPath()));
-        command = Util.replaceAll(command, "${selected_resource_uri}", path.getCanonicalFile().toURI().toString());
+        File canonicalFile = path.getCanonicalFile();
         File parent = path.getParentFile();
-        if (parent != null) {
-            command = Util.replaceAll(command, "${selected_resource_parent_loc}", quotePath(parent.getCanonicalPath()));
-        }
-        return command;
-    }
-
-    /**
-     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
-     */
-    @NotNull
-    private static String quotePath(@NotNull String path) {
+        String parentPath = parent == null ? "" : parent.getCanonicalPath();
+        String uri = canonicalFile.toURI().toString();
         if (Util.isLinux() || Util.isMac()) {
-            // Quote for usage inside "", man sh, topic QUOTING:
-            return path.replaceAll("[\"$`]", "\\\\$0");
-        } else {
-            // Windows: Can't quote, since explorer.exe has a very special command line parsing strategy.
-            return path;
+            // The Linux default passes the URI in a comma-separated D-Bus array.
+            return RuntimeUtils.splitCommandTemplate(command, Map.of(
+                "selected_resource_loc", canonicalFile.getPath(),
+                "selected_resource_uri", uri.replace(",", "%2C"),
+                "selected_resource_parent_loc", parentPath
+            ));
         }
+
+        // Retain the existing command-line handling for Windows Explorer.
+        command = Util.replaceAll(command, "${selected_resource_loc}", canonicalFile.getPath());
+        command = Util.replaceAll(command, "${selected_resource_uri}", uri);
+        if (parent != null) {
+            command = Util.replaceAll(command, "${selected_resource_parent_loc}", parentPath);
+        }
+        return splitCommand(command);
     }
 }
