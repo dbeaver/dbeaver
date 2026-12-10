@@ -44,7 +44,6 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
-import java.lang.reflect.Method;
 import java.util.*;
 
 /**
@@ -53,6 +52,16 @@ import java.util.*;
 public abstract class DBVUtils {
 
     private static final Log log = Log.getLog(DBVUtils.class);
+
+    // JEXL resolves table and row properties through get(String).
+    private static final JexlPermissions EXPRESSION_PERMISSIONS = JexlPermissions.SECURE.compose("""
+        org.jkiss.dbeaver.model.virtual -{
+            DBVDataContext {
+                +TableInfo { get(); }
+                +RowInfo { get(); }
+            }
+        }
+        """);
 
     // Entities for unmapped attributes (custom queries, pseudo attributes, etc)
     private static final Map<String, DBVEntity> orphanVirtualEntities = new HashMap<>();
@@ -488,27 +497,7 @@ public abstract class DBVUtils {
     public static JexlExpression parseExpression(@NotNull String expression) {
         var namespaces = getExpressionNamespaces();
         var classes = namespaces.values().toArray(Class<?>[]::new);
-        var namespacePermissions = new JexlPermissions.ClassPermissions(JexlPermissions.SECURE, classes);
-        var permissions = new JexlPermissions.Delegate(namespacePermissions) {
-            @Override
-            public boolean allow(@NotNull Class<?> clazz) {
-                return isPropertyContext(clazz) || super.allow(clazz);
-            }
-
-            @Override
-            public boolean allow(@NotNull Class<?> clazz, @NotNull Method method) {
-                // JEXL resolves table and row properties through get(String).
-                return (isPropertyContext(clazz)
-                    && method.getDeclaringClass() == clazz
-                    && method.getName().equals("get")
-                    && method.getParameterCount() == 1
-                    && method.getParameterTypes()[0] == String.class) || super.allow(clazz, method);
-            }
-
-            private boolean isPropertyContext(@NotNull Class<?> clazz) {
-                return clazz == DBVDataContext.TableInfo.class || clazz == DBVDataContext.RowInfo.class;
-            }
-        };
+        var permissions = new JexlPermissions.ClassPermissions(EXPRESSION_PERMISSIONS, classes);
 
         @SuppressWarnings("unchecked")
         var engine = new JexlBuilder()
