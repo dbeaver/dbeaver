@@ -285,6 +285,59 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
         Assertions.assertEquals(AIDatabaseScope.CURRENT_SCHEMA, settings.getScope());
     }
 
+    @Test
+    public void conversationScopeChangesPreserveConnectionSettings() throws Exception {
+        AIContextSettingsDataSource dataSourceSettings = createDataSourceSettings(Map.of(
+            "confirmed", true,
+            "mcpEnabled", true,
+            "datadamMcpEnabled", true,
+            "dataReadingAllowed", false,
+            "scope", "CUSTOM",
+            "objects", List.of("schema/table")
+        ));
+        AIChatSession session = Mockito.mock(AIChatSession.class);
+        AIChatConversation conversation = Mockito.mock(AIChatConversation.class);
+        Mockito.when(conversation.getDataSource()).thenReturn(dataSourceSettings.getDataSourceContainer());
+        AIContextSettingsChatConversation settings = new AIContextSettingsChatConversation(session, conversation);
+        Assertions.assertTrue(settings.isMetaTransferConfirmed());
+        settings.setScope(dataSourceSettings.getScope());
+        settings.setCustomObjectIds(dataSourceSettings.getCustomObjectIds());
+
+        for (AIDatabaseScope scope : AIDatabaseScope.values()) {
+            settings.setScope(scope);
+            settings.saveSettings();
+            Assertions.assertTrue(dataSourceSettings.equalsSettings(
+                new AIContextSettingsDataSource(dataSourceSettings.getDataSourceContainer())));
+        }
+
+        Mockito.verify(dataSourceSettings.getDataSourceContainer(), Mockito.never())
+            .setExtensionModel(Mockito.anyString(), Mockito.any());
+        Mockito.verify(dataSourceSettings.getDataSourceContainer(), Mockito.never()).persistConfiguration();
+        Mockito.verify(session, Mockito.times(AIDatabaseScope.values().length))
+            .saveConversationSettings(Mockito.any(), Mockito.same(conversation));
+    }
+
+    @Test
+    public void conversationScopeSavesDoNotOverwriteNewerConnectionConfirmation() throws Exception {
+        for (boolean confirmed : new boolean[] {false, true}) {
+            AIContextSettingsDataSource dataSourceSettings = createDataSourceSettings(Map.of("confirmed", confirmed));
+            AIContextSettingsChatConversation settings = createConversationSettings(dataSourceSettings);
+            settings.loadDataSourceDefaults();
+            DBPDataSourceContainer connection = dataSourceSettings.getDataSourceContainer();
+            AIContextSettings.PersistentSettings updated = new AIContextSettings.PersistentSettings();
+            updated.confirmed = !confirmed;
+            Mockito.when(connection.getExtensionModel(
+                AIContextSettingsDataSource.AI_DS_EXTENSION, AIContextSettings.PersistentSettings.class)).thenReturn(updated);
+
+            settings.setScope(AIDatabaseScope.CURRENT_SCHEMA);
+            settings.saveSettings();
+
+            Assertions.assertEquals(!confirmed, new AIContextSettingsDataSource(connection).isMetaTransferConfirmed());
+            Mockito.verify(connection, Mockito.never()).setExtensionModel(Mockito.anyString(), Mockito.any());
+            Mockito.verify(connection, Mockito.never()).persistConfiguration();
+        }
+    }
+
     @NotNull
     private AIContextSettingsDataSource createDataSourceSettings(@NotNull Map<String, Object> config) {
         DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
@@ -397,6 +450,18 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
         settings.setDataReadingAllowed(null);
         settings.saveSettings();
         Assertions.assertNull(new AIContextSettingsDataSource(connection).getDataReadingAllowed());
+        settings.setMetaTransferConfirmed(false);
+        settings.saveSettings();
+        Assertions.assertFalse(new AIContextSettingsDataSource(connection).isMetaTransferConfirmed());
+        settings.setMetaTransferConfirmed(true);
+        settings.saveSettings();
+        Assertions.assertTrue(new AIContextSettingsDataSource(connection).isMetaTransferConfirmed());
+        // Changing only data-reading permission must not restore a revoked AI confirmation.
+        config.put("confirmed", false);
+        settings.setDataReadingAllowed(false);
+        settings.saveSettings();
+        Assertions.assertFalse(new AIContextSettingsDataSource(connection).isMetaTransferConfirmed());
+        Assertions.assertEquals(false, new AIContextSettingsDataSource(connection).getDataReadingAllowed());
     }
 
     private static class TestContextSettings extends AIContextSettings {

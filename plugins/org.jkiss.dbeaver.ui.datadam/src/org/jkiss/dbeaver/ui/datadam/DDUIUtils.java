@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.datadam;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.swt.SWT;
@@ -138,12 +139,15 @@ public class DDUIUtils {
                             onSuccess.accept(result);
                         }
                     });
+                    return Status.OK_STATUS;
                 } catch (DBException e) {
                     notifyFailure(e, monitor);
+                    return Status.error(jobName + " failed", e);
                 } catch (Exception e) {
-                    notifyFailure(new DBException(jobName + " failed", e), monitor);
+                    DBException failure = new DBException(jobName + " failed", e);
+                    notifyFailure(failure, monitor);
+                    return Status.error(failure.getMessage(), failure);
                 }
-                return Status.OK_STATUS;
             }
 
             private void notifyFailure(@NotNull DBException failure, @NotNull DBRProgressMonitor monitor) {
@@ -154,6 +158,25 @@ public class DDUIUtils {
                 });
             }
         };
+    }
+
+    @NotNull
+    public static IStatus runRpcJobWithProgress(@NotNull AbstractJob job) throws InvocationTargetException {
+        job.setSystem(true);
+        UIUtils.runInProgressDialog(monitor -> {
+            monitor.beginTask(job.getName(), IProgressMonitor.UNKNOWN);
+            try {
+                job.schedule();
+                job.join(0, monitor.getNestedMonitor());
+            } finally {
+                if (monitor.isCanceled()) {
+                    job.cancel();
+                }
+                monitor.done();
+            }
+        });
+        IStatus status = job.getResult();
+        return status == null ? Status.CANCEL_STATUS : status;
     }
 
     public static void openCredentialReset() {

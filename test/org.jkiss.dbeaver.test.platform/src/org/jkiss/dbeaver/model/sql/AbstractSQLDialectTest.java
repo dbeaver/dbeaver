@@ -64,4 +64,17 @@ public class AbstractSQLDialectTest extends DBeaverUnitTest {
             dialect.getQuotedString("'kkk''''pp'")
         );
     }
+
+    @Test
+    public void isQuotedIdentifierLoneQuoteCharTest() {
+        Assertions.assertFalse(dialect.isQuotedIdentifier("\""));
+        Assertions.assertTrue(dialect.isQuotedIdentifier("\"a\""));
+        Assertions.assertTrue(dialect.isQuotedIdentifier("\"\""));
+    }
+
+    @Test
+    public void getQuotedIdentifierLoneQuoteCharTest() {
+        Assertions.assertEquals("\"\"\"\"", dialect.getQuotedIdentifier("\"", false, false));
+        Assertions.assertEquals("\"a\"\"b\"", dialect.getQuotedIdentifier("a\"b", false, false));
+    }
 }
