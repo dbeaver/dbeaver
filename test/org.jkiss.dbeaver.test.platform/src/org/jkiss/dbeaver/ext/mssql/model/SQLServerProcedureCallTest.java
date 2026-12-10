@@ -18,8 +18,11 @@ package org.jkiss.dbeaver.ext.mssql.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ModelPreferences;
+import org.jkiss.dbeaver.model.DBPDataKind;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameter;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameterKind;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -87,10 +90,68 @@ public class SQLServerProcedureCallTest extends DBeaverUnitTest {
         Assertions.assertTrue(script.contains("EXEC\t@return_value = [dbo].[CP_EVENT_VIEW]\n"));
         Assertions.assertTrue(script.contains("\t\t@event_id = :event_id, "));
         Assertions.assertTrue(script.contains("-- put the @event_id parameter value instead of ':event_id' (int)"));
-        Assertions.assertTrue(script.contains("\t\t@user_name = :user_name "));
+        Assertions.assertTrue(script.contains("\t\t@user_name = :user_name, "));
         Assertions.assertTrue(script.contains("-- put the @user_name parameter value instead of ':user_name' (nvarchar)"));
-        Assertions.assertFalse(script.contains("@total"));
         Assertions.assertTrue(script.contains("SELECT\t'Return Value' = @return_value"));
+    }
+
+    @Test
+    public void callPassesOutputParametersInVariablesAndSelectsThem() {
+        StringBuilder sql = new StringBuilder();
+        new SQLServerDialectMssql().generateStoredProcedureCall(sql, procedure, List.of(
+            mockParameter("@event_id", DBSProcedureParameterKind.IN, "int"),
+            mockParameter("@total", DBSProcedureParameterKind.OUT, "money"),
+            mockParameter("@status", DBSProcedureParameterKind.OUT, "varchar")
+        ), false);
+        String script = sql.toString();
+
+        Assertions.assertTrue(script.contains("DECLARE @return_value int\nDECLARE @total money\nDECLARE @status varchar\n"));
+        Assertions.assertTrue(script.contains("\t\t@event_id = :event_id, "));
+        Assertions.assertTrue(script.contains("\t\t@total = @total OUTPUT, "));
+        Assertions.assertTrue(script.contains("-- the @total output value is selected after the call (money)"));
+        Assertions.assertTrue(script.contains("\t\t@status = @status OUTPUT "));
+        Assertions.assertTrue(script.contains("SELECT\t'Return Value' = @return_value,\n\t\t'@total' = @total,\n\t\t'@status' = @status\n"));
+    }
+
+    @Test
+    public void callUsesParameterOwnLengthAndPrecision() {
+        // The parameter's data type has only the type defaults (nvarchar(4000)), the parameter has the declared length
+        SQLServerProcedureParameter name = Mockito.mock(SQLServerProcedureParameter.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(name.getName()).thenReturn("@name");
+        Mockito.when(name.getParameterKind()).thenReturn(DBSProcedureParameterKind.IN);
+        Mockito.when(name.getFullTypeName()).thenReturn("nvarchar(50)");
+        Mockito.when(name.getParameterType().getFullTypeName()).thenReturn("nvarchar(4000)");
+        SQLServerProcedureParameter amount = Mockito.mock(SQLServerProcedureParameter.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(amount.getName()).thenReturn("@amount");
+        Mockito.when(amount.getParameterKind()).thenReturn(DBSProcedureParameterKind.OUT);
+        Mockito.when(amount.getFullTypeName()).thenReturn("decimal(10,2)");
+
+        StringBuilder sql = new StringBuilder();
+        new SQLServerDialectMssql().generateStoredProcedureCall(sql, procedure, List.of(name, amount), false);
+        String script = sql.toString();
+
+        Assertions.assertTrue(script.contains("instead of ':name' (nvarchar(50))"));
+        Assertions.assertFalse(script.contains("nvarchar(4000)"));
+        Assertions.assertTrue(script.contains("DECLARE @amount decimal(10,2)\n"));
+    }
+
+    @Test
+    public void maximumStringLengthIsExplicitAndMinusOneIsMax() {
+        SQLServerDataSource dataSource = Mockito.mock(SQLServerDataSource.class);
+        Mockito.when(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_MAX_STRING_LENGTH)).thenReturn(8000);
+        SQLServerDialectMssql dialect = new SQLServerDialectMssql();
+
+        Assertions.assertEquals("(8000)", dialect.getColumnTypeModifiers(dataSource, mockTyped(8000), "varchar", DBPDataKind.STRING));
+        Assertions.assertEquals("(50)", dialect.getColumnTypeModifiers(dataSource, mockTyped(50), "nvarchar", DBPDataKind.STRING));
+        Assertions.assertEquals("(MAX)", dialect.getColumnTypeModifiers(dataSource, mockTyped(-1), "varbinary", DBPDataKind.BINARY));
+        Assertions.assertEquals("(MAX)", dialect.getColumnTypeModifiers(dataSource, mockTyped(Integer.MAX_VALUE), "nvarchar", DBPDataKind.STRING));
+    }
+
+    @NotNull
+    private static DBSTypedObject mockTyped(long maxLength) {
+        DBSTypedObject typed = Mockito.mock(DBSTypedObject.class);
+        Mockito.when(typed.getMaxLength()).thenReturn(maxLength);
+        return typed;
     }
 
     @NotNull

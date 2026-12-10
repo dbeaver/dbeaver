@@ -31,6 +31,8 @@ public class SQLServerConstants {
     public static final String DATABASE_STATE_ONLINE = "ONLINE";
     // Prefix of T-SQL variable and procedure parameter names
     public static final String VARIABLE_PREFIX = "@";
+    // Marks a procedure argument as an output parameter
+    public static final String KEYWORD_OUTPUT = "OUTPUT";
 
     public static final String[] SYSTEM_DATABASES = {
         "msdb",

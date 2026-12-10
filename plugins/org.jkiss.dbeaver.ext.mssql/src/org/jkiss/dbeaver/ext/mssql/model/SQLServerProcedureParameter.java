@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.mssql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mssql.SQLServerUtils;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
@@ -65,7 +66,10 @@ public class SQLServerProcedureParameter implements DBSProcedureParameter, DBSAt
         boolean isCursor = JDBCUtils.safeGetInt(dbResult, "is_cursor_ref") != 0;
         this.parameterKind = detectParameterKind(ordinalPosition, isOutput, isCursor);
 
-        this.maxLength = JDBCUtils.safeGetInt(dbResult, "max_length");
+        // max_length is in bytes: convert it to characters for nchar/nvarchar, as for table columns
+        int rawMaxLength = JDBCUtils.safeGetInt(dbResult, "max_length");
+        this.maxLength = dataType == null ? rawMaxLength :
+            SQLServerUtils.getDisplayMaxLength(getDataSource(), dataType.getTypeName(), rawMaxLength);
         this.scale = JDBCUtils.safeGetInt(dbResult, "scale");
         this.precision = JDBCUtils.safeGetInt(dbResult, "precision");
 
