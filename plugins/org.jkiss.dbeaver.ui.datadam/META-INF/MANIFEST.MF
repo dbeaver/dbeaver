@@ -17,5 +17,6 @@ Require-Bundle: org.jkiss.dbeaver.ui,
  com.dbeaver.datadam.sso.api,
  com.dbeaver.datadam.mcp.api,
  org.jkiss.dbeaver.model,
+ org.jkiss.dbeaver.model.sql,
  org.eclipse.ui
 Automatic-Module-Name: org.jkiss.dbeaver.ui.datadam
