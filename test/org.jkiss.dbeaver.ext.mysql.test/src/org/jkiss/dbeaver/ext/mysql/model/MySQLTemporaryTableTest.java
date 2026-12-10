@@ -92,13 +92,22 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     }
 
     @Test
-    void registersBothTemporaryTablesInASelection() {
+    void appliesSessionStatementsInSelectionOrder() {
         var context = createContext();
         var preferences = DBWorkbench.getPlatform().getPreferenceStore();
         Mockito.when(context.getDataSource().getContainer().getPreferenceStore()).thenReturn(preferences);
-        var query = new SQLQuery(null, "CREATE TEMPORARY TABLE test.a(id INT); CREATE TEMPORARY TABLE test.b(id INT)");
-        var targets = context.getTemporaryTableCache().handleSessionQuery(query, true, List.of());
-        Assertions.assertEquals(List.of("a", "b"), targets.stream().map(MySQLTemporaryTable::getName).toList());
+        var query = new SQLQuery(null, """
+            USE test;
+            CREATE TEMPORARY TABLE a(id INT);
+            CREATE TEMPORARY TABLE b(id INT);
+            ALTER TABLE a RENAME TO test.dest
+            """);
+        var tables = context.getTemporaryTableCache();
+        var targets = tables.handleSessionQuery(query, true, List.of());
+        Assertions.assertEquals(List.of("a", "b", "dest"), targets.stream().map(MySQLTemporaryTable::getName).toList());
+        Assertions.assertNull(tables.resolveTemporaryTable(metadata("a")));
+        Assertions.assertSame(targets.get(1), tables.resolveTemporaryTable(metadata("b")));
+        Assertions.assertSame(targets.getLast(), tables.resolveTemporaryTable(metadata("dest")));
     }
 
     @Test
@@ -124,6 +133,18 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var query = new SQLQuery(null, "CREATE TABLE test.t(id INT)");
         Assertions.assertTrue(tables.handleSessionQuery(query, true, List.of(query.getObjectOperation())).isEmpty());
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "CREATE TEMPORARY TABLE test.t LIKE test.source",
+        "#\nCREATE OR REPLACE TEMPORARY TABLE test.t SELECT id FROM test.source"
+    })
+    void recognizesTheTemporaryTableFromTheCreateHeader(@NotNull String sql) {
+        var context = createContext();
+        var tables = context.getTemporaryTableCache();
+        var created = tables.handleSessionQuery(new SQLQuery(null, sql), true, List.of()).getFirst();
+        Assertions.assertSame(created, tables.resolveTemporaryTable(metadata("t")));
     }
 
     @Test
@@ -202,6 +223,19 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         Assertions.assertFalse(changed.isCurrentTemporaryTable());
         Assertions.assertSame(renamed, tables.resolveTemporaryTable(metadata("dest")));
         Assertions.assertTrue(other.isCurrentTemporaryTable());
+    }
+
+    @Test
+    void renamingAnIndexOnlyRefreshesItsTable() {
+        var context = createContext();
+        var tables = context.getTemporaryTableCache();
+        var original = createTable(context, "t");
+        var query = new SQLQuery(null, "ALTER TABLE test.t RENAME INDEX old_idx TO new_idx");
+        query.setFirstKeyword("ALTER");
+        var refreshed = tables.handleSessionQuery(query, true, List.of(query.getObjectOperation())).getFirst();
+        Assertions.assertFalse(original.isCurrentTemporaryTable());
+        Assertions.assertSame(refreshed, tables.resolveTemporaryTable(metadata("t")));
+        Assertions.assertNull(tables.resolveTemporaryTable(metadata("new_idx")));
     }
 
     @Test
