@@ -98,10 +98,10 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
                 registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class,
                     new CatalogOnly(), functionCodec);
             } else {
-                registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.Authenticated.class,
+                registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class,
                     new DDMcpTrackingFunctionService(execution), functionCodec);
                 registeredAuthentication = endpoint.register(
-                    DDMcpDatabaseAuthenticationService.SERVICE_ID, DDMcpDatabaseAuthenticationService.class, execution, codec);
+                    DDMcpDatabaseAuthenticationService.SERVICE_ID, DDMcpDatabaseAuthenticationService.class, execution, functionCodec);
             }
         } catch (RuntimeException e) {
             if (registered != null) {
@@ -173,6 +173,12 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         @Override
         @NotNull
         public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
+        }
+
+        @Override
+        @NotNull
+        public DDMcpFunctionResult callAuthenticatedFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
         }
     }

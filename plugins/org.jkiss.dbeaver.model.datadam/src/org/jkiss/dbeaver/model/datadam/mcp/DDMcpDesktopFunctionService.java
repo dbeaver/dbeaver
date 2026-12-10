@@ -52,7 +52,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-public class DDMcpDesktopFunctionService implements DDMcpFunctionService.Authenticated, DDMcpDatabaseAuthenticationService, AutoCloseable {
+public class DDMcpDesktopFunctionService implements DDMcpFunctionService, DDMcpDatabaseAuthenticationService, AutoCloseable {
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();

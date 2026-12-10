@@ -45,6 +45,9 @@ final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
     @Override
     @Nullable
     public Object decode(@Nullable Object payload, @NotNull Type type) {
+        if (type == DDMcpDatabaseAuthentication.Request.class) {
+            return readDatabaseAuthentication(payload);
+        }
         Object decoded = delegate.decode(payload, type);
         if (decoded instanceof DDMcpFunctionCall call && payload instanceof Map<?, ?> fields) {
             Object binding = fields.get(DDMcpDatabaseAuthentication.CLIENT_BINDING_FIELD);
@@ -68,6 +71,34 @@ final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
             }
         }
         return decoded;
+    }
+
+    @NotNull
+    private static DDMcpDatabaseAuthentication.Request readDatabaseAuthentication(@Nullable Object payload) {
+        if (!(payload instanceof Map<?, ?> fields) || !(fields.get("functionId") instanceof String functionId)
+            || !(fields.get("requestId") instanceof String requestId)) {
+            throw new JsonParseException("Invalid database authentication request");
+        }
+        UUID id;
+        try {
+            id = UUID.fromString(requestId);
+        } catch (IllegalArgumentException ignored) {
+            throw new JsonParseException("Invalid database authentication request ID");
+        }
+        if (!id.toString().equalsIgnoreCase(requestId)) {
+            throw new JsonParseException("Invalid database authentication request ID");
+        }
+        // Gson may coerce booleans and numbers to strings and echo record arguments on a constructor error.
+        return new DDMcpDatabaseAuthentication.Request(functionId, id, readCredential(fields.get("username")),
+            readCredential(fields.get("password")));
+    }
+
+    @Nullable
+    private static String readCredential(@Nullable Object value) {
+        if (value == null || value instanceof String) {
+            return (String) value;
+        }
+        throw new JsonParseException("Invalid database authentication credentials");
     }
 
     @Nullable

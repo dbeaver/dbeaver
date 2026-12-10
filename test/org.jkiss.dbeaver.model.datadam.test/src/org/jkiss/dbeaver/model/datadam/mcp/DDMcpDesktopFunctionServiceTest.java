@@ -22,6 +22,7 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
 import org.eclipse.equinox.security.storage.StorageException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -54,8 +55,33 @@ import org.mockito.Mockito;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 class DDMcpDesktopFunctionServiceTest {
+    @Test
+    void validatesCredentialFramesWithoutIncludingTheirValuesInErrors() {
+        var codec = new DDMcpDesktopFunctionCodec(new DDRemoteDamGsonRpcCodec(new Gson()));
+        var type = DDMcpDatabaseAuthentication.Request.class;
+        var id = UUID.randomUUID();
+        Assertions.assertEquals(new DDMcpDatabaseAuthentication.Request("query", id, "user", "fixture-password"),
+            codec.decode(Map.of("functionId", "query", "requestId", id.toString(), "username", "user", "password", "fixture-password"),
+                type));
+        Assertions.assertEquals(new DDMcpDatabaseAuthentication.Request("query", id, null, null),
+            codec.decode(Map.of("functionId", "query", "requestId", id.toString()), type));
+        Assertions.assertThrows(JsonParseException.class, () -> codec.decode(null, type));
+        for (var payload : List.of(
+            Map.of("functionId", true, "requestId", id.toString(), "username", "user", "password", "fixture-password"),
+            Map.of("functionId", "query", "requestId", "1-1-1-1-1", "username", "user", "password", "fixture-password"),
+            Map.of("functionId", "query", "requestId", id.toString(), "username", 123, "password", "fixture-password"),
+            Map.of("functionId", "query", "requestId", id.toString(), "username", "user", "password", false))) {
+            var error = Assertions.assertThrows(JsonParseException.class, () -> codec.decode(payload, type));
+            Assertions.assertFalse(error.toString().contains("fixture-password"));
+        }
+        var incomplete = Map.of("functionId", "query", "requestId", id.toString(), "password", "fixture-password");
+        var error = Assertions.assertThrows(IllegalArgumentException.class, () -> codec.decode(incomplete, type));
+        Assertions.assertFalse(error.toString().contains("fixture-password"));
+    }
+
     @Test
     void callsDamFunctionsWithoutAConnectionAndPreservesMcpErrors() throws Exception {
         var descriptor = Mockito.mock(AIFunctionDescriptor.class);
