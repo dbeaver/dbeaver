@@ -55,6 +55,21 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void keepsLineBreakAfterTrailingLineComment() {
+        // The closing parenthesis added in DDL must not end up inside the comment
+        Assertions.assertEquals(
+            "PRICE >= 0 -- disallow negative prices\n",
+            FireBirdTableConstraint.extractCheckCondition("CHECK (PRICE >= 0 -- disallow negative prices\n)"));
+        // Parentheses inside comments are ignored, a comment marker inside a literal is not a comment
+        Assertions.assertEquals(
+            "A > 0 /* ) */ AND B <> '--'",
+            FireBirdTableConstraint.extractCheckCondition("CHECK (A > 0 /* ) */ AND B <> '--')"));
+        Assertions.assertEquals(
+            "A > 0 -- )\nAND B > 0",
+            FireBirdTableConstraint.extractCheckCondition("CHECK (A > 0 -- )\nAND B > 0)"));
+    }
+
+    @Test
     public void readsConstraintTypes() throws Exception {
         FireBirdMetaModel metaModel = new FireBirdMetaModel();
         Assertions.assertEquals(DBSEntityConstraintType.CHECK, metaModel.getUniqueConstraintType(constraintRow("CHECK      ")));

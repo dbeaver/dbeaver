@@ -34,6 +34,9 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSTableCheckConstraint;
 public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTableCheckConstraint {
 
     private static final String CHECK_KEYWORD = "CHECK";
+    private static final String LINE_COMMENT = "--";
+    private static final String BLOCK_COMMENT_START = "/*";
+    private static final String BLOCK_COMMENT_END = "*/";
 
     @Nullable
     private String checkConstraintDefinition;
@@ -68,6 +71,8 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
     /**
      * Extracts the condition from the source Firebird stores for a CHECK constraint, e.g. {@code CHECK (PRICE >= 0)}.
      * The source keeps the case of the CHECK keyword as written by the user.
+     * If the condition ends with a line comment, the line break is kept: the condition is enclosed in parentheses
+     * again when the DDL is generated, and the closing parenthesis must not become part of the comment.
      */
     @Nullable
     public static String extractCheckCondition(@Nullable String source) {
@@ -81,26 +86,26 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
         if (condition.startsWith("(") && findClosingParenthesis(condition) == condition.length() - 1) {
             condition = condition.substring(1, condition.length() - 1).trim();
         }
+        if (endsInLineComment(condition)) {
+            condition += "\n";
+        }
         return condition;
     }
 
     /**
-     * Returns the position of the parenthesis closing the one at position 0, skipping string literals and quoted names,
-     * or -1 if it is not closed.
+     * Returns the position of the parenthesis closing the one at position 0, skipping string literals, quoted names
+     * and comments, or -1 if it is not closed.
      */
     private static int findClosingParenthesis(@NotNull String text) {
         int depth = 0;
-        char quote = 0;
-        for (int i = 0; i < text.length(); i++) {
+        for (int i = 0; i < text.length(); ) {
+            int next = skipLiteralOrComment(text, i);
+            if (next != i) {
+                i = next;
+                continue;
+            }
             char c = text.charAt(i);
-            if (quote != 0) {
-                // A doubled quote inside a literal is an escaped quote and toggles twice
-                if (c == quote) {
-                    quote = 0;
-                }
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (c == '(') {
+            if (c == '(') {
                 depth++;
             } else if (c == ')') {
                 depth--;
@@ -108,8 +113,48 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
                     return i;
                 }
             }
+            i++;
         }
         return -1;
+    }
+
+    /**
+     * True if the text ends inside a line comment ({@code -- ...} without a line break after it).
+     */
+    private static boolean endsInLineComment(@NotNull String text) {
+        for (int i = 0; i < text.length(); ) {
+            int next = skipLiteralOrComment(text, i);
+            if (next == i) {
+                i++;
+            } else if (text.startsWith(LINE_COMMENT, i) && text.indexOf('\n', i) < 0) {
+                return true;
+            } else {
+                i = next;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * If a string literal, quoted name or comment starts at the given position, returns the position after its end
+     * (the text length if it is not terminated). Otherwise returns the position itself.
+     * A doubled quote inside a literal (escaped quote) is handled as the end of one literal and the start of the next.
+     */
+    private static int skipLiteralOrComment(@NotNull String text, int pos) {
+        if (text.startsWith(LINE_COMMENT, pos)) {
+            int end = text.indexOf('\n', pos);
+            return end < 0 ? text.length() : end + 1;
+        }
+        if (text.startsWith(BLOCK_COMMENT_START, pos)) {
+            int end = text.indexOf(BLOCK_COMMENT_END, pos + BLOCK_COMMENT_START.length());
+            return end < 0 ? text.length() : end + BLOCK_COMMENT_END.length();
+        }
+        char c = text.charAt(pos);
+        if (c == '\'' || c == '"') {
+            int end = text.indexOf(c, pos + 1);
+            return end < 0 ? text.length() : end + 1;
+        }
+        return pos;
     }
 
     /**
