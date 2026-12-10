@@ -1306,11 +1306,12 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
     ) throws DBException {
         // container's tables
         DBSObjectContainer container = settings.getContainer();
-        String unquotedName = container.getDataSource().getSQLDialect().getUnquotedIdentifier(name, true);
+        var dialect = container.getDataSource().getSQLDialect();
+        String unquotedName = dialect.getUnquotedIdentifier(name, true);
         DatabaseMappingType mappingType = containerMapping.getMappingType();
         // Auto-generated/encoded target names must be decoded. Raw names are used unchanged only
         // when they come from a resolved target and have not been edited.
-        boolean quotedName = DBUtils.isQuotedIdentifier(container.getDataSource(), name);
+        boolean caseSensitive = DBUtils.isQuotedIdentifier(container.getDataSource(), name) && !dialect.useCaseInsensitiveNameLookup();
         boolean storedNameIsRaw = (mappingType == DatabaseMappingType.existing
             || mappingType == DatabaseMappingType.recreate)
             && containerMapping.getTarget() != null
@@ -1341,7 +1342,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                     lookupName = unquotedName;
                     existingObject = ns.getObjectByName(monitor, lookupName);
                 }
-                if (existingObject != null && (!quotedName || lookupName.equals(existingObject.getName()))) {
+                if (existingObject != null && (!caseSensitive || lookupName.equals(existingObject.getName()))) {
                     if (existingObject instanceof DBSDataManipulator) {
                         targetDataContainer = (DBSDataManipulator) existingObject;
                     } else {
@@ -1376,11 +1377,11 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                     targetDataContainer = (DBSDataManipulator) child;
                     break;
                 }
-                if (!quotedName && targetDataContainer == null && primaryName.equalsIgnoreCase(childName)) {
+                if (!caseSensitive && targetDataContainer == null && primaryName.equalsIgnoreCase(childName)) {
                     targetDataContainer = (DBSDataManipulator) child;
                 }
                 if (secondaryName != null && targetDataContainer == null
-                    && (quotedName ? secondaryName.equals(childName) : secondaryName.equalsIgnoreCase(childName))) {
+                    && (caseSensitive ? secondaryName.equals(childName) : secondaryName.equalsIgnoreCase(childName))) {
                     targetDataContainer = (DBSDataManipulator) child;
                 }
             }
