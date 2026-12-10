@@ -34,6 +34,7 @@ import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
+import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.PartInitException;
@@ -61,6 +62,7 @@ import org.jkiss.utils.StringUtils;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
 
@@ -140,7 +142,7 @@ public class DDTrackingView extends ViewPart {
                 return connection == null ? null : DBeaverIcons.getImage(DBValueFormatting.getObjectImage(connection, false));
             }
         });
-        columnController.createColumns();
+        columnController.createColumns(false);
         viewer.addDoubleClickListener(event -> showDetails());
         table.addListener(SWT.KeyDown, event -> {
             if (event.keyCode == SWT.CR || event.keyCode == SWT.KEYPAD_CR) {
@@ -162,6 +164,31 @@ public class DDTrackingView extends ViewPart {
         getViewSite().getActionBars().getToolBarManager().add(clear);
         createContextMenu(clear);
         refresh();
+        UIUtils.asyncExec(() -> {
+            if (!table.isDisposed()) {
+                packColumns(table);
+            }
+        });
+    }
+
+    private static void packColumns(@NotNull Table table) {
+        TableColumn detailsColumn = null;
+        int otherColumnsWidth = 0;
+        int widestOtherColumn = 0;
+        for (TableColumn column : table.getColumns()) {
+            column.pack();
+            if (DDTrackingUIMessages.event_details.equals(column.getText())) {
+                detailsColumn = column;
+            } else {
+                otherColumnsWidth += column.getWidth();
+                widestOtherColumn = Math.max(widestOtherColumn, column.getWidth());
+            }
+        }
+        if (detailsColumn != null) {
+            int availableWidth = table.getClientArea().width - otherColumnsWidth;
+            int minimumWidth = Math.max(detailsColumn.getWidth(), widestOtherColumn * 3 / 2);
+            detailsColumn.setWidth(Math.max(minimumWidth, availableWidth));
+        }
     }
 
     private void createContextMenu(@NotNull Action clear) {
@@ -303,7 +330,10 @@ public class DDTrackingView extends ViewPart {
         int top = table.getTopIndex();
         table.setRedraw(false);
         try {
-            viewer.setInput(events);
+            // Start with the latest recorded event so equal timestamps keep newest-first order.
+            viewer.setInput(events.reversed().stream()
+                .sorted(Comparator.comparing(DDConnectionMonitor.Event::time).reversed())
+                .toList());
             if (selected != null && selected.requestId() != 0) {
                 var updated = events.stream().filter(event -> event.requestId() == selected.requestId()).findFirst().orElse(null);
                 viewer.setSelection(updated == null ? StructuredSelection.EMPTY : new StructuredSelection(updated));
