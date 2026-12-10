@@ -200,7 +200,7 @@ class ClickhouseDataTypeCache extends GenericDataTypeCache {
                 dt.name AS NULLABLE,
                 not(dt.case_insensitive)::Boolean AS CASE_SENSITIVE,
                 3 AS SEARCHABLE,
-                not(attrs.c3)::Boolean AS UNSIGNED_ATTRIBUTE,
+                not(ifNull(attrs.c3, false))::Boolean AS UNSIGNED_ATTRIBUTE,
                 false AS FIXED_PREC_SCALE,
                 false AS AUTO_INCREMENT,
                 dt.name AS LOCAL_TYPE_NAME,
