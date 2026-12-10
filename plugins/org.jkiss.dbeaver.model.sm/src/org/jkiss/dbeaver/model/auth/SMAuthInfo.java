@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.auth;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.security.user.SMAuthPermissions;
 
 import java.util.Map;
@@ -204,10 +205,10 @@ public class SMAuthInfo {
         return authPermissions;
     }
 
-    public void updatePermissions(@NotNull Set<String> permissions) {
+    public void updatePermissions(@NotNull Set<String> permissions) throws DBException {
         SMAuthPermissions current = authPermissions;
         if (current == null) {
-            throw new IllegalStateException("Cannot update permissions for an unauthenticated session");
+            throw new DBException("Cannot update permissions for an unauthenticated session");
         }
         authPermissions = new SMAuthPermissions(current.getUserId(), current.getSessionId(), Set.copyOf(permissions));
     }
