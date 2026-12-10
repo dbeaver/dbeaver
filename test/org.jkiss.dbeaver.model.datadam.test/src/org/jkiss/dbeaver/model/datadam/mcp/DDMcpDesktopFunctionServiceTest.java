@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication.Request;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.google.gson.Gson;
@@ -63,21 +64,26 @@ class DDMcpDesktopFunctionServiceTest {
         var codec = new DDMcpDesktopFunctionCodec(new DDRemoteDamGsonRpcCodec(new Gson()));
         var type = DDMcpDatabaseAuthentication.Request.class;
         var id = UUID.randomUUID();
-        Assertions.assertEquals(new DDMcpDatabaseAuthentication.Request("query", id, "user", "fixture-password"),
-            codec.decode(Map.of("functionId", "query", "requestId", id.toString(), "username", "user", "password", "fixture-password"),
+        var credentials = Map.of("userName", "user", "userPassword", "fixture-password");
+        Assertions.assertEquals(new Request("native", "query", id, credentials),
+            codec.decode(Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(), "credentials", credentials),
                 type));
-        Assertions.assertEquals(new DDMcpDatabaseAuthentication.Request("query", id, null, null),
-            codec.decode(Map.of("functionId", "query", "requestId", id.toString()), type));
+        Assertions.assertEquals(new Request("native", "query", id, Map.of()),
+            codec.decode(Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(), "credentials", Map.of()), type));
         Assertions.assertThrows(JsonParseException.class, () -> codec.decode(null, type));
         for (var payload : List.of(
-            Map.of("functionId", true, "requestId", id.toString(), "username", "user", "password", "fixture-password"),
-            Map.of("functionId", "query", "requestId", "1-1-1-1-1", "username", "user", "password", "fixture-password"),
-            Map.of("functionId", "query", "requestId", id.toString(), "username", 123, "password", "fixture-password"),
-            Map.of("functionId", "query", "requestId", id.toString(), "username", "user", "password", false))) {
+            Map.of("authModel", "native", "functionId", true, "requestId", id.toString(), "credentials", credentials),
+            Map.of("authModel", "native", "functionId", "query", "requestId", "1-1-1-1-1", "credentials", credentials),
+            Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(), "credentials", "fixture-password"),
+            Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(),
+                "credentials", Map.of("userName", 123, "userPassword", "fixture-password")),
+            Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(),
+                "credentials", Map.of("userName", "user", "userPassword", false)))) {
             var error = Assertions.assertThrows(JsonParseException.class, () -> codec.decode(payload, type));
             Assertions.assertFalse(error.toString().contains("fixture-password"));
         }
-        var incomplete = Map.of("functionId", "query", "requestId", id.toString(), "password", "fixture-password");
+        var incomplete = Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(),
+            "credentials", Map.of("userPassword", "fixture-password"));
         var error = Assertions.assertThrows(IllegalArgumentException.class, () -> codec.decode(incomplete, type));
         Assertions.assertFalse(error.toString().contains("fixture-password"));
     }
@@ -177,7 +183,8 @@ class DDMcpDesktopFunctionServiceTest {
                 Assertions.assertNotNull(challenge);
                 Assertions.assertEquals(Boolean.TRUE, challenge.authenticatedResume());
                 var requestId = challenge.databaseAuthenticationRequestId();
-                var request = new DDMcpDatabaseAuthentication.Request("db_executeDQL", requestId, "db-user", "db-password");
+                var request = new Request("native", "db_executeDQL", requestId,
+                    Map.of("userName", "db-user", "userPassword", "db-password"));
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(request).status());
                 Assertions.assertNull(configuration.getUserPassword());
 

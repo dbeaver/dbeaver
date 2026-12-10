@@ -142,11 +142,13 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             if (session.attempts >= MAX_ATTEMPTS) {
                 return expired();
             }
-            if (request.username() == null || request.password() == null) {
+            var credentials = request.credentials();
+            if (credentials.isEmpty()) {
                 return response(DDMcpDatabaseAuthentication.Status.PENDING, source);
             }
             session.attempts++;
-            var isolated = open(source, request.username(), request.password());
+            var isolated = open(source, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME),
+                credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_PASSWORD));
             if (isolated == null) {
                 if (session.attempts >= MAX_ATTEMPTS) {
                     remove(session);

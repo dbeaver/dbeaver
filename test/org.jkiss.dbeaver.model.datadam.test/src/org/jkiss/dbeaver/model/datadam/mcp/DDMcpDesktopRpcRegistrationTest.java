@@ -20,6 +20,7 @@ import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication.Request;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
@@ -74,7 +75,8 @@ class DDMcpDesktopRpcRegistrationTest {
             var refusedResume = Assertions.assertThrows(DDMcpFunctionException.class,
                 () -> catalog.getValue().callAuthenticatedFunction(new DDMcpFunctionCall("tool", Map.of())));
             Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refusedResume.getCode());
-            var authRequest = new DDMcpDatabaseAuthentication.Request("tool", UUID.randomUUID(), "user", "fixture-password");
+            var authRequest = new Request("native", "tool", UUID.randomUUID(),
+                Map.of("userName", "user", "userPassword", "fixture-password"));
             var refusedLogin = Assertions.assertThrows(DDMcpFunctionException.class,
                 () -> catalog.getValue().authenticateDatabase(authRequest));
             Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refusedLogin.getCode());

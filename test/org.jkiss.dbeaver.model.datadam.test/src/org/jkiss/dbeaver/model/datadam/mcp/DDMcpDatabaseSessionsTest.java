@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.datadam.mcp;
 
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication.Request;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
@@ -31,6 +32,8 @@ import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+
+import java.util.Map;
 
 class DDMcpDatabaseSessionsTest {
     @Test
@@ -67,11 +70,12 @@ class DDMcpDatabaseSessionsTest {
             var requestId = sessions.request("client-a", "query", "project", source);
             Assertions.assertNotNull(requestId);
             Assertions.assertEquals(requestId, sessions.request("client-a", "metadata", "project", source));
+            var nativeCredentials = Map.of("userName", "test-user", "userPassword", "${literal-password}");
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(
-                new DDMcpDatabaseAuthentication.Request("other-tool", requestId, "test-user", "${literal-password}"), catalog).status());
+                new Request("native", "other-tool", requestId, nativeCredentials), catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.PENDING, sessions.authenticate(
-                new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
-            var credentials = new DDMcpDatabaseAuthentication.Request("query", requestId, "test-user", "${literal-password}");
+                new Request("native", "query", requestId, Map.of()), catalog).status());
+            var credentials = new Request("native", "query", requestId, nativeCredentials);
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
             Assertions.assertFalse(sessions.wasAuthorizedInBrowser("project", "source"));
@@ -80,7 +84,7 @@ class DDMcpDatabaseSessionsTest {
             Assertions.assertFalse(sessions.wasAuthorizedInBrowser("other-project", "source"));
             Assertions.assertFalse(sessions.wasAuthorizedInBrowser("project", "other-source"));
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
-                new DDMcpDatabaseAuthentication.Request("query", requestId, null, null), catalog).status());
+                new Request("native", "query", requestId, Map.of()), catalog).status());
 
             Assertions.assertNull(sessions.find("client-b", source, null));
             Assertions.assertSame(isolated, sessions.find("client-a", source, null).getConnection());
@@ -88,7 +92,8 @@ class DDMcpDatabaseSessionsTest {
             Assertions.assertFalse(sessions.requiresBrowserSignIn("client-b", "project", source.getId()));
             Assertions.assertNull(original.getUserPassword());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(
-                new DDMcpDatabaseAuthentication.Request("metadata", requestId, "other-user", "other-password"), catalog).status());
+                new Request("native", "metadata", requestId, Map.of("userName", "other-user", "userPassword", "other-password")),
+                catalog).status());
             Mockito.verify(isolated).connectWithCredentials(Mockito.any(), Mockito.any());
             Mockito.when(source.isConnectionReadOnly()).thenReturn(true);
             Assertions.assertNull(sessions.find("client-a", source, null).getConnection());

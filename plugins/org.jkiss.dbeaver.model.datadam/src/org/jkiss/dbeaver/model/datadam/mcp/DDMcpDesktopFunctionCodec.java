@@ -75,8 +75,9 @@ final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
 
     @NotNull
     private static DDMcpDatabaseAuthentication.Request readDatabaseAuthentication(@Nullable Object payload) {
-        if (!(payload instanceof Map<?, ?> fields) || !(fields.get("functionId") instanceof String functionId)
-            || !(fields.get("requestId") instanceof String requestId)) {
+        if (!(payload instanceof Map<?, ?> fields) || !(fields.get("authModel") instanceof String authModel)
+            || !(fields.get("functionId") instanceof String functionId) || !(fields.get("requestId") instanceof String requestId)
+            || !(fields.get("credentials") instanceof Map<?, ?> properties)) {
             throw new JsonParseException("Invalid database authentication request");
         }
         UUID id;
@@ -89,16 +90,14 @@ final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
             throw new JsonParseException("Invalid database authentication request ID");
         }
         // Gson may coerce booleans and numbers to strings and echo record arguments on a constructor error.
-        return new DDMcpDatabaseAuthentication.Request(functionId, id, readCredential(fields.get("username")),
-            readCredential(fields.get("password")));
-    }
-
-    @Nullable
-    private static String readCredential(@Nullable Object value) {
-        if (value == null || value instanceof String) {
-            return (String) value;
+        var credentials = new LinkedHashMap<String, String>();
+        for (var entry : properties.entrySet()) {
+            if (!(entry.getKey() instanceof String name) || !(entry.getValue() instanceof String value)) {
+                throw new JsonParseException("Invalid database authentication credentials");
+            }
+            credentials.put(name, value);
         }
-        throw new JsonParseException("Invalid database authentication credentials");
+        return new DDMcpDatabaseAuthentication.Request(authModel, functionId, id, credentials);
     }
 
     @Nullable
