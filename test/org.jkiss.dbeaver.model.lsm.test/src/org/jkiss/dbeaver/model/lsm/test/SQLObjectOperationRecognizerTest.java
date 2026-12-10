@@ -28,6 +28,7 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 
 public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
@@ -375,6 +376,56 @@ public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
         };
 
         assertOperation(dialect, "CREATE FUNCTION \"test.catalog\".sch.func() RETURNS INT RETURN 1", SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.FUNCTION, "\"test.catalog\"", "sch", "func");
+    }
+
+    @Test
+    void recognizesRoutineDefinitionByHeaderOnly() {
+        // Statements in the body are stored, not executed: the DROP inside must not be reported
+        String alterProcedure = """
+            -- install script
+            /* version 1 */
+            ALTER PROCEDURE [dbo].[sp_check]
+                @Help TINYINT = 0
+            AS
+            BEGIN
+                DROP TABLE #temp;
+                UPDATE t SET a = 1 WHERE b = 2;
+            END""";
+        Assertions.assertEquals(
+            List.of(new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.PROCEDURE, List.of("[dbo]", "[sp_check]"))),
+            recognizeAll(BRACKET_DIALECT, alterProcedure)
+        );
+        assertOperation("create or alter procedure sch.proc as drop table sch.tab", SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.PROCEDURE, "sch", "proc");
+    }
+
+    @Test
+    void recognizesLargeRoutineDefinitionQuickly() {
+        // A routine with a large body of nested expressions used to exhaust the heap (dbeaver/dbeaver#43412)
+        StringBuilder sql = new StringBuilder("ALTER PROCEDURE sch.big_proc AS\nBEGIN\n");
+        for (int i = 0; i < 2000; i++) {
+            sql.append("    UPDATE t SET a = CASE WHEN b = ").append(i)
+                .append(" THEN (SELECT CASE c WHEN 1 THEN 2 ELSE 3 END FROM u WHERE d = e) ELSE a END WHERE f = ")
+                .append(i).append(";\n");
+        }
+        sql.append("END");
+        Assertions.assertTimeoutPreemptively(
+            Duration.ofSeconds(5),
+            () -> assertOperation(sql.toString(), SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.PROCEDURE, "sch", "big_proc")
+        );
+    }
+
+    @Test
+    void routineHeaderMismatchFallsBackToFullRecognition() {
+        assertOperation("DROP PROCEDURE sch.proc", SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.PROCEDURE, "sch", "proc");
+        assertOperation("CREATE TABLE sch.procedure_log (id INT)", SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, "sch", "procedure_log");
+        // Routine statements without a body keep the targets that follow the name
+        Assertions.assertEquals(
+            List.of(
+                new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.FUNCTION, List.of("old_schema", "func")),
+                new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.FUNCTION, List.of("new_schema", "func"))
+            ),
+            recognizeAll(BasicSQLDialect.INSTANCE, "ALTER FUNCTION old_schema.func(a NUMERIC(10,2)) SET SCHEMA new_schema")
+        );
     }
 
     private static void assertOperation(

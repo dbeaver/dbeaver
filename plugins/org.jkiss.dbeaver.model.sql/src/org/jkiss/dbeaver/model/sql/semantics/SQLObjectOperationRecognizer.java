@@ -44,12 +44,63 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Recognizes database object operations from DDL syntax trees produced by the LSM parser.
  */
 public final class SQLObjectOperationRecognizer {
+    // One name part: a bracket-, double- or backtick-quoted identifier, or a run of non-delimiter characters
+    private static final String NAME_PART_REGEX = "(?:\\[[^\\]]*+\\]|\"[^\"]*+\"|`[^`]*+`|[^\\s.()\\[\\]\"`;,]++)";
+
+    /**
+     * Matches the header of a routine or trigger definition up to and including the object name,
+     * after optional leading comments:
+     * CREATE|ALTER [OR REPLACE|OR ALTER] [[NON]EDITIONABLE] [DEFINER = user]
+     * PROCEDURE|PROC|FUNCTION|TRIGGER|PACKAGE|TYPE BODY qualified.name
+     * Quantifiers are possessive so a mismatch fails without re-scanning (no catastrophic backtracking).
+     */
+    private static final Pattern ROUTINE_HEADER_PATTERN = Pattern.compile(
+        "^(?:\\s++|--[^\\n]*+(?:\\n|$)|/\\*.*?\\*/)*+" +
+            "(?:CREATE|ALTER)\\s++" +
+            "(?:OR\\s++(?:REPLACE|ALTER)\\s++)?+" +
+            "(?:(?:NON)?EDITIONABLE\\s++)?+" +
+            "(?:DEFINER\\s*+=\\s*+\\S++\\s++)?+" +
+            "(?:PROCEDURE|PROC|FUNCTION|TRIGGER|PACKAGE|TYPE\\s++BODY)\\s++" +
+            NAME_PART_REGEX + "(?:\\s*+\\.\\s*+" + NAME_PART_REGEX + ")*+",
+        Pattern.CASE_INSENSITIVE | Pattern.DOTALL
+    );
+
+    /**
+     * Matches what follows the routine name in a statement without a body: an optional signature,
+     * then RENAME, SET (SCHEMA) or OWNER.
+     */
+    private static final Pattern ROUTINE_NO_BODY_TAIL_PATTERN = Pattern.compile(
+        "\\s*+(?:\\((?:[^()]++|\\([^()]*+\\))*+\\)\\s*+)?+(?:RENAME|SET|OWNER)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
     private SQLObjectOperationRecognizer() {
+    }
+
+    /**
+     * Returns the header of a routine or trigger definition (up to and including the object name),
+     * or {@code null} if the query does not define a routine.
+     * Executing a routine definition only stores its body, so statements inside the body (including DROP)
+     * are not executed, and the header alone identifies the affected object.
+     */
+    @Nullable
+    private static String getRoutineDefinitionHeader(@NotNull String queryText) {
+        Matcher matcher = ROUTINE_HEADER_PATTERN.matcher(queryText);
+        if (!matcher.lookingAt()) {
+            return null;
+        }
+        // ALTER ... RENAME TO / SET SCHEMA / OWNER TO has no body, and its targets follow the name
+        if (ROUTINE_NO_BODY_TAIL_PATTERN.matcher(queryText).region(matcher.end(), queryText.length()).lookingAt()) {
+            return null;
+        }
+        return queryText.substring(0, matcher.end());
     }
 
     /**
@@ -65,6 +116,11 @@ public final class SQLObjectOperationRecognizer {
     ) {
         LSMAnalyzer analyzer = LSMDialectRegistry.getInstance().getAnalyzerFactoryForDialect(dialect)
             .createAnalyzer(LSMAnalyzerParameters.forDialect(dialect, syntaxManager));
+        String routineHeader = getRoutineDefinitionHeader(query.getText());
+        if (routineHeader != null) {
+            // Parsing a large routine body with the LSM parser can exhaust the heap (dbeaver/dbeaver#43412)
+            return recognizeStatement(analyzer, routineHeader);
+        }
         return query.representsOneStatement() ?
             recognizeStatement(analyzer, query.getText()) :
             separateAndRecognize(dataSource, syntaxManager, analyzer, query.getText());
