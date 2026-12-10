@@ -41,6 +41,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_logout_confirm_message;
     public static String sync_preference_page_project_deletion_confirm_message;
     public static String sync_preference_page_open_account;
+    public static String sync_preference_page_open_datadam;
     public static String sync_preference_page_dam_name_label;
     public static String sync_preference_page_dam_id_label;
     public static String sync_preference_page_dam_name_edit;
@@ -151,13 +152,12 @@ public class DDTrackingUIMessages extends NLS {
     public static String projects_show_remote;
     public static String projects_stream_sync_checkbox;
     public static String projects_stream_sync_description;
-    public static String projects_stream_sync_active;
     public static String projects_stream_sync_update_failed;
     public static String projects_push_changes;
-    public static String projects_refresh;
     public static String projects_page_description;
     public static String projects_page_about_link;
     public static String projects_page_sign_in_help;
+    public static String projects_enable_integration;
     public static String projects_page_sync_help;
     public static String projects_name;
     public static String projects_description;
