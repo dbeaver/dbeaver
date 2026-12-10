@@ -29,12 +29,14 @@ import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
 import org.eclipse.swt.widgets.TableColumn;
+import org.eclipse.swt.widgets.TableItem;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.PartInitException;
@@ -60,6 +62,7 @@ import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
 import org.jkiss.utils.StringUtils;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
@@ -70,6 +73,8 @@ public class DDTrackingView extends ViewPart {
     public static final String ID = "org.jkiss.dbeaver.ui.datadam.tracking";
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         .withZone(ZoneId.systemDefault());
+    private static final int COLUMN_PADDING = 12;
+    private static final int MIN_DATABASE_WIDTH = 160;
     private TableViewer viewer;
     private ViewerColumnController<Object, DDConnectionMonitor.Event> columnController;
     private String filterPattern = "";
@@ -166,31 +171,66 @@ public class DDTrackingView extends ViewPart {
         refresh();
         UIUtils.asyncExec(() -> {
             if (!table.isDisposed()) {
-                packUnsizedColumns(table);
+                sizeColumns(table);
             }
         });
     }
 
-    private static void packUnsizedColumns(@NotNull Table table) {
+    private static void sizeColumns(@NotNull Table table) {
+        int tableWidth = table.getClientArea().width;
         TableColumn detailsColumn = null;
+        int detailsContentWidth = 0;
         int otherColumnsWidth = 0;
         int widestOtherColumn = 0;
-        for (TableColumn column : table.getColumns()) {
-            if (column.getWidth() == 0) {
-                column.pack();
+        TableColumn[] columns = table.getColumns();
+        TableItem[] items = table.getItems();
+        GC gc = new GC(table);
+        try {
+            gc.setFont(table.getFont());
+            for (int index = 0; index < columns.length; index++) {
+                TableColumn column = columns[index];
+                int contentWidth = measureColumn(gc, column, index, items);
                 if (DDTrackingUIMessages.event_details.equals(column.getText())) {
                     detailsColumn = column;
+                    detailsContentWidth = contentWidth;
                     continue;
                 }
+                if (DDTrackingUIMessages.event_time.equals(column.getText())) {
+                    // Reserve space for a full timestamp even with no events and for the first cell's icon inset.
+                    int timestampWidth = gc.stringExtent(TIME_FORMAT.format(Instant.EPOCH)).x + COLUMN_PADDING;
+                    contentWidth = Math.max(contentWidth, timestampWidth) + table.getItemHeight();
+                } else if (DDTrackingUIMessages.event_database.equals(column.getText())) {
+                    int preferredWidth = Math.max(MIN_DATABASE_WIDTH, tableWidth / 5);
+                    contentWidth = Math.max(contentWidth, preferredWidth);
+                }
+                int width = Math.max(column.getWidth(), contentWidth);
+                column.setWidth(width);
+                otherColumnsWidth += width;
+                widestOtherColumn = Math.max(widestOtherColumn, width);
             }
-            otherColumnsWidth += column.getWidth();
-            widestOtherColumn = Math.max(widestOtherColumn, column.getWidth());
+        } finally {
+            gc.dispose();
         }
         if (detailsColumn != null) {
-            int availableWidth = table.getClientArea().width - otherColumnsWidth;
-            int minimumWidth = Math.max(detailsColumn.getWidth(), widestOtherColumn * 3 / 2);
-            detailsColumn.setWidth(Math.max(minimumWidth, availableWidth));
+            int availableWidth = tableWidth - otherColumnsWidth;
+            int savedWidth = detailsColumn.getWidth();
+            int preferredWidth = savedWidth == 0 ? availableWidth : Math.min(savedWidth, availableWidth);
+            int minimumWidth = Math.max(detailsContentWidth, widestOtherColumn + COLUMN_PADDING);
+            detailsColumn.setWidth(Math.max(minimumWidth, preferredWidth));
         }
+    }
+
+    private static int measureColumn(@NotNull GC gc, @NotNull TableColumn column, int index, @NotNull TableItem[] items) {
+        int width = gc.textExtent(column.getText(), SWT.DRAW_MNEMONIC).x;
+        for (TableItem item : items) {
+            int itemWidth = gc.textExtent(item.getText(index)).x;
+            Image image = item.getImage(index);
+            if (image != null) {
+                itemWidth += image.getBounds().width + COLUMN_PADDING / 2;
+            }
+            width = Math.max(width, itemWidth);
+        }
+        return width + COLUMN_PADDING;
     }
 
     private void createContextMenu(@NotNull Action clear) {
