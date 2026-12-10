@@ -9,6 +9,7 @@ function addFunctionConfirmation(args) {
     div.dataset.approvedText = args.approvedText;
 
     div._fnData = {
+        toolName: args.toolName,
         description: args.description,
         arguments: args.arguments,
         functionName: args.functionName,
@@ -190,6 +191,7 @@ function formatArguments(args) {
 function createCollapsibleStatus(text, statusClass, data) {
     const details = document.createElement('details');
     details.className = 'fn-collapsible';
+    details.dataset.toolName = data?.toolName || data?.functionName || '';
     if (data && data.functionCallId) {
         details.setAttribute('data-function-call-id', data.functionCallId);
         if (data.awaitResult !== false) {
@@ -277,6 +279,7 @@ function replaceCardWithCollapsibleStatus(container, text, statusClass, data) {
 
     const collapsible = createCollapsibleStatus(text, statusClass, data);
     container.appendChild(collapsible);
+    refreshFunctionGroup(container);
 }
 
 function replaceCardWithStatus(container, text, statusClass) {
@@ -354,6 +357,7 @@ function updateFunctionResult(args) {
             const currentLabel = el.querySelector('.fn-summary-label');
             const currentText = currentLabel ? currentLabel.textContent : '';
             updateCollapsibleStatus(el, args.text || currentText, 'confirmation-status-error');
+            refreshFunctionGroup(el.parentElement);
         }
 
         const resultDiv = el.querySelector('.fn-detail-result');
@@ -397,4 +401,86 @@ function updateFunctionResult(args) {
         ...args,
         hasException: true
     });
+}
+
+const MIN_GROUPED_CALLS = 2;
+const MAX_SUMMARY_TOOL_NAMES = 3;
+const FUNCTION_GROUP_ROWS = '.confirmation-result, .fn-group';
+
+// Keep call rows in transcript order so results and deletions still address each original message.
+function refreshFunctionGroup(row) {
+    let first = row;
+    while (first.previousElementSibling?.matches(FUNCTION_GROUP_ROWS)) {
+        first = first.previousElementSibling;
+    }
+    const calls = [];
+    const headers = [];
+    for (let item = first; item?.matches(FUNCTION_GROUP_ROWS); item = item.nextElementSibling) {
+        if (item.matches('.fn-group')) {
+            headers.push(item);
+        } else {
+            calls.push(item);
+        }
+    }
+
+    let header = headers[0];
+    for (const extra of headers.slice(1)) {
+        extra.remove();
+    }
+    if (calls.length < MIN_GROUPED_CALLS) {
+        for (const call of calls) {
+            call.hidden = false;
+        }
+        header?.remove();
+        return;
+    }
+
+    if (!header) {
+        header = document.createElement('div');
+        header.className = 'fn-group';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('aria-expanded', 'false');
+        button.onclick = () => {
+            button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+            refreshFunctionGroup(header);
+        };
+        header.appendChild(button);
+        makeItemFocusable(header, 'assistant');
+    }
+    if (header.nextElementSibling !== calls[0]) {
+        calls[0].before(header);
+    }
+
+    const button = header.firstElementChild;
+    const names = new Set();
+    let failures = 0;
+    const expanded = button.getAttribute('aria-expanded') === 'true';
+    for (const call of calls) {
+        const toolName = call.firstElementChild.dataset.toolName;
+        if (toolName) {
+            names.add(toolName);
+        }
+        if (call.querySelector('.confirmation-status-error')) {
+            failures++;
+        }
+        if (!expanded && call.contains(document.activeElement)) {
+            setCurrentItem(header);
+            button.focus();
+        }
+        if (!expanded && a11yCurrentItem === call) {
+            setCurrentItem(header);
+        }
+        if (call.hidden === expanded) {
+            call.hidden = !expanded;
+        }
+    }
+    const summary = [formatChatString('%#ai_chat_group_call_count', calls.length)];
+    if (failures) summary.push(formatChatString('%#ai_chat_group_error_count', failures));
+    if (names.size) {
+        const preview = Array.from(names).slice(0, MAX_SUMMARY_TOOL_NAMES).join(', ');
+        summary.push(names.size > MAX_SUMMARY_TOOL_NAMES ? preview + '…' : preview);
+    }
+    button.textContent = summary.join(' · ');
+    updateItemAccessibleName(header);
 }
