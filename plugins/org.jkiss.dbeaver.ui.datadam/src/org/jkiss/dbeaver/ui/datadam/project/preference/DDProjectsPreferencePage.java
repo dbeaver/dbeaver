@@ -519,7 +519,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         if (importAllButton.getVisible() != showImportAll) {
             importAllButton.setVisible(showImportAll);
             ((GridData) importAllButton.getLayoutData()).exclude = !showImportAll;
-            importAllButton.getParent().getParent().layout(true, true);
+            content.layout(true, true);
         }
     }
 
