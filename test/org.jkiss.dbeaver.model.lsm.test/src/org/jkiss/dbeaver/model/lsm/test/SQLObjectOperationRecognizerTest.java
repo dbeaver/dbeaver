@@ -415,6 +415,21 @@ public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
     }
 
     @Test
+    void skipsLargeNonDdlStatementsWithoutParsing() {
+        // Statements of a procedure body are split into separate queries; most start with IF/SET/SELECT
+        StringBuilder sql = new StringBuilder("IF @mode = 1 INSERT INTO results (a, b) SELECT ");
+        for (int i = 0; i < 2000; i++) {
+            sql.append("CASE WHEN x = ").append(i).append(" THEN (SELECT CASE y WHEN 1 THEN 2 ELSE 3 END FROM u) END, ");
+        }
+        sql.append("1 FROM t");
+        Assertions.assertTimeoutPreemptively(
+            Duration.ofSeconds(5),
+            () -> Assertions.assertEquals(List.of(), recognizeAll(BasicSQLDialect.INSTANCE, sql.toString()))
+        );
+        assertOperation("/* leading comment */ DROP TABLE sch.tab", SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.TABLE, "sch", "tab");
+    }
+
+    @Test
     void routineHeaderMismatchFallsBackToFullRecognition() {
         assertOperation("DROP PROCEDURE sch.proc", SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.PROCEDURE, "sch", "proc");
         assertOperation("CREATE TABLE sch.procedure_log (id INT)", SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, "sch", "procedure_log");

@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.sql.semantics;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
+import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ErrorNode;
 import org.eclipse.jface.text.Document;
 import org.jkiss.code.NotNull;
@@ -27,6 +28,8 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzer;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.dialect.LSMDialectRegistry;
+import org.jkiss.dbeaver.model.lsm.sql.dialect.SQLStandardAnalyzer;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
@@ -44,6 +47,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -81,6 +85,15 @@ public final class SQLObjectOperationRecognizer {
         Pattern.CASE_INSENSITIVE
     );
 
+    // First tokens of all statement rules handled by recognizeTree
+    private static final Set<Integer> DDL_START_TOKENS = Set.of(
+        SQLStandardLexer.CREATE,
+        SQLStandardLexer.RECREATE,
+        SQLStandardLexer.ALTER,
+        SQLStandardLexer.DROP,
+        SQLStandardLexer.RENAME
+    );
+
     private SQLObjectOperationRecognizer() {
     }
 
@@ -114,16 +127,16 @@ public final class SQLObjectOperationRecognizer {
         @NotNull SQLSyntaxManager syntaxManager,
         @NotNull SQLQuery query
     ) {
-        LSMAnalyzer analyzer = LSMDialectRegistry.getInstance().getAnalyzerFactoryForDialect(dialect)
-            .createAnalyzer(LSMAnalyzerParameters.forDialect(dialect, syntaxManager));
+        LSMAnalyzerParameters parameters = LSMAnalyzerParameters.forDialect(dialect, syntaxManager);
+        LSMAnalyzer analyzer = LSMDialectRegistry.getInstance().getAnalyzerFactoryForDialect(dialect).createAnalyzer(parameters);
         String routineHeader = getRoutineDefinitionHeader(query.getText());
         if (routineHeader != null) {
             // Parsing a large routine body with the LSM parser can exhaust the heap (dbeaver/dbeaver#43412)
-            return recognizeStatement(analyzer, routineHeader);
+            return recognizeStatement(analyzer, parameters, routineHeader);
         }
         return query.representsOneStatement() ?
-            recognizeStatement(analyzer, query.getText()) :
-            separateAndRecognize(dataSource, syntaxManager, analyzer, query.getText());
+            recognizeStatement(analyzer, parameters, query.getText()) :
+            separateAndRecognize(dataSource, syntaxManager, analyzer, parameters, query.getText());
     }
 
     @NotNull
@@ -131,6 +144,7 @@ public final class SQLObjectOperationRecognizer {
         @Nullable DBPDataSource dataSource,
         @NotNull SQLSyntaxManager syntaxManager,
         @NotNull LSMAnalyzer analyzer,
+        @NotNull LSMAnalyzerParameters parameters,
         @NotNull String queryText
     ) {
         SQLRuleManager ruleManager = new SQLRuleManager(syntaxManager);
@@ -153,7 +167,7 @@ public final class SQLObjectOperationRecognizer {
             false
         )) {
             if (element instanceof SQLQuery query) {
-                operations.addAll(recognizeStatement(analyzer, query.getText()));
+                operations.addAll(recognizeStatement(analyzer, parameters, query.getText()));
             }
         }
         return List.copyOf(operations);
@@ -162,14 +176,32 @@ public final class SQLObjectOperationRecognizer {
     @NotNull
     private static List<SQLObjectOperation> recognizeStatement(
         @NotNull LSMAnalyzer analyzer,
+        @NotNull LSMAnalyzerParameters parameters,
         @NotNull String queryText
     ) {
+        if (!startsWithDdlKeyword(parameters, queryText)) {
+            // Only statements starting with these keywords produce operations, so skip the expensive parse
+            return List.of();
+        }
         RecognitionErrorListener errorListener = new RecognitionErrorListener();
         STMTreeNode tree = analyzer.parseSqlQueryTree(STMSource.fromString(queryText), errorListener);
         if (tree == null || errorListener.hasErrors) {
             return List.of();
         }
         return recognizeTree(tree);
+    }
+
+    /**
+     * Checks the first significant token with the dialect-aware lexer (comments and whitespace are on hidden channels).
+     * Every recognized statement starts with one of {@link #DDL_START_TOKENS}.
+     */
+    private static boolean startsWithDdlKeyword(@NotNull LSMAnalyzerParameters parameters, @NotNull String queryText) {
+        SQLStandardLexer lexer = SQLStandardAnalyzer.createLexer(STMSource.fromString(queryText), parameters);
+        Token token = lexer.nextToken();
+        while (token != null && token.getType() != Token.EOF && token.getChannel() != Token.DEFAULT_CHANNEL) {
+            token = lexer.nextToken();
+        }
+        return token != null && DDL_START_TOKENS.contains(token.getType());
     }
 
     @NotNull
