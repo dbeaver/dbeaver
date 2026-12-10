@@ -685,6 +685,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     ) throws DBException {
     }
 
+    protected void verifySelectTable(@NotNull Table table) throws DBException {
+    }
+
     private void verifyStatementObjects(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
@@ -694,9 +697,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         Set<String> names = new LinkedHashSet<>();
         Set<String> routines = new LinkedHashSet<>();
         try {
-            if (statement instanceof Select select && select.getASTNode() != null) {
+            if (statement instanceof Select select && (select.getASTNode() != null || select instanceof TableStatement)) {
                 collectSelectObjects(select, names, routines, inheritedCtes,
-                    expression -> verifySelectExpression(executionContext, expression));
+                    expression -> verifySelectExpression(executionContext, expression), this::verifySelectTable);
             } else {
                 Set<String> ctes = new HashSet<>(inheritedCtes);
                 List<WithItem<?>> definitions = statement instanceof Insert insert ? insert.getWithItemsList()
@@ -765,7 +768,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
             @Override
             public <S> Void visit(@NotNull Select select, @Nullable S unused) {
-                collectSelectObjects(select, names, routines, ctes, ignored -> {});
+                collectSelectObjects(select, names, routines, ctes, ignored -> {}, ignored -> {});
                 return null;
             }
 
@@ -797,10 +800,11 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
     private static <E extends Exception> void collectSelectObjects(
         @NotNull Select select, @NotNull Set<String> names, @NotNull Set<String> routines, @NotNull Set<String> inheritedCtes,
-        @NotNull ThrowableConsumer<Expression, E> expressionVerifier
+        @NotNull ThrowableConsumer<Expression, E> expressionVerifier, @NotNull ThrowableConsumer<Table, E> tableVerifier
     ) throws E {
         if (select.getASTNode() == null) {
             if (select instanceof TableStatement table) {
+                tableVerifier.accept(table.getTable());
                 names.add(table.getTable().getFullyQualifiedName());
                 return;
             }
@@ -837,6 +841,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             if (value instanceof Table table && (!CommonUtils.isEmpty(table.getSchemaName())
                 || table.getDatabase() != null && !CommonUtils.isEmpty(table.getDatabase().getDatabaseName())
                 || !aliases.contains(identifierKey(table.getName())))) {
+                tableVerifier.accept(table);
                 names.add(table.getFullyQualifiedName());
             }
             // a table function in FROM is a nameless wrapper, the function itself is its child node
