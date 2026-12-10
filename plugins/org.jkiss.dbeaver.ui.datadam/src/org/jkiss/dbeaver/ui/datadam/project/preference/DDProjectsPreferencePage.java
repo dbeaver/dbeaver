@@ -132,15 +132,13 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private Color tableBackground;
     private Button showRemote;
     private ToolBarManager actionsToolbar;
-    private ToolBarManager primaryToolbar;
     private Action editAction;
     private Action syncAction;
     private Action unbindAction;
-    private Action connectAction;
-    private Action syncAllAction;
-    private Action importAllAction;
+    private Button connectButton;
+    private Button syncAllButton;
+    private Button importAllButton;
     private ActionContributionItem unbindItem;
-    private ActionContributionItem importAllItem;
     private boolean operationRunning;
     @Nullable
     private AbstractJob projectRefreshJob;
@@ -216,23 +214,23 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             updateSelectionActions();
         }));
         actionsToolbar = new ToolBarManager(SWT.FLAT | SWT.VERTICAL);
-        primaryToolbar = new ToolBarManager(SWT.FLAT | SWT.HORIZONTAL);
         editAction = toolbarAction(DDTrackingUIMessages.projects_edit, UIIcon.EDIT, this::editProject);
         syncAction = toolbarAction(DDTrackingUIMessages.projects_sync, DDTrackingUIIcons.PROJECT_SYNC, this::syncSelected);
         unbindAction = toolbarAction(
             DDTrackingUIMessages.projects_disconnect, DDTrackingUIIcons.PROJECT_DISCONNECT, this::unbindSelected);
-        connectAction = toolbarAction(DDTrackingUIMessages.projects_connect, null, this::connectProject);
-        syncAllAction = toolbarAction(DDTrackingUIMessages.projects_sync_all, null, this::syncAll);
-        importAllAction = toolbarAction(DDTrackingUIMessages.projects_import_all, null, this::importAll);
         unbindItem = new ActionContributionItem(unbindAction);
-        importAllItem = new ActionContributionItem(importAllAction);
         actionsToolbar.add(editAction);
         actionsToolbar.add(syncAction);
         actionsToolbar.add(unbindItem);
-        primaryToolbar.add(connectAction);
-        primaryToolbar.add(syncAllAction);
-        primaryToolbar.add(importAllItem);
-        primaryToolbar.createControl(projectsSection).setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        Composite buttonsRow = UIUtils.createComposite(projectsSection, 3);
+        buttonsRow.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        connectButton = UIUtils.createPushButton(buttonsRow, DDTrackingUIMessages.projects_connect, null,
+            SelectionListener.widgetSelectedAdapter(e -> connectProject()));
+        syncAllButton = UIUtils.createPushButton(buttonsRow, DDTrackingUIMessages.projects_sync_all, null,
+            SelectionListener.widgetSelectedAdapter(e -> syncAll()));
+        importAllButton = UIUtils.createPushButton(buttonsRow, DDTrackingUIMessages.projects_import_all, null,
+            SelectionListener.widgetSelectedAdapter(e -> importAll()));
+        importAllButton.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
 
         Composite tableRow = UIUtils.createComposite(projectsSection, 2);
         tableRow.setLayoutData(new GridData(SWT.FILL, SWT.BEGINNING, true, false));
@@ -415,9 +413,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         if (actionsToolbar != null) {
             actionsToolbar.dispose();
         }
-        if (primaryToolbar != null) {
-            primaryToolbar.dispose();
-        }
         if (streamSyncPermissionJob != null) {
             streamSyncPermissionJob.cancel();
         }
@@ -505,7 +500,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean selected = !selection.isEmpty();
         unbindAction.setEnabled(available && selected && selection.stream().allMatch(this::canUnbind));
         boolean showUnbind = !download;
-        connectAction.setEnabled(available);
+        connectButton.setEnabled(available);
         boolean hasLocal = false;
         boolean hasRemote = false;
         for (var item : viewer.getTable().getItems()) {
@@ -513,18 +508,18 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             hasLocal |= canSynchronize(view) || isMissingOnServer(view);
             hasRemote |= canImport(view);
         }
-        syncAllAction.setEnabled(available && hasLocal);
-        importAllAction.setEnabled(available && hasRemote);
+        syncAllButton.setEnabled(available && hasLocal);
+        importAllButton.setEnabled(available && hasRemote);
         boolean showImportAll = !streamSyncEnabled && showRemote.getSelection();
         if (unbindItem.isVisible() != showUnbind) {
             unbindItem.setVisible(showUnbind);
             actionsToolbar.update(true);
             actionsToolbar.getControl().getParent().layout(true, true);
         }
-        if (importAllItem.isVisible() != showImportAll) {
-            importAllItem.setVisible(showImportAll);
-            primaryToolbar.update(true);
-            primaryToolbar.getControl().getParent().layout(true, true);
+        if (importAllButton.getVisible() != showImportAll) {
+            importAllButton.setVisible(showImportAll);
+            ((GridData) importAllButton.getLayoutData()).exclude = !showImportAll;
+            importAllButton.getParent().getParent().layout(true, true);
         }
     }
 
@@ -539,7 +534,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             || (pendingShowRemote != null ? pendingShowRemote
                 : DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS)));
         showRemote.setEnabled(keyBundles.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION && !streamSyncEnabled);
-        syncAllAction.setText(streamSyncEnabled
+        syncAllButton.setText(streamSyncEnabled
             ? DDTrackingUIMessages.projects_push_changes : DDTrackingUIMessages.projects_sync_all);
         viewer.refresh();
         updateTableHeight();
