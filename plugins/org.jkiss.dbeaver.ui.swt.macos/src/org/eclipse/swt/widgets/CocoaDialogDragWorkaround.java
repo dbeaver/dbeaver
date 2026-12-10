@@ -31,13 +31,15 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Moves attached SWT windows without AppKit's native drag on macOS 27.2.
+ * Moves attached SWT windows without AppKit's native drag on macOS 27.2 and later.
  * Attachment stays in place so AppKit continues to order the dialog above its parent.
  */
 public final class CocoaDialogDragWorkaround {
     private static final String SHELL_DATA_KEY = CocoaDialogDragWorkaround.class.getName();
     private static final int EXCLUDED_STYLES = SWT.NO_MOVE | SWT.SHEET | SWT.TOOL | SWT.ON_TOP;
     private static final int RESIZE_BORDER = 4;
+    // This is the earliest release on which the AppKit bug was reproduced.
+    private static final int MIN_AFFECTED_VERSION = OS.VERSION(27, 2, 0);
 
     private final Display display;
     private final long previousSendEvent;
@@ -54,7 +56,7 @@ public final class CocoaDialogDragWorkaround {
 
     @Nullable
     public static CocoaDialogDragWorkaround install(@NotNull Display display) {
-        if (OS.VERSION != OS.VERSION(27, 2, 0) || WindowEvents.SEND_EVENT_METHOD == 0 ||
+        if (OS.VERSION < MIN_AFFECTED_VERSION || WindowEvents.SEND_EVENT_METHOD == 0 ||
             WindowEvents.CALLBACK.getAddress() == 0 ||
             OS.class_getMethodImplementation(WindowEvents.SWT_WINDOW, OS.sel_sendEvent_) == WindowEvents.CALLBACK.getAddress()) {
             return null;
