@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIIcons;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.navigator.DBNDataSource;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -38,6 +39,7 @@ public class NNAHDataSourceAI extends NavigatorNodeActionHandlerAbstract {
     @Override
     public boolean isEnabledFor(@NotNull DBNNode node) {
         return node instanceof DBNDataSource dataSource
+            && AISettingsManager.getStaticSettings().isAiEnabled()
             && new AIContextSettingsDataSource(dataSource.getDataSourceContainer()).isMetaTransferConfirmed();
     }
 
@@ -72,7 +74,7 @@ public class NNAHDataSourceAI extends NavigatorNodeActionHandlerAbstract {
 
     @Override
     public void handleNodeAction(@NotNull DBNNode node, boolean defaultAction) {
-        if (node instanceof DBNDataSource dataSource) {
+        if (node instanceof DBNDataSource dataSource && isEnabledFor(node)) {
             UIServiceConnections service = DBWorkbench.getService(UIServiceConnections.class);
             if (service != null) {
                 service.openConnectionEditor(dataSource.getDataSourceContainer(), PrefPageDataSourceAI.class.getName());

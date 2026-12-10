@@ -18,6 +18,9 @@
             class="org.jkiss.dbeaver.ui.ai.preferences.PrefPageDataSourceAI"
             title="%pref.page.ai.connection.name"
             description="%pref.page.ai.connection.description">
+            <enabledWhen>
+                <reference definitionId="org.jkiss.dbeaver.core.ai.completion.enabled.by.policy"/>
+            </enabledWhen>
         </page>
     </extension>
 
@@ -40,6 +43,12 @@
             <not>
                 <test property="org.jkiss.dbeaver.ui.ai.isDisabled" forcePluginActivation="false" />
             </not>
+        </definition>
+        <definition id="org.jkiss.dbeaver.core.ai.completion.enabled">
+            <and>
+                <reference definitionId="org.jkiss.dbeaver.core.ai.completion.enabled.by.policy"/>
+                <reference definitionId="org.jkiss.dbeaver.core.ai.completion.enabled.by.user"/>
+            </and>
         </definition>
     </extension>
 

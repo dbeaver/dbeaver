@@ -47,6 +47,15 @@ public class AIChatView extends ViewPart {
     @Override
     public void createPartControl(@NotNull Composite parent) {
         chatParent = parent;
+        if (!AISettingsManager.getStaticSettings().isAiEnabled()) {
+            // A persisted workbench layout can restore the view before its activity is evaluated.
+            UIUtils.asyncExec(() -> {
+                if (!parent.isDisposed()) {
+                    getSite().getPage().hideView(this);
+                }
+            });
+            return;
+        }
         if (!parent.getShell().isVisible()) {
             // Creating the browser during workbench initialization blocks the UI thread on Windows.
             UIUtils.asyncExec(this::initializeAfterWindowOpens);
@@ -83,7 +92,7 @@ public class AIChatView extends ViewPart {
         AIUIFeatures.AI_CHAT.use(AIUIFeatures.buildFeatureParameters(container));
 
         aiSettingsEventListener = registry -> {
-            if (registry.getSettings().isAiDisabled()) {
+            if (!registry.getSettings().isAiEnabled()) {
                 // What are we doing here?
                 hide();
             }
@@ -115,6 +124,9 @@ public class AIChatView extends ViewPart {
 
     @NotNull
     public static AIChatView show() throws DBException {
+        if (!AISettingsManager.getStaticSettings().isAiEnabled()) {
+            throw new DBException("AI integration is disabled");
+        }
         IWorkbenchWindow window = UIUtils.getActiveWorkbenchWindow();
         IWorkbenchPage page = window.getActivePage();
         IViewPart view = UIUtils.findView(window, IActionConstants.CHAT_VIEW_ID);
