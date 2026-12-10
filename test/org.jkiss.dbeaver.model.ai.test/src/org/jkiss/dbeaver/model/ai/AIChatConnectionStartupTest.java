@@ -39,6 +39,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -157,36 +159,14 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         Mockito.verifyNoInteractions(listener);
     }
 
-    @Test
-    public void snapshotWithoutToolsAsksForPrimaryMetadataConsent() throws DBException {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void snapshotWithoutToolsAsksForPrimaryMetadataConsent(boolean engineSupportsFunctions) throws DBException {
+        configureFunctions(engineSupportsFunctions, false);
         consent.put("primary", false);
         Mockito.when(provider.confirmMetaTransfer(Mockito.any())).thenReturn(true);
         Assertions.assertSame(conversation, processAndCheckConnections(true));
         Mockito.verify(provider).confirmMetaTransfer(Mockito.argThat(settings -> settings.getDataSourceContainer() == primary));
-    }
-
-    @Test
-    public void toolsDeferPrimaryConsentUntilFirstUse() throws DBException {
-        consent.put("primary", false);
-        Mockito.when(primary.isTemporary()).thenReturn(true);
-        AIConfigurationProfile profile = conversation.getProfile();
-        var descriptor = Mockito.mock(AIEngineDescriptor.class);
-        var toolbox = Mockito.mock(AIToolboxManager.class);
-        Mockito.when(assistant.isFunctionSupported(profile)).thenReturn(true);
-        Mockito.when(profile.getEngineDescriptor()).thenReturn(descriptor);
-        Mockito.when(descriptor.isSupportsFunctions()).thenReturn(true);
-        Mockito.when(assistant.getToolboxManager()).thenReturn(toolbox);
-        Mockito.when(toolbox.getFunctionSettings()).thenReturn(new AIFunctionSettings());
-
-        Mockito.when(assistant.generateTextStream(Mockito.same(progress), Mockito.same(session), Mockito.same(conversation),
-            Mockito.any(), Mockito.same(listener))).thenAnswer(invocation -> {
-                AIChatRequest request = invocation.getArgument(3);
-                Assertions.assertNull(request.context());
-                return CompletableFuture.completedFuture(conversation);
-            });
-        session.processAICompletion(progress, conversation, listener, new AIContextSettingsDataSource(primary), null).join();
-        Mockito.verify(provider, Mockito.never()).confirmMetaTransfer(Mockito.any());
-        Assertions.assertFalse(primary.isConnected());
     }
 
     @Test
@@ -326,6 +306,7 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
 
     @Test
     public void sendingAPromptDoesNotAskForPendingConnectionConsent() throws DBException {
+        configureFunctions(true, true);
         consent.put("primary", false);
         consent.put("additional", false);
         Mockito.when(primary.isTemporary()).thenReturn(true);
@@ -363,6 +344,19 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         AIChatConversation reopened = QMAIChatHistoryMapper.toAIChatConversation(assistant, history, null);
         Assertions.assertEquals("project", reopened.getAllConnectionsProjectId());
         Assertions.assertNull(reopened.getDataSource());
+    }
+
+    private void configureFunctions(boolean engineSupportsFunctions, boolean functionsEnabled) throws DBException {
+        AIConfigurationProfile profile = conversation.getProfile();
+        var descriptor = Mockito.mock(AIEngineDescriptor.class);
+        var toolbox = Mockito.mock(AIToolboxManager.class);
+        Mockito.when(assistant.isFunctionSupported(profile)).thenReturn(engineSupportsFunctions);
+        Mockito.when(profile.getEngineDescriptor()).thenReturn(descriptor);
+        Mockito.when(descriptor.isSupportsFunctions()).thenReturn(engineSupportsFunctions);
+        Mockito.when(assistant.getToolboxManager()).thenReturn(toolbox);
+        var functionSettings = Mockito.mock(AIFunctionSettings.class);
+        Mockito.when(functionSettings.isFunctionsEnabled()).thenReturn(functionsEnabled);
+        Mockito.when(toolbox.getFunctionSettings()).thenReturn(functionSettings);
     }
 
     @NotNull
