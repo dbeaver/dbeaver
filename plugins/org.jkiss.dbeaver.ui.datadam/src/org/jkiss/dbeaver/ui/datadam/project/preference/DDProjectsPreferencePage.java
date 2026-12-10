@@ -493,12 +493,14 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         SelectionSyncAction syncAction = selectionSyncAction(selection);
         boolean available = !operationRunning && uiManager.isProjectSyncReady();
         editAction.setEnabled(available && selection.size() == 1 && selection.get(0).remoteProject() != null);
-        this.syncAction.setEnabled(available && !streamSyncEnabled && syncAction != SelectionSyncAction.NONE);
+        this.syncAction.setEnabled(available && syncAction != SelectionSyncAction.NONE);
         boolean download = syncAction == SelectionSyncAction.DOWNLOAD;
         this.syncAction.setImageDescriptor(DBeaverIcons.getImageDescriptor(
             download ? DDTrackingUIIcons.IMPORT_PROJECT : DDTrackingUIIcons.PROJECT_SYNC));
-        this.syncAction.setText(download ? DDTrackingUIMessages.projects_download : DDTrackingUIMessages.projects_sync);
-        this.syncAction.setToolTipText(download ? DDTrackingUIMessages.projects_download : DDTrackingUIMessages.projects_sync);
+        String syncLabel = download ? DDTrackingUIMessages.projects_download
+            : streamSyncEnabled ? DDTrackingUIMessages.projects_push_changes : DDTrackingUIMessages.projects_sync;
+        this.syncAction.setText(syncLabel);
+        this.syncAction.setToolTipText(syncLabel);
         boolean selected = !selection.isEmpty();
         unbindAction.setEnabled(available && selected && selection.stream().allMatch(this::canUnbind));
         boolean showUnbind = !download;
