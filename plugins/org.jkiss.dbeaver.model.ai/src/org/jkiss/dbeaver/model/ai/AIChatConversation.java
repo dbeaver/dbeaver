@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.prompt.AIPromptGenerateSql;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.StringUtils;
 import org.jkiss.utils.UUIDv7;
@@ -329,15 +330,21 @@ public class AIChatConversation {
         }
     }
 
+    @Nullable
+    public DBPProject getAdditionalConnectionsProject() {
+        return container == null ? null : container.getProject();
+    }
+
     public boolean addDataSource(@NotNull DBPDataSourceContainer dataSource) throws DBException {
         synchronized (persistenceLock) {
             if (isActive()) {
                 throw new DBException("Cannot change connections while the conversation is active");
             }
-            if (container == null) {
+            DBPProject project = getAdditionalConnectionsProject();
+            if (project == null) {
                 throw new DBException("A primary connection is required");
             }
-            if (!container.getProject().getId().equals(dataSource.getProject().getId())) {
+            if (!project.getId().equals(dataSource.getProject().getId())) {
                 throw new DBException("Additional connections must belong to the primary connection's project");
             }
             if (getDataSources().stream().anyMatch(current -> current.getId().equals(dataSource.getId()))) {

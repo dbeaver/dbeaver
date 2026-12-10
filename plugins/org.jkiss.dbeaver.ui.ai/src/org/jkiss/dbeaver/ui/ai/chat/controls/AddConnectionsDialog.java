@@ -27,6 +27,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIChatConversation;
+import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.controls.DatabaseLabelProviders;
@@ -44,11 +45,10 @@ class AddConnectionsDialog extends BaseDialog {
     private final Set<DBPDataSourceContainer> existing;
     private CheckboxTableViewer viewer;
 
-    AddConnectionsDialog(@NotNull Shell shell, @NotNull AIChatConversation conversation) {
+    AddConnectionsDialog(@NotNull Shell shell, @NotNull DBPProject project, @NotNull AIChatConversation conversation) {
         super(shell, AIChatMessagesUI.ai_chat_add_connections, null);
-        DBPDataSourceContainer primary = conversation.getDataSource();
         existing = Set.copyOf(conversation.getDataSources());
-        available = primary == null ? List.of() : primary.getProject().getDataSourceRegistry().getDataSources().stream()
+        available = project.getDataSourceRegistry().getDataSources().stream()
             .filter(container -> !container.isTemporary())
             .sorted(Comparator.comparing(DBPDataSourceContainer::getName, String.CASE_INSENSITIVE_ORDER)).toList();
     }

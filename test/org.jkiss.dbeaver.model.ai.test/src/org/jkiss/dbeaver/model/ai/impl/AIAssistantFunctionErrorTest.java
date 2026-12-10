@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.ai.impl;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.ai.AIChatContextProvider;
 import org.jkiss.dbeaver.model.ai.AIChatConversation;
 import org.jkiss.dbeaver.model.ai.AIChatRequest;
 import org.jkiss.dbeaver.model.ai.AIChatResponseConsumer;
@@ -37,6 +38,8 @@ import org.jkiss.dbeaver.model.ai.AIToolbox;
 import org.jkiss.dbeaver.model.ai.AIToolboxManager;
 import org.jkiss.dbeaver.model.ai.engine.AIEngine;
 import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
+import org.jkiss.dbeaver.model.ai.qm.QMAIChatStorageInMemory;
+import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -50,6 +53,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -175,7 +179,7 @@ public class AIAssistantFunctionErrorTest extends DBeaverUnitTest {
 
         AIChatConversation conversation = conversation();
         AIMessage prompt = AIMessage.userMessage("Export data");
-        assistant.generateTextStream(new VoidProgressMonitor(), Mockito.mock(AIChatSession.class), conversation,
+        assistant.generateTextStream(new VoidProgressMonitor(), session(), conversation,
             new AIChatRequest(null, List.of(prompt), new AIFunctionCallConfirmation(List.of(failedCall, nextCall))), listener);
 
         List<AIMessage> messages = followUp.get(2, TimeUnit.SECONDS).messages();
@@ -216,11 +220,18 @@ public class AIAssistantFunctionErrorTest extends DBeaverUnitTest {
             return null;
         }).when(listener).complete(Mockito.anyList(), Mockito.eq(true), Mockito.eq(false));
 
-        assistant.generateTextStream(new VoidProgressMonitor(), Mockito.mock(AIChatSession.class), conversation(),
+        assistant.generateTextStream(new VoidProgressMonitor(), session(), conversation(),
             new AIChatRequest(null, List.of(), new AIFunctionCallConfirmation(List.of(call))), listener);
 
         finished.get(2, TimeUnit.SECONDS);
         Mockito.verify(listener).error(failure);
+    }
+
+    @NotNull
+    private static AIChatSession session() {
+        var storage = new QMAIChatStorageInMemory();
+        return new AIChatSession(Mockito.mock(DBPWorkspace.class), Mockito.mock(AIChatContextProvider.class),
+            storage, monitor -> "session", new UserTokenQuotaService(Clock.systemUTC(), storage));
     }
 
     @NotNull

@@ -46,9 +46,15 @@ public class ListConnectionsFunction implements AIFunction, AIFunctionVerifier {
         if (conversation == null || conversation.getAllConnectionsProjectId() == null) {
             throw new DBException("Select All connections to list this project's connections");
         }
-        var connections = getProjectConnections(DBWorkbench.getPlatform().getWorkspace(), conversation.getAllConnectionsProjectId())
+        var connections = getActiveProjectConnections(DBWorkbench.getPlatform().getWorkspace())
             .stream().map(connection -> Map.of("connectionId", connection.getId(), "name", connection.getName())).toList();
         return new AIFunctionResult(AIFunctionType.INFORMATION, JSONUtils.GSON.toJson(connections));
+    }
+
+    @NotNull
+    public static List<DBPDataSourceContainer> getActiveProjectConnections(@NotNull DBPWorkspace workspace) {
+        var project = workspace.getActiveProject();
+        return project == null ? List.of() : getProjectConnections(workspace, project.getId());
     }
 
     @NotNull

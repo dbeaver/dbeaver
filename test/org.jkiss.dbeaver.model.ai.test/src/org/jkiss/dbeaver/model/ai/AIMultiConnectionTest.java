@@ -94,6 +94,19 @@ public class AIMultiConnectionTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void offersAdditionalConnectionsOnlyInThePrimaryProject() {
+        DBPProject ce = project("CE");
+        Assertions.assertSame(ce, conversation(container("shared-id", ce)).getAdditionalConnectionsProject());
+        DBPProject general = project("General");
+        Assertions.assertSame(general, conversation(container("shared-id", general)).getAdditionalConnectionsProject());
+
+        AIChatConversation withoutConnection = conversation(null);
+        Assertions.assertNull(withoutConnection.getAdditionalConnectionsProject());
+        withoutConnection.setAllConnectionsProjectId("General");
+        Assertions.assertNull(withoutConnection.getAdditionalConnectionsProject());
+    }
+
+    @Test
     public void rejectsConnectionsFromAnotherProjectAndWithoutPrimary() {
         Assertions.assertThrows(DBException.class,
             () -> conversation(primary).addDataSource(container("other", project("other-project"))));

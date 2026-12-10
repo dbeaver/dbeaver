@@ -54,6 +54,9 @@ public class AIChatContextSettingsEdit {
     }
 
     private void applyChanges(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         if (conversation.isActive()) {
             throw new DBException("Cannot change database context while the conversation is active");
         }

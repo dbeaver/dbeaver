@@ -27,6 +27,7 @@ import org.eclipse.swt.accessibility.AccessibleEvent;
 import org.eclipse.swt.events.FocusListener;
 import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.MouseListener;
+import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -41,6 +42,7 @@ import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.utils.AIChatTimeUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
@@ -50,7 +52,6 @@ import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.ai.AIUIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatController;
 import org.jkiss.dbeaver.ui.ai.chat.AIChatUtils;
-import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatIcons;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.ai.preferences.AIPreferencePageChat;
@@ -66,6 +67,9 @@ public class ContextComposite extends Composite {
 
     private static final Log log = Log.getLog(ContextComposite.class);
 
+    // Space for the native selection mark, tab gap and menu margins, in SWT points.
+    private static final int HISTORY_MENU_TRIM = 56;
+
     private static final String CSS_ID = "ai-chat-context";
 
     private final AIChatControl chat;
@@ -76,6 +80,7 @@ public class ContextComposite extends Composite {
     private final MenuManager scopeDropDown;
     private final MenuManager contextDropDown;
     private final ToolBarManager toolBarManager;
+    private final Menu conversationMenu;
     private final Composite conversationComposite;
     private final Label conversationIcon;
     private final Text conversationNameText;
@@ -103,6 +108,7 @@ public class ContextComposite extends Composite {
             conversationComposite.setLayout(GridLayoutFactory.fillDefaults().margins(2, 2).numColumns(3).create());
             conversationComposite.setLayoutData(new GridData(SWT.FILL, SWT.BEGINNING, true, false));
             new CompositeBorderPainter(conversationComposite);
+            conversationMenu = new Menu(conversationComposite);
 
             conversationIcon = new Label(conversationComposite, SWT.NONE);
             conversationIcon.setImage(DBeaverIcons.getImage(AIIcons.AI));
@@ -210,12 +216,17 @@ public class ContextComposite extends Composite {
 
         toolBarManager = new ToolBarManager(SWT.FLAT);
         addConnectionsAction = new Action(
-            AIChatMessagesUI.ai_chat_add_connections, DBeaverIcons.getImageDescriptor(AIChatIcons.CONNECTION_ADD)
+            AIChatMessagesUI.ai_chat_add_connections, DBeaverIcons.getImageDescriptor(UIIcon.SQL_NEW_CONNECTION)
         ) {
             @Override
             public void run() {
-                AddConnectionsDialog dialog = new AddConnectionsDialog(getShell(), chat.getActiveConversation());
-                if (dialog.open() == Window.OK) {
+                AIChatConversation conversation = chat.getActiveConversation();
+                DBPProject project = conversation.getAdditionalConnectionsProject();
+                if (project == null) {
+                    return;
+                }
+                AddConnectionsDialog dialog = new AddConnectionsDialog(getShell(), project, conversation);
+                if (dialog.open() == Window.OK && conversation == chat.getActiveConversation()) {
                     chat.addConnections(dialog.getConnections());
                 }
             }
@@ -313,6 +324,7 @@ public class ContextComposite extends Composite {
         super.dispose();
         toolBarManager.dispose();
         conversationToolBarManager.dispose();
+        conversationMenu.dispose();
         contextDropDown.dispose();
         scopeDropDown.dispose();
     }
@@ -322,10 +334,17 @@ public class ContextComposite extends Composite {
             this.contextName.setText(completionSettings.getDataSourceContainer().getName());
             this.contextIcon.setImage(DBeaverIcons.getImage(completionSettings.getDataSourceContainer().getDriver().getIcon()));
         } else {
-            this.contextName.setText(chat.getActiveConversation().getAllConnectionsProjectId() != null
+            boolean allConnections = chat.getActiveConversation().getAllConnectionsProjectId() != null;
+            this.contextName.setText(allConnections
                 ? AIChatMessagesUI.ai_chat_all_connections : AIChatMessagesUI.ai_chat_context_menu_no_connection);
-            this.contextIcon.setImage(DBeaverIcons.getImage(DBIcon.DATABASE_DEFAULT));
+            this.contextIcon.setImage(DBeaverIcons.getImage(allConnections ? UIIcon.DATABASES : DBIcon.DATABASE_DEFAULT));
         }
+
+        boolean showAddConnections = chat.getActiveConversation().getAdditionalConnectionsProject() != null;
+        ToolBar connectionToolbar = toolBarManager.getControl();
+        connectionToolbar.setVisible(showAddConnections);
+        ((GridData) connectionToolbar.getLayoutData()).exclude = !showAddConnections;
+        ((GridData) contextComposite.getLayoutData()).horizontalSpan = showAddConnections ? 1 : 2;
 
         contextName.setToolTipText(contextName.getText());
         layout(true, true);
@@ -363,27 +382,80 @@ public class ContextComposite extends Composite {
     private void showConversationDropDown() {
         try {
             AIChatConversation active = chat.getActiveConversation();
-            DBPDataSourceContainer primary = active.getDataSource();
-            Map<DBPDataSourceContainer, List<AIChatConversation>> groups = new LinkedHashMap<>();
-            groups.put(primary, new ArrayList<>());
-            for (DBPDataSourceContainer container : active.getDataSources()) {
-                groups.putIfAbsent(container, new ArrayList<>());
+            for (MenuItem item : conversationMenu.getItems()) {
+                item.dispose();
             }
-            for (var entry : groups.entrySet()) {
-                List<AIChatConversation> conversations = active.getAllConnectionsProjectId() == null
-                    ? chat.getChatSession().getAllConversations(entry.getKey()) : chat.listConversations();
-                entry.getValue().addAll(conversations.stream()
-                    .sorted(Comparator.comparing(AIChatConversation::getTime).reversed()).toList());
-            }
-            List<AIChatConversation> primaryConversations = groups.get(primary);
-            if (!primaryConversations.contains(active)) {
-                primaryConversations.addFirst(active);
+            Set<DBPDataSourceContainer> containers = new LinkedHashSet<>();
+            containers.add(active.getDataSource());
+            containers.addAll(active.getDataSources());
+            for (DBPDataSourceContainer container : containers) {
+                List<AIChatConversation> conversations = new ArrayList<>(active.getAllConnectionsProjectId() == null
+                    ? chat.getChatSession().getAllConversations(container) : chat.listConversations());
+                conversations.sort(Comparator.comparing(AIChatConversation::getTime).reversed());
+                if (container == active.getDataSource() && !conversations.contains(active)) {
+                    conversations.addFirst(active);
+                }
+                if (!conversations.isEmpty()) {
+                    String groupName = container != null ? container.getName() : contextName.getText();
+                    addHistoryGroup(groupName, conversations, active);
+                }
             }
             if (active == chat.getActiveConversation()) {
-                new ConversationSelectorPopup(conversationComposite, chat, groups).open();
+                conversationMenu.setLocation(conversationComposite.toDisplay(0, conversationComposite.getSize().y));
+                conversationMenu.setVisible(true);
             }
         } catch (DBException exception) {
             DBWorkbench.getPlatformUI().showError(AIChatMessagesUI.ai_chat_conversation_error, null, exception);
+        }
+    }
+
+    private void addHistoryGroup(
+        @NotNull String groupName,
+        @NotNull List<AIChatConversation> conversations,
+        @NotNull AIChatConversation active
+    ) {
+        if (conversationMenu.getItemCount() > 0) {
+            new MenuItem(conversationMenu, SWT.SEPARATOR);
+        }
+        // A wide native popup flips to the left of its anchor near the screen edge.
+        int textWidth = conversationComposite.getSize().x - HISTORY_MENU_TRIM;
+        GC gc = new GC(getDisplay());
+        try {
+            MenuItem heading = new MenuItem(conversationMenu, SWT.PUSH);
+            setHistoryLabel(heading, groupName, "", gc, textWidth);
+            heading.setEnabled(false);
+            for (AIChatConversation conversation : conversations) {
+                MenuItem item = new MenuItem(conversationMenu, SWT.RADIO);
+                setHistoryLabel(item, conversation.getCaption(), AIChatTimeUtils.format(conversation.getTime(), true), gc, textWidth);
+                item.setSelection(conversation == active);
+                item.addListener(SWT.Selection, event -> {
+                    if (item.getSelection()) {
+                        try {
+                            chat.selectConversation(conversation);
+                            chat.setFocusOnPrompt();
+                        } catch (DBException e) {
+                            DBWorkbench.getPlatformUI().showError(AIChatMessagesUI.ai_chat_conversation_error, null, e);
+                        }
+                    }
+                });
+            }
+        } finally {
+            gc.dispose();
+        }
+    }
+
+    private static void setHistoryLabel(
+        @NotNull MenuItem item,
+        @NotNull String caption,
+        @NotNull String timestamp,
+        @NotNull GC gc,
+        int textWidth
+    ) {
+        String label = UITextUtils.getShortText(gc, caption, textWidth - gc.textExtent(timestamp).x);
+        String text = LegacyActionTools.escapeMnemonics(label);
+        item.setText(timestamp.isEmpty() ? text : text + "\t" + timestamp);
+        if (!label.equals(caption)) {
+            item.setToolTipText(caption);
         }
     }
 
@@ -406,11 +478,14 @@ public class ContextComposite extends Composite {
     }
 
     private void fillContextDropDown(@NotNull IMenuManager manager) throws DBException {
-        var projects = DBWorkbench.getPlatform().getWorkspace().getVisibleProjects();
-        DBPDataSourceContainer primary = chat.getDataSourceContainer();
-        DBPProject project = primary == null ? DBWorkbench.getPlatform().getWorkspace().getActiveProject() : primary.getProject();
+        var workspace = DBWorkbench.getPlatform().getWorkspace();
+        var projects = workspace.getVisibleProjects();
+        DBPProject project = workspace.getActiveProject();
         if (project != null && projects.contains(project)) {
-            manager.add(new Action(AIChatMessagesUI.ai_chat_all_connections) {
+            manager.add(new Action(
+                AIChatMessagesUI.ai_chat_all_connections,
+                DBeaverIcons.getImageDescriptor(UIIcon.DATABASES)
+            ) {
                 @Override
                 public void run() {
                     try {
@@ -420,6 +495,7 @@ public class ContextComposite extends Composite {
                     }
                 }
             });
+            manager.add(new Separator());
         }
         // Add all datasources with chats (even disconnected)
         Set<DBPDataSourceContainer> containers = new LinkedHashSet<>();
@@ -552,7 +628,7 @@ public class ContextComposite extends Composite {
                 new DatabaseContextDialog(getShell(), chat).open();
             }
         };
-        configureContext.setEnabled(chat.getActiveConversation().getDataSource() != null);
+        configureContext.setEnabled(!AISettingsPolicy.isLocked() && chat.getActiveConversation().getDataSource() != null);
         manager.add(configureContext);
         manager.add(new Separator());
         MenuManager profiles = new MenuManager(AIChatMessagesUI.ai_chat_context_menu_active_configuration);
@@ -583,7 +659,7 @@ public class ContextComposite extends Composite {
         boolean busy = chat.isBusy() || chat.isWaitingForResponse();
         changeScopeAction.setEnabled(!busy);
         addConversationAction.setEnabled(!busy);
-        addConnectionsAction.setEnabled(!busy && chat.getActiveConversation().getDataSource() != null);
+        addConnectionsAction.setEnabled(!busy);
         deleteConversationAction.setEnabled(!busy);
     }
 

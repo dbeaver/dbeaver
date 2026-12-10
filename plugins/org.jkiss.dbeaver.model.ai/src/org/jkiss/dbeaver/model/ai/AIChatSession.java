@@ -202,11 +202,11 @@ public class AIChatSession {
         @NotNull AIChatConversation conversation,
         @Nullable AIDatabaseContext primaryContext
     ) {
-        Map<String, AIDatabaseContext> contexts = new HashMap<>();
+        Map<DBPDataSourceContainer, AIDatabaseContext> contexts = new IdentityHashMap<>();
         AIFunctionContext.ConnectionContextResolver resolver = (connectionId, allowPrompt) -> {
             DBPDataSourceContainer container;
             if (conversation.getAllConnectionsProjectId() != null) {
-                container = ListConnectionsFunction.getProjectConnections(workspace, conversation.getAllConnectionsProjectId()).stream()
+                container = ListConnectionsFunction.getActiveProjectConnections(workspace).stream()
                     .filter(source -> source.getId().equals(connectionId)).findFirst()
                     .orElseThrow(() -> new DBException("Select a connectionId returned by listConnections"));
             } else {
@@ -228,12 +228,12 @@ public class AIChatSession {
                 return primaryContext;
             }
             AIContextSettings settings = getConversationSettings(conversation, container);
-            AIDatabaseContext existingContext = contexts.get(container.getId());
+            AIDatabaseContext existingContext = contexts.get(container);
             if (existingContext == null) {
                 // primary prompt configuration must not override another connection's context or scope
                 existingContext = createDatabaseContext(monitor, primary ? conversation.getPromptGenerator() : null, settings);
                 if (existingContext != null) {
-                    contexts.put(container.getId(), existingContext);
+                    contexts.put(container, existingContext);
                 }
             }
             return existingContext;
@@ -327,7 +327,7 @@ public class AIChatSession {
         if (container == conversation.getDataSource()) {
             return Objects.requireNonNull(getConversationSettings(conversation));
         }
-        AIContextSettingsChatConversation settings = conversation.getCustomSettings(container);
+        AIContextSettingsChatConversation settings = AISettingsPolicy.isLocked() ? null : conversation.getCustomSettings(container);
         return settings == null ? new AIContextSettingsDataSource(container) : settings;
     }
 

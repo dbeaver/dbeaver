@@ -360,9 +360,8 @@ public abstract class AIChatControllerBase implements AIChatController {
 
     @NotNull
     private static List<DBPDataSourceContainer> getSqlConnections(@NotNull AIChatConversation conversation) {
-        String projectId = conversation.getAllConnectionsProjectId();
-        return projectId == null ? conversation.getDataSources()
-            : ListConnectionsFunction.getProjectConnections(DBWorkbench.getPlatform().getWorkspace(), projectId);
+        return conversation.getAllConnectionsProjectId() == null ? conversation.getDataSources()
+            : ListConnectionsFunction.getActiveProjectConnections(DBWorkbench.getPlatform().getWorkspace());
     }
 
     private static boolean checkEditorConnection(@NotNull SQLEditor editor, @NotNull DBPDataSourceContainer container) {

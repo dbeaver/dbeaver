@@ -71,6 +71,7 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
 
     @BeforeEach
     public void setUp() throws DBException {
+        Mockito.when(workspace.getActiveProject()).thenReturn(project);
         Mockito.when(project.getId()).thenReturn("project");
         Mockito.when(project.getDataSourceRegistry()).thenReturn(registry);
         Mockito.when(registry.getDataSource(Mockito.anyString())).thenAnswer(invocation -> containers.get(invocation.getArgument(0)));
@@ -219,6 +220,44 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         Assertions.assertThrows(DBException.class, () -> context.withConnection("primary"));
         Mockito.verifyNoInteractions(provider);
         Mockito.verify(primary, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+    }
+
+    @Test
+    public void allConnectionsFollowsTheActiveProjectInAnExistingConversation() throws DBException {
+        DBPProject ce = Mockito.mock(DBPProject.class);
+        DBPDataSourceRegistry ceRegistry = Mockito.mock(DBPDataSourceRegistry.class);
+        Mockito.when(ce.getId()).thenReturn("CE");
+        Mockito.when(ce.isOpen()).thenReturn(true);
+        Mockito.when(ce.getDataSourceRegistry()).thenReturn(ceRegistry);
+        Mockito.when(workspace.getProjectById("CE")).thenReturn(ce);
+        Mockito.doReturn(List.of(project, ce)).when(workspace).getVisibleProjects();
+
+        DBPDataSourceContainer ceConnection = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(ceConnection.getProject()).thenReturn(ce);
+        Mockito.when(ceConnection.getId()).thenReturn("additional");
+        Mockito.when(ceConnection.getName()).thenReturn("CE database");
+        Mockito.when(ceConnection.isConnected()).thenReturn(true);
+        Mockito.doReturn(List.of(ceConnection)).when(ceRegistry).getDataSources();
+        Mockito.when(ceRegistry.getDataSource("additional")).thenReturn(ceConnection);
+
+        AIChatConversation all = projectConversation();
+        all.setAllConnectionsProjectId("CE");
+        AIFunctionContext context = session.createFunctionContext(progress, all, null);
+        ListConnectionsFunction list = new ListConnectionsFunction();
+        Mockito.when(workspace.getActiveProject()).thenReturn(ce);
+        Assertions.assertTrue(list.callFunction(context, Map.of()).getValue().toString().contains("CE database"));
+        Assertions.assertSame(ceConnection, context.withConnection("additional").getContext().getDataSource().getDataSourceContainer());
+
+        Mockito.when(workspace.getActiveProject()).thenReturn(project);
+        container("new-postgres");
+        String result = list.callFunction(context, Map.of()).getValue().toString();
+        Assertions.assertTrue(result.contains("new-postgres"));
+        Assertions.assertFalse(result.contains("CE database"));
+        Assertions.assertSame(additional, context.withConnection("additional").getContext().getDataSource().getDataSourceContainer());
+
+        Mockito.when(workspace.getActiveProject()).thenReturn(null);
+        Assertions.assertEquals("[]", list.callFunction(context, Map.of()).getValue());
+        Assertions.assertThrows(DBException.class, () -> context.withConnection("additional"));
     }
 
     @Test
