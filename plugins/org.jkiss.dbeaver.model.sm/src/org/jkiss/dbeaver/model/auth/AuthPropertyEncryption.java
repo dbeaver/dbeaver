@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.auth;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.utils.SecurityUtils;
 
 /**
@@ -42,7 +43,19 @@ public enum AuthPropertyEncryption {
         public String encrypt(String salt, String value) {
             return SecurityUtils.makeDigest(salt, value);
         }
+    },
+    // Secure property, value passed as SHA-256 and stored as a salted Argon2id verifier
+    passwordDigest {
+        @NotNull
+        @Override
+        public String encrypt(String salt, @NotNull String value) {
+            return Argon2idCredential.hash(value);
+        }
     };
 
     public abstract String encrypt(String salt, String value);
+
+    public boolean matches(@NotNull String value, @NotNull String verifier) {
+        return this == passwordDigest && Argon2idCredential.matches(value, verifier);
+    }
 }
