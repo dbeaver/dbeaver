@@ -46,8 +46,9 @@ public class AIProductConfigFeatureTesterTest {
         boolean globallyDisabled,
         boolean expected
     ) {
-        var registry = Mockito.mock(ProductConfigRegistry.class);
-        var feature = Mockito.mock(ProductConfigFeatureDescriptor.class);
+        var inline = Mockito.withSettings().mockMaker("mock-maker-inline");
+        var registry = Mockito.mock(ProductConfigRegistry.class, inline);
+        var feature = Mockito.mock(ProductConfigFeatureDescriptor.class, inline);
         Mockito.when(feature.getId()).thenReturn("ai");
         Mockito.when(registry.getFeatures()).thenReturn(List.of(feature));
         Mockito.when(registry.isFeatureEnabled(feature)).thenReturn(productEnabled);
@@ -57,10 +58,9 @@ public class AIProductConfigFeatureTesterTest {
         Mockito.when(platform.getPreferenceStore()).thenReturn(preferences);
         Mockito.when(preferences.getString("ai.disabled")).thenReturn(Boolean.toString(globallyDisabled));
 
-        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.withSettings().mockMaker("mock-maker-inline"));
-             var productConfig = Mockito.mockStatic(ProductConfigUtils.class, Mockito.withSettings().mockMaker("mock-maker-inline"));
-             var registries = Mockito.mockStatic(ProductConfigRegistry.class, Mockito.withSettings().mockMaker("mock-maker-inline"))
-        ) {
+        try (var workbench = Mockito.mockStatic(DBWorkbench.class, inline);
+             var productConfig = Mockito.mockStatic(ProductConfigUtils.class, inline);
+             var registries = Mockito.mockStatic(ProductConfigRegistry.class, inline)) {
             workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
             productConfig.when(ProductConfigUtils::isAvailable).thenReturn(true);
             registries.when(ProductConfigRegistry::getInstance).thenReturn(registry);
