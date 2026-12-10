@@ -76,7 +76,7 @@ public final class AIUtils {
     }
 
     public static boolean isAiEnabled() {
-        return !AISettingsManager.getStaticSettings().isAiDisabled() && AIProductConfigFeatureTester.isEnabledByPolicy();
+        return AIProductConfigFeatureTester.isEnabledByPolicy() && !AISettingsManager.getStaticSettings().isAiDisabled();
     }
 
     public static boolean hasValidConfiguration() throws DBException {
