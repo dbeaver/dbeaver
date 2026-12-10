@@ -2910,6 +2910,12 @@ public class SQLEditor extends SQLEditorBase implements
         }
     }
 
+    @Override
+    public void selectAndReveal(int offset, int length) {
+        super.selectAndReveal(offset, length);
+        focusQueryEditor();
+    }
+
     void focusQueryEditor() {
         lastFocusedResultControl = null;
         super.setFocus();
