@@ -694,11 +694,23 @@ public class AIChatSession {
         }
 
         AIPromptGenerator promptGenerator = conversation.getPromptGenerator();
-        AIDatabaseContext context;
+        AIDatabaseContext context = null;
         try {
-            context = settings == null || settings.getDataSourceContainer() == null
-                || !new AIContextSettingsDataSource(settings.getDataSourceContainer()).isMetaTransferConfirmed()
-                ? null : createDatabaseContext(monitor, promptGenerator, settings);
+            DBPDataSourceContainer primary = settings == null ? null : settings.getDataSourceContainer();
+            if (primary != null) {
+                AIContextSettingsDataSource permissions = new AIContextSettingsDataSource(primary);
+                boolean confirmed = permissions.isMetaTransferConfirmed();
+                if (!confirmed && !AISettingsPolicy.isLocked() && !AIFunctionSettings.isEnabledFor(getAssistant(), configurationProfile)) {
+                    if (!contextProvider.confirmMetaTransfer(permissions)) {
+                        chatListener.complete(List.of(), true, false);
+                        return CompletableFuture.completedFuture(conversation);
+                    }
+                    confirmed = true;
+                }
+                if (confirmed) {
+                    context = createDatabaseContext(monitor, promptGenerator, settings);
+                }
+            }
         } catch (DBException e) {
             return finishConversationWithError(conversation, chatListener, e);
         }

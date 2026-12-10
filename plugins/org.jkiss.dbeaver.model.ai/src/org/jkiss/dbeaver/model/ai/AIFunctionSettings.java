@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.ai;
 
 import com.google.gson.annotations.SerializedName;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 
 import java.util.*;
 
@@ -198,6 +199,12 @@ public final class AIFunctionSettings {
             }
             return ids;
         }
+    }
+
+    public static boolean isEnabledFor(@NotNull AIAssistant assistant, @NotNull AIConfigurationProfile profile) throws DBException {
+        return assistant.isFunctionSupported(profile)
+            && profile.getEngineDescriptor().isSupportsFunctions()
+            && assistant.getToolboxManager().getFunctionSettings().isFunctionsEnabled();
     }
 
     public boolean isFunctionsEnabled() {

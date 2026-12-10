@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.ai.qm.QMAIChatHistoryMapper;
 import org.jkiss.dbeaver.model.ai.qm.QMAIContext;
 import org.jkiss.dbeaver.model.ai.quota.QuotaStatus;
 import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
+import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.app.DBPProject;
@@ -154,6 +155,49 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         Mockito.verify(additional, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
         Mockito.verify(another).connect(progress, true, true);
         Mockito.verifyNoInteractions(listener);
+    }
+
+    @Test
+    public void snapshotWithoutToolsAsksForPrimaryMetadataConsent() throws DBException {
+        consent.put("primary", false);
+        Mockito.when(provider.confirmMetaTransfer(Mockito.any())).thenReturn(true);
+        Assertions.assertSame(conversation, processAndCheckConnections(true));
+        Mockito.verify(provider).confirmMetaTransfer(Mockito.argThat(settings -> settings.getDataSourceContainer() == primary));
+    }
+
+    @Test
+    public void toolsDeferPrimaryConsentUntilFirstUse() throws DBException {
+        consent.put("primary", false);
+        Mockito.when(primary.isTemporary()).thenReturn(true);
+        AIConfigurationProfile profile = conversation.getProfile();
+        var descriptor = Mockito.mock(AIEngineDescriptor.class);
+        var toolbox = Mockito.mock(AIToolboxManager.class);
+        Mockito.when(assistant.isFunctionSupported(profile)).thenReturn(true);
+        Mockito.when(profile.getEngineDescriptor()).thenReturn(descriptor);
+        Mockito.when(descriptor.isSupportsFunctions()).thenReturn(true);
+        Mockito.when(assistant.getToolboxManager()).thenReturn(toolbox);
+        Mockito.when(toolbox.getFunctionSettings()).thenReturn(new AIFunctionSettings());
+
+        Mockito.when(assistant.generateTextStream(Mockito.same(progress), Mockito.same(session), Mockito.same(conversation),
+            Mockito.any(), Mockito.same(listener))).thenAnswer(invocation -> {
+                AIChatRequest request = invocation.getArgument(3);
+                Assertions.assertNull(request.context());
+                return CompletableFuture.completedFuture(conversation);
+            });
+        session.processAICompletion(progress, conversation, listener, new AIContextSettingsDataSource(primary), null).join();
+        Mockito.verify(provider, Mockito.never()).confirmMetaTransfer(Mockito.any());
+        Assertions.assertFalse(primary.isConnected());
+    }
+
+    @Test
+    public void decliningSnapshotConsentStopsSubmissionWithoutOpeningConnections() throws DBException {
+        consent.put("primary", false);
+        session.processAICompletion(progress, conversation, listener, new AIContextSettingsDataSource(primary), null).join();
+        Mockito.verify(listener).complete(List.of(), true, false);
+        Mockito.verify(assistant, Mockito.never()).generateTextStream(Mockito.any(), Mockito.any(), Mockito.any(),
+            Mockito.any(), Mockito.any());
+        Assertions.assertFalse(primary.isConnected());
+        Assertions.assertFalse(additional.isConnected());
     }
 
     @Test

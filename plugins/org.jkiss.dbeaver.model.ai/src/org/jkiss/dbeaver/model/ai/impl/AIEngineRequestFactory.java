@@ -128,7 +128,7 @@ public class AIEngineRequestFactory {
         if (databaseContext != null && dbSnapshotTokenBudget > 0) {
             AIDatabaseSnapshotService databaseSnapshotService = new AIDatabaseSnapshotService();
 
-            boolean functionsEnabled = isFunctionsEnabled(assistant, profile);
+            boolean functionsEnabled = AIFunctionSettings.isEnabledFor(assistant, profile);
             AIDatabaseSnapshotService.TokenBoundedStringBuilder dbSnapshotBuilder = databaseSnapshotService.createDbSnapshot(
                 monitor,
                 databaseContext,
@@ -265,15 +265,6 @@ public class AIEngineRequestFactory {
         return state;
     }
 
-    private boolean isFunctionsEnabled(@NotNull AIAssistant assistant, @NotNull AIConfigurationProfile profile) throws DBException {
-        if (!assistant.isFunctionSupported(profile)) {
-            return false;
-        }
-        AIToolboxManager toolboxManager = assistant.getToolboxManager();
-        AIFunctionSettings functionSettings = toolboxManager.getFunctionSettings();
-        return profile.getEngineDescriptor().isSupportsFunctions() && functionSettings.isFunctionsEnabled();
-    }
-
     @NotNull
     protected RequestFunctions determineRequestTools(
         @NotNull AIAssistant assistant,
@@ -281,7 +272,7 @@ public class AIEngineRequestFactory {
         @NotNull AIFunctionContext functionContext,
         long userMessageCount
     ) throws DBException {
-        if (!isFunctionsEnabled(assistant, profile)) {
+        if (!AIFunctionSettings.isEnabledFor(assistant, profile)) {
             return new RequestFunctions();
         }
         AIToolboxManager toolboxManager = assistant.getToolboxManager();
