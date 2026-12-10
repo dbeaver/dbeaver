@@ -27,10 +27,19 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzer;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.dialect.LSMDialectRegistry;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.CreateTemporaryTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.DropTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.RefreshAllTables;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.RefreshTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.RenameTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.SessionOperation;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.UseDatabase;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserContext;
 import org.jkiss.dbeaver.model.sql.parser.SQLRuleManager;
@@ -44,11 +53,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Recognizes database object operations from DDL syntax trees produced by the LSM parser.
  */
 public final class SQLObjectOperationRecognizer {
+    private static final SQLStatementAnalysis EMPTY = new SQLStatementAnalysis(List.of(), List.of());
+    private static final Set<String> SESSION_KEYWORDS = Set.of(
+        SQLConstants.KEYWORD_USE, SQLConstants.KEYWORD_CALL, SQLConstants.KEYWORD_EXEC,
+        SQLConstants.KEYWORD_EXECUTE, SQLConstants.KEYWORD_SET
+    );
+
     private SQLObjectOperationRecognizer() {
     }
 
@@ -63,73 +79,109 @@ public final class SQLObjectOperationRecognizer {
         @NotNull SQLSyntaxManager syntaxManager,
         @NotNull SQLQuery query
     ) {
+        return analyze(dataSource, dialect, syntaxManager, query, false).stream()
+            .flatMap(statement -> statement.objectOperations().stream())
+            .toList();
+    }
+
+    /**
+     * Reports database object operations and session effects from the same statement trees, in script order.
+     */
+    @NotNull
+    public static List<SQLStatementAnalysis> analyzeSessionStatements(
+        @Nullable DBPDataSource dataSource,
+        @NotNull SQLDialect dialect,
+        @NotNull SQLSyntaxManager syntaxManager,
+        @NotNull SQLQuery query
+    ) {
+        return analyze(dataSource, dialect, syntaxManager, query, true);
+    }
+
+    @NotNull
+    private static List<SQLStatementAnalysis> analyze(
+        @Nullable DBPDataSource dataSource,
+        @NotNull SQLDialect dialect,
+        @NotNull SQLSyntaxManager syntaxManager,
+        @NotNull SQLQuery query,
+        boolean includeSessionOperations
+    ) {
+        if (includeSessionOperations && query.representsOneStatement() && !mayHaveSessionOperations(query)) {
+            return List.of();
+        }
         LSMAnalyzer analyzer = LSMDialectRegistry.getInstance().getAnalyzerFactoryForDialect(dialect)
             .createAnalyzer(LSMAnalyzerParameters.forDialect(dialect, syntaxManager));
-        return query.representsOneStatement() ?
-            recognizeStatement(analyzer, query.getText()) :
-            separateAndRecognize(dataSource, syntaxManager, analyzer, query.getText());
-    }
+        if (query.representsOneStatement()) {
+            return List.of(analyzeStatement(analyzer, query, includeSessionOperations));
+        }
 
-    @NotNull
-    private static List<SQLObjectOperation> separateAndRecognize(
-        @Nullable DBPDataSource dataSource,
-        @NotNull SQLSyntaxManager syntaxManager,
-        @NotNull LSMAnalyzer analyzer,
-        @NotNull String queryText
-    ) {
+        var queryText = query.getText();
         SQLRuleManager ruleManager = new SQLRuleManager(syntaxManager);
         ruleManager.loadRules(dataSource, false);
-        SQLParserContext parserContext = new SQLParserContext(
-            dataSource,
-            syntaxManager,
-            ruleManager,
-            new Document(queryText)
-        );
+        SQLParserContext parserContext = new SQLParserContext(dataSource, syntaxManager, ruleManager, new Document(queryText));
         parserContext.setPreferenceStore(syntaxManager.getPreferenceStore());
 
-        List<SQLObjectOperation> operations = new ArrayList<>();
+        List<SQLStatementAnalysis> statements = new ArrayList<>();
         for (SQLScriptElement element : SQLScriptParser.extractScriptQueries(
-            parserContext,
-            0,
-            queryText.length(),
-            false,
-            false,
-            false
+            parserContext, 0, queryText.length(), false, false, false
         )) {
-            if (element instanceof SQLQuery query) {
-                operations.addAll(recognizeStatement(analyzer, query.getText()));
+            if (element instanceof SQLQuery statement) {
+                statements.add(analyzeStatement(analyzer, statement, includeSessionOperations));
             }
         }
-        return List.copyOf(operations);
+        return statements;
     }
 
     @NotNull
-    private static List<SQLObjectOperation> recognizeStatement(
-        @NotNull LSMAnalyzer analyzer,
-        @NotNull String queryText
+    private static SQLStatementAnalysis analyzeStatement(
+        @NotNull LSMAnalyzer analyzer, @NotNull SQLQuery query, boolean includeSessionOperations
     ) {
-        RecognitionErrorListener errorListener = new RecognitionErrorListener();
-        STMTreeNode tree = analyzer.parseSqlQueryTree(STMSource.fromString(queryText), errorListener);
-        if (tree == null || errorListener.hasErrors) {
-            return List.of();
+        if (includeSessionOperations && !mayHaveSessionOperations(query)) {
+            return EMPTY;
         }
-        return recognizeTree(tree);
+
+        RecognitionErrorListener errorListener = new RecognitionErrorListener();
+        STMTreeNode tree = analyzer.parseSqlQueryTree(STMSource.fromString(query.getText()), errorListener);
+        if (tree != null && tree.getNodeName().equals(STMKnownRuleNames.sqlQueries) &&
+            tree.findChildrenOfName(STMKnownRuleNames.sqlQuery).size() != 1) {
+            return EMPTY;
+        }
+        STMTreeNode group = tree == null ? null : unwrapStatementGroup(tree);
+        boolean schemaStatement = group != null && group.getNodeName().equals(STMKnownRuleNames.sqlSchemaStatement);
+        STMTreeNode statement = schemaStatement || group != null && group.getNodeName().equals(STMKnownRuleNames.sqlSessionStatement) ?
+            group.findFirstNonErrorChild() : group;
+        boolean valid = statement != null && tree != null && !errorListener.hasErrors && !hasErrors(tree);
+        List<SQLObjectOperation> operations = valid && schemaStatement ? recognizeStatement(statement) : List.of();
+        List<SessionOperation> sessionOperations = includeSessionOperations && statement != null ?
+            recognizeSessionOperations(statement, valid) : List.of();
+
+        // Keep the existing JSqlParser fallback for DDL the grammar could not recognize.
+        if (includeSessionOperations && operations.isEmpty() && query.mayBeDDLStatement() &&
+            (schemaStatement || !valid && sessionOperations.isEmpty())) {
+            SQLObjectOperation fallback = query.getObjectOperation();
+            if (fallback != null) {
+                operations = List.of(fallback);
+                if (!valid) {
+                    sessionOperations = List.of();
+                }
+            }
+        }
+        if (includeSessionOperations && sessionOperations.isEmpty()) {
+            sessionOperations = tableChanges(operations);
+            String keyword = query.getFirstKeyword();
+            if (operations.isEmpty() && (SQLConstants.KEYWORD_CALL.equals(keyword) || SQLConstants.KEYWORD_EXECUTE.equals(keyword) ||
+                SQLConstants.KEYWORD_EXEC.equals(keyword) || "DROP".equals(keyword))) {
+                sessionOperations = List.of(RefreshAllTables.INSTANCE);
+            }
+        }
+        return new SQLStatementAnalysis(operations, sessionOperations);
+    }
+
+    private static boolean mayHaveSessionOperations(@NotNull SQLQuery query) {
+        return query.mayBeDDLStatement() || SESSION_KEYWORDS.contains(query.getFirstKeyword());
     }
 
     @NotNull
-    private static List<SQLObjectOperation> recognizeTree(@NotNull STMTreeNode root) {
-        if (hasErrors(root) || root.getNodeName().equals(STMKnownRuleNames.sqlQueries) &&
-            root.findChildrenOfName(STMKnownRuleNames.sqlQuery).size() != 1) {
-            return List.of();
-        }
-        STMTreeNode schemaStatement = unwrapSchemaStatement(root);
-        if (schemaStatement == null) {
-            return List.of();
-        }
-        STMTreeNode statement = schemaStatement.findFirstNonErrorChild();
-        if (statement == null) {
-            return List.of();
-        }
+    private static List<SQLObjectOperation> recognizeStatement(@NotNull STMTreeNode statement) {
         if (statement.getNodeName().equals(STMKnownRuleNames.dropTableStatement)) {
             return createOperations(
                 statement,
@@ -278,6 +330,10 @@ public final class SQLObjectOperationRecognizer {
             objectKind,
             sourceName
         );
+        List<String> renamedTable = getNameParts(findDescendant(statement, "renameTableAction"));
+        if (renamedTable.size() > 1) {
+            return List.of(source, new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, objectKind, renamedTable));
+        }
         STMTreeNode setSchemaAction = findDescendant(statement, STMKnownRuleNames.setTableSchemaAction);
         List<String> destinationSchema = getNameParts(setSchemaAction);
         if (destinationSchema.isEmpty()) {
@@ -330,8 +386,84 @@ public final class SQLObjectOperationRecognizer {
         return createOperation(operation, getObjectKind(kindNode), nameNode);
     }
 
+    @NotNull
+    private static List<SessionOperation> recognizeSessionOperations(@NotNull STMTreeNode statement, boolean valid) {
+        switch (statement.getNodeName()) {
+            case "callStatement", "setStatementWrapper":
+                return List.of(RefreshAllTables.INSTANCE);
+            case "anonymousBlockStatement":
+                var block = statement.findFirstChildOfName("proceduralBlock");
+                return block != null && hasKeyword(block, "NOT") ? List.of(RefreshAllTables.INSTANCE) : List.of();
+            default:
+                break;
+        }
+        if (!valid) {
+            return hasKeyword(statement, "DROP") ? List.of(RefreshAllTables.INSTANCE) : List.of();
+        }
+
+        switch (statement.getNodeName()) {
+            case "useDatabaseStatement":
+                var database = statement.findFirstChildOfName(STMKnownRuleNames.identifier);
+                return database == null ? List.of() : List.of(new UseDatabase(database.getTextContent()));
+            case "createTableStatement":
+                var head = statement.findFirstChildOfName(STMKnownRuleNames.createTableHead);
+                var name = getNameParts(statement.findFirstChildOfName(STMKnownRuleNames.tableName));
+                return head != null && hasKeyword(head, "TEMPORARY") && !name.isEmpty() ?
+                    List.of(new CreateTemporaryTable(name, hasKeyword(head, "IF"), hasKeyword(head, "REPLACE"))) : List.of();
+            case "alterTableStatement":
+                var source = getNameParts(statement.findFirstChildOfName(STMKnownRuleNames.tableName));
+                var rename = findDescendant(statement, "renameTableAction");
+                var destination = getNameParts(rename);
+                return source.isEmpty() ? List.of() : destination.isEmpty() ?
+                    List.of(new RefreshTable(source)) : List.of(new RenameTable(source, destination, false));
+            case "renameNamedObjectStatement":
+                var kind = statement.findFirstChildOfName(STMKnownRuleNames.renameObjectKind);
+                return kind != null && getObjectKind(kind) == SQLObjectOperation.ObjectKind.TABLE ? renameTables(statement) : List.of();
+            case "truncateTableStatement", "createIndexStatement", "dropIndexStatement":
+                var tableName = getNameParts(statement.findFirstChildOfName(STMKnownRuleNames.tableName));
+                return tableName.isEmpty() ? List.of() : List.of(new RefreshTable(tableName));
+            default:
+                return List.of();
+        }
+    }
+
+    @NotNull
+    private static List<SessionOperation> renameTables(@NotNull STMTreeNode statement) {
+        var names = statement.findChildrenOfName(STMKnownRuleNames.qualifiedName);
+        var result = new ArrayList<SessionOperation>();
+        for (int i = 1; i < names.size(); i += 2) {
+            var source = getNameParts(names.get(i - 1));
+            var destination = getNameParts(names.get(i));
+            if (!source.isEmpty() && !destination.isEmpty()) {
+                result.add(new RenameTable(source, destination, true));
+            }
+        }
+        return result;
+    }
+
+    @NotNull
+    private static List<SessionOperation> tableChanges(@NotNull List<SQLObjectOperation> operations) {
+        var result = new ArrayList<SessionOperation>();
+        for (var operation : operations) {
+            if (operation.objectKind() == SQLObjectOperation.ObjectKind.TABLE) {
+                switch (operation.operation()) {
+                    case ALTER -> result.add(new RefreshTable(operation.qualifiedNameParts()));
+                    case DROP -> result.add(new DropTable(operation.qualifiedNameParts()));
+                    default -> {
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static boolean hasKeyword(@NotNull STMTreeNode statement, @NotNull String keyword) {
+        return statement.findNonErrorChildren().stream()
+            .anyMatch(child -> child.getChildCount() == 0 && keyword.equalsIgnoreCase(child.getText()));
+    }
+
     @Nullable
-    private static STMTreeNode unwrapSchemaStatement(@NotNull STMTreeNode root) {
+    private static STMTreeNode unwrapStatementGroup(@NotNull STMTreeNode root) {
         STMTreeNode node = root;
         if (node.getNodeName().equals(STMKnownRuleNames.sqlQueries)) {
             node = node.findFirstNonErrorChild();
@@ -345,7 +477,7 @@ public final class SQLObjectOperationRecognizer {
         if (node != null && node.getNodeName().equals(STMKnownRuleNames.explainableSqlQueryBody)) {
             node = node.findFirstNonErrorChild();
         }
-        return node != null && node.getNodeName().equals(STMKnownRuleNames.sqlSchemaStatement) ? node : null;
+        return node;
     }
 
     @Nullable

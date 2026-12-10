@@ -18,17 +18,15 @@ package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.ext.mysql.sql.MySQLSessionStatementParser;
-import org.jkiss.dbeaver.ext.mysql.sql.MySQLSessionStatementParser.CreateTemporaryTable;
-import org.jkiss.dbeaver.ext.mysql.sql.MySQLSessionStatementParser.DropTable;
-import org.jkiss.dbeaver.ext.mysql.sql.MySQLSessionStatementParser.RefreshAllTables;
-import org.jkiss.dbeaver.ext.mysql.sql.MySQLSessionStatementParser.RefreshTable;
-import org.jkiss.dbeaver.ext.mysql.sql.MySQLSessionStatementParser.RenameTable;
-import org.jkiss.dbeaver.ext.mysql.sql.MySQLSessionStatementParser.UseDatabase;
 import org.jkiss.dbeaver.model.exec.DBCEntityMetaData;
 import org.jkiss.dbeaver.model.exec.DBCTemporaryTableCache;
-import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
-import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.CreateTemporaryTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.DropTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.RefreshAllTables;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.RefreshTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.RenameTable;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.SessionOperation;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.UseDatabase;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.utils.CommonUtils;
 
@@ -59,20 +57,16 @@ final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
 
     @Override
     @NotNull
-    public List<MySQLTemporaryTable> handleSessionQuery(
-        @NotNull SQLQuery query, boolean successful, @NotNull List<SQLObjectOperation> operations
+    public List<MySQLTemporaryTable> applySessionOperations(
+        @NotNull List<SessionOperation> operations, boolean successful
     ) {
         var connection = context.getConnectionOrNull();
-        if (connection == null) {
-            return List.of();
-        }
-        var commands = MySQLSessionStatementParser.parse(context.getDataSource(), query, operations, !temporaryTables.isEmpty());
-        if (commands.isEmpty()) {
+        if (connection == null || operations.isEmpty()) {
             return List.of();
         }
         var targets = new ArrayList<MySQLTemporaryTable>();
-        for (var command : commands) {
-            switch (command) {
+        for (var operation : operations) {
+            switch (operation) {
                 case UseDatabase use -> {
                     if (successful) {
                         setCurrentDatabase(unquote(use.name()));
@@ -85,7 +79,7 @@ final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
                     }
                 }
                 case RenameTable rename -> {
-                    if (successful) {
+                    if (successful && (!rename.standalone() || !temporaryTables.isEmpty() && isMariaDBServer())) {
                         targets.addAll(renameTable(connection, qualifiedName(rename.source()), qualifiedName(rename.destination())));
                     }
                 }
@@ -157,6 +151,11 @@ final class MySQLTemporaryTableCache implements DBCTemporaryTableCache {
             catalog.setPersisted(true);
         }
         return catalog;
+    }
+
+    private boolean isMariaDBServer() {
+        String version = context.getDataSource().getInfo().getDatabaseProductVersion();
+        return CommonUtils.notEmpty(version).toLowerCase(Locale.ROOT).contains("mariadb");
     }
 
     @Nullable

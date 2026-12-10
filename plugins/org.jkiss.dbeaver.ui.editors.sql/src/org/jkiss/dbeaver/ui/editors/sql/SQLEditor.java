@@ -3434,6 +3434,12 @@ public class SQLEditor extends SQLEditorBase implements
         return operation == null ? List.of() : List.of(operation);
     }
 
+    @NotNull
+    List<SQLStatementAnalysis> analyzeSessionStatements(@NotNull SQLQuery query) {
+        SQLSyntaxManager syntaxManager = getSyntaxManager();
+        return SQLObjectOperationRecognizer.analyzeSessionStatements(getDataSource(), syntaxManager.getDialect(), syntaxManager, query);
+    }
+
     @Nullable
     private SQLObjectOperation recognizeObjectOperation(
         @NotNull SQLQuery query,

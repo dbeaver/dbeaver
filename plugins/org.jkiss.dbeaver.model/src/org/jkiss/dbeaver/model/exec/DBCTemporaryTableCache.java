@@ -19,8 +19,7 @@ package org.jkiss.dbeaver.model.exec;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPRefreshableObject;
-import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
-import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis.SessionOperation;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 
 import java.util.List;
@@ -28,8 +27,8 @@ import java.util.List;
 public interface DBCTemporaryTableCache {
     /** Returns the session objects affected by this statement for the standard DDL refresh. */
     @NotNull
-    List<? extends TemporaryTable> handleSessionQuery(
-        @NotNull SQLQuery query, boolean successful, @NotNull List<SQLObjectOperation> operations
+    List<? extends TemporaryTable> applySessionOperations(
+        @NotNull List<SessionOperation> operations, boolean successful
     );
 
     @Nullable

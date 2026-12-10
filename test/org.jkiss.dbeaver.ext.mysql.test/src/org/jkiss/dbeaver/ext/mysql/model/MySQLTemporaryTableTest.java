@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -36,8 +37,9 @@ import org.jkiss.dbeaver.model.qm.QMUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.LocalCacheProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
-import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
+import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.dbeaver.model.struct.DBSAttributeBase;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -94,8 +96,6 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     @Test
     void appliesSessionStatementsInSelectionOrder() {
         var context = createContext();
-        var preferences = DBWorkbench.getPlatform().getPreferenceStore();
-        Mockito.when(context.getDataSource().getContainer().getPreferenceStore()).thenReturn(preferences);
         var query = new SQLQuery(null, """
             USE test;
             CREATE TEMPORARY TABLE a(id INT);
@@ -103,7 +103,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
             ALTER TABLE a RENAME TO test.dest
             """);
         var tables = context.getTemporaryTableCache();
-        var targets = tables.handleSessionQuery(query, true, List.of());
+        var targets = applyStatement(context, query, true);
         Assertions.assertEquals(List.of("a", "b", "dest"), targets.stream().map(MySQLTemporaryTable::getName).toList());
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("a")));
         Assertions.assertSame(targets.get(1), tables.resolveTemporaryTable(metadata("b")));
@@ -115,13 +115,11 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var context = createContext();
         var tables = context.getTemporaryTableCache();
         var original = createTable(context, "t");
-        var alter = new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.TABLE, List.of("test", "t"));
-        var changed = tables.handleSessionQuery(new SQLQuery(null, "ALTER TABLE test.t ADD c INT"), true, List.of(alter)).getFirst();
+        var changed = applyStatement(context, "ALTER TABLE test.t ADD c INT", true).getFirst();
         var monitor = new VoidProgressMonitor();
         Assertions.assertNull(original.refreshObject(monitor));
         Assertions.assertSame(changed, tables.resolveTemporaryTable(metadata("t")));
-        var drop = new SQLObjectOperation(SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.TABLE, List.of("test", "t"));
-        tables.handleSessionQuery(new SQLQuery(null, "DROP TEMPORARY TABLE test.t"), true, List.of(drop));
+        applyStatement(context, "DROP TEMPORARY TABLE test.t", true);
         Assertions.assertNull(changed.refreshObject(monitor));
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
     }
@@ -130,8 +128,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     void ordinaryCreateDoesNotRegisterASessionTable() {
         var context = createContext();
         var tables = context.getTemporaryTableCache();
-        var query = new SQLQuery(null, "CREATE TABLE test.t(id INT)");
-        Assertions.assertTrue(tables.handleSessionQuery(query, true, List.of(query.getObjectOperation())).isEmpty());
+        Assertions.assertTrue(applyStatement(context, "CREATE TABLE test.t(id INT)", true).isEmpty());
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
     }
 
@@ -143,7 +140,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     void recognizesTheTemporaryTableFromTheCreateHeader(@NotNull String sql) {
         var context = createContext();
         var tables = context.getTemporaryTableCache();
-        var created = tables.handleSessionQuery(new SQLQuery(null, sql), true, List.of()).getFirst();
+        var created = applyStatement(context, sql, true).getFirst();
         Assertions.assertSame(created, tables.resolveTemporaryTable(metadata("t")));
     }
 
@@ -189,6 +186,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"CALL replace_table()", "EXECUTE replace_table", "TRUNCATE TABLE test.t",
+        "SET STATEMENT max_statement_time=10 FOR CREATE OR REPLACE TEMPORARY TABLE t(id INT)",
         "BEGIN NOT ATOMIC CREATE OR REPLACE TEMPORARY TABLE t(id INT); END"})
     void rejectsStaleGridWrites(@NotNull String sql) throws Exception {
         var context = createContext();
@@ -197,7 +195,7 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         Mockito.when(session.getExecutionContext()).thenReturn(context);
         var query = new SQLQuery(null, sql);
         query.setEndsWithDelimiter(false);
-        context.getTemporaryTableCache().handleSessionQuery(query, true, List.of());
+        applyStatement(context, query, true);
         Assertions.assertThrows(DBCException.class, () -> table.deleteData(session, new DBSAttributeBase[0], Mockito.mock(DBCExecutionSource.class)));
     }
 
@@ -212,13 +210,11 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var tables = context.getTemporaryTableCache();
         var original = createTable(context, "t");
         var other = createTable(context, "other");
-        var index = new SQLObjectOperation(SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.INDEX,
-            List.of("test", "uk"));
-        var changed = tables.handleSessionQuery(new SQLQuery(null, "DROP INDEX uk ON test.t"), true, List.of(index)).getFirst();
+        var changed = applyStatement(context, "DROP INDEX uk ON test.t", true).getFirst();
         Assertions.assertFalse(original.isCurrentTemporaryTable());
         Assertions.assertSame(changed, tables.resolveTemporaryTable(metadata("t")));
         var rename = new SQLQuery(null, "ALTER TABLE test.t " + actions);
-        var renamed = tables.handleSessionQuery(rename, true, List.of()).getFirst();
+        var renamed = applyStatement(context, rename, true).getFirst();
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
         Assertions.assertFalse(changed.isCurrentTemporaryTable());
         Assertions.assertSame(renamed, tables.resolveTemporaryTable(metadata("dest")));
@@ -232,19 +228,37 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         var original = createTable(context, "t");
         var query = new SQLQuery(null, "ALTER TABLE test.t RENAME INDEX old_idx TO new_idx");
         query.setFirstKeyword("ALTER");
-        var refreshed = tables.handleSessionQuery(query, true, List.of(query.getObjectOperation())).getFirst();
+        var refreshed = applyStatement(context, query, true).getFirst();
         Assertions.assertFalse(original.isCurrentTemporaryTable());
         Assertions.assertSame(refreshed, tables.resolveTemporaryTable(metadata("t")));
         Assertions.assertNull(tables.resolveTemporaryTable(metadata("new_idx")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void standaloneRenameKeepsTheServerSpecificTemporaryTableBehavior(boolean mariaDB) {
+        var context = createContext();
+        var info = Mockito.mock(DBPDataSourceInfo.class);
+        Mockito.when(info.getDatabaseProductVersion()).thenReturn(mariaDB ? "10.11.14-MariaDB" : "8.4.0");
+        Mockito.when(context.getDataSource().getInfo()).thenReturn(info);
+        var tables = context.getTemporaryTableCache();
+        var original = createTable(context, "t");
+
+        var targets = applyStatement(context, "RENAME TABLE test.t TO test.dest", true);
+        if (mariaDB) {
+            Assertions.assertNull(tables.resolveTemporaryTable(metadata("t")));
+            Assertions.assertSame(targets.getFirst(), tables.resolveTemporaryTable(metadata("dest")));
+        } else {
+            Assertions.assertTrue(targets.isEmpty());
+            Assertions.assertSame(original, tables.resolveTemporaryTable(metadata("t")));
+        }
     }
 
     @Test
     void failedPartialDropCannotLeaveTheOldGridWritable() throws Exception {
         var context = createContext();
         var original = createTable(context, "t");
-        var drop = new SQLObjectOperation(SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.TABLE, List.of("test", "t"));
-        var targets = context.getTemporaryTableCache().handleSessionQuery(new SQLQuery(null, "DROP TEMPORARY TABLE test.t, missing"),
-            false, List.of(drop));
+        var targets = applyStatement(context, "DROP TEMPORARY TABLE test.t, missing", false);
         Assertions.assertFalse(original.isCurrentTemporaryTable());
         Assertions.assertTrue(targets.getFirst().getConstraints(new VoidProgressMonitor()).isEmpty());
     }
@@ -253,11 +267,10 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
     void resolvesUnqualifiedDdlAfterUseAndPreservesIfNotExists() throws Exception {
         var context = createContext();
         var tables = context.getTemporaryTableCache();
-        tables.handleSessionQuery(new SQLQuery(null, "USE test"), true, List.of());
+        applyStatement(context, "USE test", true);
         var query = new SQLQuery(null, "CREATE TEMPORARY TABLE IF NOT EXISTS t(id INT PRIMARY KEY)");
-        var operation = query.getObjectOperation();
-        var original = tables.handleSessionQuery(query, true, List.of(operation)).getFirst();
-        Assertions.assertSame(original, tables.handleSessionQuery(query, true, List.of(operation)).getFirst());
+        var original = applyStatement(context, query, true).getFirst();
+        Assertions.assertSame(original, applyStatement(context, query, true).getFirst());
         Assertions.assertSame(original, tables.resolveTemporaryTable(metadata("t")));
     }
 
@@ -349,8 +362,30 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
 
     @NotNull
     private static MySQLTemporaryTable createTable(@NotNull MySQLExecutionContext context, @NotNull String name) {
-        var query = new SQLQuery(null, "CREATE TEMPORARY TABLE test." + name + "(id INT)");
-        return context.getTemporaryTableCache().handleSessionQuery(query, true, List.of(query.getObjectOperation())).getFirst();
+        return applyStatement(context, "CREATE TEMPORARY TABLE test." + name + "(id INT)", true).getFirst();
+    }
+
+    @NotNull
+    private static List<MySQLTemporaryTable> applyStatement(
+        @NotNull MySQLExecutionContext context, @NotNull String sql, boolean successful
+    ) {
+        var query = new SQLQuery(null, sql);
+        query.setEndsWithDelimiter(false);
+        return applyStatement(context, query, successful);
+    }
+
+    @NotNull
+    private static List<MySQLTemporaryTable> applyStatement(
+        @NotNull MySQLExecutionContext context, @NotNull SQLQuery query, boolean successful
+    ) {
+        var dataSource = context.getDataSource();
+        var dialect = dataSource.getSQLDialect();
+        var preferences = DBWorkbench.getPlatform().getPreferenceStore();
+        var syntax = new SQLSyntaxManager(preferences);
+        syntax.init(dialect, preferences);
+        var operations = SQLObjectOperationRecognizer.analyzeSessionStatements(dataSource, dialect, syntax, query).stream()
+            .flatMap(statement -> statement.sessionOperations().stream()).toList();
+        return context.getTemporaryTableCache().applySessionOperations(operations, successful);
     }
 
     @NotNull

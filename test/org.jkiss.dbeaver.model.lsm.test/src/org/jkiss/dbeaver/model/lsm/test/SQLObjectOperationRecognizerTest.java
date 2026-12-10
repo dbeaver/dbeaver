@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -37,6 +38,43 @@ public class SQLObjectOperationRecognizerTest extends DBeaverUnitTest {
             return new String[][]{{"[", "]"}};
         }
     };
+
+    @Test
+    void recognizesObjectAndSessionOperationsFromTheSameStatement() {
+        var dialect = BasicSQLDialect.INSTANCE;
+        var syntax = new SQLSyntaxManager();
+        syntax.init(dialect, syntax.getPreferenceStore());
+        var query = new SQLQuery(null, """
+            CREATE OR REPLACE TEMPORARY TABLE db.t SELECT id FROM source;
+            DROP INDEX uk ON db.t;
+            ALTER TABLE db.t ADD c DECIMAL(10,2), RENAME TO other.dest
+            """);
+        var analyses = SQLObjectOperationRecognizer.analyzeSessionStatements(null, dialect, syntax, query);
+        var table = List.of("db", "t");
+        var destination = List.of("other", "dest");
+        Assertions.assertEquals(
+            List.of(
+                new SQLStatementAnalysis(
+                    List.of(new SQLObjectOperation(SQLObjectOperation.Operation.CREATE, SQLObjectOperation.ObjectKind.TABLE, table)),
+                    List.of(new SQLStatementAnalysis.CreateTemporaryTable(table, false, true))
+                ),
+                new SQLStatementAnalysis(
+                    List.of(new SQLObjectOperation(
+                        SQLObjectOperation.Operation.DROP, SQLObjectOperation.ObjectKind.INDEX, List.of("db", "uk")
+                    )),
+                    List.of(new SQLStatementAnalysis.RefreshTable(table))
+                ),
+                new SQLStatementAnalysis(
+                    List.of(
+                        new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.TABLE, table),
+                        new SQLObjectOperation(SQLObjectOperation.Operation.ALTER, SQLObjectOperation.ObjectKind.TABLE, destination)
+                    ),
+                    List.of(new SQLStatementAnalysis.RenameTable(table, destination, false))
+                )
+            ),
+            analyses
+        );
+    }
 
     @Test
     void recognizesObjectOperations() {

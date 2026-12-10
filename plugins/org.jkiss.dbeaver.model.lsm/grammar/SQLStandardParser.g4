@@ -216,7 +216,7 @@ options {
 
 // root rule for script
 sqlQueries: sqlQuery (Semicolon sqlQuery)* Semicolon? EOF; // EOF - don't stop early. must match all input
-sqlQuery: (variableStatement+ sqlQueryBody?|sqlQueryBody) anyWord??;
+sqlQuery: Hashtag* (variableStatement+ sqlQueryBody?|sqlQueryBody) anyWord??;
 sqlQueryBody: explainableSqlQueryBody|explainStatement|anonymousBlockStatement|localRelationDeclaration|cursorOperation|
     sqlTransactionStatement|sqlSessionStatement;
 // Keep the explainable subset separate from session and transaction statements. The wrapper
@@ -508,7 +508,8 @@ authorizationIdentifier: identifier;
 schemaCharacterSetSpecification: DEFAULT CHARACTER SET characterSetSpecification;
 schemaElement: createTableStatement|createViewStatement;
 
-createTableStatement: createTableHead (tableName? createTableExtraHead tableElementList createTableTail)?;
+createTableStatement: createTableHead (tableName (createTableExtraHead tableElementList)? createTableTail
+    | createTableExtraHead tableElementList createTableTail)?;
 createTableHead: CREATE (OR REPLACE)? (GLOBAL|LOCAL)? (TEMPORARY|TEMP)? TABLE (IF NOT EXISTS)? ;// here orReplace is MariaDB-specific only
 createTableExtraHead: (OF identifier)?;
 tableElementList: LeftParen tableElement (Comma tableElement)* RightParen;
@@ -561,7 +562,13 @@ containerStatementTail: (~Semicolon)+;
 dropSchemaStatement: DROP SCHEMA ifExistsSpec? schemaName dropBehaviour?;
 dropBehaviour: (CASCADE|RESTRICT);
 alterTableStatement: ALTER anyWord* TABLE (IF EXISTS)? ONLY? (tableName (alterTableAction (Comma alterTableAction)*)?)?;
-alterTableAction: addColumnDefinition|alterColumnDefinition|renameColumnDefinition|dropColumnDefinition|addTableConstraintDefinition|dropTableConstraintDefinition|setTableSchemaAction|anyWordsWithProperty;
+alterTableAction: addColumnDefinition|alterColumnDefinition|renameColumnDefinition|renameIndexAction|renameTableAction|
+    dropColumnDefinition|addTableConstraintDefinition|dropTableConstraintDefinition|setTableSchemaAction|alterTableActionPart+;
+renameIndexAction: RENAME (INDEX|KEY) identifier TO identifier;
+renameTableAction: RENAME (TO|AS)? tableName;
+// A comma separates actions only outside parentheses.
+alterTableActionPart: ~(RENAME|Comma|Semicolon|LeftParen|RightParen) | alterTableActionGroup;
+alterTableActionGroup: LeftParen (alterTableActionGroup | ~(LeftParen|RightParen|Semicolon))* RightParen;
 setTableSchemaAction: SET SCHEMA schemaName;
 addColumnDefinition: ADD (COLUMN)? columnDefinition;
 renameColumnDefinition: RENAME (COLUMN)? columnName TO identifier;
@@ -572,7 +579,7 @@ dropColumnDefaultClause: DROP DEFAULT;
 dropColumnDefinition: DROP (COLUMN)? columnName dropBehaviour;
 addTableConstraintDefinition: ADD tableConstraintDefinition;
 dropTableConstraintDefinition: DROP CONSTRAINT constraintName dropBehaviour;
-dropTableStatement: DROP TABLE ifExistsSpec? (tableName (Comma tableName)*)? dropBehaviour?;
+dropTableStatement: DROP TEMPORARY? TABLE ifExistsSpec? (tableName (Comma tableName)*)? dropBehaviour?;
 dropViewStatement: DROP VIEW ifExistsSpec?  (tableName (Comma tableName)*)? dropBehaviour?;
 dropProcedureStatement: DROP PROCEDURE ifExistsSpec? qualifiedName ddlStatementTail?;
 dropCharacterSetStatement: DROP CHARACTER SET characterSetName;
@@ -612,7 +619,11 @@ commitStatement: COMMIT (WORK)?;
 rollbackStatement: ROLLBACK (WORK)?;
 
 // session
-sqlSessionStatement: (setCatalogStatement|setSchemaStatement|setNamesStatement|setSessionAuthorizationIdentifierStatement|setLocalTimeZoneStatement);
+sqlSessionStatement: (setCatalogStatement|setSchemaStatement|setNamesStatement|setSessionAuthorizationIdentifierStatement|setLocalTimeZoneStatement
+    |useDatabaseStatement|truncateTableStatement|setStatementWrapper);
+useDatabaseStatement: {"USE".equalsIgnoreCase(_input.LT(1).getText())}? Identifier identifier;
+truncateTableStatement: {"TRUNCATE".equalsIgnoreCase(_input.LT(1).getText())}? Identifier TABLE? tableName ddlStatementTail?;
+setStatementWrapper: { "STATEMENT".equalsIgnoreCase(_input.LT(2).getText()) }? SET Identifier ddlStatementTail?;
 setCatalogStatement: SET CATALOG (identifier|valueSpecification);
 valueSpecification: (literal|generalValueSpecification);
 setSchemaStatement: SET SCHEMA (identifier|valueSpecification);

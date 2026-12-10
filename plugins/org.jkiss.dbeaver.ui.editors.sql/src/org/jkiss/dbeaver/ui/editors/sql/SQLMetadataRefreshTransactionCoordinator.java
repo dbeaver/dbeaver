@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.sql.SQLMetadataRefreshTargetResolver;
 import org.jkiss.dbeaver.model.sql.SQLMetadataRefreshTargetResolver.RefreshTarget;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
+import org.jkiss.dbeaver.model.sql.SQLStatementAnalysis;
 import org.jkiss.dbeaver.model.sql.SQLQueryResult;
 import org.jkiss.dbeaver.runtime.DBeaverNotifications;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants.MetadataRefreshBehavior;
@@ -55,9 +56,18 @@ final class SQLMetadataRefreshTransactionCoordinator {
         }
 
         var query = result.getStatement();
-        List<SQLObjectOperation> operations = query.mayBeDDLStatement() ? editor.recognizeObjectOperations(query) : List.of();
-        List<? extends DBCTemporaryTableCache.TemporaryTable> sessionTables =
-            cache == null ? List.of() : cache.handleSessionQuery(query, !result.hasError(), operations);
+        List<SQLObjectOperation> operations;
+        List<? extends DBCTemporaryTableCache.TemporaryTable> sessionTables;
+        if (cache == null) {
+            operations = query.mayBeDDLStatement() ? editor.recognizeObjectOperations(query) : List.of();
+            sessionTables = List.of();
+        } else {
+            var statements = editor.analyzeSessionStatements(query);
+            operations = statements.stream().flatMap(statement -> statement.objectOperations().stream()).toList();
+            List<SQLStatementAnalysis.SessionOperation> sessionOperations = statements.stream()
+                .flatMap(statement -> statement.sessionOperations().stream()).toList();
+            sessionTables = cache.applySessionOperations(sessionOperations, !result.hasError());
+        }
         List<SQLObjectOperation> completedOperations = result.hasError() ? List.of() : operations;
         if (!refreshEnabled || (completedOperations.isEmpty() && sessionTables.isEmpty())) {
             return;
