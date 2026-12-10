@@ -3418,6 +3418,17 @@ public class SQLEditor extends SQLEditorBase implements
         return recognizeObjectOperations(query).stream().findFirst().orElse(null);
     }
 
+    @Nullable
+    private SQLObjectOperation recognizeObjectOperation(
+        @NotNull SQLQuery query,
+        @NotNull Map<SQLQuery, List<SQLObjectOperation>> objectOperationCache
+    ) {
+        return objectOperationCache.computeIfAbsent(query, this::recognizeObjectOperations)
+            .stream()
+            .findFirst()
+            .orElse(null);
+    }
+
     @NotNull
     List<SQLObjectOperation> recognizeObjectOperations(@NotNull SQLQuery query) {
         SQLSyntaxManager syntaxManager = getSyntaxManager();
@@ -3438,17 +3449,6 @@ public class SQLEditor extends SQLEditorBase implements
     List<SQLStatementAnalysis> analyzeSessionStatements(@NotNull SQLQuery query) {
         SQLSyntaxManager syntaxManager = getSyntaxManager();
         return SQLObjectOperationRecognizer.analyzeSessionStatements(getDataSource(), syntaxManager.getDialect(), syntaxManager, query);
-    }
-
-    @Nullable
-    private SQLObjectOperation recognizeObjectOperation(
-        @NotNull SQLQuery query,
-        @NotNull Map<SQLQuery, List<SQLObjectOperation>> objectOperationCache
-    ) {
-        return objectOperationCache.computeIfAbsent(query, this::recognizeObjectOperations)
-            .stream()
-            .findFirst()
-            .orElse(null);
     }
 
     @NotNull

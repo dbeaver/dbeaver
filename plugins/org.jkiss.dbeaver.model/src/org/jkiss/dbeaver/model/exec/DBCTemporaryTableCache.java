@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.struct.DBSEntity;
 
 import java.util.List;
 
+/** Provides access to temporary tables tracked for one execution context. */
 public interface DBCTemporaryTableCache {
     /** Returns the session objects affected by this statement for the standard DDL refresh. */
     @NotNull
@@ -34,6 +35,7 @@ public interface DBCTemporaryTableCache {
     @Nullable
     TemporaryTable resolveTemporaryTable(@NotNull DBCEntityMetaData metadata);
 
+    /** A table whose metadata is available in the originating connection. */
     interface TemporaryTable extends DBSEntity, DBPRefreshableObject {
     }
 }

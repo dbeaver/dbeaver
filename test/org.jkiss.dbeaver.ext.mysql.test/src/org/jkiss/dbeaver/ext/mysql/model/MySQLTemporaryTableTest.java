@@ -190,13 +190,14 @@ public class MySQLTemporaryTableTest extends DBeaverUnitTest {
         "BEGIN NOT ATOMIC CREATE OR REPLACE TEMPORARY TABLE t(id INT); END"})
     void rejectsStaleGridWrites(@NotNull String sql) throws Exception {
         var context = createContext();
-        var table = createTable(context, "t");
         var session = Mockito.mock(JDBCSession.class);
         Mockito.when(session.getExecutionContext()).thenReturn(context);
         var query = new SQLQuery(null, sql);
         query.setEndsWithDelimiter(false);
+        var table = createTable(context, "t");
         applyStatement(context, query, true);
-        Assertions.assertThrows(DBCException.class, () -> table.deleteData(session, new DBSAttributeBase[0], Mockito.mock(DBCExecutionSource.class)));
+        Assertions.assertThrows(DBCException.class,
+            () -> table.deleteData(session, new DBSAttributeBase[0], Mockito.mock(DBCExecutionSource.class)));
     }
 
     @ParameterizedTest
