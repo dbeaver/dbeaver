@@ -166,23 +166,25 @@ public class DDTrackingView extends ViewPart {
         refresh();
         UIUtils.asyncExec(() -> {
             if (!table.isDisposed()) {
-                packColumns(table);
+                packUnsizedColumns(table);
             }
         });
     }
 
-    private static void packColumns(@NotNull Table table) {
+    private static void packUnsizedColumns(@NotNull Table table) {
         TableColumn detailsColumn = null;
         int otherColumnsWidth = 0;
         int widestOtherColumn = 0;
         for (TableColumn column : table.getColumns()) {
-            column.pack();
-            if (DDTrackingUIMessages.event_details.equals(column.getText())) {
-                detailsColumn = column;
-            } else {
-                otherColumnsWidth += column.getWidth();
-                widestOtherColumn = Math.max(widestOtherColumn, column.getWidth());
+            if (column.getWidth() == 0) {
+                column.pack();
+                if (DDTrackingUIMessages.event_details.equals(column.getText())) {
+                    detailsColumn = column;
+                    continue;
+                }
             }
+            otherColumnsWidth += column.getWidth();
+            widestOtherColumn = Math.max(widestOtherColumn, column.getWidth());
         }
         if (detailsColumn != null) {
             int availableWidth = table.getClientArea().width - otherColumnsWidth;
