@@ -290,17 +290,19 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         }
         if (pendingStreamSyncEnabled != null) {
             boolean enabled = pendingStreamSyncEnabled;
+            AbstractJob updateJob = DDUIUtils.createRpcJob("Update DataDam project stream sync setting",
+                DDDamService.SERVICE_ID, DDDamService.class,
+                service -> {
+                    var session = DBDamSessionService.getInstance();
+                    var settings = service.setDamSetting(session.getClientDamId(), DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC,
+                        Boolean.toString(enabled));
+                    settingsStore.updateSettings(settings);
+                    return settings;
+                }, ignored -> {}, error -> showError(DDTrackingUIMessages.projects_stream_sync_update_failed, error));
             try {
-                DDUIUtils.runWithProgressBlocking(DDTrackingUIMessages.projects_stream_sync_checkbox, monitor -> {
-                    try {
-                        var session = DBDamSessionService.getInstance();
-                        var settings = session.getRpc().proxy(DDDamService.SERVICE_ID, DDDamService.class).setDamSetting(
-                            session.getClientDamId(), DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, Boolean.toString(enabled));
-                        settingsStore.updateSettings(settings);
-                    } catch (Exception e) {
-                        throw new InvocationTargetException(e);
-                    }
-                });
+                if (!DDUIUtils.runRpcJobWithProgress(updateJob).isOK()) {
+                    return false;
+                }
             } catch (InvocationTargetException e) {
                 showError(DDTrackingUIMessages.projects_stream_sync_update_failed, e.getTargetException());
                 return false;

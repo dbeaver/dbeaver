@@ -24,6 +24,7 @@ import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDDamService;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.datadam.sso.api.DDPermissionIds;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.jface.dialogs.ControlEnableState;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
@@ -621,27 +622,32 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         damNameRow.getParent().layout(true, true);
     }
 
-    private void updateDamName(@NotNull String name) {
+    private boolean updateDamName(@NotNull String name) {
         cancelDamNameJob();
-        damNameText.setEnabled(false);
-        setDamNameText(DDTrackingUIMessages.sync_preference_page_dam_name_connecting);
-        damNameJob = DDUIUtils.createRpcJob("Update DataDam desktop name",
+        AbstractJob renameJob = DDUIUtils.createRpcJob("Update DataDam desktop name",
             DDDamService.SERVICE_ID, DDDamService.class,
             service -> service.renameDam(DBDamSessionService.getInstance().getClientDamId(), name),
             updated -> {
                 if (!damNameText.isDisposed()) {
                     showDam(updated);
                 }
-            },
-            error -> {
+            }, error -> {
                 if (!damNameText.isDisposed()) {
-                    showDam(dam);
-                    DDUIUtils.showError(
-                        SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed, error);
+                    DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed, error);
                 }
             });
-        damNameJob.setSystem(true);
-        damNameJob.schedule();
+        try {
+            IStatus status = DDUIUtils.runRpcJobWithProgress(renameJob);
+            if (!status.isOK()) {
+                return false;
+            }
+        } catch (InvocationTargetException e) {
+            DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed,
+                e.getTargetException());
+            return false;
+        }
+        setDamNameText(name);
+        return true;
     }
 
     private void loadMcpStatus() {
@@ -688,17 +694,20 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         }
         if (enabled && pendingMcpEnabled != null) {
             boolean mcpEnabled = pendingMcpEnabled;
+            AbstractJob updateJob = DDUIUtils.createRpcJob(DDTrackingUIMessages.sync_preference_page_mcp_enabled,
+                DDDamService.SERVICE_ID, DDDamService.class,
+                service -> {
+                    var session = DBDamSessionService.getInstance();
+                    var settings = service.setDamSetting(session.getClientDamId(), DDRemoteDamSettingKeys.MCP_ENABLED,
+                        Boolean.toString(mcpEnabled));
+                    settingsStore.updateSettings(settings);
+                    return settings;
+                }, ignored -> {}, error -> DDUIUtils.showError(
+                    SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_mcp_update_failed, error));
             try {
-                DDUIUtils.runWithProgressBlocking(DDTrackingUIMessages.sync_preference_page_mcp_enabled, monitor -> {
-                    try {
-                        var session = DBDamSessionService.getInstance();
-                        var settings = session.getRpc().proxy(DDDamService.SERVICE_ID, DDDamService.class).setDamSetting(
-                            session.getClientDamId(), DDRemoteDamSettingKeys.MCP_ENABLED, Boolean.toString(mcpEnabled));
-                        settingsStore.updateSettings(settings);
-                    } catch (Exception e) {
-                        throw new InvocationTargetException(e);
-                    }
-                });
+                if (!DDUIUtils.runRpcJobWithProgress(updateJob).isOK()) {
+                    return false;
+                }
             } catch (InvocationTargetException e) {
                 DDUIUtils.showError(
                     SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_mcp_update_failed, e.getTargetException());
@@ -709,9 +718,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         if (enabled && name != null) {
             if (dam != null && name.equals(dam.damName())) {
                 setDamNameText(name);
-            } else {
-                damNameEdited = false;
-                updateDamName(name);
+            } else if (!updateDamName(name)) {
+                return false;
             }
         }
         if (enabled != DDProductConfig.isIntegrationEnabled()) {
