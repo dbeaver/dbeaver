@@ -20,8 +20,9 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPConditionalProperty;
+import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPPersistedObject;
-import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.AbstractDescriptor;
 import org.jkiss.dbeaver.model.meta.*;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
@@ -427,13 +428,15 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
         return displayFormat;
     }
 
-    public Object readValue(Object object, @Nullable DBRProgressMonitor progressMonitor, boolean formatValue)
-        throws IllegalAccessException, IllegalArgumentException, InvocationTargetException
-    {
+    @Nullable
+    public Object readValue(
+        @Nullable Object object,
+        @Nullable DBRProgressMonitor progressMonitor,
+        boolean formatValue
+    ) throws IllegalAccessException, IllegalArgumentException, InvocationTargetException {
         if (object == null) {
             return null;
         }
-        Object value;
         if (getParent() != null) {
             object = getParent().getGroupObject(object, progressMonitor);
             if (object == null) {
@@ -444,16 +447,6 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
         Method getter = getGetter();
         Object[] params = getter.getParameterCount() > 0 ?
             new Object[getter.getParameterCount()] : null;
-        Object finalObject = object;
-
-
-        InvocationSupplier<Object> readPropertyMethod = () -> {
-            try {
-                return getter.invoke(finalObject, params);
-            } catch (Exception e) {
-                throw new InvocationTargetException(e, e.getMessage());
-            }
-        };
 
         if (isLazy() && params != null) {
             // Lazy (probably cached)
@@ -463,19 +456,18 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
             params[0] = progressMonitor;
         }
         if (progressMonitor != null && isLazy() && object instanceof DBSObject dbsObject) {
-            Object[] finalResult = new Object[1];
-            try {
-                progressMonitor.subTask("Read " + this.getDisplayName());
-                DBExecUtils.tryExecuteRecover(progressMonitor, dbsObject.getDataSource(), param ->
-                    finalResult[0] = readPropertyMethod.get());
-            } catch (Exception e) {
-                throw new InvocationTargetException(e);
+            DBPDataSource dataSource = dbsObject.getDataSource();
+            if (dataSource == null || dataSource.isConnectionRefreshing()) {
+                return null;
             }
-            value = finalResult[0];
-        } else {
-            value = readPropertyMethod.get();
+            DBPDataSourceContainer container = dataSource.getContainer();
+            if (!container.isConnected() || container.getDataSource() != dataSource) {
+                return null;
+            }
+            progressMonitor.subTask("Read " + this.getDisplayName());
         }
 
+        Object value = getter.invoke(object, params);
         if (formatValue) {
             value = formatValue(object, value);
         }
