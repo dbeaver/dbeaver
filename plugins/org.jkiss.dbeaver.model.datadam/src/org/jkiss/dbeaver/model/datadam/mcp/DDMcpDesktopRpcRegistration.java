@@ -20,11 +20,11 @@ import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
-import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpDatabaseAuthenticationService;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
@@ -50,8 +50,6 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     private MessagingRpcEndpoint endpoint;
     @Nullable
     private MessagingSubscription subscription;
-    @Nullable
-    private MessagingSubscription authenticationSubscription;
     private boolean executionEnabled;
     @Nullable
     private DDMcpDesktopFunctionService functions;
@@ -91,18 +89,10 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
             .create());
         DDMcpDesktopFunctionService execution = enableExecution ? new DDMcpDesktopFunctionService(browserSignIns) : null;
         MessagingSubscription registered = null;
-        MessagingSubscription registeredAuthentication = null;
         try {
             var functionCodec = new DDMcpDesktopFunctionCodec(codec);
-            if (execution == null) {
-                registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class,
-                    new CatalogOnly(), functionCodec);
-            } else {
-                registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class,
-                    new DDMcpTrackingFunctionService(execution), functionCodec);
-                registeredAuthentication = endpoint.register(
-                    DDMcpDatabaseAuthenticationService.SERVICE_ID, DDMcpDatabaseAuthenticationService.class, execution, functionCodec);
-            }
+            DDMcpFunctionService service = execution == null ? new CatalogOnly() : new DDMcpTrackingFunctionService(execution);
+            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, functionCodec);
         } catch (RuntimeException e) {
             if (registered != null) {
                 registered.close();
@@ -115,16 +105,12 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         synchronized (subscriptionLock) {
             if (this.endpoint != endpoint || endpoint.isClosed()) {
                 registered.close();
-                if (registeredAuthentication != null) {
-                    registeredAuthentication.close();
-                }
                 if (execution != null) {
                     execution.close();
                 }
                 return;
             }
             subscription = registered;
-            authenticationSubscription = registeredAuthentication;
             functions = execution;
             executionEnabled = enableExecution;
             if (enableExecution) {
@@ -144,10 +130,6 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     }
 
     private void unregister() {
-        if (authenticationSubscription != null) {
-            authenticationSubscription.close();
-            authenticationSubscription = null;
-        }
         if (functions != null) {
             functions.close();
             functions = null;
@@ -179,6 +161,13 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         @Override
         @NotNull
         public DDMcpFunctionResult callAuthenticatedFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
+        }
+
+        @Override
+        @NotNull
+        public DDMcpDatabaseAuthentication.Response authenticateDatabase(@NotNull DDMcpDatabaseAuthentication.Request request)
+            throws DDMcpFunctionException {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
         }
     }

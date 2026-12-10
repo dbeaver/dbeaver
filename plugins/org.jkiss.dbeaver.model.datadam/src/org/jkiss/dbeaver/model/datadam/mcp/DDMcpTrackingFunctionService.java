@@ -70,6 +70,14 @@ public final class DDMcpTrackingFunctionService implements DDMcpFunctionService 
             () -> delegate.callAuthenticatedFunction(call));
     }
 
+    @Override
+    @NotNull
+    public DDMcpDatabaseAuthentication.Response authenticateDatabase(@NotNull DDMcpDatabaseAuthentication.Request request)
+        throws DDMcpFunctionException {
+        // Credential arguments must stay out of the MCP monitor.
+        return delegate.authenticateDatabase(request);
+    }
+
     @NotNull
     private <T> T track(@NotNull String operation, @Nullable Map<String, Object> arguments, @NotNull McpCall<T> call)
         throws DDMcpFunctionException {
