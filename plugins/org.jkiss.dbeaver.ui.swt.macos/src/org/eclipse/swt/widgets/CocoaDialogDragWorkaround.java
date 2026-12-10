@@ -129,7 +129,7 @@ public final class CocoaDialogDragWorkaround {
         @Nullable
         private NSPoint offset;
 
-        private boolean handle(@NotNull Shell shell, @NotNull NSEvent event) {
+        boolean handle(@NotNull Shell shell, @NotNull NSEvent event) {
             NSWindow window = shell.window;
             switch ((int) event.type()) {
                 case OS.NSLeftMouseDown:
@@ -167,7 +167,8 @@ public final class CocoaDialogDragWorkaround {
         private static final long CONTENT_LAYOUT_RECT = OS.sel_registerName("contentLayoutRect");
         private static final Callback CALLBACK = new Callback(WindowEvents.class, "sendEvent", 3);
 
-        private static long sendEvent(long window, long selector, long event) {
+        // Called by SWT's JNI trampoline.
+        static long sendEvent(long window, long selector, long event) {
             Display display = Display.getCurrent();
             if (display != null && display.getWidget(window) instanceof Shell shell &&
                 shell.getData(SHELL_DATA_KEY) instanceof Drag drag && drag.handle(shell, new NSEvent(event))) {
