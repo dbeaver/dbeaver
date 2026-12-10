@@ -897,6 +897,21 @@ public abstract class AbstractSQLDialect implements SQLDialect {
         return maxParamLength;
     }
 
+    /**
+     * Returns the prefix of named SQL parameters configured for the procedure's connection
+     */
+    @NotNull
+    protected String getNamedParameterPrefix(@NotNull DBSProcedure proc) {
+        DBPPreferenceStore prefStore;
+        DBPDataSource dataSource = proc.getDataSource();
+        if (dataSource != null) {
+            prefStore = dataSource.getContainer().getPreferenceStore();
+        } else {
+            prefStore = DBWorkbench.getPlatform().getPreferenceStore();
+        }
+        return prefStore.getString(ModelPreferences.SQL_NAMED_PARAMETERS_PREFIX);
+    }
+
     protected boolean useBracketsForExec(DBSProcedure procedure) {
         return false;
     }
@@ -938,14 +953,7 @@ public abstract class AbstractSQLDialect implements SQLDialect {
             inParameters.addAll(parameters);
         }
         //getMaxParameterLength(parameters, inParameters);
-        DBPPreferenceStore prefStore;
-        DBPDataSource dataSource = proc.getDataSource();
-        if (dataSource != null) {
-            prefStore = dataSource.getContainer().getPreferenceStore();
-        } else {
-            prefStore = DBWorkbench.getPlatform().getPreferenceStore();
-        }
-        String namedParameterPrefix = prefStore.getString(ModelPreferences.SQL_NAMED_PARAMETERS_PREFIX);        
+        String namedParameterPrefix = getNamedParameterPrefix(proc);
         boolean useBrackets = useBracketsForExec(proc);
         if (useBrackets) sql.append("{ ");
         sql.append(initialClause).append("(");

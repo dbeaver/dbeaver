@@ -292,6 +292,7 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
     ) {
         List<DBSProcedureParameter> inParameters = new ArrayList<>();
         int maxParamLength = getMaxParameterLength(parameters, inParameters);
+        String namedParameterPrefix = getNamedParameterPrefix(proc);
         String schemaName = proc.getContainer().getParentObject().getName();
         sql.append("USE [").append(schemaName).append("]\n");
         //sql.append("GO\n\n");
@@ -299,7 +300,10 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
         sql.append("EXEC\t@return_value = [").append(proc.getContainer().getName()).append("].[").append(proc.getName()).append("]\n");
         for (int i = 0; i < inParameters.size(); i++) {
             String name = inParameters.get(i).getName();
-            sql.append("\t\t").append(name).append(" = :").append(CommonUtils.escapeIdentifier(name));
+            // T-SQL parameter names start with '@': drop it so the placeholder reads :name rather than :_name
+            String placeholder = namedParameterPrefix + CommonUtils.escapeIdentifier(
+                name.startsWith(SQLServerConstants.VARIABLE_PREFIX) ? name.substring(1) : name);
+            sql.append("\t\t").append(name).append(" = ").append(placeholder);
             if (i < (inParameters.size() - 1)) {
                 sql.append(", ");
             } else {
@@ -307,7 +311,7 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
             }
             int width = maxParamLength + 70 - name.length() / 2;
             String typeName = inParameters.get(i).getParameterType().getFullTypeName();
-            sql.append(CommonUtils.fixedLengthString("-- put the " + name + " parameter value instead of '?' (" + typeName + ")\n", width));
+            sql.append(CommonUtils.fixedLengthString("-- put the " + name + " parameter value instead of '" + placeholder + "' (" + typeName + ")\n", width));
         }
         sql.append("\nSELECT\t'Return Value' = @return_value\n\n");
         //sql.append("GO\n\n");

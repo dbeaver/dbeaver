@@ -63,11 +63,7 @@ public class SQLServerProcedureParameter implements DBSProcedureParameter, DBSAt
 
         boolean isOutput = JDBCUtils.safeGetInt(dbResult, "is_output") != 0;
         boolean isCursor = JDBCUtils.safeGetInt(dbResult, "is_cursor_ref") != 0;
-        boolean readonly = JDBCUtils.safeGetInt(dbResult, "is_readonly") != 0;
-        this.parameterKind = ordinalPosition == 0 ? DBSProcedureParameterKind.RETURN :
-            isCursor ? DBSProcedureParameterKind.RESULTSET :
-            (isOutput ? DBSProcedureParameterKind.OUT :
-                (readonly ? DBSProcedureParameterKind.IN : DBSProcedureParameterKind.INOUT));
+        this.parameterKind = detectParameterKind(ordinalPosition, isOutput, isCursor);
 
         this.maxLength = JDBCUtils.safeGetInt(dbResult, "max_length");
         this.scale = JDBCUtils.safeGetInt(dbResult, "scale");
@@ -77,6 +73,24 @@ public class SQLServerProcedureParameter implements DBSProcedureParameter, DBSAt
             defaultValue = JDBCUtils.safeGetString(dbResult, "default_value");
         }
         nullable = JDBCUtils.safeGetInt(dbResult, "is_nullable") != 0;
+    }
+
+    /**
+     * Maps sys.parameters flags to the parameter kind.
+     * is_readonly is not used: it is set only for table-valued (READONLY) parameters,
+     * so every parameter without OUTPUT is an input parameter.
+     */
+    @NotNull
+    public static DBSProcedureParameterKind detectParameterKind(int ordinalPosition, boolean isOutput, boolean isCursor) {
+        if (ordinalPosition == 0) {
+            return DBSProcedureParameterKind.RETURN;
+        } else if (isCursor) {
+            return DBSProcedureParameterKind.RESULTSET;
+        } else if (isOutput) {
+            return DBSProcedureParameterKind.OUT;
+        } else {
+            return DBSProcedureParameterKind.IN;
+        }
     }
 
     @NotNull
