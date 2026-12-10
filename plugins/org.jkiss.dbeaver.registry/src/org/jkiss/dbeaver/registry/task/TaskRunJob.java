@@ -22,6 +22,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.qm.QMTaskExecution;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -135,6 +136,7 @@ public class TaskRunJob extends AbstractJob implements DBRRunnableContext {
                         elapsedTime = getElapsedTime();
                         taskRun.setRunDuration(elapsedTime.toMillis());
                         if (activeMonitor.isCanceled() || monitor.isCanceled()) {
+                            // Legacy task-history migration relies on this persisted marker.
                             taskRun.setErrorMessage("Canceled");
                             taskLog.info(getExecutionDescription() + " canceled after " + elapsedTime.toMillis() + " ms"
                                 + (canceledByTimeOut.get() ? " (timeout)" : ""));
@@ -182,10 +184,10 @@ public class TaskRunJob extends AbstractJob implements DBRRunnableContext {
         DBTTaskRunStatus taskStatus = taskHandler.executeTask(this, task, locale, taskLog, logWriter, executionListener);
         if (monitor.isCanceled()) {
             if (canceledByTimeOut.get()) {
-                taskStatus.setResultMessage("by timeout reached");
+                taskStatus.setResultMessage(ModelMessages.task_execution_canceled_by_timeout);
             }
             if (taskStatus.getResultMessage() == null) {
-                taskStatus.setResultMessage("by user");
+                taskStatus.setResultMessage(ModelMessages.task_execution_canceled_by_user);
             }
         }
         return taskStatus;

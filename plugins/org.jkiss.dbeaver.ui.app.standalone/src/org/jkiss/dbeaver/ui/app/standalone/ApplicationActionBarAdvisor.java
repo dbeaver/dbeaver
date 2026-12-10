@@ -23,6 +23,7 @@ import org.eclipse.jface.preference.PreferenceDialog;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.widgets.Menu;
 import org.eclipse.ui.*;
 import org.eclipse.ui.actions.ActionFactory;
 import org.eclipse.ui.actions.ActionFactory.IWorkbenchAction;
@@ -33,6 +34,7 @@ import org.eclipse.ui.commands.ICommandImageService;
 import org.eclipse.ui.commands.ICommandService;
 import org.eclipse.ui.dialogs.PreferencesUtil;
 import org.eclipse.ui.ide.IDEActionFactory;
+import org.eclipse.ui.internal.ShowViewMenu;
 import org.eclipse.ui.internal.Workbench;
 import org.eclipse.ui.internal.WorkbenchPlugin;
 import org.eclipse.ui.internal.commands.CommandImageManager;
@@ -49,7 +51,6 @@ import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.app.standalone.about.AboutBoxAction;
 import org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationMessages;
 import org.jkiss.dbeaver.ui.app.standalone.internal.WorkbenchPatcher;
-import org.jkiss.dbeaver.ui.app.standalone.update.CheckForUpdateAction;
 import org.jkiss.dbeaver.ui.controls.StatusLineContributionItemEx;
 import org.jkiss.dbeaver.ui.navigator.actions.ToggleViewAction;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorView;
@@ -78,7 +79,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
     public static final String M_ALT_HELP = "dbhelp";
 
     protected IActionDelegate aboutAction;
-    protected CheckForUpdateAction checkUpdatesAction;
     protected IWorkbenchAction showHelpAction;
     protected IWorkbenchAction newWindowAction;
     private IWorkbenchAction openWorkspaceAction;
@@ -183,7 +183,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
         showHelpAction.setImageDescriptor(DBeaverIcons.getImageDescriptor(DBIcon.SMALL_QUESTION));
         //register(searchHelpAction = ActionFactory.HELP_SEARCH.create(window));
         //register(dynamicHelpAction = ActionFactory.DYNAMIC_HELP.create(window));
-        checkUpdatesAction = new CheckForUpdateAction();
 
         newWindowAction = ActionFactory.OPEN_NEW_WINDOW.create(window);
         register(newWindowAction);
@@ -198,7 +197,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
         //historyForwardAction = ActionFactory.FORWARD_HISTORY.create(window);
         //register(historyForwardAction);
 
-        CheckForUpdateAction.deactivateStandardHandler(window);
         ApplicationPolicyService.getInstance().disableStandardProductModification(window.getService(ICommandService.class));
     }
 
@@ -225,8 +223,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
                 bindImage(cis, ITextEditorActionDefinitionIds.GOTO_LAST_EDIT_POSITION, UIIcon.EDIT_LOCATION_PREVIOUS);
                 bindImage(cis, ITextEditorActionDefinitionIds.GOTO_NEXT_EDIT_POSITION, UIIcon.EDIT_LOCATION_NEXT);
                 bindImage(cis, ITextEditorActionDefinitionIds.BLOCK_SELECTION_MODE, UIIcon.BLOCK_SELECTION);
-                bindImage(cis, CheckForUpdateAction.P2_UPDATE_COMMAND, UIIcon.SOFTWARE_UPDATE);
-                bindImage(cis, CheckForUpdateAction.P2_INSTALL_COMMAND, UIIcon.SOFTWARE_INSTALL);
             }
         }
     }
@@ -310,9 +306,19 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor
                 MenuManager showViewMenuMgr = new MenuManager(CoreApplicationMessages.actions_menu_window_showView, "showView"); //$NON-NLS-1$
                 showViewMenuMgr.addMenuListener(manager ->
                     WorkbenchPatcher.patchViewIcons(Workbench.getInstance()));
-                IContributionItem showViewMenu = ContributionItemFactory.VIEWS_SHORTLIST.create(
-                    PlatformUI.getWorkbench().getActiveWorkbenchWindow());
-                showViewMenuMgr.add(showViewMenu);
+                showViewMenuMgr.add(new ShowViewMenu(workbenchWindow, ContributionItemFactory.VIEWS_SHORTLIST.getId()) {
+                    @Override
+                    public void fill(@NotNull Menu menu, int index) {
+                        int previousCount = menu.getItemCount();
+                        super.fill(menu, index);
+                        int start = index < 0 ? previousCount : index;
+                        int end = start + menu.getItemCount() - previousCount;
+                        // JFace replaces the new items' individual command data with this shortlist contribution.
+                        for (int i = start; i < end; i++) {
+                            IconThemeManager.refreshMenuItemIcon(menu.getItem(i));
+                        }
+                    }
+                });
                 windowMenu.add(showViewMenuMgr);
             }
             windowMenu.add(new Separator());
