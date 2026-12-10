@@ -23,8 +23,34 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class DBVUtilsTest extends DBeaverUnitTest {
+    @Test
+    void evaluatesTableProperties() {
+        var table = mock(DBSObject.class);
+        var schema = mock(DBSObject.class);
+        when(table.getName()).thenReturn("orders");
+        when(table.getParentObject()).thenReturn(schema);
+        var context = new DBVDataContext(table, new DBDAttributeBinding[0], new Object[0], null);
+
+        Assertions.assertAll(
+            () -> Assertions.assertEquals("orders", DBVUtils.parseExpression("table.name").evaluate(context)),
+            () -> Assertions.assertSame(schema, DBVUtils.parseExpression("table.schema").evaluate(context)),
+            () -> Assertions.assertSame(schema, DBVUtils.parseExpression("table.container").evaluate(context))
+        );
+    }
+
+    @Test
+    void evaluatesRowColumnByLabel() {
+        var column = mock(DBDAttributeBinding.class);
+        when(column.getLabel()).thenReturn("quantity");
+        when(column.getTopParent()).thenReturn(column);
+        var context = new DBVDataContext(mock(DBSObject.class), new DBDAttributeBinding[] { column }, new Object[] { 3 }, null);
+
+        Assertions.assertEquals(3, DBVUtils.parseExpression("row.quantity").evaluate(context));
+    }
+
     @Test
     void evaluatesExtensionNamespaceFunction() {
         var expression = DBVUtils.parseExpression("geo.wktPoint(1, 2)");
