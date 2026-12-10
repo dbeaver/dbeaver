@@ -21,6 +21,7 @@ import org.eclipse.swt.events.FocusAdapter;
 import org.eclipse.swt.events.FocusEvent;
 import org.eclipse.swt.widgets.Control;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -94,7 +95,7 @@ public class CompositeSelectionProvider implements ISelectionProvider {
         return provider;
     }
 
-    public void setProvider(ISelectionProvider newProvider)
+    public void setProvider(@Nullable ISelectionProvider newProvider)
     {
         if (this.provider != newProvider){
         	ISelection newSelection = null;
@@ -117,9 +118,12 @@ public class CompositeSelectionProvider implements ISelectionProvider {
             }
             this.provider = newProvider;
 
-            if (newSelection != null){
-            	//force a selection change event propagation
-            	setSelection(newSelection);
+            if (newSelection != null) {
+                // Notify listeners without reapplying a viewer's selection: GEF may include non-selectable edit parts.
+                SelectionChangedEvent event = new SelectionChangedEvent(this, newSelection);
+                for (ISelectionChangedListener listener : List.copyOf(listeners)) {
+                    listener.selectionChanged(event);
+                }
             }
         }
     }

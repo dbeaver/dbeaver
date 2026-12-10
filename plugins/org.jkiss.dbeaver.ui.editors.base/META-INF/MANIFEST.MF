@@ -5,7 +5,7 @@ Bundle-Name: DBeaver UI Editors - Base
 Bundle-SymbolicName: org.jkiss.dbeaver.ui.editors.base;singleton:=true
 Bundle-Version: 1.0.193.qualifier
 Bundle-Release-Date: 20261221
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.eclipse.core.resources;visibility:=reexport,
  org.eclipse.core.filesystem;visibility:=reexport,
