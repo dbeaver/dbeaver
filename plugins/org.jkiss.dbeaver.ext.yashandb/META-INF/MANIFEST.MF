@@ -12,7 +12,7 @@ Require-Bundle: org.eclipse.core.runtime,
  org.jkiss.dbeaver.ext.generic,
  org.jkiss.dbeaver.ext.oracle
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Export-Package: org.jkiss.dbeaver.ext.yashandb.model,
  org.jkiss.dbeaver.ext.yashandb.model.session

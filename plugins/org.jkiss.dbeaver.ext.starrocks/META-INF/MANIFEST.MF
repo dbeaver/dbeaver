@@ -8,6 +8,6 @@ Require-Bundle: org.jkiss.dbeaver.model,
  org.jkiss.dbeaver.model.jdbc,
  org.jkiss.dbeaver.ext.generic
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Export-Package: org.jkiss.dbeaver.ext.starrocks,
  org.jkiss.dbeaver.ext.starrocks.model
