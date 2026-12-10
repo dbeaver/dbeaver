@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.ext.firebird.edit;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.firebird.internal.FireBirdMessages;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdConstants;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataType;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdFieldType;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableColumn;
@@ -52,6 +54,8 @@ import java.util.Map;
 public class FireBirdTableColumnManager extends GenericTableColumnManager
     implements DBEObjectRenamer<GenericTableColumn>, DBEObjectReorderer<GenericTableColumn>
 {
+    private static final String PROP_PRECISION = "precision";
+    private static final String PROP_SCALE = "scale";
 
     /**
      * Columns declared with a user-defined domain must reference the domain instead of its underlying type.
@@ -63,7 +67,20 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
         final FireBirdTableColumn fbColumn = (FireBirdTableColumn) column;
         final String domainName = fbColumn.getDomainName();
         if (domainName == null) {
-            DataTypeModifier.appendModifier(monitor, column, sql, command);
+            FireBirdDataType systemDomain = getSystemDomain(fbColumn);
+            boolean blob = systemDomain != null && FireBirdFieldType.BLOB.getName().equals(systemDomain.getFieldType());
+            if (blob) {
+                sql.append(' ').append(systemDomain.getFieldType()).append(" SUB_TYPE ").append(systemDomain.getSubType());
+            } else {
+                DataTypeModifier.appendModifier(monitor, column, sql, command);
+            }
+            // A flattened domain no longer supplies its character set or BLOB subtype to CREATE/ADD COLUMN.
+            if (systemDomain != null
+                && (isCharacterType(systemDomain.getFieldType())
+                    || (blob && systemDomain.getSubType() == FireBirdConstants.BLOB_SUB_TYPE_TEXT))
+                && CommonUtils.isNotEmpty(fbColumn.getCharset())) {
+                sql.append(" CHARACTER SET ").append(DBUtils.getQuotedIdentifier(column.getDataSource(), fbColumn.getCharset()));
+            }
         } else if (isDetachedFromDomain(fbColumn, command)) {
             sql.append(' ').append(getUnderlyingTypeClause(fbColumn, (DBECommandComposite<?, ?>) command, true));
         } else {
@@ -79,11 +96,13 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
     private final ColumnModifier<GenericTableColumn> domainCollateModifier = (monitor, column, sql, command) -> {
         final FireBirdTableColumn fbColumn = (FireBirdTableColumn) column;
         final String collation = fbColumn.getCollation();
-        if (fbColumn.getDomainName() == null || CommonUtils.isEmpty(collation)) {
+        if (CommonUtils.isEmpty(collation)) {
             return;
         }
         boolean detached = isDetachedFromDomain(fbColumn, command);
-        if ((detached && isCharacterType(fbColumn.getBaseTypeName())) || (!detached && fbColumn.hasCollationOverride())) {
+        if (getSystemDomain(fbColumn) != null
+            || (fbColumn.getDomainName() != null
+                && ((detached && isCharacterType(fbColumn.getBaseTypeName())) || (!detached && fbColumn.hasCollationOverride())))) {
             sql.append(" COLLATE ").append(DBUtils.getQuotedIdentifier(column.getDataSource(), collation));
         }
     };
@@ -161,7 +180,7 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
             // which takes over the domain's character set and collation; the resize below then keeps both.
             // Not done for numeric domains: there is nothing to take over, and Firebird wouldn't allow
             // a larger scale after the switch.
-            actionList.add(new SQLDatabasePersistAction("Set column domain", getAlterTypeStatement(
+            actionList.add(new SQLDatabasePersistAction(FireBirdMessages.action_set_column_domain, getAlterTypeStatement(
                 prefix, DBUtils.getQuotedIdentifier(column.getDataSource(), column.getDomainName()), computedDefinition)));
         }
         if (typeNameChanged || typeSizeChanged) {
@@ -299,6 +318,10 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
     private static String getAlterTypeClause(@NotNull FireBirdTableColumn column, @NotNull DBECommandComposite<?, ?> command) {
         String domainName = column.getDomainName();
         if (domainName == null) {
+            FireBirdDataType systemDomain = getSystemDomain(column);
+            if (systemDomain != null && FireBirdFieldType.BLOB.getName().equals(systemDomain.getFieldType())) {
+                return systemDomain.getFieldType() + " SUB_TYPE " + systemDomain.getSubType();
+            }
             return column.getFullTypeName();
         }
         if (!isDetachedFromDomain(column, command)) {
@@ -307,6 +330,12 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
         // No CHARACTER SET is appended on purpose: without it, ALTER COLUMN ... TYPE keeps the column's current
         // character set and collation (it does not fall back to the database default)
         return getUnderlyingTypeClause(column, command, false);
+    }
+
+    @Nullable
+    private static FireBirdDataType getSystemDomain(@NotNull FireBirdTableColumn column) {
+        FireBirdDataType dataType = column.getFireBirdDataType();
+        return dataType != null && dataType.isDomain() && dataType.isSystem() ? dataType : null;
     }
 
     /**
@@ -323,8 +352,8 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
 
     private static boolean isTypeSizeChanged(@NotNull DBECommandComposite<?, ?> command) {
         return command.getProperty(DBConstants.PROP_ID_MAX_LENGTH) != null
-            || command.getProperty("precision") != null
-            || command.getProperty("scale") != null;
+            || command.getProperty(PROP_PRECISION) != null
+            || command.getProperty(PROP_SCALE) != null;
     }
 
     /**
@@ -352,13 +381,13 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
             @Nullable
             @Override
             public Integer getScale() {
-                return domain == null || command.getProperty("scale") != null ? column.getScale() : domain.getScale();
+                return domain == null || command.getProperty(PROP_SCALE) != null ? column.getScale() : domain.getScale();
             }
 
             @Nullable
             @Override
             public Integer getPrecision() {
-                if (domain == null || command.getProperty("precision") != null) {
+                if (domain == null || command.getProperty(PROP_PRECISION) != null) {
                     return column.getPrecision();
                 }
                 if (command.getProperty(DBConstants.PROP_ID_MAX_LENGTH) != null && !isCharacterType(baseTypeName)) {

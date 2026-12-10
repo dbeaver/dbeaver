@@ -53,6 +53,9 @@ final class DBDamRpcService implements AutoCloseable {
                 return false;
             }
             accessObserved |= !initial;
+            if (!active && log.isDebugEnabled()) {
+                log.debug("DataDam RPC access resumed");
+            }
             active = true;
             return true;
         }
@@ -65,6 +68,9 @@ final class DBDamRpcService implements AutoCloseable {
                 return false;
             }
             accessObserved |= !initial;
+            if (active && log.isDebugEnabled()) {
+                log.debug("DataDam RPC access suspended");
+            }
             active = false;
             invalidated = true;
             stopped = endpoint;
@@ -99,6 +105,7 @@ final class DBDamRpcService implements AutoCloseable {
                 opened = MessagingRpcEndpoint.open(
                     topic -> DDRemoteDamRpcTransport.forChannel(channel, topic, DBDamRpcService::executeRequest),
                     new DDRemoteDamGsonRpcCodec(new Gson()));
+                log.debug("Opening DataDam RPC endpoint");
                 endpoint = opened;
                 invalidated = false;
                 settings = status.session().settings();
@@ -111,6 +118,7 @@ final class DBDamRpcService implements AutoCloseable {
                     if (invalidated || opened.isClosed()) {
                         throw new DBException("DataDam RPC endpoint closed during initialization");
                     }
+                    log.debug("DataDam RPC endpoint ready");
                     return opened;
                 }
             } catch (DBException | RuntimeException e) {
@@ -138,6 +146,7 @@ final class DBDamRpcService implements AutoCloseable {
     private void closeEndpoint(@Nullable MessagingRpcEndpoint endpoint) {
         if (endpoint != null) {
             try {
+                log.debug("Closing DataDam RPC endpoint");
                 endpoint.close();
             } catch (RuntimeException e) {
                 log.warn("Cannot close DataDam RPC endpoint", e);

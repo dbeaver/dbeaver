@@ -17,13 +17,10 @@
 package org.jkiss.dbeaver.ui.app.standalone.internal;
 
 import org.eclipse.core.runtime.*;
-import org.eclipse.e4.core.services.events.IEventBroker;
 import org.eclipse.e4.ui.model.application.MApplicationElement;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
 import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
-import org.eclipse.e4.ui.model.application.ui.menu.MHandledMenuItem;
-import org.eclipse.e4.ui.workbench.UIEvents;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.osgi.service.datalocation.Location;
 import org.eclipse.swt.SWT;
@@ -40,10 +37,9 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
+import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.IActionConstants;
-import org.jkiss.dbeaver.ui.UIIcon;
-import org.jkiss.dbeaver.ui.app.standalone.update.CheckForUpdateAction;
-import org.jkiss.dbeaver.ui.navigator.database.DatabaseBrowserView;
+import org.jkiss.dbeaver.ui.editors.DatabaseEditorInputFactory;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.xml.XMLException;
 import org.jkiss.utils.xml.XMLUtils;
@@ -77,12 +73,9 @@ public final class WorkbenchPatcher {
     private static final Log log = Log.getLog(WorkbenchPatcher.class);
     private static final String NL_STATE_FILENAME = "last_nl.properties";
     private static final String NL_STATE_KEY = "eclipse.last.nl";
-    private static final String DASHBOARD_VIEW_ID = "org.jkiss.dbeaver.ui.dashboardView";
     private static final String ERROR_LOG_ICON_URI = DBIcon.SMALL_ERROR.getLocation();
     private static final String DEBUG_VIEW_ICON_URI = RuntimeUtils.makePlatformResourceUrl(
-        IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.png");
-    private static final String SOFTWARE_UPDATE_ICON_URI = UIIcon.SOFTWARE_UPDATE.getLocation();
-    private static final String SOFTWARE_INSTALL_ICON_URI = UIIcon.SOFTWARE_INSTALL.getLocation();
+        IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.svg");
 
     private WorkbenchPatcher() {
     }
@@ -110,44 +103,6 @@ public final class WorkbenchPatcher {
             for (MPart part : modelService.findElements(workbench.getApplication(), viewId, MPart.class)) {
                 part.setIconURI(iconURI);
             }
-        }
-    }
-
-    public static void patchSoftwareMenuIcons(@NotNull Workbench workbench) {
-        EModelService modelService = workbench.getService(EModelService.class);
-        if (modelService != null) {
-            for (MHandledMenuItem item : modelService.findElements(workbench.getApplication(), null, MHandledMenuItem.class)) {
-                patchSoftwareMenuIcon(item);
-            }
-        }
-
-        IEventBroker broker = workbench.getService(IEventBroker.class);
-        if (broker != null) {
-            // p2 can recreate its menu items after startup; update each new widget and any later icon changes.
-            broker.subscribe(UIEvents.UIElement.TOPIC_WIDGET, event -> {
-                if (event.getProperty(UIEvents.EventTags.NEW_VALUE) != null &&
-                    event.getProperty(UIEvents.EventTags.ELEMENT) instanceof MHandledMenuItem item) {
-                    patchSoftwareMenuIcon(item);
-                }
-            });
-            broker.subscribe(UIEvents.UILabel.TOPIC_ICONURI, event -> {
-                if (event.getProperty(UIEvents.EventTags.ELEMENT) instanceof MHandledMenuItem item) {
-                    patchSoftwareMenuIcon(item);
-                }
-            });
-        }
-    }
-
-    private static void patchSoftwareMenuIcon(@NotNull MHandledMenuItem item) {
-        String commandId = item.getCommand() == null ? item.getElementId() : item.getCommand().getElementId();
-        String iconURI = null;
-        if (CheckForUpdateAction.P2_UPDATE_COMMAND.equals(commandId)) {
-            iconURI = SOFTWARE_UPDATE_ICON_URI;
-        } else if (CheckForUpdateAction.P2_INSTALL_COMMAND.equals(commandId)) {
-            iconURI = SOFTWARE_INSTALL_ICON_URI;
-        }
-        if (iconURI != null && !iconURI.equals(item.getIconURI())) {
-            item.setIconURI(iconURI);
         }
     }
 
@@ -235,9 +190,9 @@ public final class WorkbenchPatcher {
     }
 
     /**
-     * Patches the {@code workbench.xmi} file, updating all view and editor
-     * parts' icons to their actual values taken directly from contributed
-     * extensions.
+     * Patches the {@code workbench.xmi} file, updating contributed view icons
+     * and fixed editor icons. Valid database-node editor icons are input-specific
+     * and must be preserved; missing resources are repaired.
      * <p>
      * Does not update the file if no changes were made.
      *
@@ -347,7 +302,8 @@ public final class WorkbenchPatcher {
                 if ("memento".equals(attributes.getValue("key"))) {
                     String value = attributes.getValue("value");
                     if (value != null) {
-                        checkIcon(editorIcon, extractCompatibilityEditorId(value));
+                        EditorState editor = extractCompatibilityEditorState(value);
+                        checkIcon(editorIcon, editor == null ? null : editor.id(), editor != null && editor.hasInputIcon());
                     }
                 }
             }
@@ -362,7 +318,7 @@ public final class WorkbenchPatcher {
                 editorIcon = icon;
                 editorStateSeen = false;
             } else {
-                checkIcon(icon, elementId);
+                checkIcon(icon, elementId, false);
             }
         }
 
@@ -374,9 +330,13 @@ public final class WorkbenchPatcher {
             depth--;
         }
 
-        private void checkIcon(String oldIcon, String elementId) throws SAXException {
+        private void checkIcon(
+            @NotNull String oldIcon,
+            @Nullable String elementId,
+            boolean preserveInputIcon
+        ) throws SAXException {
             PartDescriptor part = parts.get(elementId);
-            if (part != null && !oldIcon.equals(part.icon())) {
+            if (part != null && part.needsIconPatch(oldIcon, preserveInputIcon)) {
                 throw PATCH_REQUIRED;
             }
         }
@@ -399,16 +359,20 @@ public final class WorkbenchPatcher {
             if (child.hasAttribute("elementId") && child.hasAttribute("iconURI")) {
                 Attr iconURI = child.getAttributeNode("iconURI");
                 String elementId = child.getAttribute("elementId");
+                boolean preserveInputIcon = false;
 
                 if (elementId.equals(CompatibilityEditor.MODEL_ELEMENT_ID)) {
                     // CompatibilityEditor is not an editor itself
                     // See org.eclipse.ui.internal.WorkbenchPage.createEditorReferenceForPart
-                    elementId = extractCompatibilityEditorId(child);
+                    EditorState editor = extractCompatibilityEditorState(child);
+                    elementId = editor == null ? null : editor.id();
+                    preserveInputIcon = editor != null && editor.hasInputIcon();
                 }
 
                 PartDescriptor part = parts.get(elementId);
-                if (part != null && !iconURI.getNodeValue().equals(part.icon())) {
-                    log.debug("Replacing icon for part '" + part.id() + "' with '" + part.icon() + "'");
+                if (part != null && part.needsIconPatch(iconURI.getNodeValue(), preserveInputIcon)) {
+                    log.debug("Replacing unavailable or outdated icon '" + iconURI.getNodeValue() +
+                        "' for part '" + part.id() + "' with '" + part.icon() + "'");
                     iconURI.setNodeValue(part.icon());
                     modified = true;
                 }
@@ -420,10 +384,9 @@ public final class WorkbenchPatcher {
                 String label = labels.get(viewId);
                 String oldLabel = child.getAttribute("label");
                 String previousLabel = previousLabels.get(viewId);
-                // secondary browsers and dashboards use object names even when they match the default view title
-                boolean objectTitle = viewIds.length > 1 &&
-                    (DatabaseBrowserView.VIEW_ID.equals(viewId) || DASHBOARD_VIEW_ID.equals(viewId));
-                boolean defaultLabel = !objectTitle &&
+                // Secondary instances own their titles, even when they match the default view title.
+                boolean secondaryView = viewIds.length > 1;
+                boolean defaultLabel = !secondaryView &&
                     (child.getTagName().equals("descriptors") || previousLabel == null || previousLabel.equals(oldLabel));
                 if (label != null && defaultLabel && !label.equals(oldLabel)) {
                     child.setAttribute("label", label);
@@ -440,7 +403,7 @@ public final class WorkbenchPatcher {
     }
 
     @Nullable
-    private static String extractCompatibilityEditorId(@NotNull Element element) {
+    private static EditorState extractCompatibilityEditorState(@NotNull Element element) {
         // For explanation behind this logic, see org.eclipse.ui.internal.EditorReference#EditorReference
 
         Element persistedState = XMLUtils.getChildElement(element, "persistedState");
@@ -454,22 +417,28 @@ public final class WorkbenchPatcher {
             return null;
         }
 
-        return extractCompatibilityEditorId(value);
+        return extractCompatibilityEditorState(value);
     }
 
     @Nullable
-    private static String extractCompatibilityEditorId(@NotNull String value) {
+    private static EditorState extractCompatibilityEditorState(@NotNull String value) {
         try {
             var memento = XMLUtils.parseDocument(new StringReader(value));
             var editor = memento.getDocumentElement();
             if (editor.getTagName().equals("editor") && editor.hasAttribute("id")) {
-                return editor.getAttribute("id");
+                Element input = XMLUtils.getChildElement(editor, "input");
+                boolean hasInputIcon = input != null &&
+                    DatabaseEditorInputFactory.ID_FACTORY.equals(input.getAttribute("factoryID"));
+                return new EditorState(editor.getAttribute("id"), hasInputIcon);
             }
         } catch (XMLException e) {
             log.debug("Error parsing editor memento", e);
         }
 
         return null;
+    }
+
+    private record EditorState(@NotNull String id, boolean hasInputIcon) {
     }
 
     @NotNull
@@ -538,6 +507,14 @@ public final class WorkbenchPatcher {
         @NotNull
         String id() {
             return id;
+        }
+
+        boolean needsIconPatch(@NotNull String oldIcon, boolean preserveInputIcon) {
+            // Preserve cached database-node icons; fixed editor icons still follow their contribution.
+            if (preserveInputIcon && "editor".equals(element.getName()) && DBeaverIcons.isImageAvailable(oldIcon)) {
+                return false;
+            }
+            return !oldIcon.equals(icon());
         }
 
         @NotNull

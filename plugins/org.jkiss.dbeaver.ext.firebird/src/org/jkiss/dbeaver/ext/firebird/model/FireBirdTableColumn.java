@@ -70,7 +70,8 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
         String domainTypeName = getDomainTypeName(monitor);
         if (domainTypeName != null) {
             dataType = (FireBirdDataType) table.getDataSource().getLocalDataType(domainTypeName);
-            if (!FireBirdColumnTypeNameListProvider.isSystemDomainName(domainTypeName)) {
+            if (!FireBirdColumnTypeNameListProvider.isSystemDomainName(domainTypeName)
+                && (dataType == null || !dataType.isSystem())) {
                 domainName = domainTypeName;
             }
         } else {
@@ -247,7 +248,7 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
         // Keep the data type in sync even if the generic lookup didn't find it: sizes, charset and collation
         // of a selected domain are read from it
         if (getDataSource().getLocalDataType(typeName) instanceof FireBirdDataType fbDataType) {
-            this.dataType = fbDataType;
+            setDataType(fbDataType);
         }
         this.domainName = getUserDomainName(typeName);
         // The collation declared on the column belonged to the previous type
@@ -257,7 +258,7 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
     @Override
     public void setDataType(@NotNull FireBirdDataType dataType) {
         this.dataType = dataType;
-        this.typeName = dataType.getTypeName();
+        this.typeName = dataType.isSystem() ? dataType.getFieldType() : dataType.getTypeName();
         this.domainName = dataType.isDomain() ? getUserDomainName(dataType.getTypeName()) : null;
         this.columnCollation = null;
     }
@@ -288,7 +289,8 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
         if (FireBirdColumnTypeNameListProvider.isSystemDomainName(typeName)) {
             return null;
         }
-        return getDataSource().getLocalDataType(typeName) instanceof FireBirdDataType fbDataType && fbDataType.isDomain()
+        return getDataSource().getLocalDataType(typeName) instanceof FireBirdDataType fbDataType
+            && fbDataType.isDomain() && !fbDataType.isSystem()
             ? fbDataType.getTypeName()
             : null;
     }
@@ -307,13 +309,16 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
             if (typeNames == null) {
                 return null;
             }
+            FireBirdDataSource dataSource = (FireBirdDataSource) column.getDataSource();
             return Arrays.stream(typeNames)
                 .filter(typeName -> !isSystemDomainName(typeName.toString()))
+                .filter(typeName -> !(dataSource.getLocalDataType(typeName.toString()) instanceof FireBirdDataType dataType)
+                    || !dataType.isSystem())
                 .toArray(String[]::new);
         }
 
         static boolean isSystemDomainName(@NotNull String typeName) {
-            return typeName.startsWith("RDB$");
+            return typeName.startsWith(FireBirdConstants.SYSTEM_OBJECT_PREFIX);
         }
     }
 

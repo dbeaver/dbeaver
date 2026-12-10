@@ -18,6 +18,7 @@
 package org.jkiss.dbeaver.ui.controls.resultset.spreadsheet;
 
 import org.eclipse.jface.action.*;
+import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.text.IFindReplaceTarget;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.ISelectionProvider;
@@ -39,6 +40,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Slider;
 import org.eclipse.ui.menus.CommandContributionItem;
 import org.eclipse.ui.themes.ITheme;
 import org.eclipse.ui.views.properties.IPropertySheetPage;
@@ -205,15 +207,33 @@ public class SpreadsheetPresentation extends AbstractPresentation
     public void createPresentation(@NotNull IResultSetController controller, @NotNull Composite parent) {
         super.createPresentation(controller, parent);
 
-        this.spreadsheet = new Spreadsheet(
-            parent,
+        Composite gridParent = parent;
+        Slider verticalSlider = null;
+        if ((controller.getDecorator().getDecoratorFeatures() & IResultSetDecorator.FEATURE_LEFT_VERTICAL_SCROLL_BAR) != 0) {
+            gridParent = new Composite(parent, SWT.NONE);
+            GridLayoutFactory.fillDefaults().numColumns(2).spacing(0, 0).applyTo(gridParent);
+            gridParent.setLayoutData(new GridData(GridData.FILL_BOTH));
+            verticalSlider = new Slider(gridParent, SWT.VERTICAL);
+            // Keep the gutter stable as the bar appears or disappears, so columns don't shift.
+            verticalSlider.setLayoutData(new GridData(SWT.BEGINNING, SWT.FILL, false, true));
+        }
+
+        Spreadsheet grid = new Spreadsheet(
+            gridParent,
             SWT.MULTI | SWT.VIRTUAL | SWT.H_SCROLL | SWT.V_SCROLL,
             controller.getSite(),
             this,
             new ContentProvider(),
             new GridLabelProvider(),
-            this);
-        this.spreadsheet.setLayoutData(new GridData(GridData.FILL_BOTH));
+            this,
+            verticalSlider);
+        grid.setLayoutData(new GridData(GridData.FILL_BOTH));
+        if (verticalSlider != null) {
+            gridParent.setTabList(new Control[] { grid });
+            // LightGrid still uses the slider to reset its scroll state during disposal.
+            gridParent.addDisposeListener(e -> grid.dispose());
+        }
+        this.spreadsheet = grid;
 
         ResultSetListenerAdapter columnFilterListener = new ResultSetListenerAdapter() {
             @Override
@@ -227,7 +247,8 @@ public class SpreadsheetPresentation extends AbstractPresentation
         spreadsheet.addDisposeListener(e -> controller.removeListener(columnFilterListener));
 
         this.spreadsheet.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                if (e.detail != SWT.DRAG && e.detail != SWT.DROP_DOWN && e.data != null) {
+                if (e.detail != SWT.DRAG && e.detail != SWT.DROP_DOWN
+                    && (e.data != null || (!controller.isRecordMode() && spreadsheet.getColumnCount() == 0))) {
                     updateGridCursor((GridCell) e.data);
                 }
                 fireSelectionChanged(new SpreadsheetSelectionImpl());
@@ -242,9 +263,10 @@ public class SpreadsheetPresentation extends AbstractPresentation
             }
         });
         spreadsheet.addTraverseListener(e -> {
-            if (e.detail == SWT.TRAVERSE_TAB_NEXT) {
-                if (controller.isPanelsVisible()) {
-                    controller.getVisiblePanel().setFocus();
+            if (e.detail == SWT.TRAVERSE_TAB_NEXT && controller.isPanelsVisible()) {
+                IResultSetPanel panel = controller.getVisiblePanel();
+                if (panel != null) {
+                    panel.setFocus();
                     e.doit = false;
                 }
             }
@@ -267,7 +289,17 @@ public class SpreadsheetPresentation extends AbstractPresentation
             @NotNull
             @Override
             protected Point obtainControlTopLeftPadding(@NotNull Control control) {
-                return new Point(spreadsheet.getRowHeaderWidth(), spreadsheet.getHeaderHeight());
+                return new Point(spreadsheet.isRowHeaderOnRight() ? 0 : spreadsheet.getRowHeaderWidth(), spreadsheet.getHeaderHeight());
+            }
+
+            @NotNull
+            @Override
+            protected Point obtainControlRightBottomPadding(@NotNull Control control) {
+                Point padding = super.obtainControlRightBottomPadding(control);
+                if (spreadsheet.isRowHeaderOnRight() && spreadsheet.isRowHeaderVisible()) {
+                    padding.x += spreadsheet.getRowHeaderWidth();
+                }
+                return padding;
             }
 
             @Override
@@ -349,6 +381,8 @@ public class SpreadsheetPresentation extends AbstractPresentation
                             GridCell newCell = spreadsheet.posToCell(new GridPos(curPos.col, gridRow.getVisualPosition()));
                             if (newCell != null) {
                                 spreadsheet.setCursor(newCell, false, true, true);
+                            } else if (spreadsheet.getColumnCount() == 0) {
+                                spreadsheet.setRowCursor(gridRow.getVisualPosition());
                             }
                         }
                     }
@@ -499,13 +533,13 @@ public class SpreadsheetPresentation extends AbstractPresentation
         spreadsheet.setDefaultFocusRow();
     }
 
-    private void updateGridCursor(GridCell cell) {
+    private void updateGridCursor(@Nullable GridCell cell) {
         boolean changed;
         IGridColumn newCol;
         IGridRow newRow;
         if (cell == null) {
             newCol = null;
-            newRow = null;
+            newRow = !controller.isRecordMode() && spreadsheet.getColumnCount() == 0 ? spreadsheet.getFocusRow() : null;
         } else if (isArrayColAndFirstRow(cell.getColumn(), cell.getRow())) {
             newCol = cell.getColumn().getParent();
             newRow = cell.getRow();
@@ -1111,6 +1145,11 @@ public class SpreadsheetPresentation extends AbstractPresentation
 
             spreadsheet.setCursor(
                 new GridCell(gridColumn, gridRow), false, true, true);
+        } else if (oldRow != null && !recordMode) {
+            IGridRow gridRow = spreadsheet.getRowByElement(oldRow.getVisualNumber(), oldRow);
+            if (gridRow != null) {
+                spreadsheet.setRowCursor(gridRow.getVisualPosition());
+            }
         }
         spreadsheet.layout(true, true);
     }
@@ -2009,6 +2048,10 @@ public class SpreadsheetPresentation extends AbstractPresentation
         @NotNull
         @Override
         public List<ResultSetRow> getSelectedRows() {
+            if (controller.getModel().getVisibleAttributeCount() == 0) {
+                ResultSetRow currentRow = controller.getCurrentRow();
+                return currentRow == null ? Collections.emptyList() : Collections.singletonList(currentRow);
+            }
             {
                 List<ResultSetRow> rows = new ArrayList<>();
                 if (controller.isRecordMode()) {
@@ -2451,7 +2494,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
         }
 
         @Override
-        public void validateDataPresence(@NotNull IGridColumn gridColumn, @NotNull IGridRow gridRow) {
+        public void validateDataPresence(@Nullable IGridColumn gridColumn, @Nullable IGridRow gridRow) {
             // Check for next segment read
             ResultSetRow row = getResultRowFromGrid(gridColumn, gridRow);
             if (row == null) {
@@ -3539,7 +3582,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
         public String getText(@NotNull IGridItem item) {
             if (item instanceof IGridColumn && controller.isRecordMode()) {
                 final ResultSetRow rsr = (ResultSetRow) item.getElement();
-                return ResultSetMessages.controls_resultset_viewer_status_row + " #" + (rsr.getVisualNumber() + 1);
+                return NLS.bind(ResultSetMessages.controls_resultset_viewer_row_header, rsr.getVisualNumber() + 1);
             }
 
             if (item instanceof IGridRow row && !controller.isRecordMode()) {

@@ -25,9 +25,8 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
-import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.sync.core.DDShareClient;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProject;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncBindingStore;
@@ -58,31 +57,27 @@ public class DDProjectManager {
     private final DDShareClient client;
     @NotNull
     private final DDProjectSyncService syncService;
-    @NotNull
-    private final DBDamAccessService accessService;
+    private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     private final ConcurrentMap<Path, DDProject> projects = new ConcurrentHashMap<>();
     private final Set<UUID> creatingProjects = ConcurrentHashMap.newKeySet();
 
     DDProjectManager(
         @NotNull DBPWorkspace workspace,
         @NotNull DDShareClient client,
-        @NotNull DDProjectSyncService syncService,
-        @NotNull DBDamAccessService accessService
+        @NotNull DDProjectSyncService syncService
     ) {
         this.workspace = workspace;
         this.client = client;
         this.syncService = syncService;
-        this.accessService = accessService;
     }
 
     @NotNull
     public static synchronized DDProjectManager getInstance() {
         if (instance == null) {
             DBPWorkspace workspace = DBWorkbench.getPlatform().getWorkspace();
-            DBDamAccessService accessService = DBDamAccessService.getInstance();
-            DDShareClient client = new DDShareClient(DDEndpoints.getStorageBaseUrl(), accessService);
+            DDShareClient client = new DDShareClient();
             DDProjectSyncService syncService = new DDProjectSyncService(client);
-            instance = new DDProjectManager(workspace, client, syncService, accessService);
+            instance = new DDProjectManager(workspace, client, syncService);
             instance.loadProjects();
         }
         return instance;
@@ -138,7 +133,8 @@ public class DDProjectManager {
         return new LocalProjectInfo(
             project,
             binding == null ? null : binding.remoteProjectId(),
-            binding == null ? null : binding.lastSyncedRevision().updateTime()
+            binding == null ? null : binding.lastSyncedRevision().updateTime(),
+            binding == null ? null : binding.lastSyncTime()
         );
     }
 
@@ -159,10 +155,8 @@ public class DDProjectManager {
         if (binding == null) {
             return BindingStatus.UNBOUND;
         }
-        if (accessService.getStatus() != DBDamAccessService.Status.SIGNED_IN) {
-            return BindingStatus.ACCOUNT_UNKNOWN;
-        }
-        DDKeyBundle bundle = accessService.getKeyBundle();
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null) {
             return BindingStatus.ACCOUNT_UNKNOWN;
         }
@@ -304,9 +298,10 @@ public class DDProjectManager {
 
     @NotNull
     private UUID requireAccountId() throws DBException {
-        DDKeyBundle bundle = accessService.getKeyBundle();
+        DBDamKeyBundleService.BundleState state = keys.getBundle();
+        DDKeyBundle bundle = state.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? state.bundle() : null;
         if (bundle == null) {
-            throw new DBException("Import encryption keys for the current DataDam account in Preferences > DataDam > Projects");
+            throw new DBException("Import the encryption key for the current DataDam account in Preferences > DataDam > Projects");
         }
         return bundle.accountId();
     }
@@ -344,7 +339,8 @@ public class DDProjectManager {
     public record LocalProjectInfo(
         @NotNull DBPProject project,
         @Nullable UUID remoteProjectId,
-        @Nullable LocalDateTime lastSyncedRevision
+        @Nullable LocalDateTime lastSyncedRevision,
+        @Nullable LocalDateTime lastSyncTime
     ) {
     }
 }

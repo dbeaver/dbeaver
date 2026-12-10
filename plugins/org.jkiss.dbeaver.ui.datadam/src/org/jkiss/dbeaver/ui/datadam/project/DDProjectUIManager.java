@@ -31,7 +31,7 @@ import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPProjectManager;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventsServiceDesktop;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
@@ -47,6 +47,7 @@ import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventListener;
 import org.jkiss.dbeaver.ui.datadam.project.job.*;
+import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectSyncPropertyTester;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorContent;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorView;
@@ -61,17 +62,15 @@ public class DDProjectUIManager {
     @Nullable
     private static DDProjectUIManager instance;
 
-    private final DBDamAccessService accessService = DBDamAccessService.getInstance();
+    private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @NotNull
     private final DDProjectManager projectManager = DDProjectManager.getInstance();
 
     private DDProjectUIManager() {
         DDSharedProjectEventsServiceDesktop.getInstance().subscribe(new DDProjectEventListener(this));
         DBDamSettingsStore.getInstance().addListener(settings -> DDProjectSyncPropertyTester.firePropertyChange());
-        accessService.addKeyBundleListener(() -> {
-            // Sign-out refreshes after its progress dialog closes.
-            if (accessService.getStatus() != DBDamAccessService.Status.SIGNED_OUT
-                && !DDProjectKeyUIManager.getInstance().isCleanupInProgress()) {
+        keys.addListener(status -> {
+            if (!DDProjectKeyUIManager.getInstance().isCleanupInProgress()) {
                 refreshProjectVisibility();
             }
         });
@@ -88,8 +87,7 @@ public class DDProjectUIManager {
 
     public boolean isProjectSyncReady() {
         return DDProductConfig.isIntegrationEnabled()
-            && accessService.getStatus() == DBDamAccessService.Status.SIGNED_IN
-            && accessService.getKeyBundle() != null;
+            && keys.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION;
     }
 
     @NotNull
@@ -201,7 +199,7 @@ public class DDProjectUIManager {
             if (listing.localProject() == null && listing.remoteProject() != null) {
                 DDSharedProject remote = listing.remoteProject();
                 views.add(new DDProjectView(
-                    remote.name(), remote.description(), null, remote, null, ProjectStatus.NOT_ON_DEVICE
+                    remote.name(), remote.description(), null, remote, null, null, ProjectStatus.NOT_ON_DEVICE
                 ));
             }
         }
@@ -224,7 +222,7 @@ public class DDProjectUIManager {
         for (DDSharedProject remote : manager.getRemoteProjects()) {
             remoteProjects.put(remote.id(), remote);
         }
-        if (monitor.isCanceled() || accessService.getKeyBundle() == null) {
+        if (monitor.isCanceled() || keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_SESSION) {
             return null;
         }
         List<ProjectListing> listings = new ArrayList<>();
@@ -281,7 +279,7 @@ public class DDProjectUIManager {
                 }
                 view = new DDProjectView(
                     project.getName(), remote == null ? project.getDescription() : remote.description(), project, remote,
-                    local.lastSyncedRevision(), status
+                    local.lastSyncedRevision(), local.lastSyncTime(), status
                 );
                 return Status.OK_STATUS;
             } catch (DBException e) {
@@ -371,7 +369,8 @@ public class DDProjectUIManager {
             if (!DDProjectKeyUIManager.getInstance().ensureKeysReady(monitor)) {
                 return new ProjectJobBatchResult<>(List.of(), List.of(), true);
             }
-            validatedKeys = accessService.getKeyBundle();
+            var snapshot = keys.getBundle();
+            validatedKeys = snapshot.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? snapshot.bundle() : null;
             if (validatedKeys == null) {
                 return new ProjectJobBatchResult<>(List.of(), List.of(), true);
             }

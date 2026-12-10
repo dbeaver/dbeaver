@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.firebird.edit;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdColumnDomain;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdConstants;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataType;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdFieldType;
@@ -35,6 +36,8 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.sql.Types;
@@ -111,6 +114,77 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
         String declaration = getDeclaration(column);
         Assertions.assertTrue(declaration.startsWith("TEST_NAME CHAR"), declaration);
         Assertions.assertFalse(declaration.contains(IMPLICIT_DOMAIN_NAME), declaration);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MON$NAME", "SEC$NAME"})
+    public void columnDeclarationUsesUnderlyingTypeForFlaggedSystemDomain(@NotNull String domainName) throws DBException {
+        FireBirdDataType domain = registerDomain(domainType(domainName));
+        domain.setSystemDomain(true);
+        FireBirdTableColumn column = loadColumn(domainName);
+
+        Assertions.assertNull(column.getDomainName());
+        Assertions.assertEquals("TEST_NAME CHAR(16) CHARACTER SET OCTETS NOT NULL", getDeclaration(column));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MON$NAME", "SEC$NAME"})
+    public void selectingFlaggedSystemDomainUsesUnderlyingType(@NotNull String domainName) throws DBException {
+        FireBirdDataType domain = registerDomain(domainType(domainName));
+        domain.setSystemDomain(true);
+        FireBirdTableColumn column = newColumn(domain);
+        column.setMaxLength(16);
+
+        Assertions.assertNull(column.getDomainName());
+        Assertions.assertEquals("TEST_NAME CHAR(16) CHARACTER SET OCTETS", getCreateDeclaration(column, Map.of()));
+
+        column = loadColumn(DOMAIN_NAME);
+        column.setTypeName(domainName);
+        Assertions.assertNull(column.getDomainName());
+        Assertions.assertEquals(
+            List.of("ALTER TABLE TEST_TABLE ALTER COLUMN TEST_NAME TYPE CHAR(16)"),
+            getModifyScripts(column, Map.of(DBConstants.PROP_ID_TYPE_NAME, domainName)));
+    }
+
+    @Test
+    public void columnDeclarationKeepsUserDomainContainingDollarSign() throws DBException {
+        registerDomain(domainType("DOM$USD"));
+
+        Assertions.assertEquals("TEST_NAME DOM$USD NOT NULL", getDeclaration(loadColumn("DOM$USD")));
+    }
+
+    @Test
+    public void flattenedSystemDomainKeepsCharsetAndCollation() throws DBException {
+        FireBirdDataType domain = registerDomain(charDomain("MON$NAME", 16, "UTF8"));
+        domain.setSystemDomain(true);
+        domain.setCollationName("UNICODE_CI");
+
+        Assertions.assertEquals(
+            "TEST_NAME CHAR(16) CHARACTER SET UTF8 NOT NULL COLLATE UNICODE_CI", getDeclaration(loadColumn("MON$NAME")));
+
+        Mockito.when(table.getColumnDomain(Mockito.any(), Mockito.any()))
+            .thenReturn(new FireBirdColumnDomain("MON$NAME", "UNICODE_CI_AI"));
+        Assertions.assertEquals(
+            "TEST_NAME CHAR(16) CHARACTER SET UTF8 NOT NULL COLLATE UNICODE_CI_AI", getDeclaration(loadColumn("MON$NAME")));
+    }
+
+    @Test
+    public void flattenedSystemBlobDomainKeepsSubtypeCharsetAndCollation() throws DBException {
+        FireBirdDataType domain = new FireBirdDataType(
+            dataSource, FireBirdFieldType.BLOB, FireBirdConstants.BLOB_SUB_TYPE_TEXT, "SEC$MEMO", null, 0, 0);
+        domain.setSystemDomain(true);
+        domain.setCharsetName("UTF8");
+        domain.setCollationName("UNICODE_CI");
+        registerDomain(domain);
+
+        Assertions.assertEquals(
+            "TEST_NAME BLOB SUB_TYPE 1 CHARACTER SET UTF8 COLLATE UNICODE_CI", getCreateDeclaration(newColumn(domain), Map.of()));
+
+        FireBirdTableColumn column = loadColumn(DOMAIN_NAME);
+        column.setTypeName("SEC$MEMO");
+        Assertions.assertEquals(
+            List.of("ALTER TABLE TEST_TABLE ALTER COLUMN TEST_NAME TYPE BLOB SUB_TYPE 1"),
+            getModifyScripts(column, Map.of(DBConstants.PROP_ID_TYPE_NAME, "SEC$MEMO")));
     }
 
     @Test
@@ -308,9 +382,10 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
 
     @Test
     public void textBlobDomainColumnKeepsDomainOnLengthEdit() throws DBException {
-        FireBirdDataType domain = registerDomain(new FireBirdDataType(
-            dataSource, FireBirdFieldType.BLOB, 1, "DOM_MEMO", null, false, true, 0, 0, 0,
-            8, 0, null, null, null, "UTF8", false));
+        FireBirdDataType memo = new FireBirdDataType(dataSource, FireBirdFieldType.BLOB, 1, "DOM_MEMO", null, 0, 0);
+        memo.setFieldLength(8);
+        memo.setCharsetName("UTF8");
+        FireBirdDataType domain = registerDomain(memo);
         FireBirdTableColumn column = newColumn(domain);
         column.setMaxLength(20);
 
@@ -340,9 +415,9 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
     private FireBirdDataType numericDomain(@NotNull String name, int storageType, int precision, int scale) {
         // Subtype 1 is NUMERIC; Firebird stores the scale as a negative number
         FireBirdFieldType fieldType = FireBirdFieldType.getById(storageType, 1);
-        return new FireBirdDataType(
-            dataSource, fieldType, 1, name, null, false, true, precision, scale, scale,
-            8, 0, null, null, null, null, false);
+        FireBirdDataType domain = new FireBirdDataType(dataSource, fieldType, 1, name, null, precision, scale);
+        domain.setFieldLength(8);
+        return domain;
     }
 
     @NotNull
@@ -382,9 +457,11 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
 
     @NotNull
     private FireBirdDataType charDomain(@NotNull String name, int length, @NotNull String charset) {
-        return new FireBirdDataType(
-            dataSource, FireBirdFieldType.CHAR, 0, name, null, false, true, 0, 0, 0,
-            length, length, null, null, null, charset, false);
+        FireBirdDataType domain = new FireBirdDataType(dataSource, FireBirdFieldType.CHAR, 0, name, null, 0, 0);
+        domain.setFieldLength(length);
+        domain.setCharLength(length);
+        domain.setCharsetName(charset);
+        return domain;
     }
 
     @NotNull
@@ -398,9 +475,11 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
 
     @NotNull
     private FireBirdDataType domainType(@NotNull String name) {
-        return new FireBirdDataType(
-            dataSource, FireBirdFieldType.CHAR, 0, name, null, false, true, 0, 0, 0,
-            16, 16, null, null, null, "OCTETS", false);
+        FireBirdDataType domain = new FireBirdDataType(dataSource, FireBirdFieldType.CHAR, 0, name, null, 0, 0);
+        domain.setFieldLength(16);
+        domain.setCharLength(16);
+        domain.setCharsetName("OCTETS");
+        return domain;
     }
 
     @NotNull
