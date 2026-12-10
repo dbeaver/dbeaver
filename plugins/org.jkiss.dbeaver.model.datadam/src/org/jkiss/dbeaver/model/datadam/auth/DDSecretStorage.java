@@ -32,7 +32,7 @@ import java.util.List;
 public final class DDSecretStorage implements DBSSecretController {
     private static final Log log = Log.getLog(DDSecretStorage.class);
     private static final String NODE = "datadam";
-    private static final DDSecretStorage INSTANCE = new DDSecretStorage();
+    static final DDSecretStorage INSTANCE = new DDSecretStorage();
 
     private final SecurePreferencesSecretController defaultController = SecurePreferencesSecretController.create(NODE, null);
 
@@ -62,6 +62,32 @@ public final class DDSecretStorage implements DBSSecretController {
     @Override
     public String getPrivateSecretValue(@NotNull String secretId) throws DBException {
         return defaultController.getPrivateSecretValue(secretId);
+    }
+
+    @Nullable
+    String getEncryptedSecretValue(@NotNull String secretId) throws DBException {
+        String value = getPrivateSecretValue(secretId);
+        if (value != null && !defaultController.isPrivateSecretEncrypted(secretId)) {
+            throw new DBException("Stored Dam secret is not encrypted");
+        }
+        return value;
+    }
+
+    void setEncryptedSecretValue(@NotNull String secretId, @NotNull String value) throws DBException {
+        setPrivateSecretValue(secretId, value);
+        if (nativeController == null) {
+            boolean encrypted = false;
+            try {
+                encrypted = defaultController.isPrivateSecretEncrypted(secretId);
+            } finally {
+                if (!encrypted) {
+                    defaultController.setPrivateSecretValue(secretId, null);
+                }
+            }
+            if (!encrypted) {
+                throw new DBException("Secure storage did not encrypt the Dam secret");
+            }
+        }
     }
 
     @Override

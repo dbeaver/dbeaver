@@ -15,7 +15,7 @@ Require-Bundle: org.jkiss.dbeaver.ui.config.migration,
  org.jkiss.dbeaver.ui.editors.session,
  org.jkiss.dbeaver.tasks.ui
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Export-Package: org.jkiss.dbeaver.ext.oracle.ui.config,
  org.jkiss.dbeaver.ext.oracle.ui.actions,

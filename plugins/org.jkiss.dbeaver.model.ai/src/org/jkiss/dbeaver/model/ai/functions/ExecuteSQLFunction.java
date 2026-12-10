@@ -44,8 +44,10 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunction;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
@@ -64,10 +66,12 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
+import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.data.SQLQueryDataContainer;
 import org.jkiss.dbeaver.model.sql.exec.SQLScriptProcessor;
 import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
+import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraint;
@@ -116,10 +120,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
-        // Some dialects execute special comments that JSQLParser otherwise ignores.
-        if (query.getText().contains("/*!") || query.getText().contains("/*M!") || query.getText().contains("/*m!")) {
-            tokenize(executionContext.getDataSource().getSQLDialect(), query.getText());
-        }
+        rejectExecutableCommentMarkers(executionContext.getDataSource().getSQLDialect(), query.getText());
         if (query.getStatement() == null || query.getParseError() != null || query.getStatement() instanceof UnsupportedStatement) {
             verifyQueryText(context, executionContext, query.getText());
         } else {
@@ -146,7 +147,12 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @Nullable DataTransferProcessorDescriptor processor,
         int maxRows
     ) throws DBException {
+        checkConnectionPermission(context, DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS);
         AIDatabaseContext databaseContext = requireDatabaseContext(context);
+        if (processor != null && !new AIContextSettingsDataSource(
+            databaseContext.getDataSource().getDataSourceContainer()).isDataReadingAllowed()) {
+            throw new DBException("Data reading with AI is disabled for this connection");
+        }
         String sql = CommonUtils.toString(parameters.get(SQL_PARAM));
         if (CommonUtils.isEmptyTrimmed(sql)) {
             throw new DBException("Parameter '" + SQL_PARAM + "' not specified");
@@ -166,6 +172,22 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
+    private static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
+        // Quoting rules may depend on the server session, so check the original text.
+        if (dialect.getExecutableCommentPrefixes().stream().anyMatch(sql::contains)) {
+            throw new DBException("AI SQL execution does not support executable comment markers");
+        }
+    }
+
+    protected final void checkConnectionPermission(
+        @NotNull AIFunctionContext context,
+        @NotNull DBPDataSourcePermission permission
+    ) throws DBException {
+        if (!requireDatabaseContext(context).getDataSource().getDataSourceContainer().hasModifyPermission(permission)) {
+            throw new DBException("SQL execution is restricted by connection settings");
+        }
+    }
+
     protected final void verifyQueries(
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
@@ -177,6 +199,18 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
         if (processor != null && queries.size() > 1 && !processor.isAppendable()) {
             throw new DBException("Format '" + processor.getAIFormatId() + "' supports only one statement per call");
+        }
+        DBPDataSource dataSource = executionContext.getDataSource();
+        if (dataSource.getContainer().isConnectionReadOnly()) {
+            SQLSyntaxManager syntaxManager = new SQLSyntaxManager(dataSource.getContainer().getPreferenceStore());
+            syntaxManager.init(dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore());
+            for (SQLQuery query : queries) {
+                if (query.isMutatingStatement() || query.mayBeDDLStatement()
+                    && (!SQLObjectOperationRecognizer.recognizeAll(dataSource, dataSource.getSQLDialect(), syntaxManager, query).isEmpty()
+                        || query.getObjectOperation() != null)) {
+                    throw new DBException("SQL execution is restricted by read-only connection settings");
+                }
+            }
         }
         for (SQLQuery query : queries) {
             verifyQuery(context, executionContext, query);
@@ -192,6 +226,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         int maxRows
     ) throws DBException {
         DBPDataSource dataSource = executionContext.getDataSource();
+        rejectExecutableCommentMarkers(dataSource.getSQLDialect(), sql);
         List<SQLQuery> queries = SQLScriptParser.parseScript(dataSource, sql).stream()
             .filter(SQLQuery.class::isInstance).map(SQLQuery.class::cast).toList();
         verifyQueries(context, executionContext, queries, processor);
@@ -820,12 +855,12 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             }
             CCJSqlParser lexer = new CCJSqlParser(sql).withSquareBracketQuotation(bracketIdentifiers)
                 .withBackslashEscapeCharacter(dialect.getStringEscapeCharacter() == '\\');
+            List<String> commentPrefixes = dialect.getExecutableCommentPrefixes();
             List<String> tokens = new ArrayList<>();
             while (true) {
                 Token token = lexer.getNextToken();
                 for (Token comment = token.specialToken; comment != null; comment = comment.specialToken) {
-                    String text = comment.image.toUpperCase(Locale.ROOT);
-                    if (text.startsWith("/*!") || text.startsWith("/*M!")) {
+                    if (commentPrefixes.stream().anyMatch(comment.image::startsWith)) {
                         throw new DBException("Cannot verify executable SQL comments");
                     }
                 }

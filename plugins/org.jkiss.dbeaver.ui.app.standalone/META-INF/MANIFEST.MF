@@ -7,10 +7,10 @@ Bundle-Activator: org.jkiss.dbeaver.ui.app.standalone.internal.CoreApplicationAc
 Bundle-ActivationPolicy: lazy
 Bundle-Version: 26.3.1.qualifier
 Bundle-Release-Date: 20261221
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Export-Package: org.jkiss.dbeaver.ui.app.standalone,
  org.jkiss.dbeaver.ui.app.standalone.rpc,
- org.jkiss.dbeaver.ui.app.standalone.update
+ org.jkiss.dbeaver.ui.app.standalone.internal;x-friends:="org.jkiss.dbeaver.ui.app.local"
 Require-Bundle: org.eclipse.e4.core.services,
  org.eclipse.e4.ui.css.core,
  org.eclipse.e4.ui.css.swt,
