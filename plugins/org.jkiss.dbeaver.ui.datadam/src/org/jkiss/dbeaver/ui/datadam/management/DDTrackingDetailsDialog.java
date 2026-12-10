@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui.datadam.management;
 
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.text.TextViewer;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
@@ -56,6 +57,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.dialogs.AbstractPopupPanel;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.nio.charset.StandardCharsets;
@@ -69,6 +71,7 @@ class DDTrackingDetailsDialog extends AbstractPopupPanel {
     private static final Log log = Log.getLog(DDTrackingDetailsDialog.class);
     private static final String PREF_SHOW_QUERY = "datadam.tracking.showQuery";
     private static final String PREF_SHOW_RESPONSE = "datadam.tracking.showResponse";
+    private static final int ERROR_VISIBLE_LINES = 3;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
         .withZone(ZoneId.systemDefault());
 
@@ -82,7 +85,6 @@ class DDTrackingDetailsDialog extends AbstractPopupPanel {
     private Text processingTimeText;
     private Text responseSizeText;
     private Composite errorRow;
-    private Text errorText;
     private Button showResponseCheckbox;
     private Composite responsePanel;
     private Text responseText;
@@ -145,7 +147,7 @@ class DDTrackingDetailsDialog extends AbstractPopupPanel {
         GridData errorData = new GridData(SWT.FILL, SWT.TOP, true, false);
         errorData.horizontalSpan = 4;
         errorRow.setLayoutData(errorData);
-        errorText = UIUtils.createLabelText(errorRow, DDTrackingUIMessages.error, "", SWT.READ_ONLY | SWT.BORDER);
+        UIUtils.setControlVisible(errorRow, false);
 
         var request = event.request();
         Map<String, String> parameters = request == null ? Map.of() : request.parameters();
@@ -264,8 +266,12 @@ class DDTrackingDetailsDialog extends AbstractPopupPanel {
             : NLS.bind(DDTrackingUIMessages.mcp_duration, response.processingTime().toMillis()));
         responseSizeText.setText(response == null ? "" : Integer.toString(response.body().getBytes(StandardCharsets.UTF_8).length));
         String error = response == null ? null : response.error();
-        errorText.setText(error == null ? "" : error);
-        UIUtils.setControlVisible(errorRow, error != null);
+        boolean errorVisible = error != null;
+        boolean errorVisibilityChanged = errorRow.getVisible() != errorVisible;
+        if (error != null && errorVisibilityChanged) {
+            createErrorField(error);
+        }
+        UIUtils.setControlVisible(errorRow, errorVisible);
         UIUtils.setControlVisible(showResponseCheckbox, response != null);
 
         boolean visible = response != null && showResponseCheckbox.getSelection();
@@ -275,7 +281,19 @@ class DDTrackingDetailsDialog extends AbstractPopupPanel {
             responseValueLoaded = true;
         }
         UIUtils.setControlVisible(responsePanel, visible);
-        layoutDetails(visibilityChanged);
+        layoutDetails(visibilityChanged || errorVisibilityChanged);
+    }
+
+    private void createErrorField(@NotNull String error) {
+        String text = GeneralUtils.normalizeLineEndings(error);
+        boolean multiline = text.indexOf('\n') >= 0;
+        int style = multiline ? SWT.MULTI | SWT.WRAP | SWT.V_SCROLL : SWT.SINGLE;
+        GridData data = new GridData(SWT.FILL, SWT.TOP, true, false);
+        Text errorText = UIUtils.createLabelText(errorRow, DDTrackingUIMessages.error, text, SWT.READ_ONLY | SWT.BORDER | style, data);
+        Dialog.applyDialogFont(errorRow);
+        if (multiline) {
+            data.heightHint = errorText.getLineHeight() * ERROR_VISIBLE_LINES;
+        }
     }
 
     private void layoutDetails(boolean visibilityChanged) {
