@@ -1,0 +1,5 @@
+# Collapse translated bundles in GitHub diffs, but keep English visible.
+*_[a-z][a-z].properties linguist-generated
+*_[a-z][a-z]_[A-Z][A-Z].properties linguist-generated
+*_en.properties -linguist-generated
+*_en_[A-Z][A-Z].properties -linguist-generated
