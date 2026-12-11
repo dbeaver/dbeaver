@@ -32,6 +32,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.*;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserActionKind;
@@ -836,7 +837,7 @@ public class OracleSQLDialect extends JDBCSQLDialect
         return DialectFeatures.INSTANCE;
     }
 
-    private static final class DialectFeatures extends SQLDialectFeatures {
+    private static final class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
 
         /** Oracle resolves a column before a same-named PL/SQL variable or parameter in static SQL.
