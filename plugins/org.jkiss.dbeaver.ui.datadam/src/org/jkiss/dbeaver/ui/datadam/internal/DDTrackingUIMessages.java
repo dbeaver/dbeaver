@@ -32,7 +32,6 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_account_signed_in;
     public static String sync_preference_page_account_signed_in_as;
     public static String sync_preference_page_account_not_signed_in;
-    public static String sync_preference_page_account_loading;
     public static String sync_preference_page_account_unavailable;
     public static String sync_preference_page_server_unavailable;
     public static String sync_preference_page_desktop_sign_in;
@@ -64,7 +63,6 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_import_keys_button;
     public static String sync_preference_page_generate_keys_button;
     public static String sync_preference_page_generate_keys_failed;
-    public static String sync_preference_page_key_status_loading;
     public static String sync_preference_page_key_status_unavailable;
     public static String sync_preference_page_key_status_retry;
     public static String sync_preference_page_key_manage_unavailable;
