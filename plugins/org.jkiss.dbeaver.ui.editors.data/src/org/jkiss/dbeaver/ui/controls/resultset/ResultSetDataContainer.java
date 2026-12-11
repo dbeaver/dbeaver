@@ -177,8 +177,12 @@ public class ResultSetDataContainer implements DBSDataContainer, DBPContextProvi
         return dataContainer.isPersisted();
     }
 
+    @Nullable
     @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
+        if (adapter == DBDResultSetModel.class) {
+            return adapter.cast(model);
+        }
         if (adapter.isInstance(dataContainer)) {
             return adapter.cast(dataContainer);
         }
