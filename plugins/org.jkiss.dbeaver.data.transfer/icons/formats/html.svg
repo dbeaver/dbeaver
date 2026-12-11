@@ -1,4 +1,6 @@
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M2.5 1.5H10.5L13.5 4.5V6H2.5V1.5Z" fill="white"/>
+<path opacity="0.15" d="M2.5 1.5H10.5L13.5 4.5V6H2.5V1.5Z" fill="#3387C5"/>
 <path d="M16 13H14V7H15V12H16V13Z" fill="#3387C5"/>
 <path d="M2 14V15H14V14H2Z" fill="#3387C5"/>
 <path d="M10.71 1H2V6H3V2H10V5H13V6H14V4.29L10.71 1ZM11 4V2.71L12.29 4H11Z" fill="#3387C5"/>

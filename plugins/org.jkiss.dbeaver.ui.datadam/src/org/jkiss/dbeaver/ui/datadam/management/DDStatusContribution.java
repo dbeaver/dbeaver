@@ -24,18 +24,22 @@ import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.events.MenuDetectListener;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.menus.ExtensionContributionFactory;
 import org.eclipse.ui.menus.IContributionRoot;
 import org.eclipse.ui.services.IServiceLocator;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.impl.GlobalPropertyTester;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
+import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIIcons;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 
@@ -43,6 +47,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
 public class DDStatusContribution extends ContributionItem {
+    private static final Log log = Log.getLog(DDStatusContribution.class);
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         .withZone(ZoneId.systemDefault());
 
@@ -76,7 +81,14 @@ public class DDStatusContribution extends ContributionItem {
         menu.setRemoveAllWhenShown(true);
         menu.addMenuListener(manager -> manager.add(new DDManagementMenu()));
         var contextMenu = menu.createContextMenu(parent);
-        parent.setMenu(contextMenu);
+        MenuDetectListener detectMenu = event -> {
+            if (parent.getItem(parent.toControl(event.x, event.y)) == item) {
+                event.doit = false;
+                contextMenu.setLocation(event.x, event.y);
+                contextMenu.setVisible(true);
+            }
+        };
+        parent.addMenuDetectListener(detectMenu);
         item.addListener(SWT.Selection, event -> {
             var bounds = item.getBounds();
             contextMenu.setLocation(parent.toDisplay(bounds.x, bounds.y + bounds.height));
@@ -94,6 +106,9 @@ public class DDStatusContribution extends ContributionItem {
         };
         item.addDisposeListener(event -> {
             display.timerExec(-1, refreshTask);
+            if (!parent.isDisposed()) {
+                parent.removeMenuDetectListener(detectMenu);
+            }
             menu.dispose();
         });
         refreshTask.run();
@@ -108,22 +123,28 @@ public class DDStatusContribution extends ContributionItem {
         String details = "";
         if (!DDProductConfig.isIntegrationEnabled()) {
             status = DDTrackingUIMessages.status_disabled;
-        } else if (DBDamAccessService.getInstance().getStatus() != DBDamAccessService.Status.SIGNED_IN) {
+        } else if (DBDamTokenManager.getInstance().getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
             status = DDTrackingUIMessages.status_not_logged_in;
         } else {
             var monitor = DDManagementActions.getMonitor();
             if (monitor != null) {
                 var snapshot = monitor.snapshot();
-                status = switch (snapshot.state()) {
-                    case CONNECTED -> DDTrackingUIMessages.status_connected;
-                    case CONNECTING -> DDTrackingUIMessages.status_connecting;
-                    case DISCONNECTED, CLOSED -> DDTrackingUIMessages.status_disconnected;
-                };
-                icon = switch (snapshot.state()) {
-                    case CONNECTED -> UIIcon.BULLET_GREEN;
-                    case CONNECTING -> DDTrackingUIIcons.STATUS_UNKNOWN;
-                    case DISCONNECTED, CLOSED -> UIIcon.BULLET_RED;
-                };
+                try {
+                    var connectionStatus = DDUIUtils.getConnectionStatus();
+                    status = switch (connectionStatus) {
+                        case CONNECTED -> DDTrackingUIMessages.status_connected;
+                        case CONNECTING -> DDTrackingUIMessages.status_connecting;
+                        case RECONNECTING -> DDTrackingUIMessages.status_reconnecting;
+                        case DISCONNECTED, CLOSED -> DDTrackingUIMessages.status_disconnected;
+                    };
+                    icon = switch (connectionStatus) {
+                        case CONNECTED -> UIIcon.BULLET_GREEN;
+                        case CONNECTING -> DDTrackingUIIcons.STATUS_UNKNOWN;
+                        case DISCONNECTED, CLOSED, RECONNECTING -> UIIcon.BULLET_RED;
+                    };
+                } catch (DBException e) {
+                    log.debug("Cannot read DataDam connection status", e);
+                }
                 if (snapshot.connectedAt() != null) {
                     details += "\n" + NLS.bind(DDTrackingUIMessages.connected_at, TIME_FORMAT.format(snapshot.connectedAt()));
                     details += "\n" + NLS.bind(DDTrackingUIMessages.connection_duration, snapshot.duration().toSeconds());

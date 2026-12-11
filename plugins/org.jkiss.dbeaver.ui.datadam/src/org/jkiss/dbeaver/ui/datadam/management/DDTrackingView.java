@@ -17,13 +17,14 @@
 package org.jkiss.dbeaver.ui.datadam.management;
 
 import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.LegacyActionTools;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
+import org.eclipse.jface.viewers.ColumnViewerToolTipSupport;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TableViewer;
-import org.eclipse.jface.viewers.TableViewerColumn;
 import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.jface.viewers.ViewerFilter;
 import org.eclipse.osgi.util.NLS;
@@ -35,6 +36,7 @@ import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
+import org.eclipse.swt.widgets.TableColumn;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.PartInitException;
@@ -55,12 +57,15 @@ import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIStandardLabel;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.StringUtils;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
 
@@ -68,7 +73,11 @@ public class DDTrackingView extends ViewPart {
     public static final String ID = "org.jkiss.dbeaver.ui.datadam.tracking";
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         .withZone(ZoneId.systemDefault());
+    private static final int MIN_TIME_WIDTH = 180;
+    private static final int MIN_DETAILS_WIDTH = 280;
+    private static final int MIN_DATABASE_WIDTH = 220;
     private TableViewer viewer;
+    private ViewerColumnController<Object, DDConnectionMonitor.Event> columnController;
     private String filterPattern = "";
     private List<DDConnectionMonitor.Event> displayed = List.of();
     private final Runnable refreshTask = this::refresh;
@@ -119,15 +128,24 @@ public class DDTrackingView extends ViewPart {
         table.setLinesVisible(true);
         BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_ERROR, settings -> viewer.refresh(), table);
         BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_WARNING, settings -> viewer.refresh(), table);
-        createColumn(DDTrackingUIMessages.event_time, 165, event -> TIME_FORMAT.format(event.time()));
-        createColumn(DDTrackingUIMessages.event_type, 170, event -> eventLabel(event.type()));
-        createColumn(DDTrackingUIMessages.mcp_request_id, 100, event -> event.requestId() == 0 ? "" : Long.toString(event.requestId()));
-        createColumn(DDTrackingUIMessages.mcp_result_code, 180, DDTrackingView::formatResult);
-        createColumn(DDTrackingUIMessages.event_details, 600, event -> event.requestId() != 0
-            ? event.details().lines().findFirst().orElse("")
-                + (event.response() == null || event.response().error() == null ? "" : ": " + event.response().error())
-            : event.details());
-        createColumn(DDTrackingUIMessages.event_database, 200, new EventLabelProvider(event -> {
+        columnController = new ViewerColumnController<>(ID, viewer);
+        createColumn(DDTrackingUIMessages.event_time, false, event -> TIME_FORMAT.format(event.time()));
+        createColumn(DDTrackingUIMessages.event_type, false, event -> eventLabel(event.type()));
+        createColumn(DDTrackingUIMessages.mcp_request_id, true, event -> event.requestId() == 0 ? "" : Long.toString(event.requestId()));
+        createColumn(DDTrackingUIMessages.mcp_result_code, false, DDTrackingView::formatResult);
+        createColumn(DDTrackingUIMessages.event_details, false, new EventLabelProvider(DDTrackingView::formatDetailsPreview) {
+            @Override
+            @Nullable
+            public String getToolTipText(@NotNull Object element) {
+                var event = (DDConnectionMonitor.Event) element;
+                var response = event.response();
+                String error = response == null
+                    ? (event.type() == DDConnectionMonitor.EventType.ERROR ? event.details() : null)
+                    : response.error();
+                return error == null ? null : LegacyActionTools.escapeMnemonics(GeneralUtils.normalizeLineEndings(error));
+            }
+        });
+        createColumn(DDTrackingUIMessages.event_database, false, new EventLabelProvider(event -> {
             var connection = getConnection(event);
             return connection == null ? "" : connection.getName();
         }) {
@@ -138,6 +156,8 @@ public class DDTrackingView extends ViewPart {
                 return connection == null ? null : DBeaverIcons.getImage(DBValueFormatting.getObjectImage(connection, false));
             }
         });
+        columnController.createColumns(false);
+        ColumnViewerToolTipSupport.enableFor(viewer);
         viewer.addDoubleClickListener(event -> showDetails());
         table.addListener(SWT.KeyDown, event -> {
             if (event.keyCode == SWT.CR || event.keyCode == SWT.KEYPAD_CR) {
@@ -159,6 +179,31 @@ public class DDTrackingView extends ViewPart {
         getViewSite().getActionBars().getToolBarManager().add(clear);
         createContextMenu(clear);
         refresh();
+        UIUtils.asyncExec(() -> {
+            if (!table.isDisposed()) {
+                packColumns(table);
+            }
+        });
+    }
+
+    private static void packColumns(@NotNull Table table) {
+        TableColumn[] columns = table.getColumns();
+        float[] ratios = new float[columns.length];
+        int[] minimumWidths = new int[columns.length];
+        for (int i = 0; i < columns.length; i++) {
+            String title = columns[i].getText();
+            ratios[i] = 0.075f;
+            if (DDTrackingUIMessages.event_time.equals(title)) {
+                minimumWidths[i] = MIN_TIME_WIDTH;
+            } else if (DDTrackingUIMessages.event_details.equals(title)) {
+                minimumWidths[i] = MIN_DETAILS_WIDTH;
+                ratios[i] = 0.5f;
+            } else if (DDTrackingUIMessages.event_database.equals(title)) {
+                minimumWidths[i] = MIN_DATABASE_WIDTH;
+                ratios[i] = 0.2f;
+            }
+        }
+        UIUtils.packColumns(table, true, ratios, minimumWidths);
     }
 
     private void createContextMenu(@NotNull Action clear) {
@@ -225,15 +270,12 @@ public class DDTrackingView extends ViewPart {
         getViewSite().getActionBars().setGlobalActionHandler(ActionFactory.COPY.getId(), copy);
     }
 
-    private void createColumn(@NotNull String title, int width, @NotNull Function<DDConnectionMonitor.Event, String> text) {
-        createColumn(title, width, new EventLabelProvider(text));
+    private void createColumn(@NotNull String title, boolean numeric, @NotNull Function<DDConnectionMonitor.Event, String> text) {
+        createColumn(title, numeric, new EventLabelProvider(text));
     }
 
-    private void createColumn(@NotNull String title, int width, @NotNull ColumnLabelProvider labels) {
-        TableViewerColumn column = new TableViewerColumn(viewer, SWT.LEFT);
-        column.getColumn().setText(title);
-        column.getColumn().setWidth(width);
-        column.setLabelProvider(labels);
+    private void createColumn(@NotNull String title, boolean numeric, @NotNull ColumnLabelProvider labels) {
+        columnController.addColumn(title, null, SWT.LEFT, true, false, numeric, null, labels, null);
     }
 
     private static class EventLabelProvider extends ColumnLabelProvider {
@@ -303,7 +345,10 @@ public class DDTrackingView extends ViewPart {
         int top = table.getTopIndex();
         table.setRedraw(false);
         try {
-            viewer.setInput(events);
+            // Start with the latest recorded event so equal timestamps keep newest-first order.
+            viewer.setInput(events.reversed().stream()
+                .sorted(Comparator.comparing(DDConnectionMonitor.Event::time).reversed())
+                .toList());
             if (selected != null && selected.requestId() != 0) {
                 var updated = events.stream().filter(event -> event.requestId() == selected.requestId()).findFirst().orElse(null);
                 viewer.setSelection(updated == null ? StructuredSelection.EMPTY : new StructuredSelection(updated));
@@ -315,6 +360,17 @@ public class DDTrackingView extends ViewPart {
         } finally {
             table.setRedraw(true);
         }
+    }
+
+    @NotNull
+    private static String formatDetailsPreview(@NotNull DDConnectionMonitor.Event event) {
+        if (event.requestId() == 0) {
+            return event.details();
+        }
+        String operation = event.details().lines().findFirst().orElse("");
+        var response = event.response();
+        String error = response == null ? null : response.error();
+        return error == null ? operation : operation + ": " + error.lines().findFirst().orElse("");
     }
 
     @NotNull
@@ -332,7 +388,7 @@ public class DDTrackingView extends ViewPart {
         if (event == null) {
             return;
         }
-        new DDTrackingDetailsDialog(viewer.getControl().getShell(), event, eventLabel(event.type())).open();
+        new DDTrackingDetailsDialog(getSite(), event, eventLabel(event.type()), getConnection(event)).open();
     }
 
     @NotNull
@@ -347,6 +403,7 @@ public class DDTrackingView extends ViewPart {
             case ERROR -> DDTrackingUIMessages.error;
             case MCP_REQUEST -> DDTrackingUIMessages.mcp_request;
             case MCP_RESPONSE -> DDTrackingUIMessages.mcp_response;
+            case NAME_CHANGED -> DDTrackingUIMessages.name_changed;
         };
     }
 

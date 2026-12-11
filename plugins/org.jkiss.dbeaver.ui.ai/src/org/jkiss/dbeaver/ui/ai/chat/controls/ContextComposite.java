@@ -91,7 +91,6 @@ public class ContextComposite extends Composite {
 
     private IAction changeScopeAction;
     private IAction addConversationAction;
-    @Nullable
     private IAction deleteConversationAction;
 
     public ContextComposite(@NotNull AIChatControl chat, @NotNull Composite parent) {
@@ -474,7 +473,7 @@ public class ContextComposite extends Composite {
                     if ((scope == AIDatabaseScope.CURRENT_SCHEMA && !showSchemas) ||
                         scope == AIDatabaseScope.CURRENT_DATABASE && !showCatalogs
                     ) {
-                        if (settings.getScope() == scope) {
+                        if (!AISettingsPolicy.isLocked() && settings.getScope() == scope) {
                             AIDatabaseScope newScope = scope == AIDatabaseScope.CURRENT_SCHEMA ?
                                 AIDatabaseScope.CURRENT_DATABASE : AIDatabaseScope.CURRENT_DATASOURCE;
                             log.trace("AI scope fallback to " + newScope);
@@ -525,9 +524,7 @@ public class ContextComposite extends Composite {
         boolean busy = chat.isBusy();
         changeScopeAction.setEnabled(!busy);
         addConversationAction.setEnabled(!busy);
-        if (deleteConversationAction != null) {
-            deleteConversationAction.setEnabled(!busy);
-        }
+        deleteConversationAction.setEnabled(!busy);
     }
 
     private void contributeContextActions(@NotNull IContributionManager manager) {
@@ -584,16 +581,17 @@ public class ContextComposite extends Composite {
         };
         setToolTipWithShortcut(addConversationAction, AIChatController.CMD_NEW_CONVERSATION);
         manager.add(addConversationAction);
-        if (chat.getChatSession().getStorage().canPersist()) {
-            deleteConversationAction = new Action(AIChatMessagesUI.ai_chat_conversation_delete_label, DBeaverIcons.getImageDescriptor(UIIcon.CLOSE)) {
-                @Override
-                public void run() {
-                    chat.deleteActiveConversationWithConfirmation();
-                }
-            };
-            setToolTipWithShortcut(deleteConversationAction, AIChatController.CMD_DELETE_CONVERSATION);
-            manager.add(deleteConversationAction);
-        }
+        deleteConversationAction = new Action(
+            AIChatMessagesUI.ai_chat_conversation_delete_label,
+            DBeaverIcons.getImageDescriptor(UIIcon.DELETE)
+        ) {
+            @Override
+            public void run() {
+                chat.deleteActiveConversationWithConfirmation();
+            }
+        };
+        setToolTipWithShortcut(deleteConversationAction, AIChatController.CMD_DELETE_CONVERSATION);
+        manager.add(deleteConversationAction);
     }
 
     private static class SettingsToggleAction extends Action {
@@ -637,11 +635,12 @@ public class ContextComposite extends Composite {
 
             boolean isDataSourceSettings = chat.getCompletionSettings() instanceof AIContextSettingsDataSource;
             setChecked(dataSourceContext == isDataSourceSettings);
+            setEnabled(!AISettingsPolicy.isLocked());
         }
 
         @Override
         public void run() {
-            if (!isChecked()) {
+            if (AISettingsPolicy.isLocked() || !isChecked()) {
                 return;
             }
             DBPDataSourceContainer dataSourceContainer = chat.getDataSourceContainer();
@@ -694,6 +693,7 @@ public class ContextComposite extends Composite {
             this.settings = settings;
             this.scope = scope;
             setChecked(settings.getScope() == scope);
+            setEnabled(!AISettingsPolicy.isLocked());
         }
 
         @NotNull
@@ -728,7 +728,7 @@ public class ContextComposite extends Composite {
 
         @Override
         public void run() {
-            if (!isChecked()) {
+            if (AISettingsPolicy.isLocked() || !isChecked()) {
                 return;
             }
             if (scope == AIDatabaseScope.CUSTOM) {

@@ -60,6 +60,10 @@ import org.mockito.AdditionalAnswers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -92,6 +96,149 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
         Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferenceStore);
         Mockito.lenient().when(executionContext.getDataSource()).thenReturn(dataSource);
         Mockito.when(dataSourceContainer.getDriver()).thenReturn(driver);
+    }
+
+    @Test
+    void lazyScriptKeepsParameterScansWithinEachStatementAcrossBufferBoundary() {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        DBPPreferenceStore preferences = Mockito.mock(
+            DBPPreferenceStore.class, AdditionalAnswers.delegatesTo(dataSourceContainer.getPreferenceStore())
+        );
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferences);
+        Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_PARAMETERS_ENABLED);
+        String script = "select '" + "x".repeat(8192) + "', :first; select :second";
+
+        try (var reader = new StringReader(script); var queries = SQLScriptParser.parseScriptLazily(dataSource, reader)) {
+            SQLQuery first = (SQLQuery) queries.next();
+            SQLQuery second = (SQLQuery) queries.next();
+            Assertions.assertEquals(1, first.getParameters().size());
+            Assertions.assertEquals("first", first.getParameters().getFirst().getName());
+            Assertions.assertEquals(1, second.getParameters().size());
+            Assertions.assertEquals("second", second.getParameters().getFirst().getName());
+            Assertions.assertFalse(queries.hasNext());
+        }
+    }
+
+    @Test
+    void lazyScriptMatchesEagerScriptAcrossBufferBoundaries() throws DBException {
+        setDialect(POSTGRESQL_DIALECT_NAME);
+        DBPPreferenceStore preferences = Mockito.mock(
+            DBPPreferenceStore.class, AdditionalAnswers.delegatesTo(dataSourceContainer.getPreferenceStore())
+        );
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferences);
+        Mockito.doReturn("SMART").when(preferences).getString(ModelPreferences.SCRIPT_STATEMENT_DELIMITER_BLANK);
+        Mockito.doReturn(true).when(preferences).getBoolean(ModelPreferences.SQL_VARIABLES_ENABLED);
+
+        assertLazyScriptMatchesEager("");
+        assertLazyScriptMatchesEager("-- only a comment");
+        assertLazyScriptMatchesEager(
+            "select '" + "α".repeat(9000) + "';\r\n" +
+                "select ${value}\r\n\r\nfrom t\r\n\r\nwhere id = 1;\r\n" +
+                "select $$a;b$$;\n".repeat(500) +
+                "select 3"
+        );
+    }
+
+    @Test
+    void lazyScriptRecognizesBatchDelimiterAtEndOfInput() throws DBException {
+        setDialect(SQLSERVER_DIALECT_NAME);
+        assertLazyScriptMatchesEager("select 1\r\nGO\r\nselect 2\r\n" + " ".repeat(8200) + "GO");
+        assertLazyScriptMatchesEager("select 1; ".repeat(2000) + "select 2 " + " ".repeat(8200) + "GO");
+    }
+
+    @Test
+    void lazyScriptPreservesDelimiterChangesBetweenStatements() throws DBException {
+        setDialect("mysql");
+        assertLazyScriptMatchesEager(
+            "DELIMITER //\nselect 'a;b'//\nselect 2//\nDELIMITER ;\nselect 3;\nselect 4"
+        );
+    }
+
+    @Test
+    void lazyScriptReusesEvictedBuffersAcrossFullAndShortReads() {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        int statementCount = 3000;
+        StringBuilder script = new StringBuilder();
+        for (int i = 0; i < statementCount; i++) {
+            script.append("select ").append(i).append(";\n");
+        }
+        Set<char[]> buffers = Collections.newSetFromMap(new IdentityHashMap<>());
+        try (var reader = new StringReader(script.toString()) {
+            private int reads;
+
+            @Override
+            public int read(@NotNull char[] buffer, int offset, int length) throws IOException {
+                buffers.add(buffer);
+                return super.read(buffer, offset, reads++ % 2 == 0 ? length : Math.min(256, length));
+            }
+        }; var elements = SQLScriptParser.parseScriptLazily(dataSource, reader)) {
+            SQLScriptElement first = elements.next();
+            for (int i = 1; i < statementCount; i++) {
+                Assertions.assertEquals("select " + i, elements.next().getText());
+            }
+            Assertions.assertFalse(elements.hasNext());
+            Assertions.assertEquals("select 0", first.getText());
+            Assertions.assertTrue(buffers.size() <= 4, "Allocated " + buffers.size() + " read buffers");
+        }
+    }
+
+    @Test
+    void lazyScriptYieldsBeforeReadingEntireInputAndReportsLateFailure() {
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        Reader reader = new Reader() {
+            private final String prefix = "select 1;\nselect ";
+            private boolean read;
+
+            @Override
+            public int read(@NotNull char[] buffer, int offset, int length) throws IOException {
+                if (read) {
+                    throw new IOException("test read failure");
+                }
+                read = true;
+                prefix.getChars(0, prefix.length(), buffer, offset);
+                return prefix.length();
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        try (var elements = SQLScriptParser.parseScriptLazily(dataSource, reader)) {
+            Assertions.assertTrue(elements.hasNext());
+            Assertions.assertTrue(elements.hasNext());
+            Assertions.assertEquals("select 1", elements.next().getText());
+            Assertions.assertThrows(UncheckedIOException.class, elements::hasNext);
+        }
+    }
+
+    private void assertLazyScriptMatchesEager(@NotNull String script) {
+        List<SQLScriptElement> expected = SQLScriptParser.parseScript(dataSource, script);
+        try (var reader = new StringReader(script); var actual = SQLScriptParser.parseScriptLazily(dataSource, reader)) {
+            for (SQLScriptElement element : expected) {
+                Assertions.assertTrue(actual.hasNext());
+                SQLScriptElement next = actual.next();
+                Assertions.assertEquals(element.getClass(), next.getClass());
+                Assertions.assertEquals(element.getText(), next.getText());
+                Assertions.assertEquals(element.getOffset(), next.getOffset());
+                Assertions.assertEquals(element.getLength(), next.getLength());
+                if (element instanceof SQLQuery expectedQuery && next instanceof SQLQuery actualQuery) {
+                    var expectedParameters = expectedQuery.getParameters();
+                    var actualParameters = actualQuery.getParameters();
+                    if (expectedParameters == null) {
+                        Assertions.assertNull(actualParameters);
+                    } else {
+                        Assertions.assertNotNull(actualParameters);
+                        Assertions.assertEquals(expectedParameters.size(), actualParameters.size());
+                        for (int i = 0; i < expectedParameters.size(); i++) {
+                            Assertions.assertEquals(expectedParameters.get(i).getName(), actualParameters.get(i).getName());
+                            Assertions.assertEquals(expectedParameters.get(i).getTokenOffset(), actualParameters.get(i).getTokenOffset());
+                        }
+                    }
+                }
+            }
+            Assertions.assertFalse(actual.hasNext());
+            Assertions.assertThrows(NoSuchElementException.class, actual::next);
+        }
     }
 
     @Test
@@ -1099,6 +1246,31 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
         Assertions.assertEquals("GO 2".length(), scanner.getTokenLength());
         Assertions.assertTrue(scanner.nextToken().isWhitespace());
         Assertions.assertEquals(SQLTokenType.T_COMMENT, scanner.nextToken().getData());
+    }
+
+    @Test
+    void batchDelimiterPrefixUsesPhysicalLineWithoutMovingScanner() {
+        String script = "select 1 \tGO\r\n \tGO";
+        Document document = new Document(script);
+        TPRuleBasedScanner scanner = Mockito.spy(new TPRuleBasedScanner());
+        SQLBatchDelimiterRule rule = new SQLBatchDelimiterRule("GO");
+
+        int inlineOffset = script.indexOf("GO");
+        scanner.setRange(document, inlineOffset, document.getLength() - inlineOffset);
+        Assertions.assertFalse(scanner.hasOnlyWhitespaceBeforeOnLine());
+        Assertions.assertEquals(inlineOffset, scanner.getOffset());
+
+        int standaloneOffset = script.lastIndexOf("GO");
+        scanner.setRange(document, standaloneOffset, document.getLength() - standaloneOffset);
+        Assertions.assertTrue(scanner.hasOnlyWhitespaceBeforeOnLine());
+        Assertions.assertEquals(standaloneOffset, scanner.getOffset());
+        Mockito.verify(scanner, Mockito.never()).read();
+        Mockito.verify(scanner, Mockito.never()).unread();
+        Assertions.assertInstanceOf(SQLBatchDelimiterToken.class, rule.evaluate(scanner));
+
+        scanner.setRange(document, inlineOffset, document.getLength() - inlineOffset);
+        Assertions.assertTrue(rule.evaluate(scanner).isUndefined());
+        Assertions.assertEquals(inlineOffset, scanner.getOffset());
     }
 
     @Test

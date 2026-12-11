@@ -95,6 +95,9 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     @Nullable
     R visitValueConstantExpr(@NotNull SQLQueryValueConstantExpression constExpr, T arg);
 
+    @Nullable
+    R visitValueKnownValueExpr(@NotNull SQLQueryValueKnownValueExpression knownValueExpr, T arg);
+
     /**
      * Visit select clause result
      */

@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreUtils;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.exec.DBCAttributeMetaData;
@@ -702,11 +703,15 @@ public class PostgreDataType extends JDBCDataType<PostgreSchema>
     @Override
     public String getFullyQualifiedName(@NotNull DBPEvaluationContext context) {
         final PostgreSchema owner = getParentObject();
-        if (owner == null || owner.getName().equals(PostgreConstants.CATALOG_SCHEMA_NAME)) {
-            return getName();
-        } else {
+        if (owner != null && !owner.isCatalogSchema()) {
             return DBUtils.getQuotedIdentifier(owner) + "." + DBUtils.getQuotedIdentifier(this);
         }
+        String typeName = getName();
+        if (owner != null && !(getDataSource().getServerType() instanceof PostgreServerPostgreSQL)) {
+            // PostgreSQL-compatible servers can interpret SQL aliases differently.
+            return typeName;
+        }
+        return PostgreConstants.DATA_TYPE_CANONICAL_NAMES.getOrDefault(typeName, typeName);
     }
 
     @Nullable

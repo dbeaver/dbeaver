@@ -4,7 +4,7 @@ Bundle-Name: DBeaver DataDam UI
 Bundle-SymbolicName: org.jkiss.dbeaver.ui.datadam;singleton:=true
 Bundle-Version: 1.0.2.qualifier
 Bundle-Vendor: DBeaver Corp
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Release-Date: 20261221
 Bundle-ActivationPolicy: lazy
 Require-Bundle: org.jkiss.dbeaver.ui,
@@ -13,7 +13,10 @@ Require-Bundle: org.jkiss.dbeaver.ui,
  org.jkiss.dbeaver.model.ai,
  org.jkiss.dbeaver.ui.ai,
  org.jkiss.dbeaver.model.datadam,
+ com.dbeaver.datadam.dam.remote.api,
+ com.dbeaver.datadam.sso.api,
  com.dbeaver.datadam.mcp.api,
  org.jkiss.dbeaver.model,
+ org.jkiss.dbeaver.model.sql,
  org.eclipse.ui
 Automatic-Module-Name: org.jkiss.dbeaver.ui.datadam

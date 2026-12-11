@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 
 package org.jkiss.dbeaver.ui.editors.binary;
 
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.FontMetrics;
 import org.eclipse.swt.graphics.GC;
@@ -144,8 +145,7 @@ public class HexStatusLine extends Composite {
     {
         if (isDisposed() || position.isDisposed()) return;
 
-        String posText = BinaryEditorMessages.editor_binary_hex_status_line_offset + pos + " (dec) = " + Long.toHexString(pos) + " (binary)";  //$NON-NLS-1$//$NON-NLS-2$ //$NON-NLS-3$
-//	String posText = String.format("Offset: %1$d (dec) = %1$X (binary)", pos);
+        String posText = NLS.bind(BinaryEditorMessages.editor_binary_hex_status_line_offset, pos, Long.toHexString(pos));
         position.setText(posText);
         //position.pack(true);
     }
@@ -160,9 +160,9 @@ public class HexStatusLine extends Composite {
         if (isDisposed() || position.isDisposed()) return;
 
         String valBinText = "0000000" + Long.toBinaryString(val); //$NON-NLS-1$
-        String valText = BinaryEditorMessages.editor_binary_hex_status_line_value + val + " (dec) = " + Integer.toHexString(0x0ff & val) + " (binary) = " +  //$NON-NLS-2$ //$NON-NLS-3$
-            valBinText.substring(valBinText.length() - 8) + " (bin)"; //$NON-NLS-1$
-//	String valText = String.format("Value: %1$d (dec) = %1$X (binary) = %2$s (bin)", val, valBinText.substring(valBinText.length()-8));
+        String valText = NLS.bind(BinaryEditorMessages.editor_binary_hex_status_line_value, new Object[]{
+            val, Integer.toHexString(0x0ff & val), valBinText.substring(valBinText.length() - 8)
+        });
         value.setText(valText);
         //value.pack(true);
     }
@@ -176,9 +176,9 @@ public class HexStatusLine extends Composite {
     {
         if (isDisposed() || position.isDisposed()) return;
 
-        String selText = BinaryEditorMessages.editor_binary_hex_status_line_selection + sel[0] + " (0x" + Long.toHexString(sel[0]) + ") - " + sel[1] +  //$NON-NLS-1$//$NON-NLS-2$ //$NON-NLS-3$
-            " (0x" + Long.toHexString(sel[1]) + ")"; //$NON-NLS-1$ //$NON-NLS-2$
-//	String selText = String.format("Selection: %1$d (0x%1$X) - %2$d (0x%2$X)", sel[0], sel[1]);
+        String selText = NLS.bind(BinaryEditorMessages.editor_binary_hex_status_line_selection, new Object[]{
+            sel[0], Long.toHexString(sel[0]), sel[1], Long.toHexString(sel[1])
+        });
         position.setText(selText);
         //position.pack(true);
     }

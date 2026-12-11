@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.ext.mssql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.mssql.SQLServerMessages;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
 import java.util.Set;
@@ -35,6 +37,16 @@ public class SQLServerDialectMssql extends SQLServerDialectBase {
 
     private static class DialectFeatures extends SQLServerDialectBase.DialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
+        private static final GlobalVariableInfo[] GLOBAL_VARIABLES = {
+            new GlobalVariableInfo("CURRENT_USER", SQLServerMessages.global_variable_current_user_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("SYSTEM_USER", SQLServerMessages.global_variable_system_user_description, DBPDataKind.STRING)
+        };
+
+        @NotNull
+        @Override
+        public GlobalVariableInfo[] getGlobalVariables() {
+            return GLOBAL_VARIABLES;
+        }
 
         @NotNull
         @Override

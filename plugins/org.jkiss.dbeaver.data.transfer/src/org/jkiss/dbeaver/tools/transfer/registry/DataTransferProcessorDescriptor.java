@@ -202,8 +202,7 @@ public class DataTransferProcessorDescriptor extends AbstractDescriptor implemen
     }
 
     public boolean isAppendable() {
-        Class<?> cls = processorType.getObjectClass();
-        return cls != null && IAppendableDataExporter.class.isAssignableFrom(cls);
+        return getInstance() instanceof IAppendableDataExporter appendable && appendable.isAppendSupported();
     }
 
     public boolean isMulti() {

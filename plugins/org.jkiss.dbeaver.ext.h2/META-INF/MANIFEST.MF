@@ -10,7 +10,7 @@ Require-Bundle: org.jkiss.dbeaver.model,
  org.jkiss.dbeaver.model.sql
 Bundle-Activator: org.jkiss.dbeaver.ext.h2.internal.H2Activator
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Export-Package: org.jkiss.dbeaver.ext.h2.backup,
  org.jkiss.dbeaver.ext.h2.model,

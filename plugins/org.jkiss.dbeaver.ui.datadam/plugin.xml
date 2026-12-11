@@ -203,10 +203,11 @@
 
     <extension point="org.eclipse.ui.menus">
         <menuContribution locationURI="toolbar:org.eclipse.ui.trim.command2?before=dbeaver-version-update">
-            <toolbar id="dbeaver-datadam-monitor" label="DataDam"/>
+            <toolbar id="dbeaver-datadam-monitor" label="%command.datadam.category.name"/>
         </menuContribution>
         <menuContribution class="org.jkiss.dbeaver.ui.datadam.management.DDStatusContribution$Factory"
                           locationURI="toolbar:dbeaver-datadam-monitor"/>
+        <!-- Disabled while testing the DataDam proof of concept; keep the left toolbar button for later.
         <menuContribution locationURI="toolbar:dbeaver-general?after=org.jkiss.dbeaver.core.menu.newConnection">
             <command commandId="org.jkiss.dbeaver.datadam.configure" id="org.jkiss.dbeaver.datadam.menu" style="pulldown">
                 <visibleWhen>
@@ -214,6 +215,7 @@
                 </visibleWhen>
             </command>
         </menuContribution>
+        -->
         <menuContribution locationURI="menu:org.jkiss.dbeaver.datadam.menu">
             <dynamic id="org.jkiss.dbeaver.datadam.management" class="org.jkiss.dbeaver.ui.datadam.management.DDManagementMenu"/>
         </menuContribution>
@@ -266,7 +268,7 @@
         <page
               id="org.jkiss.dbeaver.preferences.synchronization.projects"
               category="org.jkiss.dbeaver.preferences.synchronization"
-              class="org.jkiss.dbeaver.ui.datadam.project.DDProjectsPreferencePage"
+              class="org.jkiss.dbeaver.ui.datadam.project.preference.DDProjectsPreferencePage"
               name="%preference.datadam.projects.name">
             <keywordReference id="org.jkiss.dbeaver.ui.datadam.keyword.pref.synchronization"/>
         </page>

@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
@@ -26,6 +27,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.*;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
@@ -51,8 +53,18 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
      *
      * @see <a href="https://docs.oracle.com/cd/E17952_01/mysql-8.4-en/local-variable-scope.html">Local variable resolution</a>
      */
-    private static class DialectFeatures extends SQLDialectFeatures {
+    private static class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @Override
+        @NotNull
+        public GlobalVariableInfo[] getGlobalVariables() {
+            return new GlobalVariableInfo[]{
+                new GlobalVariableInfo("CURRENT_TIMESTAMP", null, DBPDataKind.DATETIME),
+                new GlobalVariableInfo("LOCALTIME", null, DBPDataKind.DATETIME),
+                new GlobalVariableInfo("LOCALTIMESTAMP", null, DBPDataKind.DATETIME)
+            };
+        }
 
         @Override
         @NotNull
@@ -129,7 +141,9 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
         "REPAIR",
         "ENGINE",
         "MANUAL",
-        "STRAIGHT_JOIN"
+        "STRAIGHT_JOIN",
+        // Reserved since MySQL 8.0 / MariaDB 10.3
+        "OFFSET"
     };
 
     public static final String[][] MYSQL_QUOTE_STRINGS = {
@@ -233,6 +247,7 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     };
 
     private static final Pattern ONE_OR_MORE_DIGITS_PATTERN = Pattern.compile("[0-9]+");
+    private static final List<String> EXECUTABLE_COMMENT_PREFIXES = List.of("/*!", "/*M!", "/*m!");
 
     private static final String[] EXEC_KEYWORDS =  { "CALL" };
     private int lowerCaseTableNames;
@@ -384,6 +399,12 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     @Override
     public String[] getSingleLineComments() {
         return new String[] { "-- ", "--\t", "#" };
+    }
+
+    @NotNull
+    @Override
+    public List<String> getExecutableCommentPrefixes() {
+        return EXECUTABLE_COMMENT_PREFIXES;
     }
 
     @Override

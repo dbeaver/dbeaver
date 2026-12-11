@@ -49,6 +49,15 @@ public class DatabaseNodeEditorInput extends DatabaseEditorInput<DBNDatabaseNode
         this.nodeName = dbnDatabaseNode.getNodeDisplayName();
     }
 
+    @Override
+    public String getName() {
+        var node = getNavigatorNode();
+        if ((node == null || node.getObject() == null) && nodeName != null) {
+            return nodeName;
+        }
+        return super.getName();
+    }
+
     @Nullable
     @Override
     public String getNodePath() {
@@ -108,7 +117,7 @@ public class DatabaseNodeEditorInput extends DatabaseEditorInput<DBNDatabaseNode
         final DBCExecutionContext context = Objects.requireNonNull(getExecutionContext());
         final DBPDataSourceContainer container = context.getDataSource().getContainer();
 
-        return new DatabaseLazyEditorInput(
+        DatabaseLazyEditorInput input = new DatabaseLazyEditorInput(
             nodePath,
             nodeName,
             getDefaultPageId(),
@@ -120,5 +129,7 @@ public class DatabaseNodeEditorInput extends DatabaseEditorInput<DBNDatabaseNode
             container,
             false
         );
+        input.setIconLocation(Objects.requireNonNull(getNavigatorNode()).getNodeIconDefault().getLocation());
+        return input;
     }
 }

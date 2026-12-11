@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
+import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UITextUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
@@ -48,6 +49,7 @@ public class GridCellRenderer extends AbstractRenderer {
     private static final int INSIDE_MARGIN = 3;
     private static final int HINT_ICON_MARGIN = 4;
     private static final int HINT_ICON_SPACING = 1;
+    private static final int HOVER_BACKGROUND_BLEND = 12;
 
     static final Image LINK_IMAGE = DBeaverIcons.getImage(UIIcon.LINK);
     static final Image LINK2_IMAGE = DBeaverIcons.getImage(UIIcon.LINK2);
@@ -121,8 +123,17 @@ public class GridCellRenderer extends AbstractRenderer {
             cellInfo.foreground = grid.getForeground();
         }
 
-        if (cellInfo.background != null) {
-            gc.setBackground(cellInfo.background);
+        Color background = cellInfo.background;
+        if (focus || hover) {
+            colorLineFocused = UIStyles.isHighContrastTheme() ? grid.getForeground() : UIStyles.getContrastColor(background);
+        }
+        if (hover && !selected && background != null && !UIStyles.isHighContrastTheme()) {
+            // Tint rather than replace backgrounds used for cell states and custom coloring.
+            background = UIUtils.getSharedColor(UIUtils.blend(
+                colorLineFocused.getRGB(), background.getRGB(), HOVER_BACKGROUND_BLEND));
+        }
+        if (background != null) {
+            gc.setBackground(background);
         } else {
             drawBackground = false;
         }
@@ -285,7 +296,7 @@ public class GridCellRenderer extends AbstractRenderer {
                         cellHints,
                         selected,
                         renderedTextWidth,
-                        cellInfo.background,
+                        background,
                         x,
                         textTopPos,
                         focus,
@@ -304,11 +315,20 @@ public class GridCellRenderer extends AbstractRenderer {
         if (focus || hover) {
 
             gc.setForeground(colorLineFocused);
-            if (grid.isFocusControl()) {
-                gc.setLineWidth(2);
+            // Preserve SWT's hairline width (0), which differs from width 1 at high DPI.
+            int oldLineWidth = gc.getLineWidth();
+            Rectangle oldClipping = gc.getClipping();
+            try {
+                // Thick strokes must not leave corner pixels outside the cell.
+                gc.setClipping(oldClipping.intersection(bounds));
+                if (grid.isFocusControl()) {
+                    gc.setLineWidth(2);
+                }
+                gc.drawRectangle(bounds.x + 1, bounds.y, bounds.width - 2, bounds.height - 1);
+            } finally {
+                gc.setClipping(oldClipping);
+                gc.setLineWidth(oldLineWidth);
             }
-            gc.drawRectangle(bounds.x + 1, bounds.y, bounds.width - 2, bounds.height - 1);
-            gc.setLineWidth(1);
         }
     }
 
@@ -402,6 +422,7 @@ public class GridCellRenderer extends AbstractRenderer {
                     bounds.height
                 );
                 gc.setForeground(colorLineFocused);
+                int oldLineWidth = gc.getLineWidth();
                 gc.setLineWidth(2);
                 if (!focus) {
                     gc.setLineStyle(SWT.LINE_DOT);
@@ -412,7 +433,7 @@ public class GridCellRenderer extends AbstractRenderer {
                     leftDivPos,
                     bounds.y + bounds.height
                 );
-                gc.setLineWidth(1);
+                gc.setLineWidth(oldLineWidth);
                 gc.setLineStyle(SWT.LINE_SOLID);
                 gc.setBackground(oldBg);
                 gc.setForeground(oldFg);
