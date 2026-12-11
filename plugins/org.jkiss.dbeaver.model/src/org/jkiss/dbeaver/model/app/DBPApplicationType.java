@@ -40,4 +40,8 @@ public enum DBPApplicationType {
         }
         return application.isDistributed() ? DISTRIBUTED_DESKTOP : DESKTOP;
     }
+
+    public boolean isDesktop() {
+        return this == DESKTOP || this == DISTRIBUTED_DESKTOP;
+    }
 }
