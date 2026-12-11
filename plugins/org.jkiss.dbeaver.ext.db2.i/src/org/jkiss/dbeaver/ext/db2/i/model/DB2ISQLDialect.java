@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,11 +17,16 @@
 package org.jkiss.dbeaver.ext.db2.i.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.db2.i.internal.DB2IMessages;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
+import org.jkiss.dbeaver.model.DBPDataKind;
+import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
 public class DB2ISQLDialect extends GenericSQLDialect {
     private static final String[][] BEGIN_END_BLOCK = new String[][]{
@@ -31,6 +36,7 @@ public class DB2ISQLDialect extends GenericSQLDialect {
 
     public DB2ISQLDialect() {
         super("IBM DB2 i", "db2_i");
+        setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 
     @Override
@@ -62,5 +68,75 @@ public class DB2ISQLDialect extends GenericSQLDialect {
     @Override
     public boolean supportsAliasInConditions() {
         return false;
+    }
+
+    @NotNull
+    @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return DialectFeatures.INSTANCE;
+    }
+
+    private static final class DialectFeatures extends AbstractSQLDialectFeatures {
+        private static final DialectFeatures INSTANCE = new DialectFeatures();
+        private static final ValuePrecision TIMESTAMP_PRECISION = new ValuePrecision(0, 12, false);
+
+        // https://www.ibm.com/docs/en/i/7.5.0?topic=elements-special-registers
+        private static final GlobalVariableInfo[] GLOBAL_VARIABLES = {
+            new GlobalVariableInfo("CURRENT CLIENT_ACCTNG", DB2IMessages.global_variable_current_client_acctng_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CLIENT ACCTNG", DB2IMessages.global_variable_current_client_acctng_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT CLIENT_APPLNAME", DB2IMessages.global_variable_current_client_applname_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CLIENT APPLNAME", DB2IMessages.global_variable_current_client_applname_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT CLIENT_PROGRAMID", DB2IMessages.global_variable_current_client_programid_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CLIENT PROGRAMID", DB2IMessages.global_variable_current_client_programid_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT CLIENT_USERID", DB2IMessages.global_variable_current_client_userid_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CLIENT USERID", DB2IMessages.global_variable_current_client_userid_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT CLIENT_WRKSTNNAME", DB2IMessages.global_variable_current_client_wrkstnname_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CLIENT WRKSTNNAME", DB2IMessages.global_variable_current_client_wrkstnname_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT DATE", DB2IMessages.global_variable_current_date_description, DBPDataKind.DATETIME),
+            new GlobalVariableInfo("CURRENT_DATE", DB2IMessages.global_variable_current_date_description, DBPDataKind.DATETIME),
+            new GlobalVariableInfo("CURRENT DEBUG MODE", DB2IMessages.global_variable_current_debug_mode_description, DBPDataKind.STRING),
+            new GlobalVariableInfo(
+                "CURRENT DECFLOAT ROUNDING MODE", DB2IMessages.global_variable_current_decfloat_rounding_mode_description, DBPDataKind.STRING
+            ),
+            new GlobalVariableInfo("CURRENT DEGREE", DB2IMessages.global_variable_current_degree_description, DBPDataKind.STRING),
+            new GlobalVariableInfo(
+                "CURRENT IMPLICIT XMLPARSE OPTION", DB2IMessages.global_variable_current_implicit_xmlparse_option_description, DBPDataKind.STRING
+            ),
+            new GlobalVariableInfo("CURRENT FUNCTION PATH", DB2IMessages.global_variable_current_path_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT PATH", DB2IMessages.global_variable_current_path_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT_PATH", DB2IMessages.global_variable_current_path_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT SCHEMA", DB2IMessages.global_variable_current_schema_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT_SCHEMA", DB2IMessages.global_variable_current_schema_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT SERVER", DB2IMessages.global_variable_current_server_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT_SERVER", DB2IMessages.global_variable_current_server_description, DBPDataKind.STRING),
+            new GlobalVariableInfo(
+                "CURRENT TEMPORAL SYSTEM_TIME", DB2IMessages.global_variable_current_temporal_system_time_description, DBPDataKind.DATETIME
+            ),
+            new GlobalVariableInfo("CURRENT TIME", DB2IMessages.global_variable_current_time_description, DBPDataKind.DATETIME),
+            new GlobalVariableInfo("CURRENT_TIME", DB2IMessages.global_variable_current_time_description, DBPDataKind.DATETIME),
+            new GlobalVariableInfo(
+                "CURRENT TIMESTAMP", DB2IMessages.global_variable_current_timestamp_description, DBPDataKind.DATETIME, TIMESTAMP_PRECISION
+            ),
+            new GlobalVariableInfo(
+                "CURRENT_TIMESTAMP", DB2IMessages.global_variable_current_timestamp_description, DBPDataKind.DATETIME, TIMESTAMP_PRECISION
+            ),
+            new GlobalVariableInfo(
+                "LOCALTIMESTAMP", DB2IMessages.global_variable_current_timestamp_description, DBPDataKind.DATETIME, TIMESTAMP_PRECISION
+            ),
+            new GlobalVariableInfo("CURRENT TIME ZONE", DB2IMessages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
+            new GlobalVariableInfo("CURRENT TIMEZONE", DB2IMessages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
+            new GlobalVariableInfo("CURRENT_TIMEZONE", DB2IMessages.global_variable_current_timezone_description, DBPDataKind.NUMERIC),
+            new GlobalVariableInfo("CURRENT USER", DB2IMessages.global_variable_current_user_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("CURRENT_USER", DB2IMessages.global_variable_current_user_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("SESSION_USER", DB2IMessages.global_variable_session_user_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("SYSTEM_USER", DB2IMessages.global_variable_system_user_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("USER", DB2IMessages.global_variable_user_description, DBPDataKind.STRING)
+        };
+
+        @NotNull
+        @Override
+        public GlobalVariableInfo[] getGlobalVariables() {
+            return GLOBAL_VARIABLES;
+        }
     }
 }

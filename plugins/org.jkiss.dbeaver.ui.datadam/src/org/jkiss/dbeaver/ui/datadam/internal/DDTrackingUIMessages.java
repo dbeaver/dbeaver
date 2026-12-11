@@ -51,6 +51,9 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_dam_name_unavailable;
     public static String sync_preference_page_dam_name_update_failed;
     public static String sync_preference_page_dam_name_max_length;
+    public static String sync_preference_page_dam_description_label;
+    public static String sync_preference_page_dam_description_update_failed;
+    public static String sync_preference_page_dam_description_max_length;
     public static String sync_preference_page_mcp_enabled;
     public static String sync_preference_page_mcp_hint;
     public static String sync_preference_page_mcp_loading;
@@ -162,6 +165,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String projects_page_sync_help;
     public static String projects_name;
     public static String projects_description;
+    public static String projects_description_max_length;
     public static String projects_status;
     public static String projects_last_revision;
     public static String projects_edit;

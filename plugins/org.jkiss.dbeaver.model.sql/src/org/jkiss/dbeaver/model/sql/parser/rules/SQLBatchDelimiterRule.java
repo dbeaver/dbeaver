@@ -78,7 +78,7 @@ public class SQLBatchDelimiterRule extends SQLDelimiterRule {
         boolean validEnding = hasValidLineEnding(scanner);
         restoreOffset(scanner, startOffset);
         // Only inspect the line prefix for a delimiter candidate with a valid suffix.
-        if (!validEnding || !hasOnlyWhitespaceBefore(scanner)) {
+        if (!validEnding || !scanner.hasOnlyWhitespaceBeforeOnLine()) {
             return TPTokenAbstract.UNDEFINED;
         }
         restoreOffset(scanner, delimiterEndOffset);
@@ -102,23 +102,6 @@ public class SQLBatchDelimiterRule extends SQLDelimiterRule {
         while (scanner.getOffset() < offset) {
             scanner.read();
         }
-    }
-
-    private static boolean hasOnlyWhitespaceBefore(@NotNull TPCharacterScanner scanner) {
-        int column;
-        try {
-            column = scanner.getColumn();
-        } catch (UnsupportedOperationException e) {
-            column = 0;
-        }
-        for (int i = 0; i < column; i++) {
-            scanner.unread();
-        }
-        boolean whitespace = true;
-        for (int i = 0; i < column; i++) {
-            whitespace &= Character.isWhitespace(scanner.read());
-        }
-        return whitespace;
     }
 
     private boolean hasValidLineEnding(@NotNull TPCharacterScanner scanner) {

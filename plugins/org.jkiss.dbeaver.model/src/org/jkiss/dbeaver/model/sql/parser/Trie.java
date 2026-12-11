@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,11 +14,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.sql.parser.tokens.predicates;
+package org.jkiss.dbeaver.model.sql.parser;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.model.sql.parser.TrieNode;
 import org.jkiss.dbeaver.utils.ListNode;
 
 import java.util.*;
@@ -270,4 +269,52 @@ public class Trie<T, V> {
 
         return result;
     }
+
+    /**
+     * Finds the deepest matching prefix, including all values tied at that depth.
+     * A value stored at the root matches a prefix of length zero.
+     * The returned values are read-only and may reflect later mutations to the trie.
+     */
+    @Nullable
+    public LongestMatch<V> findLongestMatch(@NotNull Iterator<T> key) {
+        ListNode<TrieNode<T, V>> activeNodes = ListNode.of(this.root);
+        ListNode<TrieNode<T, V>> matchedNodes = null;
+        int matchedDepth = 0;
+        for (int depth = 0; activeNodes != null; depth++) {
+            for (ListNode<TrieNode<T, V>> current = activeNodes; current != null; current = current.next) {
+                if (!current.data.getValues().isEmpty()) {
+                    matchedNodes = current;
+                    matchedDepth = depth;
+                    break;
+                }
+            }
+            if (!key.hasNext()) {
+                break;
+            }
+            T term = key.next();
+            ListNode<TrieNode<T, V>> nextNodes = null;
+            for (ListNode<TrieNode<T, V>> current = activeNodes; current != null; current = current.next) {
+                nextNodes = current.data.accumulateSubnodesByTerm(term, nextNodes);
+            }
+            activeNodes = nextNodes;
+        }
+
+        if (matchedNodes == null) {
+            return null;
+        }
+        Set<V> firstValues = matchedNodes.data.getValues();
+        Set<V> combinedValues = null;
+        for (ListNode<TrieNode<T, V>> current = matchedNodes.next; current != null; current = current.next) {
+            Set<V> values = current.data.getValues();
+            if (!values.isEmpty()) {
+                if (combinedValues == null) {
+                    combinedValues = new HashSet<>(firstValues);
+                }
+                combinedValues.addAll(values);
+            }
+        }
+        return new LongestMatch<>(matchedDepth, Collections.unmodifiableSet(combinedValues == null ? firstValues : combinedValues));
+    }
+
+    public record LongestMatch<V>(int depth, @NotNull Set<V> values) {}
 }
