@@ -25,6 +25,13 @@ public class AbstractSQLDialectTest extends DBeaverUnitTest {
 
     private static final SQLDialect dialect = BasicSQLDialect.INSTANCE;
 
+    private static final SQLDialect nestedCommentDialect = new BasicSQLDialect() {
+        @Override
+        public boolean supportsNestedComments() {
+            return true;
+        }
+    };
+
     @Test
     public void getQuotedStringPlainValueTest() {
         Assertions.assertEquals("'hello'", dialect.getQuotedString("hello"));
@@ -160,5 +167,35 @@ public class AbstractSQLDialectTest extends DBeaverUnitTest {
             "WITH cte AS MATERIALIZED (SELECT 1) SELECT * FROM cte"));
         Assertions.assertFalse(dialect.isTransactionModifyingQuery(
             "WITH cte AS NOT MATERIALIZED (SELECT 1) SELECT * FROM cte"));
+    }
+
+    @Test
+    public void isTransactionModifyingCteWithCommentsTest() {
+        Assertions.assertFalse(dialect.isTransactionModifyingQuery(
+            "WITH c AS (SELECT 1), deleted AS /* note */ (SELECT * FROM c) SELECT * FROM deleted"));
+        Assertions.assertTrue(dialect.isTransactionModifyingQuery(
+            "WITH c AS (SELECT 1), deleted AS /* note */ (DELETE FROM products RETURNING *) SELECT * FROM deleted"));
+    }
+
+    @Test
+    public void isTransactionModifyingStatementWithRecordColumnDefinitionTest() {
+        Assertions.assertTrue(dialect.isTransactionModifyingQuery(
+            "WITH c AS (SELECT 1) INSERT INTO products SELECT * FROM json_to_record('{\"id\":1}') AS (id int)"));
+    }
+
+    @Test
+    public void isTransactionModifyingCteWithDollarQuotedStringsTest() {
+        Assertions.assertTrue(dialect.isTransactionModifyingQuery(
+            "WITH c AS (SELECT $$) SELECT $$ AS txt) DELETE FROM products"));
+        Assertions.assertFalse(dialect.isTransactionModifyingQuery(
+            "WITH c AS (SELECT $tag$) SELECT $tag$ AS txt) SELECT * FROM c"));
+    }
+
+    @Test
+    public void isTransactionModifyingCteWithNestedCommentsTest() {
+        Assertions.assertTrue(nestedCommentDialect.isTransactionModifyingQuery(
+            "WITH c AS (SELECT /* outer /* inner */ ) SELECT */ 1) DELETE FROM products"));
+        Assertions.assertFalse(nestedCommentDialect.isTransactionModifyingQuery(
+            "WITH c AS (SELECT /* outer /* inner */ ) SELECT */ 1) SELECT * FROM c"));
     }
 }

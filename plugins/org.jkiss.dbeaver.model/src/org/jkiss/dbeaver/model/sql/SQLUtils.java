@@ -627,86 +627,224 @@ public final class SQLUtils {
     /**
      * Scans the leading {@code WITH} clause and collects the ranges of the CTE queries
      * together with the position of the statement which follows the clause.
-     * Comments and quoted literals are skipped, so their content cannot affect the result.
+     * The clause is parsed as a list of {@code name [(columns)] AS [NOT] MATERIALIZED (query)}
+     * entries, so {@code AS} parentheses in the main statement cannot be mistaken for a CTE.
+     * If the clause cannot be parsed completely the result is empty, which makes the caller
+     * treat the query conservatively as a {@code WITH} statement.
      */
     @NotNull
     private static CteClause scanCteClause(@NotNull SQLDialect dialect, @NotNull String query) {
         CteClause result = new CteClause();
-        char escapeChar = dialect.getStringEscapeCharacter();
-        String[][] stringQuotes = dialect.getStringQuoteStrings();
-        String[][] identifierQuotes = dialect.getIdentifierQuoteStrings();
-        String[] lineComments = dialect.getSingleLineComments();
-        Pair<String, String> multiLineComments = dialect.getMultiLineComments();
-        String mlCommentStart = multiLineComments == null ? null : multiLineComments.getFirst();
-        String mlCommentEnd = multiLineComments == null ? null : multiLineComments.getSecond();
-
-        int brackets = 0;
-        int cteQueryPos = -1;
-        int pos = 0;
-        while (pos < query.length()) {
-            String[] quote = quoteStartingAt(query, pos, stringQuotes);
-            if (quote != null) {
-                pos = skipQuoted(query, pos, quote, escapeChar);
-                continue;
-            }
-            if (identifierQuotes != null) {
-                quote = quoteStartingAt(query, pos, identifierQuotes);
-                if (quote != null) {
-                    // Identifiers escape a quote by doubling it, so escapeChar must not consume the closing quote
-                    pos = skipQuoted(query, pos, quote, (char) 0);
-                    continue;
-                }
-            }
-            if (mlCommentStart != null && startsWith(query, mlCommentStart, pos)) {
-                int commentEnd = mlCommentEnd == null ? -1 : query.indexOf(mlCommentEnd, pos + mlCommentStart.length());
-                pos = commentEnd < 0 ? query.length() : commentEnd + mlCommentEnd.length();
-                continue;
-            }
-            if (startsWithAny(query, pos, lineComments)) {
-                pos = getLineEnd(query, pos);
-                continue;
-            }
-            char ch = query.charAt(pos);
-            if (ch == '(') {
-                brackets++;
-            } else if (ch == ')' && brackets > 0) {
-                brackets--;
-                if (brackets == 0 && cteQueryPos >= 0) {
-                    // Store the CTE query without the enclosing brackets
-                    result.queryRanges.add(new int[]{cteQueryPos + 1, pos});
-                    result.statementPos = pos + 1;
-                    cteQueryPos = -1;
-                }
-            } else if (
-                brackets == 0 &&
-                cteQueryPos < 0 &&
-                isKeywordAt(query, pos, SQLConstants.KEYWORD_AS))
-            {
-                int bracketPos = findCteQueryPos(query, pos + SQLConstants.KEYWORD_AS.length());
-                if (bracketPos >= 0) {
-                    cteQueryPos = bracketPos;
-                    pos = bracketPos;
-                    continue;
-                }
-            }
-            pos++;
+        CteScanner scanner = new CteScanner(dialect, query);
+        int pos = scanner.skipWhitespacesAndComments(0);
+        if (!isKeywordAt(query, pos, SQLConstants.KEYWORD_WITH)) {
+            return result;
         }
-        return result;
+        pos = scanner.skipWhitespacesAndComments(pos + SQLConstants.KEYWORD_WITH.length());
+        if (isKeywordAt(query, pos, SQLConstants.KEYWORD_RECURSIVE)) {
+            pos = scanner.skipWhitespacesAndComments(pos + SQLConstants.KEYWORD_RECURSIVE.length());
+        }
+        List<int[]> queryRanges = new ArrayList<>();
+        while (true) {
+            pos = scanner.skipWhitespacesAndComments(pos);
+            int nameEnd = scanner.skipCteName(pos);
+            if (nameEnd < 0) {
+                return result;
+            }
+            pos = scanner.skipWhitespacesAndComments(nameEnd);
+            if (pos < query.length() && query.charAt(pos) == '(') {
+                // Optional column list
+                int columnsEnd = scanner.skipBalancedBrackets(pos);
+                if (columnsEnd < 0) {
+                    return result;
+                }
+                pos = scanner.skipWhitespacesAndComments(columnsEnd);
+            }
+            if (!isKeywordAt(query, pos, SQLConstants.KEYWORD_AS)) {
+                return result;
+            }
+            pos = scanner.skipWhitespacesAndComments(pos + SQLConstants.KEYWORD_AS.length());
+            if (isKeywordAt(query, pos, SQLConstants.KEYWORD_NOT)) {
+                pos = scanner.skipWhitespacesAndComments(pos + SQLConstants.KEYWORD_NOT.length());
+            }
+            if (isKeywordAt(query, pos, SQLConstants.KEYWORD_MATERIALIZED)) {
+                pos = scanner.skipWhitespacesAndComments(pos + SQLConstants.KEYWORD_MATERIALIZED.length());
+            }
+            if (pos >= query.length() || query.charAt(pos) != '(') {
+                return result;
+            }
+            int queryEnd = scanner.skipBalancedBrackets(pos);
+            if (queryEnd < 0) {
+                return result;
+            }
+            // Store the CTE query without the enclosing brackets
+            queryRanges.add(new int[]{pos + 1, queryEnd - 1});
+            pos = scanner.skipWhitespacesAndComments(queryEnd);
+            if (pos < query.length() && query.charAt(pos) == ',') {
+                pos++;
+                continue;
+            }
+            result.queryRanges.addAll(queryRanges);
+            result.statementPos = queryEnd;
+            return result;
+        }
     }
 
     /**
-     * Finds the opening bracket of a CTE query which follows the {@code AS} keyword.
-     * PostgreSQL allows optional {@code [NOT] MATERIALIZED} modifiers before the bracket.
+     * Skips whitespace, comments, quoted literals and identifiers while scanning a CTE clause.
      */
-    private static int findCteQueryPos(@NotNull String query, int pos) {
-        pos = skipWhitespaces(query, pos);
-        if (isKeywordAt(query, pos, SQLConstants.KEYWORD_NOT)) {
-            pos = skipWhitespaces(query, pos + SQLConstants.KEYWORD_NOT.length());
+    private static final class CteScanner {
+
+        private final String query;
+        private final char escapeChar;
+        private final String[][] stringQuotes;
+        private final String[][] identifierQuotes;
+        private final String[] lineComments;
+        private final String multiLineCommentStart;
+        private final String multiLineCommentEnd;
+        private final boolean nestedComments;
+
+        CteScanner(@NotNull SQLDialect dialect, @NotNull String query) {
+            this.query = query;
+            this.escapeChar = dialect.getStringEscapeCharacter();
+            this.stringQuotes = dialect.getStringQuoteStrings();
+            this.identifierQuotes = dialect.getIdentifierQuoteStrings();
+            this.lineComments = dialect.getSingleLineComments();
+            Pair<String, String> multiLineComments = dialect.getMultiLineComments();
+            this.multiLineCommentStart = multiLineComments == null ? null : multiLineComments.getFirst();
+            this.multiLineCommentEnd = multiLineComments == null ? null : multiLineComments.getSecond();
+            this.nestedComments = dialect.supportsNestedComments();
         }
-        if (isKeywordAt(query, pos, SQLConstants.KEYWORD_MATERIALIZED)) {
-            pos = skipWhitespaces(query, pos + SQLConstants.KEYWORD_MATERIALIZED.length());
+
+        int skipWhitespacesAndComments(int pos) {
+            while (pos < query.length()) {
+                if (Character.isWhitespace(query.charAt(pos))) {
+                    pos++;
+                } else if (multiLineCommentStart != null && startsWith(query, multiLineCommentStart, pos)) {
+                    pos = skipMultiLineComment(pos);
+                } else if (startsWithAny(query, pos, lineComments)) {
+                    pos = getLineEnd(query, pos);
+                } else {
+                    break;
+                }
+            }
+            return pos;
         }
-        return pos < query.length() && query.charAt(pos) == '(' ? pos : -1;
+
+        int skipCteName(int pos) {
+            String[] quote = identifierQuotes == null ? null : quoteStartingAt(query, pos, identifierQuotes);
+            if (quote != null) {
+                // Identifiers escape a quote by doubling it
+                return skipQuoted(query, pos, quote, (char) 0);
+            }
+            int end = pos;
+            while (end < query.length() && isIdentifierChar(query.charAt(end))) {
+                end++;
+            }
+            return end > pos ? end : -1;
+        }
+
+        int skipBalancedBrackets(int openPos) {
+            int pos = openPos + 1;
+            int depth = 1;
+            while (pos < query.length()) {
+                String[] quote = quoteStartingAt(query, pos, stringQuotes);
+                if (quote != null) {
+                    pos = skipQuoted(query, pos, quote, escapeChar);
+                    continue;
+                }
+                if (identifierQuotes != null) {
+                    quote = quoteStartingAt(query, pos, identifierQuotes);
+                    if (quote != null) {
+                        pos = skipQuoted(query, pos, quote, (char) 0);
+                        continue;
+                    }
+                }
+                int dollarQuoteEnd = skipDollarQuoted(pos);
+                if (dollarQuoteEnd >= 0) {
+                    pos = dollarQuoteEnd;
+                    continue;
+                }
+                if (multiLineCommentStart != null && startsWith(query, multiLineCommentStart, pos)) {
+                    pos = skipMultiLineComment(pos);
+                    continue;
+                }
+                if (startsWithAny(query, pos, lineComments)) {
+                    pos = getLineEnd(query, pos);
+                    continue;
+                }
+                char ch = query.charAt(pos);
+                if (ch == '(') {
+                    depth++;
+                } else if (ch == ')') {
+                    depth--;
+                    if (depth == 0) {
+                        return pos + 1;
+                    }
+                }
+                pos++;
+            }
+            return -1;
+        }
+
+        private int skipMultiLineComment(int pos) {
+            if (!nestedComments) {
+                int commentEnd = multiLineCommentEnd == null
+                    ? -1
+                    : query.indexOf(multiLineCommentEnd, pos + multiLineCommentStart.length());
+                return commentEnd < 0 ? query.length() : commentEnd + multiLineCommentEnd.length();
+            }
+            int depth = 0;
+            int end = pos;
+            while (end < query.length()) {
+                if (startsWith(query, multiLineCommentStart, end)) {
+                    depth++;
+                    end += multiLineCommentStart.length();
+                } else if (multiLineCommentEnd != null && startsWith(query, multiLineCommentEnd, end)) {
+                    end += multiLineCommentEnd.length();
+                    if (--depth == 0) {
+                        break;
+                    }
+                } else {
+                    end++;
+                }
+            }
+            return end;
+        }
+
+        /**
+         * Returns the position after a dollar-quoted literal or -1 if no literal starts at the position.
+         * Supports both unnamed ({@code $$}) and named ({@code $tag$}) delimiters.
+         */
+        private int skipDollarQuoted(int pos) {
+            if (query.charAt(pos) != '$' || pos > 0 && isIdentifierChar(query.charAt(pos - 1))) {
+                return -1;
+            }
+            int tagEnd = pos + 1;
+            if (tagEnd >= query.length() || query.charAt(tagEnd) != '$') {
+                if (tagEnd >= query.length() || !isDollarTagStart(query.charAt(tagEnd))) {
+                    return -1;
+                }
+                tagEnd++;
+                while (tagEnd < query.length() && isDollarTagChar(query.charAt(tagEnd))) {
+                    tagEnd++;
+                }
+                if (tagEnd >= query.length() || query.charAt(tagEnd) != '$') {
+                    return -1;
+                }
+            }
+            String delimiter = query.substring(pos, tagEnd + 1);
+            int closePos = query.indexOf(delimiter, tagEnd + 1);
+            return closePos < 0 ? query.length() : closePos + delimiter.length();
+        }
+    }
+
+    private static boolean isDollarTagStart(char ch) {
+        return Character.isLetter(ch) || ch == '_';
+    }
+
+    private static boolean isDollarTagChar(char ch) {
+        return Character.isLetterOrDigit(ch) || ch == '_';
     }
 
     private static boolean isKeywordAt(@NotNull String query, int pos, @NotNull String keyword) {
@@ -722,13 +860,6 @@ public final class SQLUtils {
 
     private static boolean isIdentifierChar(char ch) {
         return Character.isLetterOrDigit(ch) || ch == '_' || ch == '$';
-    }
-
-    private static int skipWhitespaces(@NotNull String query, int pos) {
-        while (pos < query.length() && Character.isWhitespace(query.charAt(pos))) {
-            pos++;
-        }
-        return pos;
     }
 
     private static final class CteClause {

@@ -48,6 +48,7 @@ public class SQLConstants {
     public static final String KEYWORD_UPSERT = "UPSERT";
     public static final String KEYWORD_TRUNCATE = "TRUNCATE";
     public static final String KEYWORD_WITH = "WITH";
+    public static final String KEYWORD_RECURSIVE = "RECURSIVE";
 
     public static final String KEYWORD_FROM = "FROM";
     public static final String KEYWORD_INTO = "INTO";
