@@ -350,10 +350,11 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     }
 
     private void createDamDescription(@NotNull Composite parent) {
-        UIUtils.createLabel(parent, DDTrackingUIMessages.sync_preference_page_dam_description_label);
-        damDescriptionText = new Text(parent, SWT.BORDER | SWT.MULTI | SWT.WRAP | SWT.V_SCROLL);
+        damDescriptionText = UIUtils.createLabelText(
+            parent,
+            DDTrackingUIMessages.sync_preference_page_dam_description_label,
+            "");
         GridData descriptionLayout = new GridData(SWT.FILL, SWT.CENTER, true, false);
-        descriptionLayout.heightHint = damDescriptionText.computeTrim(0, 0, 0, damDescriptionText.getLineHeight() * 3).height;
         damDescriptionText.setLayoutData(descriptionLayout);
         damDescriptionText.setToolTipText(NLS.bind(DDTrackingUIMessages.sync_preference_page_dam_description_max_length,
             DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH));
@@ -370,9 +371,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                 damDescriptionEdited = true;
             }
             showDamDescriptionWarning(false);
-            updateDamDescriptionHeight();
         });
-        damDescriptionText.addListener(SWT.Resize, e -> updateDamDescriptionHeight());
         damDescriptionWarningSpacer = UIUtils.createLabel(parent, "");
         GridData spacerLayout = new GridData();
         spacerLayout.exclude = true;
@@ -392,23 +391,6 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             ((GridData) damDescriptionWarningSpacer.getLayoutData()).exclude = !visible;
             damDescriptionWarning.setVisible(visible);
             ((GridData) damDescriptionWarning.getLayoutData()).exclude = !visible;
-            content.layout(true, true);
-        }
-    }
-
-    private void updateDamDescriptionHeight() {
-        int width = damDescriptionText.getClientArea().width;
-        if (width <= 0) {
-            return;
-        }
-        int lineHeight = damDescriptionText.getLineHeight();
-        int minHeight = damDescriptionText.computeTrim(0, 0, 0, lineHeight * 3).height;
-        int maxHeight = damDescriptionText.computeTrim(0, 0, 0, lineHeight * 8).height;
-        int height = Math.clamp(damDescriptionText.computeSize(width, SWT.DEFAULT, true).y, minHeight, maxHeight);
-        GridData data = (GridData) damDescriptionText.getLayoutData();
-        if (data.heightHint != height) {
-            data.heightHint = height;
-            damNameRow.getParent().layout(true, true);
             content.layout(true, true);
         }
     }
