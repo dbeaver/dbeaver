@@ -199,7 +199,7 @@ public class DDProjectUIManager {
             if (listing.localProject() == null && listing.remoteProject() != null) {
                 DDSharedProject remote = listing.remoteProject();
                 views.add(new DDProjectView(
-                    remote.name(), remote.description(), null, remote, null, ProjectStatus.NOT_ON_DEVICE
+                    remote.name(), remote.description(), null, remote, null, null, ProjectStatus.NOT_ON_DEVICE
                 ));
             }
         }
@@ -279,7 +279,7 @@ public class DDProjectUIManager {
                 }
                 view = new DDProjectView(
                     project.getName(), remote == null ? project.getDescription() : remote.description(), project, remote,
-                    local.lastSyncedRevision(), status
+                    local.lastSyncedRevision(), local.lastSyncTime(), status
                 );
                 return Status.OK_STATUS;
             } catch (DBException e) {

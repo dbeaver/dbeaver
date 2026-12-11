@@ -318,7 +318,7 @@ quantifiedComparisonPredicate: compOp quantifier tableSubquery?;
 matchPredicate: MATCH (UNIQUE)? (matchType)? tableSubquery?;
 overlapsPredicate: OVERLAPS rowValueConstructor?;
 
-compOp: (EqualsOperator|NotEqualsOperator|LessThanOperator|GreaterThanOperator|LessThanOrEqualsOperator|GreaterThanOrEqualsOperator|Tilda|REGEXP);
+compOp: (EqualsOperator|NotEqualsOperator|LessThanOperator|GreaterThanOperator|LessThanOrEqualsOperator|GreaterThanOrEqualsOperator|Tilda|REGEXP|Ampersand Ampersand);
 quantifier: (ALL|SOME|ANY);
 truthValue: (TRUE|FALSE|UNKNOWN);
 existsPredicate: EXISTS tableSubquery;
