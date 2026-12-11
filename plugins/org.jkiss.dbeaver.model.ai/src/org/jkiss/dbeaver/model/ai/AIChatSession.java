@@ -24,7 +24,6 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
-import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.internal.AIChatMessages;
 import org.jkiss.dbeaver.model.ai.qm.*;
 import org.jkiss.dbeaver.model.ai.quota.QuotaStatus;
@@ -206,7 +205,7 @@ public class AIChatSession {
         AIFunctionContext.ConnectionContextResolver resolver = (connectionId, allowPrompt) -> {
             DBPDataSourceContainer container;
             if (conversation.getAllConnectionsProjectId() != null) {
-                container = ListConnectionsFunction.getActiveProjectConnections(workspace).stream()
+                container = AIConnectionCatalog.getActiveProjectConnections(workspace).stream()
                     .filter(source -> source.getId().equals(connectionId)).findFirst()
                     .orElseThrow(() -> new DBException("Select a connectionId returned by listConnections"));
             } else {

@@ -17,17 +17,12 @@
 package org.jkiss.dbeaver.model.ai.functions;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.*;
-import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 
-import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
 
 public class ListConnectionsFunction implements AIFunction, AIFunctionVerifier {
     public static final String ID = "listConnections";
@@ -46,33 +41,8 @@ public class ListConnectionsFunction implements AIFunction, AIFunctionVerifier {
         if (conversation == null || conversation.getAllConnectionsProjectId() == null) {
             throw new DBException("Select All connections to list this project's connections");
         }
-        var connections = getActiveProjectConnections(DBWorkbench.getPlatform().getWorkspace())
+        var connections = AIConnectionCatalog.getActiveProjectConnections(DBWorkbench.getPlatform().getWorkspace())
             .stream().map(connection -> Map.of("connectionId", connection.getId(), "name", connection.getName())).toList();
         return new AIFunctionResult(AIFunctionType.INFORMATION, JSONUtils.GSON.toJson(connections));
-    }
-
-    @NotNull
-    public static List<DBPDataSourceContainer> getActiveProjectConnections(@NotNull DBPWorkspace workspace) {
-        var project = workspace.getActiveProject();
-        return project == null ? List.of() : getProjectConnections(workspace, project.getId());
-    }
-
-    @NotNull
-    public static List<DBPDataSourceContainer> getProjectConnections(@NotNull DBPWorkspace workspace, @NotNull String projectId) {
-        return getVisibleConnections(workspace, projectId, connection -> !connection.isTemporary());
-    }
-
-    @NotNull
-    public static List<DBPDataSourceContainer> getVisibleConnections(
-        @NotNull DBPWorkspace workspace,
-        @Nullable String projectId,
-        @NotNull Predicate<DBPDataSourceContainer> allowed
-    ) {
-        return workspace.getVisibleProjects().stream()
-            .filter(project -> projectId == null || projectId.equals(project.getId()))
-            .filter(project -> project.isOpen() && (project.isRegistryLoaded() || !project.isPasswordProtected()))
-            .<DBPDataSourceContainer>flatMap(project -> project.getDataSourceRegistry().getDataSources().stream())
-            .filter(allowed)
-            .toList();
     }
 }

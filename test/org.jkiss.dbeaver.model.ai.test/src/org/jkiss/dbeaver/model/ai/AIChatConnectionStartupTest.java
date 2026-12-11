@@ -247,6 +247,19 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void catalogSkipsLockedProjectsAndAppliesTheCallerFilter() {
+        var locked = Mockito.mock(DBPProject.class);
+        Mockito.when(locked.isOpen()).thenReturn(true);
+        Mockito.when(locked.isPasswordProtected()).thenReturn(true);
+        Mockito.doReturn(List.of(locked, project)).when(workspace).getVisibleProjects();
+
+        var connections = AIConnectionCatalog.getVisibleConnections(workspace, null, connection -> connection == additional);
+
+        Assertions.assertEquals(List.of(additional), connections);
+        Mockito.verify(locked, Mockito.never()).getDataSourceRegistry();
+    }
+
+    @Test
     public void allConnectionsFollowsTheActiveProjectInAnExistingConversation() throws DBException {
         DBPProject ce = Mockito.mock(DBPProject.class);
         DBPDataSourceRegistry ceRegistry = Mockito.mock(DBPDataSourceRegistry.class);

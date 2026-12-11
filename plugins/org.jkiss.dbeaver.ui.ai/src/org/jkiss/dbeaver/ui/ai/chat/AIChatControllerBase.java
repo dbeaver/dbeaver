@@ -34,9 +34,9 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIChatAnnotation;
 import org.jkiss.dbeaver.model.ai.AIChatConversation;
+import org.jkiss.dbeaver.model.ai.AIConnectionCatalog;
 import org.jkiss.dbeaver.model.ai.AIConstants;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
-import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCSession;
@@ -361,7 +361,7 @@ public abstract class AIChatControllerBase implements AIChatController {
     @NotNull
     private static List<DBPDataSourceContainer> getSqlConnections(@NotNull AIChatConversation conversation) {
         return conversation.getAllConnectionsProjectId() == null ? conversation.getDataSources()
-            : ListConnectionsFunction.getActiveProjectConnections(DBWorkbench.getPlatform().getWorkspace());
+            : AIConnectionCatalog.getActiveProjectConnections(DBWorkbench.getPlatform().getWorkspace());
     }
 
     private static boolean checkEditorConnection(@NotNull SQLEditor editor, @NotNull DBPDataSourceContainer container) {

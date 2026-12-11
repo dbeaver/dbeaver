@@ -21,8 +21,8 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.ai.AIConnectionCatalog;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
-import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
@@ -58,7 +58,7 @@ public class DDMcpConnectionCatalog {
         if (tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
             return List.of();
         }
-        return ListConnectionsFunction.getVisibleConnections(workspace, projectId, this::isAllowedConnection).stream()
+        return AIConnectionCatalog.getVisibleConnections(workspace, projectId, this::isAllowedConnection).stream()
             .map(connection -> new AvailableConnection(connection.getProject(), connection, !connection.isConnected()))
             .toList();
     }
