@@ -129,10 +129,18 @@ public class SQLFormatterExternal implements SQLFormatter {
                         IOUtils.copyText(input, buf);
                     }
                     int rc = process.waitFor();
+                    String output = buf.toString();
                     if (rc != 0) {
-                        log.debug("Formatter result code: " + rc);
+                        // The output of a failed formatter is an error message, keep the script as is
+                        log.warn("External formatter [" + command + "] failed with result code " + rc + ": " + output);
+                        result = source;
+                    } else if (output.isBlank() && !source.isBlank()) {
+                        // No output means nothing was formatted, the script must not be replaced with an empty text
+                        log.warn("External formatter [" + command + "] returned no output");
+                        result = source;
+                    } else {
+                        result = output;
                     }
-                    result = buf.toString();
                 } finally {
                     process.destroy();
                 }
