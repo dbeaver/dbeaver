@@ -40,7 +40,10 @@ import org.jkiss.utils.HttpUtils;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 /**
@@ -204,10 +207,12 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         return fs1.getType().equals(fs2.getType()) && fs1.getId().equals(fs2.getId());
     }
 
+    @Nullable
     public DBNPathBase findNodeByPath(@NotNull DBRProgressMonitor monitor, @NotNull String path) throws DBException {
         return findNodeByPath(monitor, path, false);
     }
 
+    @Nullable
     public DBNPathBase findNodeByPath(
         @NotNull DBRProgressMonitor monitor,
         @NotNull String path,
@@ -220,10 +225,24 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         } catch (URISyntaxException e) {
             throw new DBException("Bad path: " + path, e);
         }
-        // Detect file system and path
+        // Keep the legacy query lookup against the existing cache, before loading candidates for exact URIs.
         String fsId = HttpUtils.parseQuery(uri.getRawQuery()).get(DBFFileSystemManager.QUERY_PARAM_FS_ID);
         if (fsId != null) {
             curPath = getFileSystem(uri.getScheme(), fsId);
+        }
+
+        String scheme = uri.getScheme();
+        String authority = uri.getAuthority();
+        if (scheme != null && authority != null) {
+            DBNFileSystem[] fileSystems = getChildren(monitor);
+            if (fileSystems != null) {
+                for (DBNFileSystem fsNode : fileSystems) {
+                    DBFVirtualFileSystem fs = fsNode.getFileSystem();
+                    if (scheme.equalsIgnoreCase(fs.getType()) && authority.equals(fs.getId()) && fs.supportsExactPathUris()) {
+                        return findExactNodeByPath(monitor, fsNode, uri);
+                    }
+                }
+            }
         }
 
         String plainPath = uri.getSchemeSpecificPart();
@@ -258,6 +277,42 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
             }
         }
         return curPath instanceof DBNPathBase ? (DBNPathBase) curPath : null;
+    }
+
+    @Nullable
+    private DBNPathBase findExactNodeByPath(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBNFileSystem fsNode,
+        @NotNull URI uri
+    ) throws DBException {
+        Path path = fsNode.getFileSystem().getPathByURI(monitor, uri);
+        Path rootPath = path.getRoot();
+        DBNFileSystemRoot[] roots = fsNode.getChildren(monitor);
+        if (rootPath == null || roots == null) {
+            return null;
+        }
+        for (DBNFileSystemRoot root : roots) {
+            if (rootPath.equals(root.getPath())) {
+                // Walk the provider's absolute prefixes so IDs and escaped names survive at every level.
+                Deque<Path> descendants = new ArrayDeque<>();
+                for (Path childPath = path; !rootPath.equals(childPath); childPath = childPath.getParent()) {
+                    descendants.addFirst(childPath);
+                }
+                DBNPathBase node = root;
+                for (Path childPath : descendants) {
+                    if (monitor.isCanceled()) {
+                        return null;
+                    }
+                    node.getChildren(monitor);
+                    node = node.getChild(childPath);
+                    if (node == null) {
+                        return null;
+                    }
+                }
+                return node;
+            }
+        }
+        return null;
     }
 
     @Override

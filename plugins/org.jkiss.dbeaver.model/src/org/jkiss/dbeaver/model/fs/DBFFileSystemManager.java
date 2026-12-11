@@ -104,14 +104,15 @@ public class DBFFileSystemManager implements DBFEventListener {
         }
         DBFVirtualFileSystem[] fsCandidates = dbfFileSystems.values().stream()
             .filter(fs -> fs.getProviderId().equals(fsProvider.getId())).toArray(DBFVirtualFileSystem[]::new);
-        if (ArrayUtils.isEmpty(fsCandidates)) {
+        var provider = fsProvider.getInstance();
+        if (ArrayUtils.isEmpty(fsCandidates) && provider.supportsUnconfiguredFileSystems()) {
             Path path = DBFUtils.getPathFromURI(uri.toString());
             if (path == null) {
                 throw new DBException("File system URI '" + uri + "' is not recognized");
             }
             return path;
         }
-        return fsProvider.getInstance().getPathByURI(monitor, uri, fsCandidates);
+        return provider.getPathByURI(monitor, uri, fsCandidates);
     }
 
     @NotNull
