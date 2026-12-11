@@ -44,6 +44,8 @@ public class AIChatUtilsTest {
 
     @Test
     public void addsYearForOlderYearAndDoesNotConfuseSameDayOfYear() {
+        Assertions.assertEquals("2025年11月6日, 22:30",
+            AIChatUtils.formatHistoryTime(LocalDateTime.of(2025, 11, 6, 22, 30), TODAY, Locale.JAPAN));
         Assertions.assertEquals("3 Nov, 16:40",
             AIChatUtils.formatHistoryTime(LocalDateTime.of(2026, 11, 3, 16, 40), TODAY, Locale.UK));
         Assertions.assertEquals("6 Nov 2025, 22:30",

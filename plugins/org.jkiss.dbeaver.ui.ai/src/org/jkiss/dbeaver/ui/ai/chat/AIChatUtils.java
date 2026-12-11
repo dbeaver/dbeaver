@@ -216,7 +216,8 @@ public class AIChatUtils {
         } else if (date.equals(today.minusDays(1))) {
             day = AIChatMessages.ai_chat_date_yesterday;
         } else {
-            day = date.format(DateTimeFormatter.ofPattern(date.getYear() == today.getYear() ? "d MMM" : "d MMM uuuu", locale));
+            String datePattern = date.getYear() == today.getYear() ? "MMMd" : "yMMMd";
+            day = date.format(DateTimeFormatter.ofLocalizedPattern(datePattern).withLocale(locale));
         }
         return day + ", " + time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale));
     }

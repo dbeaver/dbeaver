@@ -94,7 +94,8 @@
         <!-- Catalogs are provided in the database snapshot for AI prompts. -->
         <function
             id="listConnections"
-            name="List connections"
+            name="%ai_function_list_connections_name"
+            userDescription="%ai_function_list_connections_description"
             enabledByDefault="true"
             type="INFORMATION"
             purpose="TOOL"
