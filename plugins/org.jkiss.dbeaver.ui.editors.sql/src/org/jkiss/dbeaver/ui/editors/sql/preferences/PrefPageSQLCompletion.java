@@ -64,6 +64,7 @@ public class PrefPageSQLCompletion extends TargetPrefPage {
     private Button csMatchContains;
     private Button csUseGlobalSearch;
     private Button csShowColumnProcedures;
+    private Button csSuggestFunctionsInFromAndJoin;
     private Button csHippieActivation;
     private Combo csCompletionMode;
 
@@ -96,6 +97,7 @@ public class PrefPageSQLCompletion extends TargetPrefPage {
             store.contains(SQLPreferenceConstants.PROPOSALS_MATCH_CONTAINS) ||
             store.contains(SQLPreferenceConstants.USE_GLOBAL_ASSISTANT) ||
             store.contains(SQLPreferenceConstants.SHOW_COLUMN_PROCEDURES) ||
+            store.contains(SQLPreferenceConstants.SUGGEST_FUNCTIONS_IN_FROM_AND_JOIN) ||
             store.contains(SQLPreferenceConstants.SHOW_SERVER_HELP_TOPICS) ||
             store.contains(SQLPreferenceConstants.SHOW_VALUES) ||
             store.contains(SQLPreferenceConstants.QUALIFIED_COLUMN_NAMES)
@@ -226,6 +228,13 @@ public class PrefPageSQLCompletion extends TargetPrefPage {
             csMatchContains = UIUtils.createCheckbox(assistGroup, SQLEditorMessages.pref_page_sql_completion_label_match_contains, SQLEditorMessages.pref_page_sql_completion_label_match_contains_tip, false, 2);
             csUseGlobalSearch = UIUtils.createCheckbox(assistGroup, SQLEditorMessages.pref_page_sql_completion_label_use_global_search, SQLEditorMessages.pref_page_sql_completion_label_use_global_search_tip, false, 2);
             csShowColumnProcedures = UIUtils.createCheckbox(assistGroup, SQLEditorMessages.pref_page_sql_completion_label_show_column_procedures, SQLEditorMessages.pref_page_sql_completion_label_show_column_procedures_tip, false, 2);
+            csSuggestFunctionsInFromAndJoin = UIUtils.createCheckbox(
+                assistGroup,
+                SQLEditorMessages.pref_page_sql_completion_label_suggest_functions_in_from_join,
+                SQLEditorMessages.pref_page_sql_completion_label_suggest_functions_in_from_join_tip,
+                false,
+                2
+            );
         }
 
         return composite;
@@ -257,6 +266,7 @@ public class PrefPageSQLCompletion extends TargetPrefPage {
             csMatchContains.setSelection(store.getBoolean(SQLPreferenceConstants.PROPOSALS_MATCH_CONTAINS));
             csUseGlobalSearch.setSelection(store.getBoolean(SQLPreferenceConstants.USE_GLOBAL_ASSISTANT));
             csShowColumnProcedures.setSelection(store.getBoolean(SQLPreferenceConstants.SHOW_COLUMN_PROCEDURES));
+            csSuggestFunctionsInFromAndJoin.setSelection(store.getBoolean(SQLPreferenceConstants.SUGGEST_FUNCTIONS_IN_FROM_AND_JOIN));
 
         } catch (Exception e) {
             log.warn(e);
@@ -292,6 +302,7 @@ public class PrefPageSQLCompletion extends TargetPrefPage {
             store.setValue(SQLPreferenceConstants.PROPOSALS_MATCH_CONTAINS, csMatchContains.getSelection());
             store.setValue(SQLPreferenceConstants.USE_GLOBAL_ASSISTANT, csUseGlobalSearch.getSelection());
             store.setValue(SQLPreferenceConstants.SHOW_COLUMN_PROCEDURES, csShowColumnProcedures.getSelection());
+            store.setValue(SQLPreferenceConstants.SUGGEST_FUNCTIONS_IN_FROM_AND_JOIN, csSuggestFunctionsInFromAndJoin.getSelection());
         } catch (Exception e) {
             log.warn(e);
         }
@@ -324,6 +335,7 @@ public class PrefPageSQLCompletion extends TargetPrefPage {
         store.setToDefault(SQLPreferenceConstants.PROPOSALS_MATCH_CONTAINS);
         store.setToDefault(SQLPreferenceConstants.USE_GLOBAL_ASSISTANT);
         store.setToDefault(SQLPreferenceConstants.SHOW_COLUMN_PROCEDURES);
+        store.setToDefault(SQLPreferenceConstants.SUGGEST_FUNCTIONS_IN_FROM_AND_JOIN);
     }
 
     @Override
@@ -349,6 +361,7 @@ public class PrefPageSQLCompletion extends TargetPrefPage {
         csMatchContains.setSelection(store.getDefaultBoolean(SQLPreferenceConstants.PROPOSALS_MATCH_CONTAINS));
         csUseGlobalSearch.setSelection(store.getDefaultBoolean(SQLPreferenceConstants.USE_GLOBAL_ASSISTANT));
         csShowColumnProcedures.setSelection(store.getDefaultBoolean(SQLPreferenceConstants.SHOW_COLUMN_PROCEDURES));
+        csSuggestFunctionsInFromAndJoin.setSelection(store.getDefaultBoolean(SQLPreferenceConstants.SUGGEST_FUNCTIONS_IN_FROM_AND_JOIN));
         csHippieActivation.setSelection(store.getDefaultBoolean(SQLPreferenceConstants.ENABLE_HIPPIE));
         csCompletionMode.select(SQLAutocompletionMode.valueByName(store.getDefaultString(SQLPreferenceConstants.AUTOCOMPLETION_MODE)).ordinal());
         super.performDefaults();

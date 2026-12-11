@@ -594,7 +594,7 @@ public class SQLCompletionAnalyzerTest extends DBeaverUnitTest {
 
     @Test
     public void testRowSourceFunctionCompletion() throws DBException {
-        RequestResult request = createProceduresRequest(true);
+        RequestResult request = createProceduresRequest(true, false);
 
         assertFunctionProposed(request.request("SELECT * FROM te|"));
         assertFunctionProposed(request.request("SELECT * FROM public.te|"));
@@ -602,20 +602,24 @@ public class SQLCompletionAnalyzerTest extends DBeaverUnitTest {
 
     @Test
     public void testRowSourceFunctionCompletionDisabled() throws DBException {
-        RequestResult request = createProceduresRequest(false);
+        RequestResult request = createProceduresRequest(false, true);
 
         assertFunctionNotProposed(request.request("SELECT * FROM te|"));
         assertFunctionNotProposed(request.request("SELECT * FROM public.te|"));
     }
 
     @NotNull
-    private static RequestResult createProceduresRequest(boolean searchProcedures) throws DBException {
+    private static RequestResult createProceduresRequest(
+        boolean suggestFunctionsInFromAndJoin,
+        boolean searchProcedures
+    ) throws DBException {
         return RequestBuilder
             .schemas(d -> d.schema("public", s -> {
                 s.table("table1", empty());
                 s.procedure("test_func");
             }))
             .prepare()
+            .setSuggestFunctionsInFromAndJoin(suggestFunctionsInFromAndJoin)
             .setSearchProcedures(searchProcedures);
     }
 

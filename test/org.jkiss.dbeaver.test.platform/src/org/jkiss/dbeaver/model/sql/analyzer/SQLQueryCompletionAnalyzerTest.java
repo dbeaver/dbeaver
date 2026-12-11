@@ -830,7 +830,7 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
 
     @Test
     public void testRowSourceFunctionCompletion() throws DBException {
-        RequestResult request = createProceduresRequest(true, true);
+        RequestResult request = createProceduresRequest(true, false, true);
 
         assertFunctionProposed(request.requestNewStrings("SELECT * FROM te|"));
         assertFunctionProposed(request.requestNewStrings("SELECT * FROM public.te|"));
@@ -840,7 +840,7 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
 
     @Test
     public void testRowSourceFunctionCompletionWithoutFunctionValidation() throws DBException {
-        RequestResult request = createProceduresRequest(true, false);
+        RequestResult request = createProceduresRequest(true, false, false);
 
         assertFunctionProposed(request.requestNewStrings("SELECT * FROM public.te|"));
         assertFunctionProposed(request.requestNewStrings("SELECT * FROM public.te|(10)"));
@@ -848,7 +848,7 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
 
     @Test
     public void testRowSourceFunctionCompletionDisabled() throws DBException {
-        RequestResult request = createProceduresRequest(false, true);
+        RequestResult request = createProceduresRequest(false, true, true);
 
         assertFunctionNotProposed(request.requestNewStrings("SELECT * FROM te|"));
         assertFunctionNotProposed(request.requestNewStrings("SELECT * FROM public.te|"));
@@ -856,13 +856,18 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     }
 
     @NotNull
-    private static RequestResult createProceduresRequest(boolean searchProcedures, boolean validateFunctions) throws DBException {
+    private static RequestResult createProceduresRequest(
+        boolean suggestFunctionsInFromAndJoin,
+        boolean searchProcedures,
+        boolean validateFunctions
+    ) throws DBException {
         return RequestBuilder
             .schemas(d -> d.schema("public", s -> {
                 s.table("table1", empty());
                 s.procedure("test_func");
             }))
             .prepare()
+            .setSuggestFunctionsInFromAndJoin(suggestFunctionsInFromAndJoin)
             .setSearchProcedures(searchProcedures)
             .setValidateFunctions(validateFunctions);
     }

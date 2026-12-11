@@ -60,6 +60,7 @@ import static org.mockito.Mockito.when;
 public class RequestResult {
     private final DBPDataSource dataSource;
     private boolean searchProcedures;
+    private boolean suggestFunctionsInFromAndJoin;
     private boolean validateFunctions = true;
 
     public RequestResult(@NotNull DBPDataSource dataSource) {
@@ -69,6 +70,12 @@ public class RequestResult {
     @NotNull
     public RequestResult setSearchProcedures(boolean searchProcedures) {
         this.searchProcedures = searchProcedures;
+        return this;
+    }
+
+    @NotNull
+    public RequestResult setSuggestFunctionsInFromAndJoin(boolean suggestFunctionsInFromAndJoin) {
+        this.suggestFunctionsInFromAndJoin = suggestFunctionsInFromAndJoin;
         return this;
     }
 
@@ -337,7 +344,8 @@ public class RequestResult {
             syntaxManager,
             ruleManager,
             executionContext,
-            searchProcedures
+            searchProcedures,
+            suggestFunctionsInFromAndJoin
         );
 
         final SQLCompletionRequest request = new SQLCompletionRequest(
@@ -365,19 +373,22 @@ public class RequestResult {
         private final SQLRuleManager ruleManager;
         private final DBCExecutionContext executionContext;
         private final boolean searchProcedures;
+        private final boolean suggestFunctionsInFromAndJoin;
 
         private CompletionContext(
             DBPDataSource dataSource,
             SQLSyntaxManager syntaxManager,
             SQLRuleManager ruleManager,
             DBCExecutionContext executionContext,
-            boolean searchProcedures
+            boolean searchProcedures,
+            boolean suggestFunctionsInFromAndJoin
         ) {
             this.dataSource = dataSource;
             this.syntaxManager = syntaxManager;
             this.ruleManager = ruleManager;
             this.executionContext = executionContext;
             this.searchProcedures = searchProcedures;
+            this.suggestFunctionsInFromAndJoin = suggestFunctionsInFromAndJoin;
         }
 
         @Override
@@ -428,6 +439,11 @@ public class RequestResult {
         @Override
         public boolean isSearchProcedures() {
             return searchProcedures;
+        }
+
+        @Override
+        public boolean isSuggestFunctionsInFromAndJoin() {
+            return suggestFunctionsInFromAndJoin;
         }
 
         @Override

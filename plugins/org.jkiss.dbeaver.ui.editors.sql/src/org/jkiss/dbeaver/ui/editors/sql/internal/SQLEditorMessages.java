@@ -242,6 +242,8 @@ public class SQLEditorMessages extends NLS {
     public static String pref_page_sql_completion_label_use_global_search_tip;
     public static String pref_page_sql_completion_label_show_column_procedures;
     public static String pref_page_sql_completion_label_show_column_procedures_tip;
+    public static String pref_page_sql_completion_label_suggest_functions_in_from_join;
+    public static String pref_page_sql_completion_label_suggest_functions_in_from_join_tip;
     // SQLFormat
     public static String pref_page_sql_format_group_auto_close;
     public static String pref_page_sql_format_label_single_quotes;
