@@ -147,6 +147,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
 
     private final List<Path> outputFiles = new ArrayList<>();
     private final Set<Path> committedStagedFiles = new HashSet<>();
+    private final List<StagedLob> stagedLobs = new ArrayList<>();
     private StatOutputStream statStream;
     
     public StreamTransferConsumer() {
@@ -338,6 +339,9 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         Boolean extractImages = (Boolean) processorProperties.get(StreamConsumerSettings.PROP_EXTRACT_IMAGES);
         String fileExt = (extractImages != null && extractImages) ? ".jpg" : ".data";
         Path lobFile = makeLobFileName(null, fileExt);
+        if (stagedOutputStream != null && isStagedOutputProvider(lobFile)) {
+            return stageLob(monitor, contents, lobFile, fileExt);
+        }
         if (Files.isRegularFile(lobFile)) {
             if (!resolveOverwriteBlobFileConflict(lobFile.getFileName().toString())) {
                 lobFile = makeLobFileName("-" + System.currentTimeMillis(), fileExt);
@@ -354,6 +358,88 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         }
 
         return lobFile;
+    }
+
+    @NotNull
+    private Path stageLob(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBDContentStorage contents,
+        @NotNull Path lobFile,
+        @NotNull String fileExt
+    ) throws IOException, DBException {
+        checkStagedOutputCanceled(monitor);
+        Path target = resolveExistingOutputFile(lobFile);
+        StandardOpenOption option = StandardOpenOption.CREATE_NEW;
+        if (target == null) {
+            target = lobFile;
+        } else if (resolveOverwriteBlobFileConflict(lobFile.getFileName().toString())) {
+            option = StandardOpenOption.TRUNCATE_EXISTING;
+        } else {
+            target = makeLobFileName("-" + System.currentTimeMillis(), fileExt);
+        }
+
+        // Keep only the temporary paths open across rows, not one provider stream per LOB.
+        Path temp = Files.createTempFile("dbeaver-export-lob-", ".tmp");
+        try {
+            try (InputStream input = contents.getContentStream(); OutputStream output = Files.newOutputStream(temp)) {
+                copyStagedLob(monitor, input, output);
+            }
+            stagedLobs.add(new StagedLob(temp, target, option));
+            return target;
+        } catch (IOException | DBException | RuntimeException e) {
+            deleteStagedLob(temp);
+            throw e;
+        }
+    }
+
+    private void copyStagedLob(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull InputStream input,
+        @NotNull OutputStream output
+    ) throws IOException, DBInterruptedException {
+        byte[] buffer = new byte[IOUtils.DEFAULT_BUFFER_SIZE];
+        for (;;) {
+            checkStagedOutputCanceled(monitor);
+            int count = input.read(buffer);
+            if (count < 0) {
+                break;
+            }
+            output.write(buffer, 0, count);
+        }
+        checkStagedOutputCanceled(monitor);
+    }
+
+    private void commitStagedLobs(@NotNull DBRProgressMonitor monitor) throws IOException, DBInterruptedException {
+        // Publish the sidecars first, so a committed main output never refers to an unpublished LOB.
+        for (StagedLob lob : stagedLobs) {
+            checkStagedOutputCanceled(monitor);
+            OutputStream output = Files.newOutputStream(lob.target(), StandardOpenOption.WRITE, lob.option());
+            try {
+                try (InputStream input = Files.newInputStream(lob.temp())) {
+                    copyStagedLob(monitor, input, output);
+                }
+                checkStagedOutputCanceled(monitor);
+                output.close();
+            } catch (IOException | DBInterruptedException | RuntimeException e) {
+                try {
+                    ((DBFAbortableOutputStream) output).abort();
+                } catch (Exception abortError) {
+                    reportCleanupFailure(e, abortError);
+                }
+                throw e;
+            }
+        }
+    }
+
+    private static void deleteStagedLob(@NotNull Path temp) {
+        try {
+            Files.deleteIfExists(temp);
+        } catch (IOException e) {
+            log.debug("Error deleting temporary export LOB", e);
+        }
+    }
+
+    private record StagedLob(@NotNull Path temp, @NotNull Path target, @NotNull StandardOpenOption option) {
     }
 
     private Path makeLobFileName(String suffix, String fileExt) {
@@ -464,7 +550,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     }
     
     @NotNull
-    private DataFileConflictBehavior prepareDataFileConflictBehavior(@NotNull String fileName) {
+    private DataFileConflictBehavior prepareDataFileConflictBehavior(@NotNull String fileName, @Nullable Path exactFile) {
         DataFileConflictBehavior behavior = runtimeParameters.dataFileConflictBehavior;
         
         if (behavior == DataFileConflictBehavior.ASK) {
@@ -507,11 +593,17 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
 
         if (behavior == DataFileConflictBehavior.APPEND) {
             if (processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()) {
+                Path originalPath = outputFile;
                 try {
+                    if (exactFile != null) {
+                        outputFile = exactFile;
+                    }
                     appendable.importData(exportSite);
                 } catch (DBException e) {
                     // Never truncate the original file if preloading its data failed.
                     throw new IllegalStateException("Error importing existing data for appending", e);
+                } finally {
+                    outputFile = originalPath;
                 }
                 if (appendable.shouldTruncateOutputFileBeforeExport()) {
                     // appendable but not patchable file should be overwritten after the old data was preloaded
@@ -545,7 +637,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 fileExists = Files.exists(outputFile);
             }
             if (fileExists && (exactFile != null || !Files.isDirectory(outputFile))) {
-                DataFileConflictBehavior behavior = prepareDataFileConflictBehavior(outputFile.getFileName().toString());
+                DataFileConflictBehavior behavior = prepareDataFileConflictBehavior(outputFile.getFileName().toString(), exactFile);
                 switch (behavior) {
                     case APPEND -> truncate = false;
                     case PATCHNAME -> {
@@ -564,7 +656,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 log.debug("Export to the new file \"" + outputFile + "\"");
                 stream = Files.newOutputStream(outputFile, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW);
             } else {
-                Path target = truncate && exactFile != null ? exactFile : outputFile;
+                Path target = exactFile != null ? exactFile : outputFile;
                 log.debug("Export to the existing file \"" + target + "\"");
                 stream = Files.newOutputStream(
                     target,
@@ -704,6 +796,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         outputStream.flush();
         checkStagedOutputCanceled(monitor);
 
+        commitStagedLobs(monitor);
+        checkStagedOutputCanceled(monitor);
         stagedStream.close();
         if (parameters.exportToStream == null) {
             committedStagedFiles.add(outputFile);
@@ -712,6 +806,10 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     }
 
     private void clearStagedOutput() {
+        for (StagedLob lob : stagedLobs) {
+            deleteStagedLob(lob.temp());
+        }
+        stagedLobs.clear();
         if (zipStream instanceof StagedZipOutputStream stagedZip) {
             // Release the compressor without closing the wrapped stream or finishing an aborted archive.
             stagedZip.releaseCompressor();

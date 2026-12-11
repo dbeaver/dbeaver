@@ -19,10 +19,16 @@ package org.jkiss.dbeaver.tools.transfer.stream;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.data.DBDContent;
+import org.jkiss.dbeaver.model.data.DBDContentStorage;
+import org.jkiss.dbeaver.model.data.DBDValueHandler;
+import org.jkiss.dbeaver.model.data.DBDValueHandlerProvider;
+import org.jkiss.dbeaver.model.exec.DBCAttributeMetaData;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.model.exec.DBCResultSetMetaData;
@@ -41,11 +47,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.List;
 import java.util.Map;
@@ -298,6 +306,74 @@ class StreamTransferConsumerTest {
         Mockito.verify(target.provider, Mockito.never()).newOutputStream(Mockito.any(), Mockito.any(), Mockito.any());
     }
 
+    @Test
+    void appendReadsAndReplacesTheSamePinnedFile() throws Exception {
+        settings.setDataFileConflictBehavior(StreamConsumerSettings.DataFileConflictBehavior.APPEND);
+        IAppendableDataExporter exporter = Mockito.mock(IAppendableDataExporter.class);
+        var target = new StagedDestination(exporter);
+        Path exactFile = mockPath(target.provider);
+        Mockito.when(target.namedFile.toRealPath()).thenReturn(exactFile);
+        Mockito.when(target.provider.readAttributes(exactFile, BasicFileAttributes.class))
+            .thenReturn(Mockito.mock(BasicFileAttributes.class));
+        Mockito.when(exporter.isAppendSupported()).thenReturn(true);
+        Mockito.when(exporter.shouldTruncateOutputFileBeforeExport()).thenReturn(true);
+        Mockito.doAnswer(invocation -> {
+            IStreamDataExporterSite site = invocation.getArgument(0);
+            assertSame(exactFile, site.getOutputFile());
+            return null;
+        }).when(exporter).importData(Mockito.any());
+        var stream = new StagedStream();
+        Mockito.when(target.provider.newOutputStream(exactFile, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING))
+            .thenReturn(stream);
+
+        target.consumer.fetchStart(session, resultSet, 0, 0);
+        target.consumer.finishTransfer(monitor, false);
+
+        Mockito.verify(exporter).importData(Mockito.any());
+        assertEquals(1, stream.closeCalls);
+        assertEquals(List.of(exactFile), target.consumer.getOutputFiles());
+    }
+
+    @Test
+    void stagesLobReplacementUntilTheMainExportIsReady() throws Exception {
+        var target = new LobDestination();
+
+        target.fetchRow();
+        Mockito.verify(target.export.provider, Mockito.never())
+            .newOutputStream(Mockito.eq(target.exactLob), Mockito.any(), Mockito.any());
+        target.export.consumer.finishTransfer(monitor, false);
+
+        assertArrayEquals(new byte[]{1, 2, 3}, target.sidecar.published);
+        assertNotNull(target.main.published);
+        Mockito.verify(target.export.provider, Mockito.never()).deleteIfExists(Mockito.any());
+    }
+
+    @Test
+    void abortsTheLobReplacementAndMainOutputIfTheLobWriteFails() throws Exception {
+        var target = new LobDestination();
+
+        target.fetchRow();
+        target.sidecar.failWrite = true;
+        assertThrows(DBException.class, () -> target.export.consumer.finishTransfer(monitor, false));
+
+        assertAborted(target.sidecar);
+        assertAborted(target.main);
+        Mockito.verify(target.export.provider, Mockito.never()).deleteIfExists(Mockito.any());
+    }
+
+    @Test
+    void doesNotOpenLobReplacementOnCancellation() throws Exception {
+        var target = new LobDestination();
+
+        target.fetchRow();
+        Mockito.when(monitor.isCanceled()).thenReturn(true);
+        assertThrows(DBInterruptedException.class, () -> target.export.consumer.finishTransfer(monitor, false));
+
+        assertAborted(target.main);
+        Mockito.verify(target.export.provider, Mockito.never())
+            .newOutputStream(Mockito.eq(target.exactLob), Mockito.any(), Mockito.any());
+    }
+
     @NotNull
     private IStreamDataExporterSite start(
         @NotNull StreamTransferConsumer consumer,
@@ -339,11 +415,15 @@ class StreamTransferConsumerTest {
         private final FileSystemProvider provider = Mockito.mock(
             FileSystemProvider.class, Mockito.withSettings().extraInterfaces(DBFAbortableOutputStream.Provider.class)
         );
+        private final Path directory = mockPath(provider);
         private final Path namedFile = mockPath(provider);
         private final StreamTransferConsumer consumer = new StreamTransferConsumer();
 
         StagedDestination() throws DBException {
-            Path directory = mockPath(provider);
+            this(Mockito.mock(IStreamDataExporter.class));
+        }
+
+        StagedDestination(@NotNull IStreamDataExporter exporter) throws DBException {
             Mockito.when(directory.resolve("export.txt")).thenReturn(namedFile);
             Mockito.when(namedFile.getFileName()).thenReturn(Path.of("export.txt"));
             DBPProject project = Mockito.mock(DBPProject.class);
@@ -351,7 +431,58 @@ class StreamTransferConsumerTest {
             Mockito.when(project.getFileSystemManager()).thenReturn(manager);
             Mockito.when(manager.getPathFromString(monitor, settings.getOutputFolder())).thenReturn(directory);
             var parameters = new IDataTransferConsumer.TransferParameters(false, false);
-            consumer.initTransfer(source, settings, parameters, Mockito.mock(IStreamDataExporter.class), Map.of(), project);
+            consumer.initTransfer(source, settings, parameters, exporter, Map.of(), project);
+        }
+    }
+
+    private class LobDestination {
+        private final StagedDestination export;
+        private final StagedStream main = new StagedStream();
+        private final StagedStream sidecar = new StagedStream();
+        private final Path exactLob;
+
+        LobDestination() throws Exception {
+            settings.setLobExtractType(StreamConsumerSettings.LobExtractType.FILES);
+            settings.setBlobFileConflictBehavior(StreamConsumerSettings.BlobFileConflictBehavior.OVERWRITE);
+            export = new StagedDestination();
+            Mockito.when(export.namedFile.toRealPath()).thenThrow(new NoSuchFileException("export.txt"));
+            Mockito.when(export.provider.newOutputStream(export.namedFile, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW))
+                .thenReturn(main);
+            Path lobDirectory = mockPath(export.provider);
+            Path namedLob = mockPath(export.provider);
+            exactLob = mockPath(export.provider);
+            Mockito.when(export.directory.resolve("files")).thenReturn(lobDirectory);
+            Mockito.when(lobDirectory.resolve("export.txt-1.data")).thenReturn(namedLob);
+            Mockito.when(namedLob.getFileName()).thenReturn(Path.of("export.txt-1.data"));
+            Mockito.when(namedLob.toRealPath()).thenReturn(exactLob);
+            Mockito.when(export.provider.newOutputStream(exactLob, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING))
+                .thenReturn(sidecar);
+
+            var attribute = Mockito.mock(DBCAttributeMetaData.class);
+            Mockito.when(attribute.getDataKind()).thenReturn(DBPDataKind.BINARY);
+            DBCResultSetMetaData metaData = resultSet.getMeta();
+            Mockito.doReturn(List.of(attribute)).when(metaData).getAttributes();
+            DBPDataSource dataSource = Mockito.mock(
+                DBPDataSource.class, Mockito.withSettings().extraInterfaces(DBDValueHandlerProvider.class)
+            );
+            DBPDataSource originalDataSource = session.getDataSource();
+            DBPDataSourceContainer container = originalDataSource.getContainer();
+            DBPDataSourceInfo info = originalDataSource.getInfo();
+            Mockito.when(dataSource.getContainer()).thenReturn(container);
+            Mockito.when(dataSource.getInfo()).thenReturn(info);
+            Mockito.when(session.getDataSource()).thenReturn(dataSource);
+            var valueHandler = Mockito.mock(DBDValueHandler.class);
+            Mockito.when(((DBDValueHandlerProvider) dataSource).getValueHandler(dataSource, session, attribute)).thenReturn(valueHandler);
+            var content = Mockito.mock(DBDContent.class);
+            var storage = Mockito.mock(DBDContentStorage.class);
+            Mockito.when(content.getContents(monitor)).thenReturn(storage);
+            Mockito.when(storage.getContentStream()).thenReturn(new ByteArrayInputStream(new byte[]{1, 2, 3}));
+            Mockito.when(valueHandler.fetchValueObject(session, resultSet, attribute, 0)).thenReturn(content);
+        }
+
+        void fetchRow() throws DBCException {
+            export.consumer.fetchStart(session, resultSet, 0, 0);
+            export.consumer.fetchRow(session, resultSet);
         }
     }
 
