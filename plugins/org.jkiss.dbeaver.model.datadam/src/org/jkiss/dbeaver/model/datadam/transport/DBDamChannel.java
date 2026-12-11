@@ -355,7 +355,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         var outgoing = new Outgoing(frame);
         String rejection = enqueueOutgoing(outgoing, attempt);
         if (rejection != null) {
-            // A lost stream frame would leave the other side waiting forever.
             finish(attempt, true);
             return failed(rejection);
         }
