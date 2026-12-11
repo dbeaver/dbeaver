@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
@@ -70,6 +71,18 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         "1.0", "DBeaver: workstation");
     private static final DDRemoteDamMessage MESSAGE = message("topic", "value");
     private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
+
+    @ParameterizedTest
+    @CsvSource({"pt_BR, pt-BR", "tw, zh-TW"})
+    void sendsDesktopLanguageInWebSocketHandshake(@NotNull String uiLanguage, @NotNull String languageTag) throws Exception {
+        Clients clients = new Clients();
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients,
+            () -> uiLanguage, Duration.ofSeconds(90), Duration.ofSeconds(5))) {
+            channel.start();
+            Peer peer = clients.next();
+            Assertions.assertEquals(languageTag, peer.headers.get("Accept-Language"));
+        }
+    }
 
     @Test
     void retriesEveryFiveSecondsWithoutRepeatingFailureEventsAndResetsAfterRecovery() throws Exception {
