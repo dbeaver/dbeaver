@@ -85,6 +85,7 @@ class SQLScriptTaskDataSourceSelectorDialog extends BaseDialog {
         dataSourceTree.getViewer().addSelectionChangedListener(event -> {
             updateSelectedDataSources();
         });
+        dataSourceTree.getCheckboxViewer().addCheckStateListener(event -> updateSelectedDataSources());
 
         return dialogArea;
     }
@@ -92,11 +93,24 @@ class SQLScriptTaskDataSourceSelectorDialog extends BaseDialog {
     private void updateSelectedDataSources() {
         selectedDataSources.clear();
         for (Object element : dataSourceTree.getCheckboxViewer().getCheckedElements()) {
-            if (element instanceof DBNDataSource) {
-                selectedDataSources.add((DBNDataSource) element);
+            if (element instanceof DBNDataSource dataSource) {
+                addSelectedDataSource(dataSource);
+            } else if (element instanceof DBNLocalFolder folder) {
+                // Checking a folder selects all connections in it, including subfolders
+                for (DBNDataSource dataSource : folder.getNestedDataSources()) {
+                    if (!dataSourceTree.isFilterShowConnected() || dataSource.getDataSourceContainer().isConnected()) {
+                        addSelectedDataSource(dataSource);
+                    }
+                }
             }
         }
         getButton(IDialogConstants.OK_ID).setEnabled(!selectedDataSources.isEmpty());
+    }
+
+    private void addSelectedDataSource(DBNDataSource dataSource) {
+        if (!selectedDataSources.contains(dataSource)) {
+            selectedDataSources.add(dataSource);
+        }
     }
 
     public List<DBNDataSource> getSelectedDataSources() {
