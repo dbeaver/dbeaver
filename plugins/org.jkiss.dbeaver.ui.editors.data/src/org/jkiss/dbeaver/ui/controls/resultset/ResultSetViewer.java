@@ -208,6 +208,7 @@ public class ResultSetViewer extends Viewer
     private IResultSetPresentation activePresentation;
     private ResultSetPresentationDescriptor activePresentationDescriptor;
     private List<ResultSetPresentationDescriptor> availablePresentations;
+    private final Set<String> activatedPresentationIds = new LinkedHashSet<>();
     private final List<ResultSetPanelDescriptor> availablePanels = new ArrayList<>();
 
     private final Map<ResultSetPresentationDescriptor, PresentationSettings> presentationSettings = new HashMap<>();
@@ -899,7 +900,7 @@ public class ResultSetViewer extends Viewer
         fireQueryExecuted(sqlText, null, error.getMessage());
     }
 
-    void updatePresentation(final DBCResultSet resultSet, boolean metadataChanged) {
+    void updatePresentation(@NotNull final DBCResultSet resultSet, boolean metadataChanged) {
         if (getControl().isDisposed()) {
             return;
         }
@@ -928,8 +929,16 @@ public class ResultSetViewer extends Viewer
                 String preferredPresentationId = getDecorator().getPreferredPresentation();
                 if (CommonUtils.isEmpty(preferredPresentationId)) {
                     newPresentations = ResultSetPresentationRegistry.getInstance().getAvailablePresentations(resultSet, context);
+                    for (String id : activatedPresentationIds) {
+                        ResultSetPresentationDescriptor descriptor =
+                            ResultSetPresentationRegistry.getInstance().getPresentation(id);
+                        if (descriptor != null && descriptor.supportedBy(resultSet, context) && !newPresentations.contains(descriptor)) {
+                            newPresentations.add(descriptor);
+                        }
+                    }
                 } else {
-                    ResultSetPresentationDescriptor preferredPresentation = ResultSetPresentationRegistry.getInstance().getPresentation(preferredPresentationId);
+                    ResultSetPresentationDescriptor preferredPresentation =
+                        ResultSetPresentationRegistry.getInstance().getPresentation(preferredPresentationId);
                     if (preferredPresentation != null) {
                         newPresentations = Collections.singletonList(preferredPresentation);
                     } else {
@@ -1238,7 +1247,7 @@ public class ResultSetViewer extends Viewer
         switchPresentation(availablePresentations.get(index));
     }
 
-    public boolean switchPresentation(ResultSetPresentationDescriptor selectedPresentation) {
+    public boolean switchPresentation(@NotNull ResultSetPresentationDescriptor selectedPresentation) {
         if (selectedPresentation == activePresentationDescriptor) {
             return false;
         }
@@ -1251,6 +1260,14 @@ public class ResultSetViewer extends Viewer
             activePresentationDescriptor = selectedPresentation;
             setActivePresentation(instance);
             instance.refreshData(true, false, false);
+            updateStatusMessage();
+
+            if (selectedPresentation.requiresExplicitActivation() && !availablePresentations.contains(selectedPresentation)) {
+                activatedPresentationIds.add(selectedPresentation.getId());
+                availablePresentations = new ArrayList<>(availablePresentations);
+                availablePresentations.add(selectedPresentation);
+                updatePresentationInToolbar();
+            }
 
             if (presentationSwitchFolder != null) {
                 for (VerticalButton item : presentationSwitchFolder.getItems()) {
@@ -1291,12 +1308,14 @@ public class ResultSetViewer extends Viewer
             }
             PresentationSettings settings = new PresentationSettings();
             String panelIdList = pSection.get("enabledPanelIds");
-            if (panelIdList != null) {
+            if (!CommonUtils.isEmpty(panelIdList)) {
                 Collections.addAll(settings.enabledPanelIds, panelIdList.split(","));
             }
             settings.activePanelId = pSection.get("activePanelId");
             settings.panelRatio = pSection.getInt("panelRatio");
-            settings.panelsVisible = pSection.getBoolean("panelsVisible");
+            settings.panelsVisible = pSection.get("panelsVisible") == null
+                ? presentation.showPanelsByDefault()
+                : pSection.getBoolean("panelsVisible");
             settings.verticalLayout = pSection.getBoolean("verticalLayout");
             presentationSettings.put(presentation, settings);
         }
@@ -1306,9 +1325,7 @@ public class ResultSetViewer extends Viewer
         PresentationSettings settings = this.presentationSettings.get(activePresentationDescriptor);
         if (settings == null) {
             settings = new PresentationSettings();
-            // By default panels are visible for column presentations
-            settings.panelsVisible = activePresentationDescriptor != null &&
-                (activePresentationDescriptor.getPresentationType() == IResultSetPresentation.PresentationType.COLUMNS);
+            settings.panelsVisible = activePresentationDescriptor != null && activePresentationDescriptor.showPanelsByDefault();
             this.presentationSettings.put(activePresentationDescriptor, settings);
         }
         return settings;
@@ -1316,20 +1333,20 @@ public class ResultSetViewer extends Viewer
 
     private void savePresentationSettings() {
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS)) {
-            IDialogSettings pSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
-            for (Map.Entry<ResultSetPresentationDescriptor, PresentationSettings> pEntry : presentationSettings.entrySet()) {
-                if (pEntry.getKey() == null) {
+            IDialogSettings presentationSections = ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS);
+            for (Map.Entry<ResultSetPresentationDescriptor, PresentationSettings> entry : presentationSettings.entrySet()) {
+                ResultSetPresentationDescriptor descriptor = entry.getKey();
+                if (descriptor == null || !descriptor.supportsPanels()) {
                     continue;
                 }
-                String pId = pEntry.getKey().getId();
-                PresentationSettings settings = pEntry.getValue();
-                IDialogSettings pSection = UIUtils.getSettingsSection(pSections, pId);
+                PresentationSettings settings = entry.getValue();
+                IDialogSettings section = UIUtils.getSettingsSection(presentationSections, descriptor.getId());
 
-                pSection.put("enabledPanelIds", CommonUtils.joinStrings(",", settings.enabledPanelIds));
-                pSection.put("activePanelId", settings.activePanelId);
-                pSection.put("panelRatio", settings.panelRatio);
-                pSection.put("panelsVisible", settings.panelsVisible);
-                pSection.put("verticalLayout", settings.verticalLayout);
+                section.put("enabledPanelIds", CommonUtils.joinStrings(",", settings.enabledPanelIds));
+                section.put("activePanelId", settings.activePanelId);
+                section.put("panelRatio", settings.panelRatio);
+                section.put("panelsVisible", settings.panelsVisible);
+                section.put("verticalLayout", settings.verticalLayout);
             }
         }
     }
@@ -1462,9 +1479,9 @@ public class ResultSetViewer extends Viewer
         return true;
     }
 
-    private void activateDefaultPanels(PresentationSettings settings) {
+    private void activateDefaultPanels(@NotNull PresentationSettings settings) {
         // Cleanup unavailable panels
-        settings.enabledPanelIds.removeIf(CommonUtils::isEmpty);
+        settings.enabledPanelIds.removeIf(panelId -> getPanelDescriptor(panelId) == null);
 
         // Add default panels if needed
         if (settings.enabledPanelIds.isEmpty()) {
@@ -2689,6 +2706,10 @@ public class ResultSetViewer extends Viewer
 
     @NotNull
     private String getBriefStatusMessage() {
+        String presentationStatus = activePresentation == null ? null : activePresentation.getStatusMessage();
+        if (presentationStatus != null) {
+            return presentationStatus;
+        }
         DBCStatistics statistics = model.getStatistics();
         if (statistics == null || statistics.isEmpty()) {
             return "";

@@ -27,9 +27,17 @@
          <attribute name="type" type="string" use="required"/>
          <attribute name="supportsRecordMode" type="boolean" use="default" value="false"/>
          <attribute name="supportsPanels" type="boolean" use="default" value="true"/>
+         <attribute name="showPanelsByDefault" type="boolean">
+            <annotation>
+               <documentation>
+                  Whether the panel area starts open when no layout has been saved. If omitted, it starts open for column presentations only.
+               </documentation>
+            </annotation>
+         </attribute>
          <attribute name="supportsNavigation" type="boolean" use="default" value="true"/>
          <attribute name="supportsEdit" type="boolean" use="default" value="true"/>
          <attribute name="supportsHints" type="boolean" use="default" value="false"/>
+         <attribute name="requiresExplicitActivation" type="boolean" use="default" value="false"/>
       </complexType>
    </element>
    <element name="contentType"><complexType><attribute name="type" type="string" use="required"/></complexType></element>
