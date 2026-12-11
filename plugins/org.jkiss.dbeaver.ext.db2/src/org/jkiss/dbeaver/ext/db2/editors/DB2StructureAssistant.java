@@ -60,7 +60,8 @@ public class DB2StructureAssistant implements DBSStructureAssistant<DB2Execution
     // TODO DF: Work in progess
 
     private static final DBSObjectType[] SUPP_OBJ_TYPES = { DB2ObjectType.ALIAS, DB2ObjectType.TABLE, DB2ObjectType.VIEW,
-        DB2ObjectType.MQT, DB2ObjectType.NICKNAME, DB2ObjectType.COLUMN, DB2ObjectType.ROUTINE, DB2ObjectType.SCHEMA };
+        DB2ObjectType.MQT, DB2ObjectType.NICKNAME, DB2ObjectType.COLUMN, DB2ObjectType.ROUTINE, DB2ObjectType.SCHEMA,
+        DB2ObjectType.TRIGGER };
 
     private static final DBSObjectType[] HYPER_LINKS_TYPES = { DB2ObjectType.ALIAS, DB2ObjectType.TABLE, DB2ObjectType.VIEW,
         DB2ObjectType.MQT, DB2ObjectType.NICKNAME, DB2ObjectType.ROUTINE, };
@@ -122,6 +123,8 @@ public class DB2StructureAssistant implements DBSStructureAssistant<DB2Execution
                 db2ObjectTypes.add((DB2ObjectType) dbsObjectType);
             } else if (dbsObjectType == RelationalObjectType.TYPE_PROCEDURE) {
                 db2ObjectTypes.add(DB2ObjectType.ROUTINE);
+            } else if (dbsObjectType == RelationalObjectType.TYPE_TRIGGER) {
+                db2ObjectTypes.add(DB2ObjectType.TRIGGER);
             }
         }
 
@@ -174,6 +177,11 @@ public class DB2StructureAssistant implements DBSStructureAssistant<DB2Execution
         // Routines
         if (db2ObjectTypes.contains(DB2ObjectType.ROUTINE)) {
             searchRoutines(session, schema, searchObjectNameMask, db2ObjectTypes, maxResults, objects, nbResults, params.isSearchInDefinitions());
+        }
+
+        // Triggers
+        if (db2ObjectTypes.contains(DB2ObjectType.TRIGGER) && objects.size() < maxResults) {
+            searchTriggers(session, schema, searchObjectNameMask, maxResults - objects.size(), objects, params.isSearchInDefinitions());
         }
 
         return objects;
@@ -404,6 +412,46 @@ public class DB2StructureAssistant implements DBSStructureAssistant<DB2Execution
         }
     }
 
+    private void searchTriggers(@NotNull JDBCSession session, @Nullable DBPNamedObject schema, @NotNull String mask,
+                                int maxResults, @NotNull Collection<? super DBSObjectReference> objects,
+                                boolean searchInDefinitions) throws SQLException, DBException {
+        StringBuilder sql = new StringBuilder("SELECT TRIGSCHEMA, TRIGNAME" + LF + "FROM SYSCAT.TRIGGERS" + LF +
+            SQLConstants.KEYWORD_WHERE + LF);
+        if (schema != null) {
+            sql.append("TRIGSCHEMA = ? AND ");
+        }
+        sql.append("(TRIGNAME LIKE ?");
+        if (searchInDefinitions) {
+            sql.append(" OR TEXT LIKE ?");
+        }
+        sql.append(")" + LF + "ORDER BY TRIGNAME" + LF + "FETCH FIRST ").append(maxResults).append(" ROWS ONLY" + LF + WITH_UR);
+
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(sql.toString())) {
+            int n = 1;
+            if (schema != null) {
+                dbStat.setString(n++, schema.getName());
+            }
+            dbStat.setString(n++, mask);
+            if (searchInDefinitions) {
+                dbStat.setString(n, mask);
+            }
+            dbStat.setFetchSize(DBConstants.METADATA_FETCH_SIZE);
+
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next() && !session.getProgressMonitor().isCanceled()) {
+                    String schemaName = JDBCUtils.safeGetStringTrimmed(dbResult, "TRIGSCHEMA");
+                    String triggerName = JDBCUtils.safeGetString(dbResult, "TRIGNAME");
+                    DB2Schema db2Schema = dataSource.getSchema(session.getProgressMonitor(), schemaName);
+                    if (db2Schema == null) {
+                        LOG.trace("Schema '" + schemaName + "' not found. Probably was filtered");
+                        continue;
+                    }
+                    objects.add(new DB2ObjectReference(triggerName, db2Schema, DB2ObjectType.TRIGGER));
+                }
+            }
+        }
+    }
+
     private class DB2ObjectReference extends AbstractObjectReference<DBSObject> {
 
         private DB2ObjectReference(String objectName, DBPDataSource dataSource, DB2ObjectType objectType) {
@@ -520,7 +568,7 @@ public class DB2StructureAssistant implements DBSStructureAssistant<DB2Execution
             return false;
         }
         DB2ObjectType db2ObjectType = (DB2ObjectType) objectType;
-        return db2ObjectType == DB2ObjectType.ROUTINE || isTable(db2ObjectType);
+        return db2ObjectType == DB2ObjectType.ROUTINE || db2ObjectType == DB2ObjectType.TRIGGER || isTable(db2ObjectType);
     }
 
     static {

@@ -70,6 +70,7 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
             RelationalObjectType.TYPE_PROCEDURE,
             RelationalObjectType.TYPE_TABLE_COLUMN,
             RelationalObjectType.TYPE_DATA_TYPE,
+            RelationalObjectType.TYPE_TRIGGER,
             };
     }
 
@@ -101,6 +102,7 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
             RelationalObjectType.TYPE_PROCEDURE,
             RelationalObjectType.TYPE_TABLE_COLUMN,
             RelationalObjectType.TYPE_DATA_TYPE,
+            RelationalObjectType.TYPE_TRIGGER,
         };
     }
 
@@ -168,6 +170,8 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
                     findSchemaByMask(session, database, params, references);
                 } else if (type == RelationalObjectType.TYPE_DATA_TYPE) {
                     findDataTypesByMask(session, database, nsList, params, references);
+                } else if (type == RelationalObjectType.TYPE_TRIGGER) {
+                    findTriggersByMask(session, database, nsList, params, references);
                 }
                 if (references.size() >= params.getMaxResults()) {
                     break;
@@ -532,6 +536,83 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
         }
     }
 
+    private static void findTriggersByMask(
+        @NotNull JDBCSession session,
+        @NotNull PostgreDatabase database,
+        @NotNull List<PostgreSchema> schemas,
+        @NotNull ObjectsSearchParams params,
+        @NotNull Collection<? super DBSObjectReference> objects
+    ) throws SQLException, DBException {
+        PostgreDataSource dataSource = database.getDataSource();
+        if (!dataSource.getServerType().supportsTriggers()) {
+            return;
+        }
+        DBRProgressMonitor monitor = session.getProgressMonitor();
+
+        PostgreQueryBuilder queryParams = new PostgreQueryBuilder(
+            "t.tgname, t.tgrelid, c.relname, c.relnamespace",
+            "pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid" +
+                " LEFT OUTER JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid",
+            "t.tgname",
+            schemas,
+            "c.relnamespace",
+            "t.tgname"
+        );
+        if (dataSource.isServerVersionAtLeast(9, 0)) {
+            // Skip triggers created by the server itself (e.g. for foreign keys)
+            queryParams.setWhereClause("NOT t.tgisinternal");
+        }
+        queryParams.setCaseSensitive(params.isCaseSensitive());
+        if (params.isSearchInComments()) {
+            queryParams.setDescriptionClause("obj_description(t.oid, 'pg_trigger')");
+        }
+        if (params.isSearchInDefinitions()) {
+            // A trigger's logic lives in its trigger function, so search both the trigger declaration and the function body
+            queryParams.setDefinitionClause("pg_catalog.pg_get_triggerdef(t.oid) || ' ' || COALESCE(p.prosrc, '')");
+        }
+        queryParams.setMaxResults(params.getMaxResults() - objects.size());
+        String sql = queryParams.build();
+
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
+            fillParams(dbStat, params, schemas, params.isSearchInDefinitions());
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (!monitor.isCanceled() && dbResult.next()) {
+                    final long schemaId = JDBCUtils.safeGetLong(dbResult, "relnamespace");
+                    final long tableId = JDBCUtils.safeGetLong(dbResult, "tgrelid");
+                    final String tableName = JDBCUtils.safeGetString(dbResult, "relname");
+                    final String triggerName = JDBCUtils.safeGetString(dbResult, "tgname");
+                    final PostgreSchema triggerSchema = database.getSchema(monitor, schemaId);
+                    if (triggerSchema == null) {
+                        log.debug("Trigger's schema '" + schemaId + "' not found");
+                        continue;
+                    }
+                    objects.add(new AbstractObjectReference<>(
+                        triggerName,
+                        triggerSchema,
+                        null,
+                        PostgreTrigger.class,
+                        RelationalObjectType.TYPE_TRIGGER,
+                        DBUtils.getQuotedIdentifier(triggerSchema) + "." + DBUtils.getQuotedIdentifier(dataSource, tableName)
+                    ) {
+                        @NotNull
+                        @Override
+                        public DBSObject resolveObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+                            PostgreTableBase table = PostgreUtils.getObjectById(monitor, triggerSchema.getTableCache(), triggerSchema, tableId);
+                            if (!(table instanceof PostgreTableReal realTable)) {
+                                throw new DBException("Table '" + tableName + "' not found in schema '" + triggerSchema.getName() + "'");
+                            }
+                            PostgreTrigger trigger = realTable.getTrigger(monitor, triggerName);
+                            if (trigger == null) {
+                                throw new DBException("Trigger '" + triggerName + "' not found in table '" + tableName + "'");
+                            }
+                            return trigger;
+                        }
+                    });
+                }
+            }
+        }
+    }
+
     private static void fillParams(
         @NotNull JDBCPreparedStatement statement,
         @NotNull ObjectsSearchParams params,
@@ -558,12 +639,14 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
         return objectType == RelationalObjectType.TYPE_TABLE
             || objectType == RelationalObjectType.TYPE_CONSTRAINT
             || objectType == RelationalObjectType.TYPE_PROCEDURE
-            || objectType == RelationalObjectType.TYPE_TABLE_COLUMN;
+            || objectType == RelationalObjectType.TYPE_TABLE_COLUMN
+            || objectType == RelationalObjectType.TYPE_TRIGGER;
     }
 
     @Override
     public boolean supportsSearchInDefinitionsFor(@NotNull DBSObjectType objectType) {
         return objectType == RelationalObjectType.TYPE_CONSTRAINT ||
-            objectType == RelationalObjectType.TYPE_PROCEDURE;
+            objectType == RelationalObjectType.TYPE_PROCEDURE ||
+            objectType == RelationalObjectType.TYPE_TRIGGER;
     }
 }
