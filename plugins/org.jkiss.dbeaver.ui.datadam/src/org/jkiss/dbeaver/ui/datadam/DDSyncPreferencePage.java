@@ -88,7 +88,6 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             });
         }
     };
-    private final UIObservable<Boolean> mcpLoading = UIObservable.of(false);
     private final UIObservable<Boolean> mcpUnavailable = UIObservable.of(false);
     private final UIObservable<Boolean> mcpGloballyDisabled = UIObservable.of(false);
     private final UIObservable<Boolean> mcpVisible = UIObservable.of(false);
@@ -100,6 +99,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private AbstractJob mcpJob;
     @Nullable
     private Boolean canManageMcp;
+    private boolean mcpPermissionUnavailable;
     @Nullable
     private Boolean pendingMcpEnabled;
     @Nullable
@@ -150,6 +150,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                     mcpJob.cancel();
                 }
                 canManageMcp = null;
+                mcpPermissionUnavailable = false;
                 showMcpStatus();
             } else if (canManageMcp != null) {
                 showMcpStatus();
@@ -211,8 +212,6 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                     .row(row -> row.control(p -> UIUtils.createInfoLink(p,
                         "<a>" + DDTrackingUIMessages.sync_preference_page_mcp_docs_link + "</a>",
                         () -> UIUtils.openWebBrowser(DDUIUtils.getDocumentationUrl("DataDam-MCP")))))
-                    .row(row -> row.visible(mcpLoading)
-                        .label(DDTrackingUIMessages.sync_preference_page_mcp_loading))
                     .row(row -> row.visible(mcpUnavailable)
                         .label(DDTrackingUIMessages.sync_preference_page_mcp_unavailable))
                 ))
@@ -492,6 +491,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                 mcpJob.cancel();
             }
             canManageMcp = null;
+            mcpPermissionUnavailable = false;
             showMcpStatus();
         }
         keepSettingsDisabled();
@@ -758,8 +758,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             showMcpStatus();
             return;
         }
-        canManageMcp = null;
-        showMcpLoading();
+        mcpPermissionUnavailable = false;
+        showMcpStatus();
         mcpJob = DDUIUtils.createRpcJob(
             "Read DataDam MCP permission",
             DDAccountService.SERVICE_ID, DDAccountService.class,
@@ -767,12 +767,14 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             permissions -> {
                 if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                     canManageMcp = permissions.contains(DDPermissionIds.SETTINGS_MANAGE);
+                    mcpPermissionUnavailable = false;
                     showMcpStatus();
                 }
             },
             error -> {
                 if (!mcpCheck.isDisposed() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
                     log.debug("Cannot read DataDam MCP permission", error);
+                    mcpPermissionUnavailable = true;
                     showMcpStatus();
                 }
             });
@@ -846,22 +848,14 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         return super.performOk();
     }
 
-    private void showMcpLoading() {
-        mcpCheck.setEnabled(false);
-        mcpLoading.set(true);
-        mcpUnavailable.set(false);
-        mcpGloballyDisabled.set(false);
-        content.layout(true, true);
-    }
-
     private void showMcpStatus() {
         var settings = settingsStore.getSettings();
         boolean accountEnabled = settings != null && settings.isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true);
         mcpCheck.setSelection(accountEnabled && (pendingMcpEnabled != null
             ? pendingMcpEnabled : settings.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false)));
-        mcpCheck.setEnabled(DDProductConfig.isIntegrationEnabled() && accountEnabled && Boolean.TRUE.equals(canManageMcp));
-        mcpLoading.set(false);
-        mcpUnavailable.set(settings == null || canManageMcp == null);
+        mcpCheck.setEnabled(DDProductConfig.isIntegrationEnabled() && accountEnabled
+            && !Boolean.FALSE.equals(canManageMcp) && !mcpPermissionUnavailable);
+        mcpUnavailable.set(settings == null || mcpPermissionUnavailable);
         mcpGloballyDisabled.set(settings != null && !accountEnabled);
         keepSettingsDisabled();
         content.layout(true, true);

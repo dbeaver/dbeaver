@@ -56,7 +56,6 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_dam_description_max_length;
     public static String sync_preference_page_mcp_enabled;
     public static String sync_preference_page_mcp_hint;
-    public static String sync_preference_page_mcp_loading;
     public static String sync_preference_page_mcp_unavailable;
     public static String sync_preference_page_mcp_globally_disabled;
     public static String sync_preference_page_mcp_settings_link;
