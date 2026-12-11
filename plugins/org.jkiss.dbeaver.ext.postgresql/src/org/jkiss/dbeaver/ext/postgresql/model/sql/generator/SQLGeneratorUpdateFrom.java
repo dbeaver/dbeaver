@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -62,7 +62,9 @@ public class SQLGeneratorUpdateFrom extends SQLGeneratorTable {
                 hasAttr = true;
             }
         } else {
-            sql.append("ON ('/* insert attributes equality here, e.g. tgt.ID = src.ID AND ... */')").append(getLineSeparator());
+            sql.append(getLineSeparator());
+            sql.append("WHERE ('/* insert attributes equality here, e.g. tgt.ID = src.ID AND ... */')");
+            sql.append(getLineSeparator());
         }
         sql.append(";").append(getLineSeparator());
     }
