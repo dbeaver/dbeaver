@@ -442,14 +442,16 @@ public abstract class AbstractSQLDialect implements SQLDialect {
     }
 
     @Override
-    public boolean isQuotedIdentifier(String identifier) {
+    public boolean isQuotedIdentifier(@NotNull String identifier) {
         {
             final String[][] quoteStrings = this.getIdentifierQuoteStrings();
             if (ArrayUtils.isEmpty(quoteStrings)) {
                 return false;
             }
             for (String[] quoteString : quoteStrings) {
-                if (identifier.startsWith(quoteString[0]) && identifier.endsWith(quoteString[1])) {
+                // The length check keeps a lone quote character (e.g. a column named ") from counting as quoted
+                if (identifier.length() >= quoteString[0].length() + quoteString[1].length()
+                    && identifier.startsWith(quoteString[0]) && identifier.endsWith(quoteString[1])) {
                     return true;
                 }
             }
