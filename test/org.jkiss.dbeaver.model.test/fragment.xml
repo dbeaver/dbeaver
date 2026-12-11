@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<fragment>
+    <extension-point id="org.jkiss.dbeaver.model.test.sharedLocalization" name="%org.jkiss.dbeaver.model/DateFormatter.date.label"/>
+    <extension point="org.jkiss.dbeaver.model.test.sharedLocalization">
+        <label value="%org.jkiss.dbeaver.model/DateFormatter.date.label"
+               dataEditor="%org.jkiss.dbeaver.model/propertyGroup.dataEditor.label"
+               dontAskAgain="%org.jkiss.dbeaver.model/confirm.dontAskAgain"
+               fallback="%nonexistent.bundle/message Fallback text"
+               missing="%org.jkiss.dbeaver.model/nonexistent.localization.test.key"
+               escaped="%%org.jkiss.dbeaver.model/DateFormatter.date.label"/>
+    </extension>
+</fragment>

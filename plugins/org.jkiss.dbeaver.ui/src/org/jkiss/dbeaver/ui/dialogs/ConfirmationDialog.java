@@ -40,10 +40,10 @@ import org.jkiss.dbeaver.registry.confirmation.ConfirmationRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.internal.UIActivator;
 import org.jkiss.dbeaver.ui.preferences.PreferenceStoreDelegate;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
+import org.osgi.framework.FrameworkUtil;
 
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -313,11 +313,11 @@ public class ConfirmationDialog extends MessageDialogWithToggle {
         String toggleMessage = descriptor.getToggleMessage();
         if ("default".equals(descriptor.getToggleMessage())) {
             ResourceBundle resourceBundle = RuntimeUtils.getBundleLocalization(
-                UIActivator.getDefault().getBundle(),
+                FrameworkUtil.getBundle(ConfirmationDescriptor.class),
                 Locale.getDefault().getLanguage()
             );
             try {
-                toggleMessage = resourceBundle.getString("confirm.general.toggleMessage");
+                toggleMessage = resourceBundle.getString("confirm.dontAskAgain");
             } catch (Exception e) {
                 log.debug(e);
             }
