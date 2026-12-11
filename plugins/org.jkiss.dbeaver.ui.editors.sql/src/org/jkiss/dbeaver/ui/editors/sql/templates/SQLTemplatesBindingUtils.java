@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.editors.sql.macros;
+package org.jkiss.dbeaver.ui.editors.sql.templates;
 
 import org.eclipse.core.commands.Command;
 import org.eclipse.core.commands.Parameterization;
@@ -23,6 +23,7 @@ import org.eclipse.core.commands.common.NotDefinedException;
 import org.eclipse.jface.bindings.Binding;
 import org.eclipse.jface.bindings.keys.KeyBinding;
 import org.eclipse.jface.bindings.keys.KeySequence;
+import org.eclipse.jface.text.templates.Template;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.commands.ICommandService;
 import org.eclipse.ui.internal.keys.BindingService;
@@ -35,64 +36,58 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Utilities for registering user-defined macro key bindings in the workbench.
+ * Registers user-defined SQL template shortcuts in the workbench.
  * <p>
- * Every macro with a custom shortcut, e.g. Ctrl+Alt+F1, gets its own runtime binding added via
- * the workbench {@link BindingService}. The binding is a parameterized command
- * ({@link SQLMacrosConstants#APPLY_MACRO_COMMAND_ID} with the
- * {@link SQLMacrosConstants#MACRO_ID_PARAMETER} set to the macro id), so the number of macros is
- * not limited. Bindings are added to the live e4 model only and are not persisted; they are
- * registered again on each application start (see {@link SQLMacrosStartup}) and synchronized
- * whenever the macros configuration changes.
+ * Every template with a custom shortcut gets its own runtime binding for the parameterized
+ * {@link SQLTemplatesConstants#APPLY_TEMPLATE_COMMAND_ID} command. Bindings are not persisted;
+ * they are rebuilt on application start and whenever the template settings change.
  */
-public final class SQLMacrosBindingUtils {
+public final class SQLTemplatesBindingUtils {
 
-    private static final Log log = Log.getLog(SQLMacrosBindingUtils.class);
+    private static final Log log = Log.getLog(SQLTemplatesBindingUtils.class);
 
     private static final List<KeyBinding> registeredBindings = new ArrayList<>();
 
-    private SQLMacrosBindingUtils() {
+    private SQLTemplatesBindingUtils() {
     }
 
     /**
-     * Rebuilds the user-defined macro key bindings from the given macros. The work is performed on the UI thread.
+     * Rebuilds the user-defined template key bindings. The work is performed on the UI thread.
      * Does nothing if the workbench is not running yet.
      */
-    public static void refreshMacroBindings(@NotNull List<SQLMacro> macros) {
+    public static void refreshTemplateBindings(@NotNull Map<String, SQLTemplateSettings> settings) {
         if (!PlatformUI.isWorkbenchRunning()) {
             return;
         }
-        List<SQLMacro> snapshot = List.copyOf(macros);
+        Map<String, SQLTemplateSettings> snapshot = Map.copyOf(settings);
         if (UIUtils.isUIThread()) {
-            doRefreshMacroBindings(snapshot);
+            doRefreshTemplateBindings(snapshot);
         } else {
-            UIUtils.asyncExec(() -> doRefreshMacroBindings(snapshot));
+            UIUtils.asyncExec(() -> doRefreshTemplateBindings(snapshot));
         }
     }
 
     /**
-     * Returns the name of the macro or workbench command which already uses the given key sequence,
-     * or null if the sequence is free.
-     * <p>
-     * The macro itself is excluded from the search by its id, and the user-defined macro bindings
-     * (parameterized commands of the apply-macro command) are ignored as well - they are covered
-     * by the macro list scan above.
+     * Returns the name of the template or workbench command which already uses the given key sequence,
+     * or null if the sequence is free. The template being edited is excluded from the search.
      */
     @Nullable
-    public static String findShortcutConflict(
-            @NotNull List<SQLMacro> macros,
-            @NotNull SQLMacro editedMacro,
-            @NotNull KeySequence sequence
-    ) {
-        for (SQLMacro macro : macros) {
-            if (CommonUtils.equalObjects(macro.getId(), editedMacro.getId())) {
+    public static String findShortcutConflict(@Nullable String editedTemplateKey, @NotNull KeySequence sequence) {
+        for (Map.Entry<String, SQLTemplateSettings> entry
+                : SQLTemplateSettingsRegistry.getInstance().getAllSettings().entrySet()) {
+            if (CommonUtils.equalObjects(entry.getKey(), editedTemplateKey)) {
                 continue;
             }
-            KeySequence macroSequence = macro.getShortcutKeySequence();
-            if (macroSequence != null && macroSequence.equals(sequence)) {
-                return macro.getName();
+            Template template = SQLTemplatesUtils.findTemplateByKey(entry.getKey());
+            if (template == null) {
+                continue;
+            }
+            KeySequence templateSequence = entry.getValue().getShortcutKeySequence();
+            if (templateSequence != null && templateSequence.equals(sequence)) {
+                return template.getName();
             }
         }
         if (!PlatformUI.isWorkbenchRunning() || !UIUtils.isUIThread()) {
@@ -107,7 +102,7 @@ public final class SQLMacrosBindingUtils {
             if (bindingCommand == null) {
                 continue;
             }
-            if (SQLMacrosConstants.APPLY_MACRO_COMMAND_ID.equals(bindingCommand.getId())) {
+            if (SQLTemplatesConstants.APPLY_TEMPLATE_COMMAND_ID.equals(bindingCommand.getId())) {
                 continue;
             }
             if (binding.getTriggerSequence() instanceof KeySequence boundSequence
@@ -118,7 +113,7 @@ public final class SQLMacrosBindingUtils {
         return null;
     }
 
-    private static synchronized void doRefreshMacroBindings(@NotNull List<SQLMacro> macros) {
+    private static synchronized void doRefreshTemplateBindings(@NotNull Map<String, SQLTemplateSettings> settings) {
         try {
             IBindingService bindingService = PlatformUI.getWorkbench().getService(IBindingService.class);
             if (!(bindingService instanceof BindingService bindingSvc)) {
@@ -129,23 +124,26 @@ public final class SQLMacrosBindingUtils {
             }
             registeredBindings.clear();
             ICommandService commandService = PlatformUI.getWorkbench().getService(ICommandService.class);
-            Command applyCommand = commandService.getCommand(SQLMacrosConstants.APPLY_MACRO_COMMAND_ID);
-            for (SQLMacro macro : macros) {
-                KeySequence sequence = macro.getShortcutKeySequence();
-                if (sequence == null) {
+            Command applyCommand = commandService.getCommand(SQLTemplatesConstants.APPLY_TEMPLATE_COMMAND_ID);
+            if (applyCommand == null) {
+                return;
+            }
+            for (Map.Entry<String, SQLTemplateSettings> entry : settings.entrySet()) {
+                KeySequence sequence = entry.getValue().getShortcutKeySequence();
+                if (sequence == null || SQLTemplatesUtils.findTemplateByKey(entry.getKey()) == null) {
                     continue;
                 }
                 Parameterization[] parameters = new Parameterization[]{
                         new Parameterization(
-                                applyCommand.getParameter(SQLMacrosConstants.MACRO_ID_PARAMETER),
-                                macro.getId())
+                                applyCommand.getParameter(SQLTemplatesConstants.TEMPLATE_KEY_PARAMETER),
+                                entry.getKey())
                 };
                 ParameterizedCommand command = new ParameterizedCommand(applyCommand, parameters);
                 KeyBinding binding = new KeyBinding(
                         sequence,
                         command,
-                        SQLMacrosConstants.DEFAULT_SCHEME_ID,
-                        SQLMacrosConstants.SQL_EDITOR_SCRIPT_FOCUSED_CONTEXT_ID,
+                        SQLTemplatesConstants.DEFAULT_SCHEME_ID,
+                        SQLTemplatesConstants.SQL_EDITOR_SCRIPT_FOCUSED_CONTEXT_ID,
                         null,
                         null,
                         null,
@@ -154,7 +152,7 @@ public final class SQLMacrosBindingUtils {
                 registeredBindings.add(binding);
             }
         } catch (Throwable e) {
-            log.debug("Error updating SQL macro key bindings", e);
+            log.debug("Error updating SQL template key bindings", e);
         }
     }
 

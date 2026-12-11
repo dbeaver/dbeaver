@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ui.editors.sql.preferences;
 
 import org.eclipse.core.runtime.IAdaptable;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.text.templates.Template;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.*;
@@ -27,9 +28,12 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.dbeaver.ui.editors.sql.templates.SQLContextTypeBase;
+import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplateSettings;
+import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplateSettingsRegistry;
 import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplateStore;
+import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesEditDialog;
 import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesRegistry;
+import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesUtils;
 import org.jkiss.dbeaver.ui.preferences.PreferenceStoreDelegate;
 
 import java.util.ArrayList;
@@ -55,6 +59,7 @@ public class PrefPageSQLTemplates extends TemplatePreferencePage implements IWor
     private static final int BTN_IDX_NEW = 6;
     
     private final List<Button> buttons = new ArrayList<>();
+    private final List<PendingSettings> pendingSettings = new ArrayList<>();
     private Table table;
     
     private final SQLTemplateStore templateStore;
@@ -125,21 +130,81 @@ public class PrefPageSQLTemplates extends TemplatePreferencePage implements IWor
     @Nullable
     @Override
     protected Template editTemplate(@NotNull Template template, boolean edit, boolean isNameModifiable) {
-        if (!edit) {
-            template = new Template(
-                template.getName(),
-                template.getDescription(),
-                SQLContextTypeBase.ID_SQL,
-                template.getPattern(),
-                template.isAutoInsertable()
-            );
-        }
         boolean editAllowed = DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER);
         boolean isCustomTemplate = templateStore.getCustomTemplateNames().contains(template.getName());
         if (editAllowed || !isCustomTemplate) {
-            return super.editTemplate(template, edit, isNameModifiable);
+            String originalName = edit ? template.getName() : null;
+            SQLTemplateSettings settings = originalName == null
+                ? null
+                : SQLTemplateSettingsRegistry.getInstance().getSettings(template);
+            SQLTemplatesEditDialog dialog = new SQLTemplatesEditDialog(
+                getShell(), template, originalName, null, settings);
+            if (dialog.open() == IDialogConstants.OK_ID) {
+                Template result = dialog.getResultTemplate();
+                SQLTemplateSettings resultSettings = dialog.getResultSettings();
+                if (result != null && resultSettings != null) {
+                    pendingSettings.add(new PendingSettings(
+                        originalName == null ? null : resolveTemplateKey(originalName), result, resultSettings));
+                }
+                return result;
+            }
+            return null;
         } else {
             return null;
+        }
+    }
+
+    @NotNull
+    private static String resolveTemplateKey(@NotNull String templateName) {
+        org.eclipse.jface.text.templates.persistence.TemplatePersistenceData data =
+            SQLTemplatesUtils.findTemplateData(templateName);
+        return data == null
+            ? SQLTemplatesUtils.getNewTemplateKey(templateName)
+            : SQLTemplatesUtils.getTemplateKey(data);
+    }
+
+    @Override
+    public boolean performOk() {
+        List<PendingSettings> pending = List.copyOf(pendingSettings);
+        if (!super.performOk()) {
+            return false;
+        }
+        pendingSettings.clear();
+        SQLTemplateSettingsRegistry settingsRegistry = SQLTemplateSettingsRegistry.getInstance();
+        for (PendingSettings pendingItem : pending) {
+            org.eclipse.jface.text.templates.persistence.TemplatePersistenceData data =
+                SQLTemplatesUtils.findTemplateData(pendingItem.template.getName());
+            String newKey = data == null
+                ? SQLTemplatesUtils.getNewTemplateKey(pendingItem.template.getName())
+                : SQLTemplatesUtils.getTemplateKey(data);
+            if (pendingItem.originalKey != null && !pendingItem.originalKey.equals(newKey)) {
+                settingsRegistry.removeSettings(pendingItem.originalKey);
+            }
+            settingsRegistry.updateSettings(newKey, pendingItem.settings);
+        }
+        // Removes settings of templates deleted from the page
+        settingsRegistry.pruneMissingTemplates();
+        return true;
+    }
+
+    @Override
+    public boolean performCancel() {
+        pendingSettings.clear();
+        return super.performCancel();
+    }
+
+    private static class PendingSettings {
+        @Nullable
+        private final String originalKey;
+        @NotNull
+        private final Template template;
+        @NotNull
+        private final SQLTemplateSettings settings;
+
+        PendingSettings(@Nullable String originalKey, @NotNull Template template, @NotNull SQLTemplateSettings settings) {
+            this.originalKey = originalKey;
+            this.template = template;
+            this.settings = settings;
         }
     }
 

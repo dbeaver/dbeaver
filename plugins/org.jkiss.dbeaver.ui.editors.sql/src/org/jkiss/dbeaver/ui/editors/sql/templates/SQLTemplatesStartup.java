@@ -14,18 +14,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.editors.sql.macros;
+package org.jkiss.dbeaver.ui.editors.sql.templates;
 
 import org.eclipse.ui.IStartup;
 
 /**
- * Registers user-defined macro key bindings right after the workbench starts,
- * so that custom macro shortcuts work immediately without opening the macros menu first.
+ * Registers user-defined template shortcuts right after the workbench starts,
+ * so that they work immediately without opening the Templates menu first.
  */
-public class SQLMacrosStartup implements IStartup {
+public class SQLTemplatesStartup implements IStartup {
 
     @Override
     public void earlyStartup() {
-        SQLMacrosBindingUtils.refreshMacroBindings(SQLMacrosRegistry.getInstance().getMacros());
+        SQLTemplatesBindingUtils.refreshTemplateBindings(
+                SQLTemplateSettingsRegistry.getInstance().getAllSettings());
     }
 }

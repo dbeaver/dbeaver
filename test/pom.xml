@@ -47,6 +47,7 @@
         <module>org.jkiss.dbeaver.net.ssh.jsch.test</module>
         <module>org.jkiss.dbeaver.net.ssh.sshj.test</module>
         <module>org.jkiss.dbeaver.model.sql.test</module>
+        <module>org.jkiss.dbeaver.ui.editors.sql.test</module>
         <module>org.jkiss.dbeaver.data.transfer.test</module>
     </modules>
 

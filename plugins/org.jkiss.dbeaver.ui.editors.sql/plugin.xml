@@ -178,7 +178,7 @@
     </extension>
 
     <extension point="org.eclipse.ui.startup">
-        <startup class="org.jkiss.dbeaver.ui.editors.sql.macros.SQLMacrosStartup"/>
+        <startup class="org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesStartup"/>
     </extension>
 
     <extension point="org.eclipse.ui.contexts">
@@ -333,8 +333,8 @@
         <command id="org.jkiss.dbeaver.ui.editors.sql.ExpandAllFoldings" name="%command.org.jkiss.dbeaver.ui.editors.sql.ExpandAllFoldings.name" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.CollapseAllFoldings" name="%command.org.jkiss.dbeaver.ui.editors.sql.CollapseAllFoldings.name" categoryId="org.jkiss.dbeaver.core.sql"/>
 
-        <command id="org.jkiss.dbeaver.ui.editors.sql.macro.apply" name="%command.org.jkiss.dbeaver.ui.editors.sql.macro.apply.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.macro.apply.description" categoryId="org.jkiss.dbeaver.core.sql">
-            <commandParameter id="macroId" name="Macro id" optional="false"/>
+        <command id="org.jkiss.dbeaver.ui.editors.sql.template.apply" name="%command.org.jkiss.dbeaver.ui.editors.sql.template.apply.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.template.apply.description" categoryId="org.jkiss.dbeaver.core.sql">
+            <commandParameter id="templateKey" name="Template key" optional="false"/>
         </command>
     </extension>
 
@@ -831,7 +831,7 @@
             <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor.base"/></enabledWhen>
         </handler>
 
-        <handler commandId="org.jkiss.dbeaver.ui.editors.sql.macro.apply" class="org.jkiss.dbeaver.ui.editors.sql.macros.SQLMacrosApplyHandler">
+        <handler commandId="org.jkiss.dbeaver.ui.editors.sql.template.apply" class="org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesApplyHandler">
             <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor.base"/></enabledWhen>
         </handler>
 
@@ -1247,8 +1247,8 @@
             </menu>
         </menuContribution>
         <menuContribution allPopups="false" locationURI="popup:org.jkiss.dbeaver.ui.editors.sql.SQLEditor.EditorContext?after=sql.extras">
-            <menu id="org.jkiss.dbeaver.ui.editors.sql.SQLEditor.macros" label="%menu.org.jkiss.dbeaver.ui.editors.sql.SQLEditor.macros.label">
-                <dynamic id="org.jkiss.dbeaver.ui.editors.sql.SQLEditor.macros" class="org.jkiss.dbeaver.ui.editors.sql.macros.SQLMacrosMenuContributor"/>
+            <menu id="org.jkiss.dbeaver.ui.editors.sql.SQLEditor.templates" label="%menu.org.jkiss.dbeaver.ui.editors.sql.SQLEditor.templates.label">
+                <dynamic id="org.jkiss.dbeaver.ui.editors.sql.SQLEditor.templates" class="org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesMenuContributor"/>
             </menu>
         </menuContribution>
         <menuContribution allPopups="false" locationURI="popup:org.jkiss.dbeaver.ui.editors.sql.SQLEditor.EditorContext?after=group.copy">
