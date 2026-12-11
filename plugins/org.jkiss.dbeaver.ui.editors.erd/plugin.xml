@@ -593,7 +593,7 @@
             id="erd_open_exported_file"
             title="%confirm.erd_open_exported_file.title"
             message="%confirm.erd_open_exported_file.message"
-            toggleMessage="%org.jkiss.dbeaver.model/confirm.dontAskAgain"
+            toggleMessage="default"
             group="%editor.erd.name"/>
     </extension>
     <extension

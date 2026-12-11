@@ -16,8 +16,14 @@
  */
 package org.jkiss.dbeaver.model.internal;
 
+import org.eclipse.core.runtime.ContributorFactorySimple;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.RegistryFactory;
+import org.eclipse.core.runtime.spi.RegistryStrategy;
 import org.eclipse.osgi.service.localization.BundleLocalization;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.utils.OsgiUtils;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.Bundle;
@@ -25,6 +31,12 @@ import org.osgi.framework.BundleContext;
 import org.osgi.framework.Constants;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.ServiceReference;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.PropertyResourceBundle;
+import java.util.ResourceBundle;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,6 +47,55 @@ class LocalizationIntegrationTest {
         Assumptions.assumeTrue(model != null, "Requires the OSGi test runtime");
         assertEquals(Constants.ACTIVATION_LAZY, model.getHeaders("").get(Constants.BUNDLE_ACTIVATIONPOLICY));
         assertNotNull(model.getBundleContext());
+    }
+
+    @Test
+    void sqlConfirmationsUseDefaultLabelWithoutTheSharedRegistryDecorator() throws Exception {
+        Bundle model = FrameworkUtil.getBundle(ModelActivator.class);
+        Assumptions.assumeTrue(model != null, "Requires the OSGi test runtime");
+        Bundle sql = OsgiUtils.findBundle(model.getBundleContext(), "org.jkiss.dbeaver.model.sql");
+        assertNotNull(sql);
+        Object token = new Object();
+        // An Eclipse IDE may have populated its registry before the model is installed or activated.
+        // Use an ordinary registry and raw local properties, with no shared-localization decorator.
+        var registry = RegistryFactory.createRegistry(new RegistryStrategy(null, null) {
+            @NotNull
+            @Override
+            public String translate(@NotNull String key, @Nullable ResourceBundle resources) {
+                return Platform.getResourceString(sql, key, resources);
+            }
+        }, token, token);
+        try {
+            assertTrue(registry.addContribution(
+                new ByteArrayInputStream("<plugin><extension-point id=\"confirmations\" name=\"Confirmations\"/></plugin>"
+                    .getBytes(StandardCharsets.UTF_8)),
+                ContributorFactorySimple.createContributor("org.jkiss.dbeaver"), false, "plugin.xml", null, token
+            ));
+            try (
+                var xml = sql.getEntry("plugin.xml").openStream();
+                var properties = new InputStreamReader(
+                    sql.getEntry("OSGI-INF/l10n/bundle.properties").openStream(), StandardCharsets.UTF_8
+                )
+            ) {
+                assertTrue(registry.addContribution(
+                    xml, ContributorFactorySimple.createContributor(sql.getSymbolicName()),
+                    false, "plugin.xml", new PropertyResourceBundle(properties), token
+                ));
+            }
+            var confirmations = registry.getConfigurationElementsFor("org.jkiss.dbeaver.confirmations");
+            assertEquals(5, confirmations.length);
+            for (var confirmation : confirmations) {
+                assertEquals("default", confirmation.getAttribute("toggleMessage"), confirmation.getAttribute("id"));
+            }
+            // The dialog can read the canonical model label at display time without cross-bundle translation.
+            try (var properties = new InputStreamReader(
+                model.getEntry("OSGI-INF/l10n/bundle_ru.properties").openStream(), StandardCharsets.UTF_8
+            )) {
+                assertEquals("Больше не спрашивать", new PropertyResourceBundle(properties).getString("confirm.dontAskAgain"));
+            }
+        } finally {
+            registry.stop(token);
+        }
     }
 
     @Test

@@ -63,4 +63,10 @@ Run once with `-clean` after enabling this mechanism in an existing installation
 and after changing shared translations if dependent registry entries are cached.
 Live refresh of previously translated extension attributes is not supported.
 
+When installed into an existing Eclipse IDE, DBeaver does not control the host's
+registry startup. Do not use shared XML references in contributions that must work
+in that environment. Standard confirmation toggles use `toggleMessage="default"`:
+`ConfirmationDialog` reads the model's `confirm.dontAskAgain` directly when the
+dialog opens, so these labels remain localized even if the registry started first.
+
 PDE's localization validator does not understand cross-bundle references.

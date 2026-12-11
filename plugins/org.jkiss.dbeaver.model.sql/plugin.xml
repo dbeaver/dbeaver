@@ -145,35 +145,35 @@
             title="%confirm.dangerous_sql.title"
             description="%confirm.dangerous_sql.tip"
             message="%confirm.dangerous_sql.message"
-            toggleMessage="%org.jkiss.dbeaver.model/confirm.dontAskAgain"
+            toggleMessage="default"
             group="%confirm.sql.group.name"/>
         <confirmation
             id="drop_sql"
             title="%confirm.drop_sql.title"
             description="%confirm.drop_sql.tip"
             message="%confirm.drop_sql.message"
-            toggleMessage="%org.jkiss.dbeaver.model/confirm.dontAskAgain"
+            toggleMessage="default"
             group="%confirm.sql.group.name"/>
         <confirmation
             id="close_running_query"
             title="%confirm.close_running_query.title"
             description="%confirm.close_running_query.tip"
             message="%confirm.close_running_query.message"
-            toggleMessage="%org.jkiss.dbeaver.model/confirm.dontAskAgain"
+            toggleMessage="default"
             group="%confirm.sql.group.name"/>
         <confirmation
             id="close_result_tabs"
             title="%confirm.close_result_tabs.title"
             description="%confirm.close_result_tabs.tip"
             message="%confirm.close_result_tabs.message"
-            toggleMessage="%org.jkiss.dbeaver.model/confirm.dontAskAgain"
+            toggleMessage="default"
             group="%confirm.sql.group.name"/>
         <confirmation
             id="save_sql_console"
             title="%confirm.save_sql_console.title"
             description="%confirm.save_sql_console.tip"
             message="%confirm.save_sql_console.message"
-            toggleMessage="%org.jkiss.dbeaver.model/confirm.dontAskAgain"
+            toggleMessage="default"
             group="%confirm.sql.group.name"/>
     </extension>
 </plugin>
