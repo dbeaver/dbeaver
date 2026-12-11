@@ -35,6 +35,7 @@ import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabFolder2Adapter;
 import org.eclipse.swt.custom.CTabFolderEvent;
 import org.eclipse.swt.custom.CTabItem;
+import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.*;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Point;
@@ -54,6 +55,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.*;
+import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.*;
 import org.jkiss.dbeaver.model.data.hints.DBDCellHintProvider;
@@ -102,6 +104,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.colors.ResetRowColorAction;
 import org.jkiss.dbeaver.ui.controls.resultset.handler.*;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelDescriptor;
+import org.jkiss.dbeaver.ui.controls.resultset.panel.valueviewer.ValueViewerPanel;
 import org.jkiss.dbeaver.ui.controls.resultset.valuefilter.FilterValueEditPopup;
 import org.jkiss.dbeaver.ui.controls.resultset.view.EmptyPresentation;
 import org.jkiss.dbeaver.ui.controls.resultset.view.ErrorPresentation;
@@ -113,7 +116,6 @@ import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
 import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetMain;
 import org.jkiss.dbeaver.ui.editors.text.DynamicFindReplaceTarget;
-import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.ui.navigator.NavigatorCommands;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.PrefUtils;
@@ -181,9 +183,13 @@ public class ResultSetViewer extends Viewer
     private Composite filtersPanelComposite;
     @Nullable
     private ResultSetFilterPanel filtersPanel;
-    private final CustomSashForm viewerSash;
+    @Nullable
+    private FilterSettingsDialog filterSettingsDialog;
+    private final SashForm viewerSash;
 
     private final VerticalFolder panelSwitchFolder;
+    @Nullable
+    private SashFormLayoutSwitch panelLayoutSwitch;
     private CTabFolder panelFolder;
 
     private final VerticalFolder presentationSwitchFolder;
@@ -345,11 +351,8 @@ public class ResultSetViewer extends Viewer
         try {
             this.findReplaceTarget = new DynamicFindReplaceTarget();
 
-            this.viewerSash = UIUtils.createPartDivider(
-                getSite().getPart(),
-                this.viewerPanel,
-                UIUtils.checkSashStyle(SWT.HORIZONTAL | SWT.SMOOTH)
-            );
+            this.viewerSash = new SashForm(this.viewerPanel, SWT.HORIZONTAL | SWT.SMOOTH);
+            this.viewerSash.setSashWidth(10);
             this.viewerSash.setLayoutData(new GridData(GridData.FILL_BOTH));
             CSSUtils.markConnectionTypeColor(this.viewerSash);
 
@@ -424,12 +427,28 @@ public class ResultSetViewer extends Viewer
             if (supportsStatusBar()) {
                 GridData gd = new GridData(GridData.FILL_HORIZONTAL);
                 gd.horizontalSpan = ((GridLayout) mainPanel.getLayout()).numColumns;
+                if (panelSwitchFolder != null) {
+                    // Extend the sidebar so layout buttons sit alongside the status bar.
+                    ((GridData) panelSwitchFolder.getLayoutData()).verticalSpan = 2;
+                    gd.horizontalSpan--;
+                }
 
                 Composite composite = createStatusBar();
                 composite.setLayoutData(gd);
             }
 
-            this.viewerPanel.addDisposeListener(e -> dispose());
+            // Keep the registration registry: the container's project can change before disposal.
+            DBPProject project = container.getProject();
+            DBPDataSourceRegistry registry = project == null ? null : project.getDataSourceRegistry();
+            if (registry != null) {
+                registry.addDataSourceListener(this);
+            }
+            this.viewerPanel.addDisposeListener(e -> {
+                if (registry != null) {
+                    registry.removeDataSourceListener(this);
+                }
+                dispose();
+            });
 
             changeMode(false);
         } finally {
@@ -439,12 +458,6 @@ public class ResultSetViewer extends Viewer
         updateFiltersText();
 
         addListener(new ResultSetStatListener(this));
-
-        // Listen datasource events (like connect/disconnect/update)
-        DBPProject project = container.getProject();
-        if (project != null) {
-            project.getDataSourceRegistry().addDataSourceListener(this);
-        }
 
         themeUpdateJob = new AbstractJob("Update theme") {
             @NotNull
@@ -670,7 +683,22 @@ public class ResultSetViewer extends Viewer
     }
 
     public void showFilterSettingsDialog() {
-        new FilterSettingsDialog(ResultSetViewer.this).open();
+        if (filterSettingsDialog != null) {
+            Shell shell = filterSettingsDialog.getShell();
+            if (shell != null && !shell.isDisposed()) {
+                shell.forceActive();
+            }
+            return;
+        }
+        FilterSettingsDialog dialog = new FilterSettingsDialog(this);
+        filterSettingsDialog = dialog;
+        try {
+            dialog.open();
+        } finally {
+            if (filterSettingsDialog == dialog) {
+                filterSettingsDialog = null;
+            }
+        }
     }
 
     public void saveDataFilter() {
@@ -685,7 +713,7 @@ public class ResultSetViewer extends Viewer
         if (filtersPanel != null) {
             DBeaverNotifications.showNotification(
                 DBeaverNotifications.NT_GENERIC,
-                "Data filter was saved",
+                ResultSetMessages.controls_resultset_filter_saved_message,
                 filtersPanel.getFilterText(),
                 DBPMessageType.INFORMATION, null);
         }
@@ -785,7 +813,7 @@ public class ResultSetViewer extends Viewer
         return model.getDataFilter();
     }
 
-    public void setDataFilter(final DBDDataFilter dataFilter, boolean refreshData)
+    public void setDataFilter(@NotNull final DBDDataFilter dataFilter, boolean refreshData)
     {
         //if (!model.getDataFilter().equals(dataFilter))
         {
@@ -793,6 +821,7 @@ public class ResultSetViewer extends Viewer
             if (refreshData) {
                 refreshWithFilter(dataFilter);
             } else {
+                fireResultSetRefresh();
                 model.setDataFilter(dataFilter);
                 activePresentation.refreshData(true, false, true);
                 updateFiltersText();
@@ -904,7 +933,7 @@ public class ResultSetViewer extends Viewer
                     if (preferredPresentation != null) {
                         newPresentations = Collections.singletonList(preferredPresentation);
                     } else {
-                        log.error("Presentation '" + preferredPresentationId + "' not found");
+                        log.debug("Presentation '" + preferredPresentationId + "' not found");
                         newPresentations = Collections.emptyList();
                     }
                 }
@@ -938,7 +967,8 @@ public class ResultSetViewer extends Viewer
                         activePresentationDescriptor = newPresentation;
                         setActivePresentation(instance);
                     } catch (Throwable e) {
-                        DBWorkbench.getPlatformUI().showError("Presentation activate", "Can't instantiate data view '" + newPresentation.getLabel() + "'", e);
+                        DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_activate_presentation_title,
+                            NLS.bind(ResultSetMessages.error_instantiate_presentation, newPresentation.getLabel()), e);
                     }
                 } else {
                     log.debug("No presentations for result set [" + resultSet.getClass().getSimpleName() + "]");
@@ -1041,6 +1071,7 @@ public class ResultSetViewer extends Viewer
         if (panelSwitchFolder != null) {
             UIUtils.disposeChildControls(panelSwitchFolder);
         }
+        panelLayoutSwitch = null;
 
         // Activate panels
         if (supportsPanels()) {
@@ -1108,8 +1139,13 @@ public class ResultSetViewer extends Viewer
                 }
 
                 UIUtils.createEmptyLabel(panelSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
-                VerticalButton.create(panelSwitchFolder, SWT.RIGHT | SWT.CHECK, getSite(), IResultSetCommands.CMD_TOGGLE_LAYOUT, false);
-
+                panelLayoutSwitch = new SashFormLayoutSwitch(
+                    panelSwitchFolder, SWT.RIGHT, viewerSash, () -> !activePanels.isEmpty());
+                panelLayoutSwitch.setCommand(site, IResultSetCommands.CMD_TOGGLE_LAYOUT);
+                // Keep commands scoped to this viewer when several result sets are displayed together.
+                panelLayoutSwitch.addSelectionListener(
+                    SelectionListener.widgetSelectedAdapter(event -> activePresentation.getControl().setFocus()));
+                CSSUtils.markConnectionTypeColor(panelLayoutSwitch);
             }
         } else {
             if (viewerSash != null && viewerSash.getWeights().length > 1) {
@@ -1171,6 +1207,9 @@ public class ResultSetViewer extends Viewer
 
     private void updatePanelsButtons() {
         boolean panelsVisible = isPanelsVisible();
+        if (panelLayoutSwitch != null) {
+            panelLayoutSwitch.refresh();
+        }
         for (Control child : panelSwitchFolder.getChildren()) {
             if (child instanceof VerticalButton && child.getData() instanceof ResultSetPanelDescriptor) {
                 boolean newChecked = panelsVisible &&
@@ -1234,8 +1273,8 @@ public class ResultSetViewer extends Viewer
             return true;
         } catch (Throwable e1) {
             DBWorkbench.getPlatformUI().showError(
-                    "Presentation switch",
-                "Can't switch presentation",
+                ResultSetMessages.error_switch_presentation_title,
+                ResultSetMessages.error_switch_presentation_message,
                 e1);
             return false;
         }
@@ -1247,7 +1286,7 @@ public class ResultSetViewer extends Viewer
             String pId = pSection.getName();
             ResultSetPresentationDescriptor presentation = ResultSetPresentationRegistry.getInstance().getPresentation(pId);
             if (presentation == null) {
-                log.warn("Presentation '" + pId + "' not found. ");
+                log.debug("Saved presentation '" + pId + "' not found. ");
                 continue;
             }
             PresentationSettings settings = new PresentationSettings();
@@ -1349,7 +1388,8 @@ public class ResultSetViewer extends Viewer
         try {
             panel = panelDescriptor.createInstance();
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("Can't show panel", "Can't create panel '" + id + "'", e);
+            DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_show_panel_title,
+                NLS.bind(ResultSetMessages.error_create_panel, id), e);
             return false;
         }
         panelInfo = new PanelInfo(panelDescriptor, panel);
@@ -1501,7 +1541,7 @@ public class ResultSetViewer extends Viewer
 
     @Override
     public boolean isPanelsVisible() {
-        return viewerSash != null && viewerSash.getMaximizedControl() == null;
+        return viewerSash != null && viewerSash.getMaximizedControl() != presentationPanel;
     }
 
     public void showPanels(boolean show, boolean showDefaults, boolean saveSettings) {
@@ -1571,18 +1611,23 @@ public class ResultSetViewer extends Viewer
     }
 
     public void toggleVerticalLayout() {
-        PresentationSettings settings = getPresentationSettings();
-        settings.verticalLayout = !settings.verticalLayout;
-        viewerSash.setOrientation(settings.verticalLayout ? SWT.VERTICAL : SWT.HORIZONTAL);
+        setPanelsVerticalLayout(!getPresentationSettings().verticalLayout);
+    }
+
+    private void setPanelsVerticalLayout(boolean verticalLayout) {
+        if (!supportsPanels() || getPresentationSettings().verticalLayout == verticalLayout) {
+            return;
+        }
+        getPresentationSettings().verticalLayout = verticalLayout;
+        viewerSash.setOrientation(verticalLayout ? SWT.VERTICAL : SWT.HORIZONTAL);
         savePresentationSettings();
+        if (panelLayoutSwitch != null) {
+            panelLayoutSwitch.refresh();
+        }
     }
 
     public void togglePanelsMaximize() {
-        if (!this.viewerSash.isUpHidden()) {
-            this.viewerSash.hideUp();
-        } else {
-            this.viewerSash.showUp();
-        }
+        this.viewerSash.setMaximizedControl(this.viewerSash.getMaximizedControl() == panelFolder ? null : panelFolder);
     }
 
     private List<IContributionItem> fillPanelsMenu() {
@@ -2213,7 +2258,10 @@ public class ResultSetViewer extends Viewer
 
             selectionStatLabel = new Text(statusBar, SWT.READ_ONLY);
             selectionStatLabel.setToolTipText(ResultSetMessages.result_set_viewer_selection_stat_tooltip);
-            selectionStatLabel.setText(" ");
+            RowData selectionStatData = new RowData();
+            selectionStatData.exclude = true;
+            selectionStatLabel.setLayoutData(selectionStatData);
+            selectionStatLabel.setVisible(false);
 
             if (!supportsDecoratorFeature(IResultSetDecorator.FEATURE_COMPACT_STATUS)) {
                 statusLabel = new StatusLabel(statusBar, SWT.NONE, this);
@@ -2237,7 +2285,8 @@ public class ResultSetViewer extends Viewer
         return curState != null ? curState.dataContainer : container.getDataContainer();
     }
 
-    public void setDataContainer(DBSDataContainer targetEntity, DBDDataFilter newFilter) {
+    public void setDataContainer(@NotNull DBSDataContainer targetEntity, @NotNull DBDDataFilter newFilter) {
+        fireResultSetRefresh();
         // Workaround for script results
         // In script mode history state isn't updated so we check for it here
         if (curState == null) {
@@ -2360,11 +2409,6 @@ public class ResultSetViewer extends Viewer
         if (activePresentation != null) {
             activePresentation.dispose();
         }
-        DBPProject project = container.getProject();
-        if (project != null) {
-            project.getDataSourceRegistry().removeDataSourceListener(this);
-        }
-
         savePresentationSettings();
         clearData(true);
 
@@ -2419,7 +2463,7 @@ public class ResultSetViewer extends Viewer
             }
         }
         if (DATA_EDIT_DISABLED) {
-            return UIMessages.dialog_policy_data_edit_msg;
+            return ResultSetMessages.dialog_policy_data_edit_msg;
         }
         return null;
     }
@@ -2524,13 +2568,15 @@ public class ResultSetViewer extends Viewer
         setStatus(status, DBPMessageType.INFORMATION);
     }
 
-    public void setStatus(String status, DBPMessageType messageType)
+    public void setStatus(@Nullable String status, @NotNull DBPMessageType messageType)
     {
         if (statusLabel != null && !statusLabel.isDisposed() &&
             (statusLabel.getMessageType() != messageType || !CommonUtils.equalObjects(statusLabel.getMessage(), status))
         ) {
             statusLabel.setStatus(status, messageType);
             ((RowData) statusLabel.getLayoutData()).width = statusLabel.computeSize(SWT.DEFAULT, SWT.DEFAULT).x;
+            // The status bar may wrap, so its parents must also recompute their preferred size.
+            statusLabel.requestLayout();
         }
 
         if (rowCountLabel != null) {
@@ -2545,16 +2591,15 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private void setStatusTooltip(String message) {
+    private void setStatusDetails(@NotNull String message) {
         if (statusLabel == null || statusLabel.isDisposed()) {
             return;
         }
-        statusLabel.setStatusTooltip(message);
+        statusLabel.setStatusDetails(message);
     }
 
     public void updateStatusMessage() {
-        updateStatusInfo(false);
-        updateStatusInfo(true);
+        updateStatusInfo();
         if (rowCountLabel != null && !rowCountLabel.isDisposed()) {
             // Update row count label
             String rcMessage;
@@ -2578,22 +2623,24 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private void updateStatusInfo(boolean isTooltip) {
+    private void updateStatusInfo() {
         String statusMessage;
         if (model.getRowCount() == 0) {
             if (model.getVisibleAttributeCount() == 0) {
                 statusMessage =
-                    ResultSetMessages.controls_resultset_viewer_status_empty + getExecutionTimeMessage(isTooltip);
+                    ResultSetMessages.controls_resultset_viewer_status_empty + getExecutionTimeMessage(false);
             } else {
                 statusMessage =
-                    ResultSetMessages.controls_resultset_viewer_status_no_data + getExecutionTimeMessage(isTooltip);
+                    ResultSetMessages.controls_resultset_viewer_status_no_data + getExecutionTimeMessage(false);
             }
         } else {
             if (recordMode) {
-                statusMessage =
-                    ResultSetMessages.controls_resultset_viewer_status_row + (curRow == null ? 0 : curRow.getVisualNumber() + 1) +
-                        "/" + model.getRowCount() +
-                    (curRow == null ? getExecutionTimeMessage(isTooltip) : "");
+                statusMessage = NLS.bind(
+                    ResultSetMessages.controls_resultset_viewer_status_row,
+                    curRow == null ? 0 : curRow.getVisualNumber() + 1,
+                    model.getRowCount()
+                ) +
+                    (curRow == null ? getExecutionTimeMessage(false) : "");
             } else {
                 long rowsFetched, rowsUpdated = -1;
                 DBCStatistics stats = getModel().getStatistics();
@@ -2607,13 +2654,13 @@ public class ResultSetViewer extends Viewer
                     statusMessage = NLS.bind(
                         ResultSetMessages.controls_resultset_viewer_status_rows_updated,
                         ResultSetUtils.formatRowCount(rowsUpdated),
-                        getExecutionTimeMessage(isTooltip)
+                        getExecutionTimeMessage(false)
                     );
                 } else {
                     statusMessage = NLS.bind(
                         ResultSetMessages.controls_resultset_viewer_status_rows_fetched,
                         ResultSetUtils.formatRowCount(rowsFetched),
-                        getExecutionTimeMessage(isTooltip)
+                        getExecutionTimeMessage(false)
                     );
                 }
             }
@@ -2636,11 +2683,17 @@ public class ResultSetViewer extends Viewer
                 }
             }
         }
-        if (isTooltip) {
-            setStatusTooltip(statusMessage);
-        } else {
-            setStatus(statusMessage, hasWarnings ? DBPMessageType.WARNING :DBPMessageType.INFORMATION);
+        setStatus(getBriefStatusMessage(), hasWarnings ? DBPMessageType.WARNING : DBPMessageType.INFORMATION);
+        setStatusDetails(statusMessage);
+    }
+
+    @NotNull
+    private String getBriefStatusMessage() {
+        DBCStatistics statistics = model.getStatistics();
+        if (statistics == null || statistics.isEmpty()) {
+            return "";
         }
+        return RuntimeUtils.formatExecutionTime(statistics.getTotalTime());
     }
 
     private String getExecutionTimeMessage(boolean extended)
@@ -2788,6 +2841,7 @@ public class ResultSetViewer extends Viewer
      */
     void setMetaData(@NotNull DBCResultSet resultSet, @NotNull DBDAttributeBinding[] attributes)
     {
+        fireResultSetRefresh();
         UIUtils.syncExec(undoRedoManager::clear);
         model.setMetaData(resultSet, attributes);
         activePresentation.clearMetaData();
@@ -2846,10 +2900,8 @@ public class ResultSetViewer extends Viewer
         UIUtils.asyncExec(() -> {
             String message = NLS.bind(ResultSetMessages.controls_resultset_viewer_status_rows_size, model.getRowCount(),
                 rows.size()) + getExecutionTimeMessage(false);
-            String tooltip = NLS.bind(ResultSetMessages.controls_resultset_viewer_status_rows_size, model.getRowCount(),
-                rows.size()) + getExecutionTimeMessage(true);
-            setStatus(message, DBPMessageType.INFORMATION);
-            setStatusTooltip(tooltip);
+            setStatus(getBriefStatusMessage(), DBPMessageType.INFORMATION);
+            setStatusDetails(message);
             updateEditControls();
         });
     }
@@ -3051,6 +3103,7 @@ public class ResultSetViewer extends Viewer
                     viewerPanel.getShell(),
                     ConfirmationDialog.WARNING, ResultSetPreferences.CONFIRM_FILTER_RESULTSET,
                     ConfirmationDialog.CONFIRM,
+                    null,
                     curAttribute.getName()) != IDialogConstants.OK_ID)
                 {
                     return;
@@ -3838,7 +3891,7 @@ public class ResultSetViewer extends Viewer
                                 }
                             }
                         } catch (Exception e) {
-                            DBWorkbench.getPlatformUI().showError("Transform error", "Error transforming column", e);
+                            DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_transform_title, ResultSetMessages.error_transform_message, e);
                         }
                     }
                 };
@@ -3933,14 +3986,12 @@ public class ResultSetViewer extends Viewer
                 }
                 filtersMenu.add(new Separator());
 
-/*
                 // Operators with multiple inputs
                 for (DBCLogicalOperator operator : operators) {
                     if (operator.getArgumentCount() < 0) {
-                        filtersMenu.add(new FilterByAttributeAction(operator, FilterByAttributeType.INPUT, attribute));
+                        filtersMenu.add(new FilterByAttributeAction(this, operator, FilterByAttributeType.INPUT, attribute));
                     }
                 }
-*/
 
                 // Operators with no inputs
                 for (DBCLogicalOperator operator : operators) {
@@ -4065,7 +4116,8 @@ public class ResultSetViewer extends Viewer
         if (targetEntity instanceof DBSDataContainer) {
             getContainer().openNewContainer(monitor, (DBSDataContainer) targetEntity, newFilter);
         } else {
-            UIUtils.showMessageBox(null, "Open link", "Target entity '" + DBUtils.getObjectFullName(targetEntity, DBPEvaluationContext.UI) + "' - is not a data container", SWT.ICON_ERROR);
+            UIUtils.showMessageBox(null, ResultSetMessages.error_open_link_title,
+                NLS.bind(ResultSetMessages.error_target_not_data_container, DBUtils.getObjectFullName(targetEntity, DBPEvaluationContext.UI)), SWT.ICON_ERROR);
         }
     }
 
@@ -4107,6 +4159,15 @@ public class ResultSetViewer extends Viewer
 //                panel.refresh(forceRefresh);
 //            }
 //        }
+    }
+
+    void updatePanelsContentAfterSave() {
+        if (getVisiblePanel() instanceof ValueViewerPanel valuePanel) {
+            updateEditControls();
+            valuePanel.refreshAfterSave();
+        } else {
+            updatePanelsContent(true);
+        }
     }
 
     @Override
@@ -4266,7 +4327,7 @@ public class ResultSetViewer extends Viewer
             // Trick - in fact it is not a refresh but "execute" action
             runDataPump(dataContainer, dataFilter, 0, segmentSize, 0, true, false, false, finalizer);
         } else {
-            DBWorkbench.getPlatformUI().showError("Error executing query", "Viewer detached from data source");
+            DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_execute_query_title, ResultSetMessages.error_viewer_detached);
         }
     }
 
@@ -4323,6 +4384,11 @@ public class ResultSetViewer extends Viewer
 
         DBSDataContainer dataContainer = getDataContainer();
         if (dataContainer != null) {
+            if (curState == null && hasData()) {
+                // A result loaded outside this viewer's data pump (e.g. by a whole SQL script execution) has no history state yet.
+                // Save its current filter before the first filtered read so Back can restore the original result.
+                setNewState(dataContainer, model.getDataFilter());
+            }
             dataReceiver.setNextSegmentRead(false);
             runDataPump(
                 dataContainer,
@@ -4519,14 +4585,14 @@ public class ResultSetViewer extends Viewer
         if (selectionStatLabel == null || selectionStatLabel.isDisposed()) {
             return;
         }
-        if (Objects.equals(stats, selectionStatLabel.getText())) {
+        String message = CommonUtils.isEmptyTrimmed(stats) ? "" : stats;
+        if (Objects.equals(message, selectionStatLabel.getText())) {
             return;
         }
-        if (CommonUtils.isEmptyTrimmed(stats)) {
-            selectionStatLabel.setText(" ");
-        } else {
-            selectionStatLabel.setText(stats);
-        }
+        selectionStatLabel.setText(message);
+        boolean visible = !message.isEmpty();
+        ((RowData) selectionStatLabel.getLayoutData()).exclude = !visible;
+        selectionStatLabel.setVisible(visible);
         statusBar.layout(true, true);
     }
 
@@ -4601,6 +4667,9 @@ public class ResultSetViewer extends Viewer
         final boolean refresh, // Refresh. Nothing was changed but refresh from server or scroll happened
         @Nullable final Runnable finalizer)
     {
+        if (!scroll) {
+            fireResultSetRefresh();
+        }
         DBCExecutionContext executionContext = getExecutionContext();
         if (executionContext == null || dataContainer.getDataSource() != executionContext.getDataSource()) {
             // This may happen during cross-database entity navigation
@@ -4609,7 +4678,8 @@ public class ResultSetViewer extends Viewer
         if (executionContext == null) {
             if (finalizer != null) finalizer.run();
             UIUtils.syncExec(() ->
-                UIUtils.showMessageBox(viewerPanel.getShell(), "Data read", "Can't read data - no active connection", SWT.ICON_WARNING));
+                UIUtils.showMessageBox(viewerPanel.getShell(), ResultSetMessages.error_read_data_title,
+                    ResultSetMessages.error_no_active_connection, SWT.ICON_WARNING));
             return false;
         }
         // Cancel any refresh jobs
@@ -4717,6 +4787,7 @@ public class ResultSetViewer extends Viewer
 
     public void clearData(boolean clearMetaData)
     {
+        fireResultSetRefresh();
         undoRedoManager.clear();
         this.model.releaseAllData();
         this.model.clearData();
@@ -4809,7 +4880,7 @@ public class ResultSetViewer extends Viewer
 
             return executeChanges(monitor, settings, persister, applyListener, false);
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("Apply changes error", "Error saving changes in database", e);
+            DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_apply_changes_title, ResultSetMessages.error_save_changes_message, e);
             return false;
         }
     }
@@ -4868,7 +4939,7 @@ public class ResultSetViewer extends Viewer
         try {
             return createDataPersister(false).generateReport();
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("Report error", "Error generating changes report", e);
+            DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_report_title, ResultSetMessages.error_report_message, e);
             return null;
         }
     }
@@ -4881,7 +4952,7 @@ public class ResultSetViewer extends Viewer
             executeChanges(monitor, settings, persister, null, true);
             return persister.getActions();
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("SQL script generate error", "Error saving changes in database", e);
+            DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_generate_script_title, ResultSetMessages.error_save_changes_message, e);
             return Collections.emptyList();
         }
     }
@@ -5333,6 +5404,14 @@ public class ResultSetViewer extends Viewer
         return listenersCopy;
     }
 
+    private void fireResultSetRefresh() {
+        UIUtils.syncExec(() -> {
+            for (IResultSetListener listener : getListenersCopy()) {
+                listener.onResultSetRefresh();
+            }
+        });
+    }
+
     void fireResultSetChange() {
         undoRedoManager.updateActions();
         for (IResultSetListener listener : getListenersCopy()) {
@@ -5679,7 +5758,7 @@ public class ResultSetViewer extends Viewer
                     }
 
                     if (getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_SET_SHOW_ERRORS_IN_DIALOG)) {
-                        DBWorkbench.getPlatformUI().showError("Error executing query", "Query execution failed", error);
+                        DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_execute_query_title, ResultSetMessages.error_execute_query_message, error);
                     } else {
                         if (CommonUtils.isEmpty(errorMessage)) {
                             if (error.getCause() instanceof InterruptedException) {

@@ -21,6 +21,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.forms.widgets.ExpandableComposite;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.ui.ShellUtils;
 
 import java.text.NumberFormat;
@@ -55,8 +56,12 @@ public sealed interface UIRowBuilder permits UIRowBuilderImpl {
         return panel(pb -> pb
             .margins(0, 0)
             .spacing(0, 2)
+            .align(UIAlignX.FILL)
+            .grow(UIGrowX.ALWAYS)
             .row(handler)
-            .indent(p -> p.row(rb -> rb.control(parent -> new HintLabel(parent, hint)))));
+            .indent(p -> p.row(rb -> rb.control(parent -> new HintLabel(parent, hint), cb -> cb
+                .align(UIAlignX.FILL)
+                .grow(UIGrowX.ALWAYS)))));
     }
 
     @NotNull
@@ -89,6 +94,38 @@ public sealed interface UIRowBuilder permits UIRowBuilderImpl {
     @NotNull
     default UIRowBuilder label(@NotNull String text) {
         return label(UIObservable.of(text));
+    }
+
+    @NotNull
+    default UIRowBuilder infoLabel(@NotNull String text) {
+        return infoLabel(UIObservable.of(text));
+    }
+
+    @NotNull
+    default UIRowBuilder infoLabel(@NotNull UIObservable<String> text) {
+        return infoLabel(text, identityConsumer());
+    }
+
+    @NotNull
+    default UIRowBuilder infoLabel(@NotNull String text, @NotNull Consumer<? super UIControlBuilder.LabelBuilder> handler) {
+        return infoLabel(UIObservable.of(text), handler);
+    }
+
+    /**
+     * Adds a top-aligned info icon and a wrapping, horizontally growing text label in two adjacent cells.
+     * Both labels follow the row's visible and enabled state. The handler customizes the text label.
+     */
+    @NotNull
+    default UIRowBuilder infoLabel(
+        @NotNull UIObservable<String> text,
+        @NotNull Consumer<? super UIControlBuilder.LabelBuilder> handler
+    ) {
+        return label(lb -> lb.image(DBIcon.SMALL_INFO).align(UIAlignY.TOP))
+            .label(lb -> lb.text(text)
+                .wrap()
+                .align(UIAlignX.FILL)
+                .grow(UIGrowX.ALWAYS)
+                .accept(handler));
     }
 
     @NotNull

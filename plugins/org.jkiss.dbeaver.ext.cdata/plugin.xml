@@ -35,7 +35,7 @@
     </extension>
 
     <extension point="org.jkiss.dbeaver.mavenRepository">
-        <repository id="cdata-jdbc" name="CData JDBC Repository" url="https://maven.cdata.com/p/jdbc/" order="10">
+        <repository id="cdata-jdbc" name="CData JDBC Repository" url="https://maven.cdata.com/p/jdbc/" order="-1">
             <scope group="cdata"/>
         </repository>
     </extension>

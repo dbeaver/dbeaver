@@ -138,7 +138,7 @@ class ColumnsMappingDialog extends DialogPage {
                         DatabaseMappingAttribute attribute = (DatabaseMappingAttribute) item.getData();
                         attribute.setMappingType(DatabaseMappingType.skip);
                     }
-                    mappingViewer.refresh();
+                    refreshColumnMappings();
                 } else if (e.character == SWT.SPACE) {
                     for (TableItem item : mappingViewer.getTable().getSelection()) {
                         DatabaseMappingAttribute attribute = (DatabaseMappingAttribute) item.getData();
@@ -146,10 +146,11 @@ class ColumnsMappingDialog extends DialogPage {
                         try {
                             attribute.updateMappingType(new VoidProgressMonitor(), false, false);
                         } catch (DBException e1) {
-                            DBWorkbench.getPlatformUI().showError("Bad mapping", "Invalid column mapping", e1);
+                            DBWorkbench.getPlatformUI().showError(
+                                DTUIMessages.columns_mapping_error_title, DTUIMessages.columns_mapping_error_message, e1);
                         }
                     }
-                    mappingViewer.refresh();
+                    refreshColumnMappings();
                 }
             }
         });
@@ -207,7 +208,9 @@ class ColumnsMappingDialog extends DialogPage {
                         items.toArray(new String[0]),
                         SWT.DROP_DOWN);
                 } catch (DBException e) {
-                    DBWorkbench.getPlatformUI().showError("Bad value", "Wrong target column", e);
+                    DBWorkbench.getPlatformUI().showError(
+                        DTUIMessages.columns_mapping_value_error_title,
+                        DTUIMessages.columns_mapping_target_column_error_message, e);
                     return null;
                 }
             }
@@ -246,9 +249,10 @@ class ColumnsMappingDialog extends DialogPage {
                         attrMapping.setTargetName(name);
                     }
                 } catch (DBException e) {
-                    DBWorkbench.getPlatformUI().showError("Bad value", "Wrong target", e);
+                    DBWorkbench.getPlatformUI().showError(
+                        DTUIMessages.columns_mapping_value_error_title, DTUIMessages.columns_mapping_target_error_message, e);
                 } finally {
-                    mappingViewer.refresh();
+                    refreshColumnMappings();
                 }
             }
         });
@@ -421,6 +425,17 @@ class ColumnsMappingDialog extends DialogPage {
     }
 
     /** Reads the server collation list in background, later lookups hit the model cache */
+    private void refreshColumnMappings() {
+        if (mapping.getSettings().hasColumnRules()) {
+            try {
+                mapping.refreshColumnRules(new VoidProgressMonitor());
+            } catch (DBException e) {
+                DBWorkbench.getPlatformUI().showError(DTUIMessages.columns_mapping_error_title, null, e);
+            }
+        }
+        mappingViewer.refresh();
+    }
+
     private void loadDefaultCollations() {
         try {
             UIUtils.runInProgressService(monitor ->

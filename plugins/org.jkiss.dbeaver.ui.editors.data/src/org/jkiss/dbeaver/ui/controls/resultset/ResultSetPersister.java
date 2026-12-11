@@ -419,7 +419,8 @@ class ResultSetPersister extends DBDResultSetDataUpdater<ResultSetPersister.Data
 
         viewer.redrawData(false, rowsChanged);
         viewer.updateEditControls();
-        viewer.updatePanelsContent(false);
+        // Refresh panels (e.g. value panel) so they don't show stale pending changes highlighting
+        viewer.updatePanelsContent(true);
         viewer.getActivePresentation().updateValueView();
     }
 
@@ -584,6 +585,10 @@ class ResultSetPersister extends DBDResultSetDataUpdater<ResultSetPersister.Data
                 //releaseStatements();
                 viewer.redrawData(false, rowsChanged);
                 viewer.updateEditControls();
+                // Refresh panels (e.g. value panel) so they stop showing stale pending changes highlighting.
+                // In auto-commit mode reflectChanges() advances the baseline for successfully executed statements
+                // even if a later statement of the same batch failed, so refresh is needed regardless of the error.
+                viewer.updatePanelsContentAfterSave();
                 if (error == null && hasZeroRowChanges) {
                     viewer.setStatus(ResultSetMessages.controls_resultset_viewer_status_save_zero_rows, DBPMessageType.WARNING);
                 } else if (error == null) {
@@ -596,7 +601,7 @@ class ResultSetPersister extends DBDResultSetDataUpdater<ResultSetPersister.Data
                         ));
                 } else {
                     DBWorkbench.getPlatformUI().showError(
-                        "Data error", "Error synchronizing data with database", error);
+                        ResultSetMessages.error_data_title, ResultSetMessages.error_synchronize_data_message, error);
                     viewer.setStatus(GeneralUtils.getFirstMessage(error), DBPMessageType.ERROR);
                 }
                 if (hasZeroRowChanges && error == null && !viewer.getControl().isDisposed()) {
@@ -613,7 +618,7 @@ class ResultSetPersister extends DBDResultSetDataUpdater<ResultSetPersister.Data
     }
 
     private void showError(@NotNull Throwable error) {
-        DBWorkbench.getPlatformUI().showError("Data error", "Error generating script", error);
+        DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_data_title, ResultSetMessages.error_generate_script_message, error);
     }
 
     @Nullable

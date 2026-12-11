@@ -136,6 +136,10 @@ public interface SQLDialect {
 
     @NotNull
     Collection<String> getFunctions();
+
+    /** Whether a function is registered by this dialect, regardless of identifier case. */
+    boolean isFunction(@NotNull String name);
+
     @NotNull
     Collection<String> getDataTypes(@Nullable DBPDataSource dataSource);
     @Nullable
@@ -333,6 +337,13 @@ public interface SQLDialect {
 
     boolean supportsOrderByIndex();
 
+    /**
+     * Whether generated ascending ORDER BY items must include the ASC keyword.
+     */
+    default boolean requiresExplicitOrderByAsc() {
+        return false;
+    }
+
     boolean supportsNestedComments();
 
     /**
@@ -462,6 +473,12 @@ public interface SQLDialect {
      * @return comment prefixes or null if single line comments are nto supported
      */
     String[] getSingleLineComments();
+
+    /** Prefixes of comments whose contents the server may execute. */
+    @NotNull
+    default List<String> getExecutableCommentPrefixes() {
+        return List.of();
+    }
 
     /**
      * True if anonymous SQL blocks must be finished with delimiter

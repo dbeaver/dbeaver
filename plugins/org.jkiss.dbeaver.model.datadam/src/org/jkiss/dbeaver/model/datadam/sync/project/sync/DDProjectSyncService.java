@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.datadam.sync.core.PreparedFiles;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectSyncUtils;
 import org.jkiss.utils.Pair;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -156,7 +157,7 @@ public class DDProjectSyncService {
 
     @NotNull
     public ShareResult createRemoteProject(
-        @NotNull DBPProject project, @NotNull String name, @Nullable String description
+        @NotNull DBPProject project, @NotNull UUID remoteProjectId, @NotNull String name, @Nullable String description
     ) throws DBException {
         log.debug("Sharing project '" + project.getName() + "' with DataDam");
         DDProjectSyncContentAdapter content = DDProjectSyncContentAdapter.forEnabledUnits();
@@ -164,7 +165,6 @@ public class DDProjectSyncService {
             throw new DBException("No project synchronization units are available");
         }
 
-        UUID remoteProjectId = UUID.randomUUID();
         try {
             DDSharedProject remote = client.createProject(remoteProjectId, name, description);
 
@@ -194,7 +194,7 @@ public class DDProjectSyncService {
 
             content.write(project, pullResult.files());
             DDProjectSyncLocalBinding binding = new DDProjectSyncLocalBinding(
-                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds());
+                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds(), LocalDateTime.now());
             log.debug("Imported DataDam project " + remote.id() + " as local project '" + project.getName() + "'");
             return binding;
         } catch (DBException e) {
