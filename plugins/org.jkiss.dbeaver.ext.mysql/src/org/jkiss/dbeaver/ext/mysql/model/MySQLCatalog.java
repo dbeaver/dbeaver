@@ -45,6 +45,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameterKind;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.utils.ByteNumberFormat;
 import org.jkiss.utils.CommonUtils;
 
@@ -366,6 +367,29 @@ public class MySQLCatalog implements
         return getDataSource().supportsInformationSchema() ?
                 getProceduresCache().getAllObjects(monitor, this) :
                 Collections.emptyList();
+    }
+
+    /**
+     * Stored procedures only, for the navigator's Procedures folder.
+     */
+    @NotNull
+    public Collection<MySQLProcedure> getProceduresOnly(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getProceduresOfType(monitor, DBSProcedureType.PROCEDURE);
+    }
+
+    /**
+     * Stored functions only, for the navigator's Functions folder.
+     */
+    @NotNull
+    public Collection<MySQLProcedure> getFunctionsOnly(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getProceduresOfType(monitor, DBSProcedureType.FUNCTION);
+    }
+
+    @NotNull
+    private List<MySQLProcedure> getProceduresOfType(@NotNull DBRProgressMonitor monitor, @NotNull DBSProcedureType type)
+        throws DBException
+    {
+        return getProcedures(monitor).stream().filter(p -> p.getProcedureType() == type).toList();
     }
 
     @Override
