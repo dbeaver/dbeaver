@@ -211,7 +211,7 @@
 
     <extension point="org.jkiss.dbeaver.settings">
         <propertyGroup id="editors" label="Editors">
-            <propertyGroup id="dataEditor" label="Data Editor">
+            <propertyGroup id="dataEditor" label="%propertyGroup.dataEditor.label">
                 <property id="resultset.maxrows" label="Default fetch size" description="Default number of rows to fetch" type="integer"
                           defaultValue="200"
                           scopes="global,user"/>
