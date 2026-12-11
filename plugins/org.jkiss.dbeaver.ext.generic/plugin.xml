@@ -277,6 +277,13 @@
             icon="icons/netezza_icon.png"
             iconBig="icons/netezza_icon_big.png"/>
         <dataSourceType
+            id="smartwire"
+            label="SmartWire (Netezza)"
+            description="SmartWire JDBC driver for Netezza"
+            dataSourceInformation="High-performance analytical database platform"
+            icon="icons/smartwire_icon.png"
+            iconBig="icons/smartwire_icon_big.png"/>
+        <dataSourceType
             id="ms_access"
             label="Microsoft Access"
             description="Microsoft Access database files"
@@ -900,6 +907,22 @@
                     description="%driver.netezza.description"
                     supportedConfigurationTypes="MANUAL,URL"
                     categories="sql,analytic">
+                </driver>
+                <driver
+                    id="smartwire_jdbc"
+                    dataSourceType="smartwire"
+                    label="SmartWire (Netezza)"
+                    class="biz.smartassociates.smartwire.jdbc.SmartWireDriver"
+                    sampleURL="jdbc:smartwire://{host}:{port}/{database}"
+                    defaultPort="5480"
+                    webURL="https://github.com/smart-associates/smartwire"
+                    description="%driver.smartwire_jdbc.description"
+                    supportedConfigurationTypes="MANUAL,URL"
+                    allowsEmptyPassword="true"
+                    categories="sql,analytic">
+                    <file type="jar" path="maven:/biz.smart-associates:smartwire-jdbc:RELEASE"/>
+                    <file type="license" path="licenses/external/mit.txt"/>
+                    <parameter name="meta-model" value="netezza"/>
                 </driver>
 
                 <driver
