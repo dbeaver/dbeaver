@@ -15,7 +15,7 @@ Require-Bundle: org.jkiss.dbeaver.model.sql,
  org.jkiss.dbeaver.ui.editors.session,
  org.jkiss.dbeaver.tasks.ui
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Automatic-Module-Name: org.jkiss.dbeaver.ext.iotdb.ui
 Export-Package: org.jkiss.dbeaver.ext.iotdb.ui.editors

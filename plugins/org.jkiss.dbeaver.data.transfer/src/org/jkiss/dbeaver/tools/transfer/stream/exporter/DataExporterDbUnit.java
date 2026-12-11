@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.tools.transfer.stream.exporter;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPNamedObject;
@@ -38,7 +39,9 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * DbUnit Dataset Exporter
@@ -56,6 +59,7 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
 
 
     private DBDAttributeBinding[] columns;
+    private String[] columnNames;
     private String tableName;
     private boolean upperCaseTableName;
     private boolean upperCaseColumnNames;
@@ -74,17 +78,17 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
     public void dispose() {
         tableName = null;
         columns = null;
+        columnNames = null;
     }
 
     private String getTableName()
     {
         DBPNamedObject sourceObject = getSite().getSource();
         String result = sourceObject.getName();
-        result = CommonUtils.escapeIdentifier(result);
         if (upperCaseTableName) {
             result = result.toUpperCase();
         }
-        return result;
+        return DTUtils.escapeXmlElementName(result, getSite().getOutputEncoding());
     }
 
     @Override
@@ -92,6 +96,7 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
     {
         PrintWriter out = getWriter();
         columns = getSite().getAttributes();
+        columnNames = getColumnNames(columns);
         tableName = getTableName();
         String outputEncoding = getSite().getOutputEncoding();
         out.append("<?xml version=\"1.0\" encoding=\"").append(outputEncoding).append("\"?>").append(CommonUtils.getLineSeparator());
@@ -108,13 +113,7 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
                 continue;
             }
             DBDAttributeBinding column = columns[i];
-            String columnName = column.getName();
-            if (upperCaseColumnNames) {
-                // Before escaping, since upper case can need characters the output encoding doesn't have
-                columnName = columnName.toUpperCase();
-            }
-            columnName = DTUtils.escapeXmlElementName(columnName, getSite().getOutputEncoding());
-            out.write(" " + columnName + "=\"");
+            out.write(" " + columnNames[i] + "=\"");
             Object columnValue = row[i];
             if (DBUtils.isNullValue(columnValue)) {
                 writeTextCell("" + getSite().getProperties().get(PROP_NULL_VALUE_STRING));
@@ -175,6 +174,35 @@ public class DataExporterDbUnit extends StreamExporterAbstract {
             out.write("\"");
         }
         out.write("/>" + CommonUtils.getLineSeparator());
+    }
+
+    @NotNull
+    private String[] getColumnNames(@NotNull DBDAttributeBinding[] columns) {
+        String[] names = new String[columns.length];
+        Set<String> reservedNames = new HashSet<>();
+        for (int i = 0; i < columns.length; i++) {
+            String name = columns[i].getName();
+            if (upperCaseColumnNames) {
+                // Before escaping, since upper case can need characters the output encoding doesn't have
+                name = name.toUpperCase();
+            }
+            names[i] = DTUtils.escapeXmlElementName(name, getSite().getOutputEncoding());
+            reservedNames.add(names[i]);
+        }
+
+        Set<String> usedNames = new HashSet<>();
+        for (int i = 0; i < names.length; i++) {
+            String name = names[i];
+            if (!usedNames.add(name)) {
+                int suffix = 2;
+                String uniqueName;
+                do {
+                    uniqueName = name + "_" + suffix++;
+                } while (reservedNames.contains(uniqueName) || !usedNames.add(uniqueName));
+                names[i] = uniqueName;
+            }
+        }
+        return names;
     }
 
     @Override

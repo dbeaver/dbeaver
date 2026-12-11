@@ -389,21 +389,21 @@ public class SQLQueryModelRecognizer {
         @NotNull STMTreeNode root,
         @NotNull SQLQueryVariablesSubset variablesSubset
     ) {
+        Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns = Stream.of(this.dialect.getDialectFeatures().getGlobalVariables())
+            .map(v -> new SQLQueryResultPseudoColumn(
+                new SQLQuerySymbol(v.name()),
+                null,
+                null,
+                SQLQueryExprType.forPredefined(v.type()),
+                DBDPseudoAttribute.PropagationPolicy.GLOBAL_VARIABLE,
+                v.description()
+            ))
+            .collect(Collectors.toMap(c -> c.symbol.getName(), c -> c));
         if (this.recognitionContext.useRealMetadata()
             && this.executionContext != null
             && this.executionContext.getDataSource() instanceof DBSObjectContainer
-            && this.executionContext.getDataSource().getSQLDialect() instanceof BasicSQLDialect basicSQLDialect
+            && this.executionContext.getDataSource().getSQLDialect() instanceof BasicSQLDialect
         ) {
-            Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns = Stream.of(basicSQLDialect.getDialectFeatures().getGlobalVariables())
-                .map(v -> new SQLQueryResultPseudoColumn(
-                    new SQLQuerySymbol(v.name()),
-                    null,
-                    null,
-                    SQLQueryExprType.forPredefined(v.type()),
-                    DBDPseudoAttribute.PropagationPolicy.GLOBAL_VARIABLE,
-                    v.description()
-                )).collect(Collectors.toMap(c -> c.symbol.getName(), c -> c));
-
             Function<SQLQueryRowsSourceModel, List<SQLQueryResultPseudoColumn>> rowsetPseudoColumns;
             if (this.executionContext.getDataSource() instanceof DBDPseudoAttributeContainer pac) {
                 try {
@@ -442,7 +442,7 @@ public class SQLQueryModelRecognizer {
                 true
             );
             symbolEntries.clear();
-            return new SQLQueryConnectionDummyContext(this.dialect, variablesSubset, allColumnNames, allTableNames);
+            return new SQLQueryConnectionDummyContext(this.dialect, variablesSubset, allColumnNames, allTableNames, globalPseudoColumns);
         }
     }
 
@@ -745,6 +745,7 @@ public class SQLQueryModelRecognizer {
 
     private static final Set<String> knownRecognizableValueExpressionNames = Set.of(
         STMKnownRuleNames.extractExpression,
+        STMKnownRuleNames.dialectKnownValue,
         STMKnownRuleNames.castSpecification,
         STMKnownRuleNames.functionCallExpression,
         STMKnownRuleNames.subquery,
@@ -1014,6 +1015,7 @@ public class SQLQueryModelRecognizer {
     @NotNull
     public SQLQueryValueExpression collectKnownValueExpression(@NotNull STMTreeNode node, @Nullable SQLQueryLexicalScope scope) {
         SQLQueryValueExpression result = switch (node.getNodeKindId()) {
+            case SQLStandardParser.RULE_dialectKnownValue -> this.collectDialectKnownValue(node);
             case SQLStandardParser.RULE_functionCallExpression -> this.collectFunctionCall(node, scope, false);
             case SQLStandardParser.RULE_extractExpression -> this.collectExtractExpression(node, scope);
             case SQLStandardParser.RULE_subquery -> new SQLQueryValueSubqueryExpression(node, this.collectQueryExpression(node));
@@ -1126,6 +1128,17 @@ public class SQLQueryModelRecognizer {
     @NotNull
     private SQLQueryValueExpression makeValueConstantExpression(@NotNull STMTreeNode node, @NotNull SQLQueryExprType type) {
         return new SQLQueryValueConstantExpression(node, node.getTextContent(), type);
+    }
+
+    @Nullable
+    private SQLQueryValueExpression collectDialectKnownValue(@NotNull STMTreeNode syntaxNode) {
+        SQLStandardParser.DialectKnownValueContext node = (SQLStandardParser.DialectKnownValueContext) syntaxNode;
+        if (node.value == null || node.dialectKnownValueName() == null) {
+            return null;
+        }
+        SQLStandardParser.DialectKnownValueNameContext name = node.dialectKnownValueName();
+        SQLQuerySymbolEntry symbol = this.registerSymbolEntry(name, node.value.name(), name.getTextContent(), null);
+        return new SQLQueryValueKnownValueExpression(node, symbol);
     }
 
     @NotNull

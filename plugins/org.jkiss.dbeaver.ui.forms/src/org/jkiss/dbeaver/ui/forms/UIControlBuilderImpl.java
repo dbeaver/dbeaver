@@ -275,6 +275,7 @@ abstract sealed class UIControlBuilderImpl<B extends UIControlBuilder<B>, C exte
     static final class TextBuilderImpl<T> extends UIControlBuilderImpl<TextBuilder<T>, Text> implements TextBuilder<T> {
         private final int style;
         private final UIObservable<T> text;
+        private UIObservable<Boolean> editable;
         private UIObservable<String> message;
         private Function<? super String, IStatus> toModelValidator;
         private Function<? super String, ? extends T> toModelConverter;
@@ -283,6 +284,13 @@ abstract sealed class UIControlBuilderImpl<B extends UIControlBuilder<B>, C exte
         TextBuilderImpl(int style, @NotNull UIObservable<T> text) {
             this.style = style;
             this.text = text;
+        }
+
+        @NotNull
+        @Override
+        public TextBuilder<T> editable(@NotNull UIObservable<Boolean> value) {
+            editable = value;
+            return this;
         }
 
         @NotNull
@@ -326,6 +334,9 @@ abstract sealed class UIControlBuilderImpl<B extends UIControlBuilder<B>, C exte
         @SuppressWarnings("unchecked")
         protected void bind(@NotNull BindingContext context, @NotNull Text control, @Nullable UIRowBuilderImpl row) {
             super.bind(context, control, row);
+            if (editable != null) {
+                context.bind(control, delegate(editable), control::setEditable, null, SWT.NONE);
+            }
             if (message != null) {
                 context.bind(control, delegate(message), control::setMessage, null, SWT.NONE);
             }

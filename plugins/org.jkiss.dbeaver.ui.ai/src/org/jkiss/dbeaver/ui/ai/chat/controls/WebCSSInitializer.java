@@ -27,6 +27,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
+import org.jkiss.dbeaver.ui.SVGUtils;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
@@ -129,17 +130,22 @@ public class WebCSSInitializer implements AutoCloseable {
         String location = image.getLocation();
         String resourceUrl = resourceUrls.get(location);
         if (resourceUrl != null) {
-            return resourceUrl;
+            return resourceUrl + "?theme=" + themeRevision;
         }
         Path file = RuntimeUtils.getPlatformFile(location);
         String fileName = file.getFileName().toString();
         int extensionIndex = fileName.lastIndexOf('.');
         String extension = extensionIndex >= 0 ? fileName.substring(extensionIndex) : "";
         String resourcePath = "external/" + UUID.randomUUID() + extension;
-        server.addResource(resourcePath, () -> Files.newInputStream(file));
+        if (extension.equals(".svg")) {
+            server.addTextResource(resourcePath, LocalResourceHttpServer.Resource.of(() -> Files.newInputStream(file))
+                .map(svg -> SVGUtils.themeSvg(location, svg)));
+        } else {
+            server.addResource(resourcePath, () -> Files.newInputStream(file));
+        }
         resourceUrl = server.getUrl(resourcePath);
         resourceUrls.put(location, resourceUrl);
-        return resourceUrl;
+        return resourceUrl + "?theme=" + themeRevision;
     }
 
     @Override

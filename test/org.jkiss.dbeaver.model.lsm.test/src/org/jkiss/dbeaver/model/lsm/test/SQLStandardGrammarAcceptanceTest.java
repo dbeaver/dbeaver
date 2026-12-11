@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
@@ -294,6 +295,9 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
               SELECT id FROM items;
               DROP TABLE items;
             END;
+            """),
+        new GrammarCase("dbeaver#39461 PostgreSQL range overlap operator", """
+            select * from public.newtable where validity && daterange(current_date, null);
             """)
     );
 
@@ -304,6 +308,31 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             testCase.name(),
             () -> assertAccepted(testCase.sql())
         ));
+    }
+
+    @Test
+    void parsesUserKeywordsAsIdentifiersInExpressions() {
+        SQLStandardParser parser = makeParser("SELECT CURRENT_USER, SESSION_USER, SYSTEM_USER, t.SESSION_USER FROM t");
+        SQLStandardParser.SqlQueryContext tree = parser.sqlQuery();
+
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1));
+        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueReference).size());
+        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_nonReserved).size());
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_generalValueSpecification).isEmpty());
+    }
+
+    @Test
+    void preservesUserKeywordsInSessionAuthorizationSyntax() {
+        for (String keyword : List.of("CURRENT_USER", "SESSION_USER", "SYSTEM_USER")) {
+            SQLStandardParser parser = makeParser("SET SESSION AUTHORIZATION " + keyword);
+            SQLStandardParser.SqlQueryContext tree = parser.sqlQuery();
+
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1));
+            Assertions.assertEquals(1,
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_setSessionAuthorizationIdentifierStatement).size());
+        }
     }
 
     @Test
@@ -1047,7 +1076,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
 
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @Override
                     public Set<String> getTypeModifierKeywords() {
                         var modifiers = new java.util.HashSet<>(SQLDialectFeatures.Default.getInstance().getTypeModifierKeywords());
@@ -1098,7 +1127,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             @NotNull
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @NotNull
                     @Override
                     public SQLDialectFeatures.ProceduralSyntaxFamily getProceduralSyntaxFamily() {

@@ -43,6 +43,7 @@ public class UIMessages extends NLS {
     public static String devtools_notification_title;
     public static String devtools_notification_message;
     public static String devtools_notification_prompt;
+    public static String devtools_notification_minimize_workbench;
     public static String devtools_warning_title;
     public static String devtools_redshift_connection_message;
     public static String devtools_forms_hello_title;

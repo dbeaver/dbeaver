@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.DBPDataTypeProvider;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures.ProjectionAliasVisibilityScope;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
@@ -380,7 +381,7 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     void providerFullNameWithModifiersDoesNotRepeatSuffix() throws Exception {
         var monitor = new VoidProgressMonitor();
         var dialect = Mockito.spy(BasicSQLDialect.INSTANCE);
-        var features = new SQLDialectFeatures() {
+        SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
             @Override
             public Set<String> getTypeModifierKeywords() {
                 return Set.of("UNSIGNED", "ZEROFILL");
@@ -1901,7 +1902,7 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
 
     @NotNull
     private static SQLDialect dialectWithAliasVisibility(@NotNull ProjectionAliasVisibilityScope scope) {
-        SQLDialectFeatures features = new SQLDialectFeatures() {
+        SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
             @NotNull
             @Override
             public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {

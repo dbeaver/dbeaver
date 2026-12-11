@@ -37,6 +37,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.model.security.DBSecurityUtils;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
+import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
@@ -264,11 +265,34 @@ public final class AIUtils {
         return null;
     }
 
+    public static void checkQueryPermissions(
+        @NotNull DBPDataSourceContainer container,
+        @NotNull List<SQLScriptElement> scriptElements
+    ) throws DBException {
+        Set<SQLQueryCategory> categories = SQLQueryCategory.categorizeScript(scriptElements);
+        // Unknown statements, script commands, and mutating SELECTs need both edit permissions.
+        boolean needsBothPermissions = categories.contains(SQLQueryCategory.UNKNOWN) || scriptElements.stream().anyMatch(element ->
+            !(element instanceof SQLQuery query) || query.getType().getCategory() == SQLQueryCategory.DQL && query.isMutatingStatement());
+        if (!container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)
+            || !container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)
+                && (needsBothPermissions || categories.contains(SQLQueryCategory.DML))
+            || !container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)
+                && (needsBothPermissions || categories.contains(SQLQueryCategory.DDL) || categories.contains(SQLQueryCategory.DCL))) {
+            throw new DBException("SQL execution is restricted by connection settings");
+        }
+    }
+
     public static boolean confirmExecutionIfNeeded(
         @NotNull DBPDataSource dataSource,
         @NotNull List<SQLScriptElement> scriptElements,
         boolean isCommand
     ) {
+        try {
+            checkQueryPermissions(dataSource.getContainer(), scriptElements);
+        } catch (DBException e) {
+            DBWorkbench.getPlatformUI().showError(AIMessages.ai_execute_query_title, null, e);
+            return false;
+        }
         if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
             // TODO: change behavior in multiuser mode
             return true;

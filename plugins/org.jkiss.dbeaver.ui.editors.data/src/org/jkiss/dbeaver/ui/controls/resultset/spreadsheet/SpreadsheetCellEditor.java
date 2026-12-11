@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,6 +25,7 @@ import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ui.controls.lightgrid.LightGrid;
 
 /**
@@ -107,6 +108,7 @@ public class SpreadsheetCellEditor extends ControlEditor
      * 
      * @return bounds of the editor.
      */
+    @NotNull
     private Rectangle computeEditorBounds()
     {
         if (row == -1 || column == -1)
@@ -158,6 +160,9 @@ public class SpreadsheetCellEditor extends ControlEditor
             editorRect.y += (cell.height - editorRect.height) / 2;
         }
         
+        if (grid.isRowHeaderOnRight() && grid.isRowHeaderVisible()) {
+            editorRect.width = Math.clamp(editorRect.width, 0, grid.getRowHeaderX() - editorRect.x);
+        }
         return editorRect;
     }
 

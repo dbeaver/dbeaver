@@ -276,6 +276,8 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
     @Override
     protected void performDefaults()
     {
+        mavenRepoTable.removeAll();
+        disabledRepositories.clear();
         for (MavenRepository repo : MavenRegistry.getInstance().getRepositories()) {
             MavenRepository repoCopy = repo.getType() == MavenRepository.RepositoryType.CUSTOM ? new MavenRepository(repo) : repo;
             TableItem item = new TableItem(mavenRepoTable, SWT.NONE);

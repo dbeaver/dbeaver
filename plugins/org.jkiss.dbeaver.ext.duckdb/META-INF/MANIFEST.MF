@@ -11,7 +11,7 @@ Require-Bundle: org.jkiss.dbeaver.model,
 Import-Package: org.jkiss.code,
  org.jkiss.dbeaver.model.sql.format
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Export-Package: org.jkiss.dbeaver.ext.duckdb.model,
  org.jkiss.dbeaver.ext.duckdb.model.data

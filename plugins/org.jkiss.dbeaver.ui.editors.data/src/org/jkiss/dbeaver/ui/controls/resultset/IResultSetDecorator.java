@@ -39,6 +39,8 @@ public interface IResultSetDecorator {
     long FEATURE_COMPACT_STATUS     = 128;
     /** Decorations should be applied when the result set if activated */
     long FEATURE_DECORATE_ON_DEMAND = 1 << 8;
+    /** Places the spreadsheet's vertical scrollbar to the left of the grid. */
+    long FEATURE_LEFT_VERTICAL_SCROLL_BAR = 1 << 9;
 
     long getDecoratorFeatures();
 

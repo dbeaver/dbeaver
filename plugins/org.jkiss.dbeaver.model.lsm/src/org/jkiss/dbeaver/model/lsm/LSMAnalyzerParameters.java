@@ -38,6 +38,7 @@ public final class LSMAnalyzerParameters {
     private final Set<String> typeModifierKeywords;
     private final Set<String> signatureModifierKeywords;
     private final Set<String> knownTypeNames;
+    private final SQLDialectFeatures.KnownValues knownValues;
 
     private LSMAnalyzerParameters(
         @NotNull Map<String, String> knownIdentifierQuotes,
@@ -51,7 +52,8 @@ public final class LSMAnalyzerParameters {
         @NotNull SQLDialectFeatures.TrailingSelectIntoSupport trailingSelectIntoSupport,
         @NotNull Set<String> typeModifierKeywords,
         @NotNull Set<String> signatureModifierKeywords,
-        @NotNull Set<String> knownTypeNames
+        @NotNull Set<String> knownTypeNames,
+        @NotNull SQLDialectFeatures.KnownValues knownValues
     ) {
         this.knownIdentifierQuotes = knownIdentifierQuotes;
         this.isSqlParametersEnabled = isSqlParametersEnabled;
@@ -65,6 +67,7 @@ public final class LSMAnalyzerParameters {
         this.typeModifierKeywords = typeModifierKeywords;
         this.signatureModifierKeywords = signatureModifierKeywords;
         this.knownTypeNames = knownTypeNames;
+        this.knownValues = knownValues;
     }
 
     @NotNull
@@ -123,6 +126,11 @@ public final class LSMAnalyzerParameters {
     }
 
     @NotNull
+    public SQLDialectFeatures.KnownValues knownValues() {
+        return this.knownValues;
+    }
+
+    @NotNull
     public static LSMAnalyzerParameters forDialect(@NotNull SQLDialect dialect, @NotNull SQLSyntaxManager syntaxManager) {
         String[][] identifierQuotes = dialect.getIdentifierQuoteStrings();
         Map<String, String> identifierQuotPairs = Stream.of(identifierQuotes == null ? new String[0][] : identifierQuotes)
@@ -151,7 +159,8 @@ public final class LSMAnalyzerParameters {
             features.getTrailingSelectIntoSupport(),
             features.getTypeModifierKeywords(),
             features.getSignatureModifierKeywords(),
-            knownTypeNames
+            knownTypeNames,
+            features.getKnownValues()
         );
     }
 }
