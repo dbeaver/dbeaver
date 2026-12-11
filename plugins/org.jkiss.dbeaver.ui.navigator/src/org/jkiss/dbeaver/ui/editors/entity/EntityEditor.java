@@ -368,7 +368,7 @@ public class EntityEditor extends MultiPageDatabaseEditor
         }
     }
 
-    private boolean saveCommandContext(final DBRProgressMonitor monitor, Map<String, Object> options) {
+    private boolean saveCommandContext(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options) {
         monitor.beginTask("Save entity", 1);
         Throwable error = null;
         final DBECommandContext commandContext = getCommandContext();
@@ -407,24 +407,14 @@ public class EntityEditor extends MultiPageDatabaseEditor
         }
 
         if (error == null) {
-            // Refresh underlying node
-            // It'll refresh database object and all it's descendants
-            // So we'll get actual data from database
+            // Reconnect waits for the save job, so refresh before it can close this connection.
             final DBNDatabaseNode treeNode = getEditorInput().getNavigatorNode();
-            if (treeNode != null) {
-                boolean doRefresh = isNewObject;
-                new AbstractJob("Database node refresh") { //$NON-NLS-1$
-                    @NotNull
-                    @Override
-                    protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-                        try {
-                            treeNode.refreshNode(monitor, doRefresh ? DBNEvent.FORCE_REFRESH : DBNEvent.UPDATE_ON_SAVE);
-                        } catch (DBException e) {
-                            return GeneralUtils.makeExceptionStatus(e);
-                        }
-                        return Status.OK_STATUS;
-                    }
-                }.schedule();
+            if (treeNode != null && !monitor.isCanceled()) {
+                try {
+                    treeNode.refreshNode(monitor, isNewObject ? DBNEvent.FORCE_REFRESH : DBNEvent.UPDATE_ON_SAVE);
+                } catch (Exception e) {
+                    log.error("Error refreshing database node after save", e);
+                }
             }
         }
         monitor.done();
