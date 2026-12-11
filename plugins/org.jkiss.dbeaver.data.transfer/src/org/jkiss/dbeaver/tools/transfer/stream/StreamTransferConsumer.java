@@ -468,7 +468,20 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         DataFileConflictBehavior behavior = runtimeParameters.dataFileConflictBehavior;
         
         if (behavior == DataFileConflictBehavior.ASK) {
-            UserChoiceResponse response = askDataFileConflict(fileName);
+            List<String> forAllLabels = settings.isUseSingleFile()
+                ? List.of()
+                : List.of(DTMessages.data_transfer_file_conflict_behavior_apply_to_all);
+            UserChoiceResponse response = DBWorkbench.getPlatformUI().showUserChoice(
+                DTMessages.data_transfer_file_conflict_ask_title, NLS.bind(DTMessages.data_transfer_file_conflict_ask_message, fileName),
+                Arrays.asList(
+                    processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()
+                        ? DataFileConflictBehavior.APPEND.title : null,
+                    DataFileConflictBehavior.PATCHNAME.title,
+                    DataFileConflictBehavior.OVERWRITE.title,
+                    DTMessages.data_transfer_file_conflict_cancel
+                ),
+                forAllLabels, runtimeParameters.dataFileConflictPreviousChoice, 2
+            );
             if (response.choiceIndex > 2) {
                 throw new RuntimeException("User cancel during existing file resolution for data " + fileName);
             }
@@ -513,24 +526,6 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         return behavior;
     }
     
-    @NotNull
-    UserChoiceResponse askDataFileConflict(@NotNull String fileName) {
-        List<String> forAllLabels = settings.isUseSingleFile()
-            ? List.of()
-            : List.of(DTMessages.data_transfer_file_conflict_behavior_apply_to_all);
-        return DBWorkbench.getPlatformUI().showUserChoice(
-            DTMessages.data_transfer_file_conflict_ask_title, NLS.bind(DTMessages.data_transfer_file_conflict_ask_message, fileName),
-            Arrays.asList(
-                processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()
-                    ? DataFileConflictBehavior.APPEND.title : null,
-                DataFileConflictBehavior.PATCHNAME.title,
-                DataFileConflictBehavior.OVERWRITE.title,
-                DTMessages.data_transfer_file_conflict_cancel
-            ),
-            forAllLabels, runtimeParameters.dataFileConflictPreviousChoice, 2
-        );
-    }
-
     private void openOutputStreams(@NotNull DBRProgressMonitor monitor) throws IOException {
         final boolean truncate;
         OutputStream stream;

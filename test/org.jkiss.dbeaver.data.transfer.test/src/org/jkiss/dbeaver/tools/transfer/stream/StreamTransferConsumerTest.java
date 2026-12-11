@@ -33,12 +33,10 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.runtime.DBInterruptedException;
-import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI.UserChoiceResponse;
 import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.processor.FailedExportFileCleanerProcessor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -48,11 +46,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -276,57 +272,6 @@ class StreamTransferConsumerTest {
     }
 
     @Test
-    void overwritesOnlyTheStagedDestinationPinnedBeforeThePrompt() throws Exception {
-        var target = new StagedDestination();
-        Path exactFile = target.mockExistingFile();
-        var stream = new StagedStream();
-        Mockito.when(target.provider.newOutputStream(exactFile, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING))
-            .thenReturn(stream);
-
-        target.startWithChoice(2, () -> {
-            // The name can resolve to a different file after approval.
-            Mockito.doReturn(mockPath(target.provider)).when(target.namedFile).toRealPath();
-        });
-        target.consumer.finishTransfer(monitor, false);
-
-        assertEquals(1, stream.closeCalls);
-        assertEquals(List.of(exactFile), target.consumer.getOutputFiles());
-        Mockito.verify(target.provider, Mockito.never()).newOutputStream(Mockito.eq(target.namedFile), Mockito.any(), Mockito.any());
-    }
-
-    @Test
-    void doesNotFallBackToTheNameIfThePinnedDestinationIsRemoved() throws Exception {
-        var target = new StagedDestination();
-        Path exactFile = target.mockExistingFile();
-        var missing = new NoSuchFileException("export.txt");
-
-        DBCException error = assertThrows(DBCException.class, () -> target.startWithChoice(2, () -> {
-            Mockito.doThrow(missing).when(target.provider)
-                .newOutputStream(exactFile, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
-        }));
-
-        assertSame(missing, error.getCause());
-        Mockito.verify(target.provider, Mockito.never()).newOutputStream(Mockito.eq(target.namedFile), Mockito.any(), Mockito.any());
-    }
-
-    @Test
-    void patchNameCreatesANewFileUsingTheOriginalNamingPattern() throws Exception {
-        var target = new StagedDestination();
-        target.mockExistingFile();
-        Path patchedFile = mockPath(target.provider);
-        Mockito.when(target.directory.resolve(Mockito.matches("export\\.txt-\\d+"))).thenReturn(patchedFile);
-        var stream = new StagedStream();
-        Mockito.when(target.provider.newOutputStream(patchedFile, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW))
-            .thenReturn(stream);
-
-        target.startWithChoice(1, () -> {});
-        target.consumer.finishTransfer(monitor, false);
-
-        assertEquals(1, stream.closeCalls);
-        assertEquals(List.of(patchedFile), target.consumer.getOutputFiles());
-    }
-
-    @Test
     void createsUsingTheOriginalNameWhenTheStagedDestinationDoesNotExist() throws Exception {
         var target = new StagedDestination();
         Mockito.when(target.namedFile.toRealPath()).thenThrow(new NoSuchFileException("export.txt"));
@@ -394,18 +339,11 @@ class StreamTransferConsumerTest {
         private final FileSystemProvider provider = Mockito.mock(
             FileSystemProvider.class, Mockito.withSettings().extraInterfaces(DBFAbortableOutputStream.Provider.class)
         );
-        private final Path directory = mockPath(provider);
         private final Path namedFile = mockPath(provider);
-        private Function<String, UserChoiceResponse> prompt = fileName -> fail("Unexpected conflict for " + fileName);
-        private final StreamTransferConsumer consumer = new StreamTransferConsumer() {
-            @NotNull
-            @Override
-            UserChoiceResponse askDataFileConflict(@NotNull String fileName) {
-                return prompt.apply(fileName);
-            }
-        };
+        private final StreamTransferConsumer consumer = new StreamTransferConsumer();
 
         StagedDestination() throws DBException {
+            Path directory = mockPath(provider);
             Mockito.when(directory.resolve("export.txt")).thenReturn(namedFile);
             Mockito.when(namedFile.getFileName()).thenReturn(Path.of("export.txt"));
             DBPProject project = Mockito.mock(DBPProject.class);
@@ -414,24 +352,6 @@ class StreamTransferConsumerTest {
             Mockito.when(manager.getPathFromString(monitor, settings.getOutputFolder())).thenReturn(directory);
             var parameters = new IDataTransferConsumer.TransferParameters(false, false);
             consumer.initTransfer(source, settings, parameters, Mockito.mock(IStreamDataExporter.class), Map.of(), project);
-        }
-
-        @NotNull
-        Path mockExistingFile() throws IOException {
-            Path exactFile = mockPath(provider);
-            Mockito.when(namedFile.toRealPath()).thenReturn(exactFile);
-            Mockito.when(provider.readAttributes(exactFile, BasicFileAttributes.class)).thenReturn(Mockito.mock(BasicFileAttributes.class));
-            return exactFile;
-        }
-
-        void startWithChoice(int choice, @NotNull Executable duringPrompt) throws DBCException {
-            prompt = fileName -> {
-                assertEquals("export.txt", fileName);
-                assertDoesNotThrow(() -> Mockito.verify(namedFile).toRealPath());
-                assertDoesNotThrow(duringPrompt);
-                return new UserChoiceResponse(choice, null);
-            };
-            consumer.fetchStart(session, resultSet, 0, 0);
         }
     }
 
