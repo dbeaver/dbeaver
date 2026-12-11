@@ -384,27 +384,27 @@
                     <file type="jar" path="drivers/oracle" bundle="drivers.oracle"/>
                 </driver>
                 <provider-properties>
-                    <propertyGroup label="Misc">
-                        <property id="@dbeaver-sid-service@" label="Service type" type="string" supportedConfigurationTypes="MANUAL" description="Database type" defaultValue="SERVICE" validValues="SID,SERVICE"/>
-                        <property id="oracle.logon-as" label="Role" type="string" description="Connect as role" defaultValue="Normal" validValues="Normal,SYSASM,SYSBACKUP,SYSDBA,SYSDG,SYSKM,SYSOPER,SYSRAC"/>
-                        <property id="oracle.set-os-user" label="Set Username to OS_USER property" type="boolean" description="Sets Username to OS_USER driver property"/>
+                    <propertyGroup label="@common.connection.misc">
+                        <property id="@dbeaver-sid-service@" label="%connection.property.serviceType.label" type="string" supportedConfigurationTypes="MANUAL" description="%connection.property.serviceType.description" defaultValue="SERVICE" validValues="SID,SERVICE"/>
+                        <property id="oracle.logon-as" label="%connection.property.role.label" type="string" description="%connection.property.role.description" defaultValue="Normal" validValues="Normal,SYSASM,SYSBACKUP,SYSDBA,SYSDG,SYSKM,SYSOPER,SYSRAC"/>
+                        <property id="oracle.set-os-user" label="%connection.property.setOsUser.label" type="boolean" description="%connection.property.setOsUser.description"/>
                     </propertyGroup>
-                    <propertyGroup label="Performance">
-                        <property id="@dbeaver-use-meta-optimizer@" label="Use metadata queries optimizer" type="boolean" description="Use metadata queries optimizer"/>
-                        <property id="@dbeaver-use-rule-hint@" label="Use RULE hint for system catalog queries" type="boolean" description="Adds RULE hint for some system catalog queries (like columns and constraints reading).\nIt significantly increases performance on some Oracle databases (and decreases on others)."/>
-                        <property id="@dbeaver-meta-use-simple-constraints@" label="Simple constraint reading query" type="boolean" description="Use simple metadata queries. May work slower but it is more stable for all Oracle versions."/>
-                        <property id="@dbeaver-meta-use-alternative-table-query@" label="Use UNION for table metadata reading" type="boolean" description="Use legacy table metadata query. With UNION instead JOIN. It helps in some cases speed up reading of table data.r"/>
-                        <property id="oracle.meta-search-in-synonyms" label="Search metadata in synonyms" type="boolean" description="Use metadata queries optimizer"/>
+                    <propertyGroup label="%connection.propertyGroup.performance.label">
+                        <property id="@dbeaver-use-meta-optimizer@" label="%connection.property.useMetaOptimizer.label" type="boolean" description="%connection.property.useMetaOptimizer.description"/>
+                        <property id="@dbeaver-use-rule-hint@" label="%connection.property.useRuleHint.label" type="boolean" description="%connection.property.useRuleHint.description"/>
+                        <property id="@dbeaver-meta-use-simple-constraints@" label="%connection.property.useSimpleConstraints.label" type="boolean" description="%connection.property.useSimpleConstraints.description"/>
+                        <property id="@dbeaver-meta-use-alternative-table-query@" label="%connection.property.useUnionForTableMetadata.label" type="boolean" description="%connection.property.useUnionForTableMetadata.description"/>
+                        <property id="oracle.meta-search-in-synonyms" label="%connection.property.searchInSynonyms.label" type="boolean" description="%connection.property.searchInSynonyms.description"/>
                     </propertyGroup>
-                    <propertyGroup label="Content">
-                        <property id="show-only-one-schema@" label="Show only connected user schema" type="boolean" description="Show only a scheme of a connected user in the Database Navigator"/>
-                        <property id="@dbeaver-check-schema-content@" label="Hide empty schemas" type="boolean" description="Check existence of objects within schema and do not show empty schemas in tree.\nEnabled by default but it may cause performance problems on databases with very big number of objects."/>
-                        <property id="@dbeaver-always-show-dba@" label="Always show DBA objects" type="boolean" description="Always shows DBA-related metadata objects in tree even if user do not has DBA role."/>
-                        <property id="@dbeaver-always-use-dba-views@" label="Always use DBA_* views" type="boolean" description="Use DBA_* views instead of ALL_* views wherever it is possible"/>
-                        <property id="@dbeaver-meta-use-sys-schema@" label="Use SYS schema prefix" type="boolean" description="Use SYS schema prefix in all metadata queries. Otherwise use view names without explicit schema."/>
+                    <propertyGroup label="%connection.propertyGroup.content.label">
+                        <property id="show-only-one-schema@" label="%connection.property.showOnlyConnectedSchema.label" type="boolean" description="%connection.property.showOnlyConnectedSchema.description"/>
+                        <property id="@dbeaver-check-schema-content@" label="%connection.property.hideEmptySchemas.label" type="boolean" description="%connection.property.hideEmptySchemas.description"/>
+                        <property id="@dbeaver-always-show-dba@" label="%connection.property.alwaysShowDbaObjects.label" type="boolean" description="%connection.property.alwaysShowDbaObjects.description"/>
+                        <property id="@dbeaver-always-use-dba-views@" label="%connection.property.alwaysUseDbaViews.label" type="boolean" description="%connection.property.alwaysUseDbaViews.description"/>
+                        <property id="@dbeaver-meta-use-sys-schema@" label="%connection.property.useSysSchemaPrefix.label" type="boolean" description="%connection.property.useSysSchemaPrefix.description"/>
                     </propertyGroup>
-                    <propertyGroup label="Data">
-                        <property id="oracle.show-date-as-date" label="Show DATE values specifically as DATE" type="boolean" description="Show DATE data type values specifically as DATE, not as a TIMESTAMP.\nThis setting will not work with disabled date/time formatting."/>
+                    <propertyGroup label="%connection.propertyGroup.data.label">
+                        <property id="oracle.show-date-as-date" label="%connection.property.showDateAsDate.label" type="boolean" description="%connection.property.showDateAsDate.description"/>
                     </propertyGroup>
                 </provider-properties>
             </drivers>

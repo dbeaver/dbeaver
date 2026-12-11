@@ -202,9 +202,9 @@
                     <file type="license" path="drivers/mssql/new/LICENSE.txt" bundle="drivers.mssql.new"/>
 
                     <provider-properties>
-                        <propertyGroup label="Advanced">
-                            <property id="@dbeaver-show-all-schemas@" label="Show all schemas" type="boolean" description="Shows all database schemas. If disabled shows only non-empty schemas."/>
-                            <property id="sslTrustServerCertificate" label="Trust Server Certificate" type="boolean" description="Trust Server Certificate"/>
+                        <propertyGroup label="@common.connection.advanced">
+                            <property id="@dbeaver-show-all-schemas@" label="@common.connection.showAllSchemas" type="boolean" description="@common.connection.provider.property.showAllSchemas.description"/>
+                            <property id="sslTrustServerCertificate" label="@common.connection.ssl.trustServerCertificate" type="boolean" description="@common.connection.ssl.trustServerCertificate"/>
                         </propertyGroup>
                     </provider-properties>
                 </driver>
@@ -589,7 +589,7 @@
                 codeName="SSL"
                 prefix="ssl"
                 label="SSL"
-                description="SSL settings"
+                description="@common.connection.ssl.description"
                 desktop="false"
                 secured="false"
                 order="2"
@@ -598,11 +598,11 @@
                 <property id="ssl.method" label="Method" type="string" validValues="KEYSTORE" defaultValue="KEYSTORE"
                           desktop="true" hidden="true"/>
             </propertyGroup>
-            <propertyGroup label="Parameters">
-                <property id="ssl.keystore.value" label="Keystore" type="file" features="secured,password,file"/>
+            <propertyGroup label="@common.connection.parameters">
+                <property id="ssl.keystore.value" label="@common.connection.keystore" type="file" features="secured,password,file"/>
                 <property id="ssl.keystore" label="Keystore path" type="string" desktop="true"/>
-                <property id="ssl.keystore.password" label="Keystore password" type="string" features="secured,password"/>
-                <property id="sslKeyStoreHostname" label="Certificate hostname" type="string"/>
+                <property id="ssl.keystore.password" label="@common.connection.keystorePassword" type="string" features="secured,password"/>
+                <property id="sslKeyStoreHostname" label="%handler.ssl.property.certificateHostname.name" type="string"/>
             </propertyGroup>
             <objectType name="org.jkiss.dbeaver.ext.mssql.SQLServerDataSourceProvider"/>
         </handler>

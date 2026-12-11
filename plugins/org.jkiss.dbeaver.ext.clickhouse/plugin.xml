@@ -102,7 +102,7 @@
                 codeName="SSL"
                 prefix="ssl"
                 label="SSL"
-                description="SSL settings"
+                description="@common.connection.ssl.description"
                 secured="false"
                 desktop="false"
                 order="2"
@@ -111,10 +111,10 @@
                 <property id="ssl.method" label="Method" type="string" validValues="CERTIFICATES" defaultValue="CERTIFICATES"
                           desktop="true" hidden="true"/>
             </propertyGroup>
-            <propertyGroup label="SSL Settings">
-                <property id="ssl.ca.cert.value" label="CA Certificate" type="file" description="Choose CA certificate file" features="secured,file" length="MULTILINE"/>
-                <property id="ssl.client.cert.value" label="Client Certificate" type="file" description="Choose client certificate file" features="secured,file" length="MULTILINE"/>
-                <property id="ssl.client.key.value" label="Client Private Key" type="file" description="Choose client private key file" features="secured,password,file" length="MULTILINE"/>
+            <propertyGroup label="@common.connection.ssl.settings">
+                <property id="ssl.ca.cert.value" label="@common.connection.ssl.caCertificate.label" type="file" description="@common.connection.ssl.caCertificate.description" features="secured,file" length="MULTILINE"/>
+                <property id="ssl.client.cert.value" label="@common.connection.ssl.clientCertificate.label" type="file" description="@common.connection.ssl.clientCertificate.description" features="secured,file" length="MULTILINE"/>
+                <property id="ssl.client.key.value" label="@common.connection.ssl.clientPrivateKey.label" type="file" description="@common.connection.ssl.clientPrivateKey.description" features="secured,password,file" length="MULTILINE"/>
                 <property id="ssl.ca.cert" label="CA Certificate Path" type="string" description="Path to a CA certificate file"
                           desktop="true"/>
                 <property id="ssl.client.cert" label="Client Certificate Path" type="string" description="Path to a client certificate file"
@@ -122,8 +122,8 @@
                 <property id="ssl.client.key" label="Client Private Key Path" type="string" description="Path to a client private key file"
                           desktop="true"/>
             </propertyGroup>
-            <propertyGroup label="Advanced Settings">
-                <property id="ssl.mode" label="SSL mode" type="string" description="Is certificate verification required" validValues="STRICT,NONE" defaultValue="STRICT"/>
+            <propertyGroup label="@common.connection.ssl.advancedSettings">
+                <property id="ssl.mode" label="@common.connection.ssl.mode" type="string" description="%handler.ssl.property.sslMode.description" validValues="STRICT,NONE" defaultValue="STRICT"/>
             </propertyGroup>
             <objectType name="org.jkiss.dbeaver.ext.clickhouse.ClickhouseDataSourceProvider"/>
         </handler>

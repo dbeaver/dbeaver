@@ -104,8 +104,8 @@
 
                 </driver>
                 <main-properties drivers="libsql_jdbc">
-                    <propertyGroup label="Settings">
-                        <property id="server" label="Server" type="string"/>
+                    <propertyGroup label="@common.connection.settings">
+                        <property id="server" label="@common.connection.server" type="string"/>
                         <property id="database" label="%props.term.database.name" type="string"/>
                     </propertyGroup>
                 </main-properties>
