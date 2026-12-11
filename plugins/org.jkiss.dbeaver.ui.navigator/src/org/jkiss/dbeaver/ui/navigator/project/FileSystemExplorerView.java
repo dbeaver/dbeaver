@@ -118,7 +118,7 @@ public class FileSystemExplorerView extends DatabaseBrowserView {
 
     protected void createColumns(final TreeViewer viewer) {
         final ILabelProvider mainLabelProvider = (ILabelProvider) viewer.getLabelProvider();
-        columnController = new ViewerColumnController<>("cloudFileExplorer", viewer);
+        columnController = new ViewerColumnController<>("remoteFileSystems", viewer);
         columnController.setForceAutoSize(true);
         columnController.addColumn(UINavigatorMessages.navigator_project_explorer_columns_name_text,
             UINavigatorMessages.navigator_project_explorer_columns_name_description,

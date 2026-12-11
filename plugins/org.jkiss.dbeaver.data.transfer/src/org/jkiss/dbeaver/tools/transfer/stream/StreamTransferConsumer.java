@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.data.*;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.model.exec.DBCSession;
+import org.jkiss.dbeaver.model.fs.DBFAbortableOutputStream;
 import org.jkiss.dbeaver.model.fs.DBFUtils;
 import org.jkiss.dbeaver.model.meta.DBSerializable;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
@@ -39,6 +40,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.task.DBTTask;
+import org.jkiss.dbeaver.runtime.DBInterruptedException;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI.UserChoiceResponse;
 import org.jkiss.dbeaver.tools.transfer.*;
@@ -60,10 +62,8 @@ import org.jkiss.utils.io.ByteOrderMark;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.zip.ZipEntry;
@@ -126,6 +126,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     private DBPProject project;
 
     private OutputStream outputStream;
+    @Nullable
+    private OutputStream stagedOutputStream;
     private ZipOutputStream zipStream;
     private PrintWriter writer;
     private int multiFileNumber;
@@ -144,6 +146,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     private TransferParameters parameters;
 
     private final List<Path> outputFiles = new ArrayList<>();
+    private final Set<Path> committedStagedFiles = new HashSet<>();
+    private final List<StagedLob> stagedLobs = new ArrayList<>();
     private StatOutputStream statStream;
     
     public StreamTransferConsumer() {
@@ -194,12 +198,14 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         try {
             // Check for file split
             if (settings.isSplitOutFiles() && !parameters.isBinary && !firstRow) {
-                writer.flush();
+                flushWriter();
                 if (bytesWritten >= settings.getMaxOutFileSize()) {
                     // First add footer for the previous file
-                    exportFooterInFile(session.getProgressMonitor());
+                    DBRProgressMonitor monitor = session.getProgressMonitor();
+                    checkStagedOutputCanceled(monitor);
+                    exportFooterInFile(monitor);
                     // Make new file with the header
-                    createNewOutFile(session.getProgressMonitor());
+                    createNewOutFile(monitor);
                     exportHeaderInFile(session);
                 }
             }
@@ -247,17 +253,23 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         try {
             processor.exportHeader(session);
         } catch (DBException e) {
+            if (stagedOutputStream != null) {
+                throw new DBCException("Error while exporting table header", e);
+            }
             log.warn("Error while exporting table header", e);
         } catch (IOException e) {
             throw new DBCException("IO error", e);
         }
     }
 
-    private void exportFooterInFile(@NotNull DBRProgressMonitor monitor) {
+    private void exportFooterInFile(@NotNull DBRProgressMonitor monitor) throws IOException, DBException {
         if (processor != null) {
             try {
                 processor.exportFooter(monitor);
-            } catch (Exception e) {
+            } catch (IOException | DBException | RuntimeException e) {
+                if (stagedOutputStream != null) {
+                    throw e;
+                }
                 log.warn("Error while exporting table footer", e);
             }
         }
@@ -327,6 +339,9 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         Boolean extractImages = (Boolean) processorProperties.get(StreamConsumerSettings.PROP_EXTRACT_IMAGES);
         String fileExt = (extractImages != null && extractImages) ? ".jpg" : ".data";
         Path lobFile = makeLobFileName(null, fileExt);
+        if (stagedOutputStream != null && isStagedOutputProvider(lobFile)) {
+            return stageLob(monitor, contents, lobFile, fileExt);
+        }
         if (Files.isRegularFile(lobFile)) {
             if (!resolveOverwriteBlobFileConflict(lobFile.getFileName().toString())) {
                 lobFile = makeLobFileName("-" + System.currentTimeMillis(), fileExt);
@@ -345,6 +360,88 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         return lobFile;
     }
 
+    @NotNull
+    private Path stageLob(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBDContentStorage contents,
+        @NotNull Path lobFile,
+        @NotNull String fileExt
+    ) throws IOException, DBException {
+        checkStagedOutputCanceled(monitor);
+        Path target = resolveExistingOutputFile(lobFile);
+        StandardOpenOption option = StandardOpenOption.CREATE_NEW;
+        if (target == null) {
+            target = lobFile;
+        } else if (resolveOverwriteBlobFileConflict(lobFile.getFileName().toString())) {
+            option = StandardOpenOption.TRUNCATE_EXISTING;
+        } else {
+            target = makeLobFileName("-" + System.currentTimeMillis(), fileExt);
+        }
+
+        // Keep only the temporary paths open across rows, not one provider stream per LOB.
+        Path temp = Files.createTempFile("dbeaver-export-lob-", ".tmp");
+        try {
+            try (InputStream input = contents.getContentStream(); OutputStream output = Files.newOutputStream(temp)) {
+                copyStagedLob(monitor, input, output);
+            }
+            stagedLobs.add(new StagedLob(temp, target, option));
+            return target;
+        } catch (IOException | DBException | RuntimeException e) {
+            deleteStagedLob(temp);
+            throw e;
+        }
+    }
+
+    private void copyStagedLob(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull InputStream input,
+        @NotNull OutputStream output
+    ) throws IOException, DBInterruptedException {
+        byte[] buffer = new byte[IOUtils.DEFAULT_BUFFER_SIZE];
+        for (;;) {
+            checkStagedOutputCanceled(monitor);
+            int count = input.read(buffer);
+            if (count < 0) {
+                break;
+            }
+            output.write(buffer, 0, count);
+        }
+        checkStagedOutputCanceled(monitor);
+    }
+
+    private void commitStagedLobs(@NotNull DBRProgressMonitor monitor) throws IOException, DBInterruptedException {
+        // Publish the sidecars first, so a committed main output never refers to an unpublished LOB.
+        for (StagedLob lob : stagedLobs) {
+            checkStagedOutputCanceled(monitor);
+            OutputStream output = Files.newOutputStream(lob.target(), StandardOpenOption.WRITE, lob.option());
+            try {
+                try (InputStream input = Files.newInputStream(lob.temp())) {
+                    copyStagedLob(monitor, input, output);
+                }
+                checkStagedOutputCanceled(monitor);
+                output.close();
+            } catch (IOException | DBInterruptedException | RuntimeException e) {
+                try {
+                    ((DBFAbortableOutputStream) output).abort();
+                } catch (Exception abortError) {
+                    reportCleanupFailure(e, abortError);
+                }
+                throw e;
+            }
+        }
+    }
+
+    private static void deleteStagedLob(@NotNull Path temp) {
+        try {
+            Files.deleteIfExists(temp);
+        } catch (IOException e) {
+            log.debug("Error deleting temporary export LOB", e);
+        }
+    }
+
+    private record StagedLob(@NotNull Path temp, @NotNull Path target, @NotNull StandardOpenOption option) {
+    }
+
     private Path makeLobFileName(String suffix, String fileExt) {
         String name = outputFile.getFileName().toString() + "-" + lobCount;
         if (CommonUtils.isNotEmpty(suffix)) {
@@ -353,7 +450,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         return lobDirectory.resolve(name + fileExt); //$NON-NLS-1$ //$NON-NLS-2$
     }
 
-    private void initExporter(DBCSession session) throws DBCException {
+    private void initExporter(@NotNull DBCSession session) throws DBCException {
         if (settings.getFormatterProfile() != null && session instanceof DBDFormatSettingsExt) {
             ((DBDFormatSettingsExt)session).setDataFormatterProfile(settings.getFormatterProfile());
         }
@@ -383,11 +480,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 }
             }
         } catch (IOException e) {
-            try {
-                closeExporter();
-            } catch (IOException ex) {
-                e.addSuppressed(ex);
-            }
+            closeExporterAfterFailure(e);
             throw new DBCException("Data transfer IO error", e);
         }
 
@@ -404,19 +497,60 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             exportSite.flush();
         }
 
-        if (processor != null) {
-            // Dispose exporter
-            try {
-                processor.dispose();
-            } catch (Exception e) {
-                log.debug(e);
-            }
-            processor = null;
+        try {
+            disposeExporter();
+        } catch (Exception e) {
+            log.debug(e);
         }
         closeOutputStreams();
     }
+
+    private void disposeExporter() throws IOException {
+        IStreamDataExporter exporter = processor;
+        processor = null;
+        if (exporter != null) {
+            exporter.dispose();
+        }
+    }
+
+    private void closeExporterAfterFailure(@NotNull Throwable error) {
+        if (stagedOutputStream instanceof DBFAbortableOutputStream abortable) {
+            if (parameters.exportToStream == null) {
+                // This path was never committed by this stream; it may still contain an older file.
+                outputFiles.removeLast();
+            }
+            try {
+                abortable.abort();
+            } catch (Exception e) {
+                reportCleanupFailure(error, e);
+            } finally {
+                try {
+                    disposeExporter();
+                } catch (Exception e) {
+                    reportCleanupFailure(error, e);
+                } finally {
+                    clearStagedOutput();
+                    statStream = null;
+                }
+            }
+        } else {
+            try {
+                closeExporter();
+            } catch (IOException e) {
+                reportCleanupFailure(error, e);
+            }
+        }
+    }
+
+    private static void reportCleanupFailure(@NotNull Throwable error, @NotNull Exception cleanupError) {
+        log.warn("Error closing data exporter after failed transfer", cleanupError);
+        if (error != cleanupError) {
+            error.addSuppressed(cleanupError);
+        }
+    }
     
-    private DataFileConflictBehavior prepareDataFileConflictBehavior(String fileName) {
+    @NotNull
+    private DataFileConflictBehavior prepareDataFileConflictBehavior(@NotNull String fileName, @Nullable Path exactFile) {
         DataFileConflictBehavior behavior = runtimeParameters.dataFileConflictBehavior;
         
         if (behavior == DataFileConflictBehavior.ASK) {
@@ -459,11 +593,17 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
 
         if (behavior == DataFileConflictBehavior.APPEND) {
             if (processor instanceof IAppendableDataExporter appendable && appendable.isAppendSupported()) {
+                Path originalPath = outputFile;
                 try {
+                    if (exactFile != null) {
+                        outputFile = exactFile;
+                    }
                     appendable.importData(exportSite);
                 } catch (DBException e) {
                     // Never truncate the original file if preloading its data failed.
                     throw new IllegalStateException("Error importing existing data for appending", e);
+                } finally {
+                    outputFile = originalPath;
                 }
                 if (appendable.shouldTruncateOutputFileBeforeExport()) {
                     // appendable but not patchable file should be overwritten after the old data was preloaded
@@ -478,15 +618,26 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         return behavior;
     }
     
-    private void openOutputStreams(DBRProgressMonitor monitor) throws IOException {
+    private void openOutputStreams(@NotNull DBRProgressMonitor monitor) throws IOException {
         final boolean truncate;
         OutputStream stream;
         if (parameters.exportToStream != null) {
             stream = parameters.exportToStream;
         } else {
-            boolean fileExists = Files.exists(outputFile);
-            if (fileExists && !Files.isDirectory(outputFile)) {
-                DataFileConflictBehavior behavior = prepareDataFileConflictBehavior(outputFile.getFileName().toString());
+            Path exactFile = null;
+            boolean fileExists;
+            if (isStagedOutputProvider(outputFile)) {
+                // Pin the destination before asking: a provider may resolve the same name to a different file later.
+                exactFile = resolveExistingOutputFile(outputFile);
+                fileExists = exactFile != null;
+                if (exactFile != null && Files.readAttributes(exactFile, BasicFileAttributes.class).isDirectory()) {
+                    throw new FileSystemException(outputFile.toString(), null, "Is a directory");
+                }
+            } else {
+                fileExists = Files.exists(outputFile);
+            }
+            if (fileExists && (exactFile != null || !Files.isDirectory(outputFile))) {
+                DataFileConflictBehavior behavior = prepareDataFileConflictBehavior(outputFile.getFileName().toString(), exactFile);
                 switch (behavior) {
                     case APPEND -> truncate = false;
                     case PATCHNAME -> {
@@ -505,21 +656,26 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 log.debug("Export to the new file \"" + outputFile + "\"");
                 stream = Files.newOutputStream(outputFile, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW);
             } else {
-                log.debug("Export to the existing file \"" + outputFile + "\"");
+                Path target = exactFile != null ? exactFile : outputFile;
+                log.debug("Export to the existing file \"" + target + "\"");
                 stream = Files.newOutputStream(
-                    outputFile,
+                    target,
                     StandardOpenOption.WRITE,
                     (truncate ? StandardOpenOption.TRUNCATE_EXISTING : StandardOpenOption.APPEND)
                 );
+                outputFile = target;
             }
         }
 
+        if (stream instanceof DBFAbortableOutputStream) {
+            this.stagedOutputStream = stream;
+        }
         this.outputStream = new BufferedOutputStream(stream, OUT_FILE_BUFFER_SIZE);
         this.outputStream = this.statStream = new StatOutputStream(outputStream);
 
         if (settings.isCompressResults()) {
             log.debug("\tUse ZIP compression");
-            this.zipStream = new ZipOutputStream(this.outputStream);
+            this.zipStream = stagedOutputStream == null ? new ZipOutputStream(outputStream) : new StagedZipOutputStream(outputStream);
             this.zipStream.putNextEntry(new ZipEntry(getOutputFileName()));
             this.outputStream = zipStream;
         }
@@ -527,6 +683,20 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         // If we need to split files - use stream wrapper to calculate file size
         if (settings.isSplitOutFiles()) {
             this.outputStream = new OutputStreamStatProxy(this.outputStream);
+        }
+
+        if (stagedOutputStream != null) {
+            // An exporter may close its writer or stream, but only the consumer may publish the file.
+            this.outputStream = new FilterOutputStream(this.outputStream) {
+                @Override
+                public void write(@NotNull byte[] b, int off, int len) throws IOException {
+                    out.write(b, off, len);
+                }
+
+                @Override
+                public void close() {
+                }
+            };
         }
 
         // Check for BOM and write it to the stream
@@ -543,6 +713,15 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
 
         if (!parameters.isBinary) {
             this.writer = new PrintWriter(new OutputStreamWriter(this.outputStream, settings.getOutputEncoding()), true);
+        }
+    }
+
+    @Nullable
+    private static Path resolveExistingOutputFile(@NotNull Path file) throws IOException {
+        try {
+            return file.toRealPath();
+        } catch (NoSuchFileException e) {
+            return null;
         }
     }
 
@@ -578,17 +757,87 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         }
     }
 
-    private void createNewOutFile(DBRProgressMonitor monitor) throws IOException {
-        closeOutputStreams();
+    private void flushWriter() throws IOException {
+        if (writer != null) {
+            if (stagedOutputStream != null) {
+                // checkError also flushes the writer and reports write failures that PrintWriter suppressed.
+                checkWriterError();
+            } else {
+                writer.flush();
+            }
+        }
+    }
+
+    private void checkWriterError() throws IOException {
+        if (writer.checkError()) {
+            throw new IOException("Error writing export data");
+        }
+    }
+
+    private void checkStagedOutputCanceled(@NotNull DBRProgressMonitor monitor) throws DBInterruptedException {
+        // PrintWriter may signal InterruptedIOException only by restoring the interrupt flag.
+        if (stagedOutputStream != null && (monitor.isCanceled() || Thread.currentThread().isInterrupted())) {
+            throw new DBInterruptedException("Data transfer was canceled");
+        }
+    }
+
+    private void commitStagedOutput(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull OutputStream stagedStream
+    ) throws IOException, DBInterruptedException {
+        checkStagedOutputCanceled(monitor);
+        if (writer != null) {
+            writer.close(); // Finalize the encoder, without closing the ZIP or provider stream.
+            checkWriterError();
+        }
+        if (zipStream != null) {
+            zipStream.finish();
+        }
+        outputStream.flush();
+        checkStagedOutputCanceled(monitor);
+
+        commitStagedLobs(monitor);
+        checkStagedOutputCanceled(monitor);
+        stagedStream.close();
+        if (parameters.exportToStream == null) {
+            committedStagedFiles.add(outputFile);
+        }
+        clearStagedOutput();
+    }
+
+    private void clearStagedOutput() {
+        for (StagedLob lob : stagedLobs) {
+            deleteStagedLob(lob.temp());
+        }
+        stagedLobs.clear();
+        if (zipStream instanceof StagedZipOutputStream stagedZip) {
+            // Release the compressor without closing the wrapped stream or finishing an aborted archive.
+            stagedZip.releaseCompressor();
+        }
+        stagedOutputStream = null;
+        zipStream = null;
+        outputStream = null;
+        writer = null;
+    }
+
+    private void createNewOutFile(@NotNull DBRProgressMonitor monitor) throws IOException, DBInterruptedException {
+        if (stagedOutputStream != null) {
+            commitStagedOutput(monitor, stagedOutputStream);
+        } else {
+            closeOutputStreams();
+        }
 
         bytesWritten = 0;
         multiFileNumber++;
         outputFile = makeOutputFile(monitor);
         outputFiles.add(outputFile);
 
-        openOutputStreams(monitor);
-        // The same rename can happen when opening a split file.
-        outputFiles.set(outputFiles.size() - 1, outputFile);
+        try {
+            openOutputStreams(monitor);
+        } finally {
+            // The same rename can happen when opening a split file.
+            outputFiles.set(outputFiles.size() - 1, outputFile);
+        }
     }
 
     @Override
@@ -614,6 +863,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         this.bytesWritten = 0;
         this.statStream = null;
         this.outputFiles.clear();
+        this.committedStagedFiles.clear();
         
         if (runtimeParameters == null) {
             runtimeParameters = settings.prepareRuntimeParameters();
@@ -646,23 +896,40 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         List<Exception> errors = new ArrayList<>(0);
 
         if (error != null) {
-            try {
-                closeExporter();
-            } catch (IOException e) {
-                log.warn("Error closing data exporter after failed transfer", e);
-                error.addSuppressed(e);
-            }
+            closeExporterAfterFailure(error);
+        } else if (last && stagedOutputStream != null && monitor.isCanceled()) {
+            DBInterruptedException canceled = new DBInterruptedException("Data transfer was canceled");
+            closeExporterAfterFailure(canceled);
+            throw canceled;
         }
 
         if (!last && error == null) {
-            exportFooterInFile(monitor);
-
             try {
-                closeExporter();
+                checkStagedOutputCanceled(monitor);
+                exportFooterInFile(monitor);
+                if (stagedOutputStream != null) {
+                    checkStagedOutputCanceled(monitor);
+                    exportSite.flush();
+                    disposeExporter();
+                    commitStagedOutput(monitor, stagedOutputStream);
+                } else {
+                    closeExporter();
+                }
                 return;
-            } catch (IOException e) {
+            } catch (DBInterruptedException e) {
+                closeExporterAfterFailure(e);
+                throw e;
+            } catch (IOException | DBException e) {
+                if (stagedOutputStream != null) {
+                    closeExporterAfterFailure(e);
+                }
                 error = e; // so event processors will be notified about this error
                 errors.add(e);
+            } catch (RuntimeException e) {
+                if (stagedOutputStream != null) {
+                    closeExporterAfterFailure(e);
+                }
+                throw e;
             }
         }
 
@@ -770,6 +1037,17 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     }
 
     @NotNull
+    public List<Path> getOutputFilesForFailureCleanup() {
+        return outputFiles.stream()
+            .filter(file -> !isStagedOutputProvider(file) && !committedStagedFiles.contains(file))
+            .toList();
+    }
+
+    private static boolean isStagedOutputProvider(@NotNull Path file) {
+        return file.getFileSystem().provider() instanceof DBFAbortableOutputStream.Provider;
+    }
+
+    @NotNull
     public String getOutputFileName() {
         return getOutputFileName(null);
     }
@@ -811,7 +1089,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     private Path makeOutputFile(@NotNull DBRProgressMonitor monitor, @Nullable String suffix) throws IOException {
         final Path file = makeOutputFile(monitor, suffix, getOutputFolder());
 
-        if (!Files.exists(file)) {
+        // A create/delete probe can publish an empty file outside the staged stream lifecycle.
+        if (!isStagedOutputProvider(file) && !Files.exists(file)) {
             try {
                 Files.createFile(file);
             } catch (IOException e) {
@@ -1084,9 +1363,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
 
         @Override
         public void flush() throws IOException {
-            if (writer != null) {
-                writer.flush();
-            }
+            flushWriter();
             if (outputStream != null) {
                 outputStream.flush();
             }
@@ -1108,6 +1385,16 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         @Override
         public String getOutputEncoding() {
             return settings == null ? StandardCharsets.UTF_8.displayName() : settings.getOutputEncoding();
+        }
+    }
+
+    private static class StagedZipOutputStream extends ZipOutputStream {
+        StagedZipOutputStream(@NotNull OutputStream outputStream) {
+            super(outputStream);
+        }
+
+        void releaseCompressor() {
+            def.end();
         }
     }
 

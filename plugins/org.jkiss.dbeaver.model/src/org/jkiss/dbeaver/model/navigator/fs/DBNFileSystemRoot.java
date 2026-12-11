@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.navigator.DBNLazyNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 
 import java.nio.file.Path;
 
@@ -44,7 +45,7 @@ public class DBNFileSystemRoot extends DBNPathBase implements DBNLazyNode
     private DBFVirtualFileSystemRoot root;
     private Path path;
 
-    public DBNFileSystemRoot(DBNFileSystem parentNode, DBFVirtualFileSystemRoot root) {
+    public DBNFileSystemRoot(@NotNull DBNNode parentNode, @NotNull DBFVirtualFileSystemRoot root) {
         super(parentNode);
         this.root = root;
     }
@@ -89,9 +90,22 @@ public class DBNFileSystemRoot extends DBNPathBase implements DBNLazyNode
         return root.getName();
     }
 
+    @NotNull
+    @Override
+    public String getNodeId() {
+        return getParentNode() instanceof DBNFileSystems ? root.getFileSystem().getId() : super.getNodeId();
+    }
+
     @Nullable
     @Override
     public DBPImage getNodeIcon() {
+        if (getParentNode() instanceof DBNFileSystems) {
+            var descriptor = DBWorkbench.getPlatform().getFileSystemRegistry().getFileSystemProvider(root.getFileSystem().getProviderId());
+            if (descriptor != null && descriptor.getIcon() != null) {
+                return descriptor.getIcon();
+            }
+            return root.getRootIcon();
+        }
         return DBIcon.TREE_FOLDER_CONSTRAINT;
     }
 

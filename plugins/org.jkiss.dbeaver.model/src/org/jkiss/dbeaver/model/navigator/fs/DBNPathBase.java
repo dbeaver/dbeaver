@@ -38,6 +38,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -113,31 +114,45 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
     @Nullable
     @Override
     public DBNNode[] getChildren(@NotNull DBRProgressMonitor monitor) throws DBException {
-        if (children == null && isDirectory() && !monitor.isForceCacheUsage()) {
+        if (children == null && !monitor.isForceCacheUsage() && (supportsExactPathUris() || isDirectory())) {
             this.children = readChildNodes(monitor);
         }
         return children;
     }
 
-    protected DBNNode[] readChildNodes(DBRProgressMonitor monitor) throws DBException {
-        List<DBNNode> result;
+    private boolean supportsExactPathUris() {
+        DBNFileSystemRoot rootNode = getFileSystemRoot();
+        return rootNode != null && rootNode.getRoot().getFileSystem().supportsExactPathUris();
+    }
+
+    @NotNull
+    protected DBNNode[] readChildNodes(@NotNull DBRProgressMonitor monitor) throws DBException {
         Path path = getPath();
-        if (isDirectory() && Files.exists(path)) {
-            try {
-                try (Stream<Path> fileList = Files.list(path)) {
-                    result = new ArrayList<>();
-                    for (Iterator<Path> srcFile = fileList.iterator(); srcFile.hasNext(); ) {
-                        if (monitor.isCanceled()) {
-                            break;
-                        }
-                        result.add(this.makeNode(srcFile.next()));
-                    }
-                }
-            } catch (IOException e) {
-                throw new DBException("Error reading directory members", e);
+        boolean exactPathUris = supportsExactPathUris();
+        if (path == null || (!exactPathUris && (!isDirectory() || !Files.exists(path)))) {
+            return EMPTY_NODES;
+        }
+
+        List<DBNNode> result = new ArrayList<>();
+        try {
+            // The boolean NIO probes treat inaccessible paths like missing paths.
+            if (exactPathUris && !Files.readAttributes(path, BasicFileAttributes.class).isDirectory()) {
+                return EMPTY_NODES;
             }
-        } else {
-            result = Collections.emptyList();
+            try (Stream<Path> fileList = Files.list(path)) {
+                for (Iterator<Path> srcFile = fileList.iterator(); srcFile.hasNext(); ) {
+                    if (monitor.isCanceled()) {
+                        break;
+                    }
+                    result.add(this.makeNode(srcFile.next()));
+                }
+            }
+        } catch (IOException | UncheckedIOException | SecurityException e) {
+            Throwable cause = e instanceof UncheckedIOException uio ? uio.getCause() : e;
+            if (exactPathUris && cause instanceof NoSuchFileException) {
+                return EMPTY_NODES;
+            }
+            throw new DBException(exactPathUris ? cause.getLocalizedMessage() : "Error reading directory members", cause);
         }
         if (result.isEmpty()) {
             return EMPTY_NODES;

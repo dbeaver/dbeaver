@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.fs.DBFFileSystemContainer;
 import org.jkiss.dbeaver.model.fs.DBFFileSystemManager;
 import org.jkiss.dbeaver.model.fs.DBFUtils;
 import org.jkiss.dbeaver.model.fs.DBFVirtualFileSystem;
+import org.jkiss.dbeaver.model.fs.DBFVirtualFileSystemRoot;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.navigator.DBNEvent;
@@ -40,7 +41,10 @@ import org.jkiss.utils.HttpUtils;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 /**
@@ -48,7 +52,7 @@ import java.util.List;
  */
 public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHiddenObject {
 
-    private DBNFileSystem[] children;
+    private DBNNode[] children;
 
     public DBNFileSystems(DBNNode parentNode) {
         super(parentNode);
@@ -113,20 +117,39 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         if (children == null) {
             return null;
         }
-        for (DBNFileSystem fsNode : children) {
-            DBFVirtualFileSystem fs = fsNode.getFileSystem();
-            if ((type == null || fs.getType().equals(type)) && fs.getId().equals(id)) {
-                return fsNode;
+        for (DBNNode child : children) {
+            if (child instanceof DBNFileSystem group) {
+                DBFVirtualFileSystem fs = group.getFileSystem();
+                if ((type == null || fs.getType().equals(type)) && fs.getId().equals(id)) {
+                    return group;
+                }
             }
         }
         return null;
     }
 
+    /** Returns the filesystem represented by a top-level connection node. */
+    @Nullable
+    public static DBFVirtualFileSystem getNodeFileSystem(@Nullable DBNNode node) {
+        if (node == null || node.isDisposed()) {
+            return null;
+        }
+        return switch (node) {
+            case DBNFileSystem group -> group.getFileSystem();
+            case DBNFileSystemRoot root when root.getParentNode() instanceof DBNFileSystems -> root.getRoot().getFileSystem();
+            default -> null;
+        };
+    }
+
     public DBNFileSystemRoot getRootFolder(@NotNull DBRProgressMonitor monitor, @NotNull String id) throws DBException {
         Throwable firstError = null;
-        for (DBNFileSystem fsNode : ArrayUtils.safeArray(getChildren(monitor))) {
+        for (DBNNode child : ArrayUtils.safeArray(getChildren(monitor))) {
             try {
-                DBNFileSystemRoot rootFolder = fsNode.getChild(monitor, id);
+                DBNFileSystemRoot rootFolder = switch (child) {
+                    case DBNFileSystem group -> group.getChild(monitor, id);
+                    case DBNFileSystemRoot root when id.equals(root.getRoot().getRootId()) -> root;
+                    default -> null;
+                };
                 if (rootFolder != null) {
                     return rootFolder;
                 }
@@ -144,46 +167,73 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
     }
 
     @Nullable
+    public DBNFileSystemRoot getRootFolder(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String type,
+        @NotNull String fileSystemId,
+        @NotNull String rootId
+    ) throws DBException {
+        for (DBNNode child : ArrayUtils.safeArray(getChildren(monitor))) {
+            DBFVirtualFileSystem fs = getNodeFileSystem(child);
+            if (fs == null || !type.equals(fs.getType()) || !fileSystemId.equals(fs.getId())) {
+                continue;
+            }
+            if (child instanceof DBNFileSystemRoot root) {
+                return rootId.equals(root.getRoot().getRootId()) ? root : null;
+            }
+            DBNFileSystem group = (DBNFileSystem) child;
+            group.getChildren(monitor);
+            return group.getRoot(rootId);
+        }
+        return null;
+    }
+
+    @Nullable
     @Override
-    public DBNFileSystem[] getChildren(@NotNull DBRProgressMonitor monitor) throws DBException {
+    public DBNNode[] getChildren(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (children == null && !monitor.isForceCacheUsage()) {
             try {
                 this.children = readChildNodes(monitor, children);
             } catch (DBException e) {
-                this.children = new DBNFileSystem[0];
+                this.children = new DBNNode[0];
                 throw e;
             }
         }
         return children;
     }
 
-    protected DBNFileSystem[] readChildNodes(
+    @NotNull
+    protected DBNNode[] readChildNodes(
         @NotNull DBRProgressMonitor monitor,
-        @Nullable DBNFileSystem[] mergeWith
+        @Nullable DBNNode[] mergeWith
     ) throws DBException {
         monitor.beginTask("Read available file systems", 1);
-        List<DBNFileSystem> result = new ArrayList<>();
+        List<DBNNode> result = new ArrayList<>();
         DBFFileSystemManager fileSystemManager = getFileSystemManager();
 
         for (DBFVirtualFileSystem fs : fileSystemManager.getVirtualFileSystems(monitor)) {
-            DBNFileSystem newChild = null;
+            DBNNode newChild = null;
             if (mergeWith != null) {
-                for (DBNFileSystem oldFS : mergeWith) {
-                    if (equalsFS(fs, oldFS.getFileSystem())) {
-                        newChild = oldFS;
+                for (DBNNode oldNode : mergeWith) {
+                    DBFVirtualFileSystem oldFS = getNodeFileSystem(oldNode);
+                    if (oldFS != null && equalsFS(fs, oldFS)) {
+                        newChild = oldNode;
                         break;
                     }
                 }
             }
             if (newChild == null) {
-                newChild = new DBNFileSystem(this, fs);
+                // A filesystem which is itself a root is mounted directly, with no intermediate node.
+                newChild = fs instanceof DBFVirtualFileSystemRoot root
+                    ? new DBNFileSystemRoot(this, root)
+                    : new DBNFileSystem(this, fs);
             }
             result.add(newChild);
         }
 
         result.sort((o1, o2) -> o1.getNodeDisplayName().compareToIgnoreCase(o2.getNodeDisplayName()));
         monitor.done();
-        return result.toArray(new DBNFileSystem[0]);
+        return result.toArray(DBNNode[]::new);
     }
 
     @NotNull
@@ -204,10 +254,12 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         return fs1.getType().equals(fs2.getType()) && fs1.getId().equals(fs2.getId());
     }
 
+    @Nullable
     public DBNPathBase findNodeByPath(@NotNull DBRProgressMonitor monitor, @NotNull String path) throws DBException {
         return findNodeByPath(monitor, path, false);
     }
 
+    @Nullable
     public DBNPathBase findNodeByPath(
         @NotNull DBRProgressMonitor monitor,
         @NotNull String path,
@@ -220,10 +272,26 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         } catch (URISyntaxException e) {
             throw new DBException("Bad path: " + path, e);
         }
-        // Detect file system and path
+        // Keep the legacy query lookup against the existing cache, before loading candidates for exact URIs.
         String fsId = HttpUtils.parseQuery(uri.getRawQuery()).get(DBFFileSystemManager.QUERY_PARAM_FS_ID);
         if (fsId != null) {
             curPath = getFileSystem(uri.getScheme(), fsId);
+        }
+
+        String scheme = uri.getScheme();
+        String authority = uri.getAuthority();
+        if (scheme != null && authority != null) {
+            DBNNode[] fileSystems = getChildren(monitor);
+            if (fileSystems != null) {
+                for (DBNNode node : fileSystems) {
+                    DBFVirtualFileSystem fs = getNodeFileSystem(node);
+                    if (fs != null && scheme.equalsIgnoreCase(fs.getType()) && authority.equals(fs.getId()) && fs.supportsExactPathUris()) {
+                        var roots = node instanceof DBNFileSystemRoot root ? new DBNFileSystemRoot[]{root}
+                            : ((DBNFileSystem) node).getChildren(monitor);
+                        return findExactNodeByPath(monitor, roots, fs.getPathByURI(monitor, uri));
+                    }
+                }
+            }
         }
 
         String plainPath = uri.getSchemeSpecificPart();
@@ -260,6 +328,40 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         return curPath instanceof DBNPathBase ? (DBNPathBase) curPath : null;
     }
 
+    @Nullable
+    private DBNPathBase findExactNodeByPath(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable DBNFileSystemRoot[] roots,
+        @NotNull Path path
+    ) throws DBException {
+        Path rootPath = path.getRoot();
+        if (rootPath == null || roots == null) {
+            return null;
+        }
+        for (DBNFileSystemRoot root : roots) {
+            if (rootPath.equals(root.getPath())) {
+                // Walk the provider's absolute prefixes so IDs and escaped names survive at every level.
+                Deque<Path> descendants = new ArrayDeque<>();
+                for (Path childPath = path; !rootPath.equals(childPath); childPath = childPath.getParent()) {
+                    descendants.addFirst(childPath);
+                }
+                DBNPathBase node = root;
+                for (Path childPath : descendants) {
+                    if (monitor.isCanceled()) {
+                        return null;
+                    }
+                    node.getChildren(monitor);
+                    node = node.getChild(childPath);
+                    if (node == null) {
+                        return null;
+                    }
+                }
+                return node;
+            }
+        }
+        return null;
+    }
+
     @Override
     public boolean isManageable() {
         return true;
@@ -286,7 +388,7 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
 
     private void disposeFileSystems() {
         if (children != null) {
-            for (DBNFileSystem fs : children) {
+            for (DBNNode fs : children) {
                 DBNUtils.disposeNode(fs, false);
             }
             children = null;
@@ -310,7 +412,8 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
     }
 
     @Override
-    public DBNFileSystem[] getCachedChildren() {
+    @Nullable
+    public DBNNode[] getCachedChildren() {
         return children;
     }
 
