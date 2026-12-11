@@ -54,6 +54,11 @@ import java.util.*;
  */
 public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQLDataTypeConverter,
     SQLDialectDDLExtension, SQLDialectSchemaController {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return PostgreConstants.CATALOG_SCHEMA_NAME.equals(namespace) || PostgreConstants.INFO_SCHEMA_NAME.equals(namespace);
+    }
     @NotNull
     @Override
     public SQLDialectFeatures getDialectFeatures() {

@@ -29,6 +29,7 @@ public class AIFunctionResult {
     private final Object value;
     @Nullable
     private final Throwable exception;
+    private final boolean recoverableError;
     @Nullable
     private final transient DBRRunnableWithReturn<?> callback;
     @Nullable
@@ -65,10 +66,32 @@ public class AIFunctionResult {
         @Nullable Throwable exception,
         @Nullable JsonObject data
     ) {
+        this(type, value, callback, exception, data, false);
+    }
+
+    public AIFunctionResult(
+        @NotNull AIFunctionType type,
+        @NotNull Object value,
+        @Nullable DBRRunnableWithReturn<?> callback,
+        @Nullable Throwable exception,
+        boolean recoverableError
+    ) {
+        this(type, value, callback, exception, null, recoverableError);
+    }
+
+    public AIFunctionResult(
+        @NotNull AIFunctionType type,
+        @NotNull Object value,
+        @Nullable DBRRunnableWithReturn<?> callback,
+        @Nullable Throwable exception,
+        @Nullable JsonObject data,
+        boolean recoverableError
+    ) {
         this.type = type;
         this.value = value;
         this.callback = callback;
         this.exception = exception;
+        this.recoverableError = recoverableError;
         this.data = data;
     }
 
@@ -90,6 +113,10 @@ public class AIFunctionResult {
     @Nullable
     public Throwable getException() {
         return exception;
+    }
+
+    public boolean isRecoverableError() {
+        return recoverableError;
     }
 
     @Nullable

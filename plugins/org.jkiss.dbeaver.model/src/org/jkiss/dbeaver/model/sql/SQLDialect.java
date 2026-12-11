@@ -519,6 +519,14 @@ public interface SQLDialect {
     String getDualTableName();
 
     /**
+     * Tests whether a qualified table or view name belongs to the system catalog.
+     * Both identifiers have been unquoted and normalized using this dialect.
+     */
+    default boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return false;
+    }
+
+    /**
      * Returns true if the comments need to be removed from the statement if
      * they are right before the block declaration
      */

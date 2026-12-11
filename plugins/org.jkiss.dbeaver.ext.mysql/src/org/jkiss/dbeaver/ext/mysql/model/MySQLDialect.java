@@ -39,6 +39,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -47,6 +48,12 @@ import java.util.regex.Pattern;
  * MySQL dialect
  */
 public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaController, SQLDialectDDLExtension {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return MySQLConstants.INFO_SCHEMA_NAME.equals(namespace.toLowerCase(Locale.ROOT))
+            || MySQLConstants.PERFORMANCE_SCHEMA_NAME.equals(namespace);
+    }
 
     /** MySQL resolves an unqualified stored-program variable before a same-named table column.
      *
