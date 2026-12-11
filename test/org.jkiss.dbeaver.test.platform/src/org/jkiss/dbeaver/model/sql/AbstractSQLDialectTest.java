@@ -81,8 +81,7 @@ public class AbstractSQLDialectTest extends DBeaverUnitTest {
     public void isTransactionModifyingSelectWithCteTest() {
         Assertions.assertFalse(dialect.isTransactionModifyingQuery("WITH cte AS (SELECT 1) SELECT * FROM cte"));
         Assertions.assertFalse(dialect.isTransactionModifyingQuery("with cte as (select 1) select * from cte"));
-        Assertions.assertFalse(dialect.isTransactionModifyingQuery(
-            "WITH cte AS (SELECT 1) SELECT * FROM cte;"));
+        Assertions.assertFalse(dialect.isTransactionModifyingQuery("WITH cte AS (SELECT 1) SELECT * FROM cte;"));
     }
 
     @Test
