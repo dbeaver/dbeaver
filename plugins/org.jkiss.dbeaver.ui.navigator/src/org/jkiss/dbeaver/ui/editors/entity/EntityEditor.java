@@ -48,6 +48,7 @@ import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.edit.DBECommandAdapter;
+import org.jkiss.dbeaver.model.impl.edit.SQLAlterTableClauseAction;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNEvent;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
@@ -527,6 +528,7 @@ public class EntityEditor extends MultiPageDatabaseEditor
             UIUtils.runInProgressService(monitor -> {
                 monitor.beginTask("Generate SQL script", commands.size());
                 Map<String, Object> validateOptions = new HashMap<>();
+                List<DBEPersistAction> allActions = new ArrayList<>();
                 for (DBECommand<?> command : commands) {
                     monitor.subTask(command.getTitle());
                     try {
@@ -537,22 +539,31 @@ public class EntityEditor extends MultiPageDatabaseEditor
                     Map<String, Object> options = new HashMap<>();
                     options.put(DBPScriptObject.OPTION_OBJECT_SAVE, true);
 
-                    DBPDataSource dataSource = getDatabaseObject().getDataSource();
                     try {
                         DBEPersistAction[] persistActions = command.getPersistActions(
                             monitor,
                             getExecutionContext(),
                             options
                         );
-                        script.append(SQLUtils.generateScript(
-                            dataSource,
-                            persistActions,
-                            false));
+                        if (persistActions != null) {
+                            Collections.addAll(allActions, persistActions);
+                        }
                     } catch (DBException e) {
                         throw new InvocationTargetException(e);
                     }
                     monitor.worked(1);
                 }
+                // Show adjacent ALTER TABLE clauses of different commands merged, as saving runs them
+                List<DBEPersistAction> scriptActions = new ArrayList<>(allActions.size());
+                for (DBEPersistAction action : SQLAlterTableClauseAction.mergeAdjacent(allActions)) {
+                    if (action != null) {
+                        scriptActions.add(action);
+                    }
+                }
+                script.append(SQLUtils.generateScript(
+                    getDatabaseObject().getDataSource(),
+                    scriptActions.toArray(new DBEPersistAction[0]),
+                    false));
                 monitor.done();
             });
         } catch (InterruptedException e) {
