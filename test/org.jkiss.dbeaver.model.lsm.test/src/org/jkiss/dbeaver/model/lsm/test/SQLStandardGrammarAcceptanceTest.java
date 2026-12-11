@@ -294,6 +294,9 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
               SELECT id FROM items;
               DROP TABLE items;
             END;
+            """),
+        new GrammarCase("dbeaver#39461 PostgreSQL range overlap operator", """
+            select * from public.newtable where validity && daterange(current_date, null);
             """)
     );
 

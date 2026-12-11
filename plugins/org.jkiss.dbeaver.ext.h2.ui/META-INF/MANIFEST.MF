@@ -9,6 +9,6 @@ Require-Bundle: org.jkiss.dbeaver.ext.generic,
  org.jkiss.dbeaver.ext.h2,
  org.jkiss.dbeaver.ui.forms
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Automatic-Module-Name: org.jkiss.dbeaver.ext.h2.ui
