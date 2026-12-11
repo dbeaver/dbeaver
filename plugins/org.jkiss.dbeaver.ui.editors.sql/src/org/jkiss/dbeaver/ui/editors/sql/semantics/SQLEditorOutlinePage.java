@@ -930,11 +930,23 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
         @Nullable
         @Override
         public Object visitValueConstantExpr(@NotNull SQLQueryValueConstantExpression constExpr, @NotNull OutlineQueryNode node) {
-            String extraText = this.obtainExprTypeNameString(constExpr);
-            DBPImage icon = this.obtainExprTypeIcon(constExpr);
-            
-            this.makeNode(node, constExpr, constExpr.getValueString(), extraText, icon);
+            this.makeScalarValueNode(node, constExpr, constExpr.getValueString());
             return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueKnownValueExpr(@NotNull SQLQueryValueKnownValueExpression knownValueExpr, @NotNull OutlineQueryNode node) {
+            this.makeScalarValueNode(node, knownValueExpr, knownValueExpr.getExprContent());
+            return null;
+        }
+
+        private void makeScalarValueNode(
+            @NotNull OutlineQueryNode node,
+            @NotNull SQLQueryValueExpression expression,
+            @NotNull String text
+        ) {
+            this.makeNode(node, expression, text, this.obtainExprTypeNameString(expression), this.obtainExprTypeIcon(expression));
         }
 
         @Nullable

@@ -49,6 +49,15 @@ public class DatabaseNodeEditorInput extends DatabaseEditorInput<DBNDatabaseNode
         this.nodeName = dbnDatabaseNode.getNodeDisplayName();
     }
 
+    @Override
+    public String getName() {
+        var node = getNavigatorNode();
+        if ((node == null || node.getObject() == null) && nodeName != null) {
+            return nodeName;
+        }
+        return super.getName();
+    }
+
     @Nullable
     @Override
     public String getNodePath() {
