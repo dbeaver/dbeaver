@@ -185,6 +185,7 @@ public class SQLEditor extends SQLEditorBase implements
     );
 
     public static final String VIEW_PART_PROP_NAME = "org.jkiss.dbeaver.ui.editors.sql.SQLEditor";
+    private static final String FOCUS_TRACKING_KEY = "org.jkiss.dbeaver.ui.editors.sql.focusTracking";
 
     public static final String DEFAULT_TITLE_PATTERN = "<${" + SQLPreferenceConstants.VAR_CONNECTION_NAME + "}> ${"
         + SQLPreferenceConstants.VAR_FILE_NAME + "}";
@@ -210,7 +211,7 @@ public class SQLEditor extends SQLEditorBase implements
     private CTabFolder resultTabs;
     private TabFolderReorder resultTabsReorder;
     @Nullable
-    private Control lastFocusedResultControl;
+    private Control lastFocusedControl;
 
     private SQLLogPanel logViewer;
     private SQLEditorOutputViewer outputViewer;
@@ -1344,7 +1345,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         // Context listener
         EditorUtils.trackControlContext(getSite(), textWidget, SQLEditorContributions.SQL_EDITOR_CONTROL_CONTEXT);
-        trackResultFocus();
+        trackEditorFocus();
     }
 
     protected boolean isHideQueryText() {
@@ -2867,20 +2868,27 @@ public class SQLEditor extends SQLEditorBase implements
         ));
     }
 
-    private void trackResultFocus() {
+    private void trackEditorFocus() {
+        resultsSash.setData(FOCUS_TRACKING_KEY, this);
+        resultsSash.addDisposeListener(event -> lastFocusedControl = null);
+
         Display display = resultsSash.getDisplay();
-        // Focus events don't bubble up from result controls. Ignore focus changes outside this editor.
-        Listener listener = event -> {
-            if (event.widget instanceof Control control && !control.isDisposed() && UIUtils.isParent(resultsSash, control)) {
-                Control resultControl = getActiveQueryResultControl();
-                lastFocusedResultControl = resultControl != null && UIUtils.isParent(resultControl, control) ? control : null;
+        if (display.getData(FOCUS_TRACKING_KEY) == null) {
+            // Share one filter for the display's lifetime. Focus events don't bubble up from child controls.
+            display.addFilter(SWT.FocusIn, SQLEditor::rememberFocusedControl);
+            display.setData(FOCUS_TRACKING_KEY, Boolean.TRUE);
+        }
+    }
+
+    private static void rememberFocusedControl(@NotNull Event event) {
+        if (event.widget instanceof Control control && !control.isDisposed()) {
+            for (Control ancestor = control; ancestor != null; ancestor = ancestor.getParent()) {
+                if (ancestor.getData(FOCUS_TRACKING_KEY) instanceof SQLEditor editor) {
+                    editor.lastFocusedControl = control;
+                    return;
+                }
             }
-        };
-        display.addFilter(SWT.FocusIn, listener);
-        resultsSash.addDisposeListener(event -> {
-            display.removeFilter(SWT.FocusIn, listener);
-            lastFocusedResultControl = null;
-        });
+        }
     }
 
     @Nullable
@@ -2893,7 +2901,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private boolean restoreResultFocus() {
-        Control control = lastFocusedResultControl;
+        Control control = lastFocusedControl;
         if (control == null || control.isDisposed() || !control.isVisible() || !control.isEnabled()) {
             return false;
         }
@@ -2917,7 +2925,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     void focusQueryEditor() {
-        lastFocusedResultControl = null;
+        lastFocusedControl = null;
         super.setFocus();
         topBarMan.update(true);
     }
