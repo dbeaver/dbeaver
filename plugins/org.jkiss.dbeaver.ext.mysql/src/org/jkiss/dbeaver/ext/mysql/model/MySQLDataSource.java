@@ -163,6 +163,14 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
             props.put("serverTimezone", serverTZ);
         }
 
+        if (!getContainer().getPreferenceStore().getBoolean(ModelPreferences.META_CLIENT_NAME_DISABLE)) {
+            // Shown as program_name in performance_schema.session_connect_attrs and sys.session.
+            // A connectionAttributes driver property set by the user replaces this one.
+            props.put(
+                MySQLConstants.PROP_CONNECTION_ATTRIBUTES,
+                getProgramNameAttribute(DBUtils.getClientApplicationName(getContainer(), context, purpose)));
+        }
+
         if (!isMariaDB()) {
             // Hacking different MySQL drivers zeroDateTimeBehavior property (#4103)
             String zeroDateTimeBehavior = connectionInfo.getProperty(MySQLConstants.PROP_ZERO_DATETIME_BEHAVIOR);
@@ -183,6 +191,15 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         }
 
         return props;
+    }
+
+    /**
+     * connectionAttributes value that reports the application as program_name. The driver splits the value
+     * into key:value pairs by ',' and ':', and neither can be escaped, so these characters are replaced.
+     */
+    @NotNull
+    static String getProgramNameAttribute(@NotNull String appName) {
+        return MySQLConstants.CONN_ATTR_PROGRAM_NAME + ":" + appName.replaceAll("[,:]", " ").trim();
     }
 
     @NotNull
