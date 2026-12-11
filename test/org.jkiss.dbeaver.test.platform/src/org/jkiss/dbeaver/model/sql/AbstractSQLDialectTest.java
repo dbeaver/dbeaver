@@ -25,13 +25,6 @@ public class AbstractSQLDialectTest extends DBeaverUnitTest {
 
     private static final SQLDialect dialect = BasicSQLDialect.INSTANCE;
 
-    private static final SQLDialect nestedCommentDialect = new BasicSQLDialect() {
-        @Override
-        public boolean supportsNestedComments() {
-            return true;
-        }
-    };
-
     @Test
     public void getQuotedStringPlainValueTest() {
         Assertions.assertEquals("'hello'", dialect.getQuotedString("hello"));
