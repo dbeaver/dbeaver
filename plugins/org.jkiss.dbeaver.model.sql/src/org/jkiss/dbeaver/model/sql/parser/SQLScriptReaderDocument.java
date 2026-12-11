@@ -252,7 +252,7 @@ final class SQLScriptReaderDocument extends Document {
             }
             this.whitespaceOnCurrentLine = whitespace && (previousLineStart != this.lineStart || this.whitespaceOnCurrentLine);
             this.length += count;
-            if (storedText != text) {
+            if (storedText != text) { // Compare array references: recycle only if the chunk holds a copy.
                 this.recycle(text);
             }
         }
