@@ -43,22 +43,7 @@ public interface TPCharacterScanner {
     int getColumn();
 
     /** Checks the current line prefix without changing the scanner position. */
-    default boolean hasOnlyWhitespaceBeforeOnLine() {
-        int column;
-        try {
-            column = getColumn();
-        } catch (UnsupportedOperationException e) {
-            return true;
-        }
-        for (int i = 0; i < column; i++) {
-            unread();
-        }
-        boolean whitespace = true;
-        for (int i = 0; i < column; i++) {
-            whitespace &= Character.isWhitespace(read());
-        }
-        return whitespace;
-    }
+    boolean hasOnlyWhitespaceBeforeOnLine();
 
     int getOffset();
 

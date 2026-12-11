@@ -30,7 +30,35 @@ import java.util.Deque;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 
-/** Read-only document window for the script parser, with absolute character offsets. */
+/**
+ * Read-only window over a forward-only script reader. Offsets are absolute
+ * character positions in the decoded script and do not change as chunks are
+ * discarded.
+ *
+ * <p>The window starts empty. {@link #fillThrough(int)} appends chunks from
+ * the end of the loaded prefix until the requested character is available or
+ * the reader reaches EOF. It does not reread earlier chunks or seek in the
+ * source. Until EOF, {@link #getLength()} reports only the length loaded so far.
+ *
+ * <pre>
+ *                              earlier                       later
+ * Initially:                   | unread input ... >
+ * fillThrough(end(C) - 1):     | [A][B][C] | unread input ... >
+ * discardBefore(start(C)):     | ...[B][C] | unread input ... >
+ * fillThrough(end(D) - 1):     | ...[B][C][D] | unread input ... >
+ * </pre>
+ *
+ * <p>Chunk ends are exclusive, so {@code end(C) - 1} is the last character
+ * in C. When the parser no longer needs text before {@code start(C)}, it
+ * calls {@link #discardBefore(int)}. In the example, A is released and B is
+ * retained for line-boundary look-behind, including CRLF. Each retained
+ * chunk carries the line-start and whitespace-prefix information needed
+ * to answer line queries without rereading discarded text. Eligible
+ * character buffers can be reused by subsequent reads.
+ *
+ * <p>{@link #clear()} releases the window and reusable buffers. The caller
+ * owns the reader and is responsible for closing it.
+ */
 final class SQLScriptReaderDocument extends Document {
     private static final int CHUNK_SIZE = 8192;
     private static final int MAX_REUSABLE_CHUNKS = 4;

@@ -1249,6 +1249,31 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
     }
 
     @Test
+    void batchDelimiterPrefixUsesPhysicalLineWithoutMovingScanner() {
+        String script = "select 1 \tGO\r\n \tGO";
+        Document document = new Document(script);
+        TPRuleBasedScanner scanner = Mockito.spy(new TPRuleBasedScanner());
+        SQLBatchDelimiterRule rule = new SQLBatchDelimiterRule("GO");
+
+        int inlineOffset = script.indexOf("GO");
+        scanner.setRange(document, inlineOffset, document.getLength() - inlineOffset);
+        Assertions.assertFalse(scanner.hasOnlyWhitespaceBeforeOnLine());
+        Assertions.assertEquals(inlineOffset, scanner.getOffset());
+
+        int standaloneOffset = script.lastIndexOf("GO");
+        scanner.setRange(document, standaloneOffset, document.getLength() - standaloneOffset);
+        Assertions.assertTrue(scanner.hasOnlyWhitespaceBeforeOnLine());
+        Assertions.assertEquals(standaloneOffset, scanner.getOffset());
+        Mockito.verify(scanner, Mockito.never()).read();
+        Mockito.verify(scanner, Mockito.never()).unread();
+        Assertions.assertInstanceOf(SQLBatchDelimiterToken.class, rule.evaluate(scanner));
+
+        scanner.setRange(document, inlineOffset, document.getLength() - inlineOffset);
+        Assertions.assertTrue(rule.evaluate(scanner).isUndefined());
+        Assertions.assertEquals(inlineOffset, scanner.getOffset());
+    }
+
+    @Test
     public void provideDefaultBatchDelimiterRule() {
         SQLDialect dialect = Mockito.mock(SQLDialect.class);
         Mockito.doReturn(new String[] {"--"}).when(dialect).getSingleLineComments();

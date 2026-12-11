@@ -55,6 +55,24 @@ class SQLTokenPredicateFactory extends TokenPredicateFactory {
         }
 
         @Override
+        public boolean hasOnlyWhitespaceBeforeOnLine() {
+            int index = this.pos - 1;
+            if (index >= 0) {
+                char ch = this.string.charAt(index);
+                while (ch != '\n' && ch != '\r') {
+                    if (!Character.isWhitespace(ch)) {
+                        return false;
+                    } else if (index == 0) {
+                        break;
+                    } else {
+                        ch = this.string.charAt(--index);
+                    }
+                }
+            }
+            return true;
+        }
+
+        @Override
         public int getOffset() {
             return pos;
         }

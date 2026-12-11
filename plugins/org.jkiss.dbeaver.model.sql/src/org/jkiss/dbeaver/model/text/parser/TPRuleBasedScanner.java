@@ -23,6 +23,7 @@ import org.eclipse.jface.text.IDocument;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.sql.parser.rules.SQLDelimiterRule;
+import org.jkiss.dbeaver.model.text.TextUtils;
 
 
 /**
@@ -176,6 +177,11 @@ public class TPRuleBasedScanner implements TPCharacterScanner, TPTokenScanner, T
 
     protected int getColumnAt(@NotNull IDocument document, int offset) throws BadLocationException {
         return offset - document.getLineOffset(document.getLineOfOffset(offset));
+    }
+
+    @Override
+    public boolean hasOnlyWhitespaceBeforeOnLine() {
+        return TextUtils.hasOnlyWhitespaceBeforeOnLine(this.fDocument, this.fOffset);
     }
 
     @Override
