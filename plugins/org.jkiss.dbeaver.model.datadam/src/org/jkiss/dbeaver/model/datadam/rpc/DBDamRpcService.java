@@ -18,6 +18,9 @@ package org.jkiss.dbeaver.model.datadam.rpc;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
+import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamRpcTransport;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreams;
 import com.dbeaver.messaging.requestreply.MessagingRequestReplyException;
 import com.dbeaver.messaging.requestreply.MessagingRequestReplyMessage;
 import com.dbeaver.messaging.requestreply.MessagingRequestReplyTransport;
@@ -30,10 +33,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 
 import java.time.Duration;
-import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 
 final class DBDamRpcService implements AutoCloseable {
@@ -41,7 +42,8 @@ final class DBDamRpcService implements AutoCloseable {
 
     private final Object lock = new Object();
     private final Object initializationLock = new Object();
-    private final DBDamChannel channel;
+    private final DDRemoteDamChannel channel;
+    private final DDRemoteDamStreams streams;
     private final DBDamRpcRegistrationRegistry registrations;
     @Nullable
     private MessagingRpcEndpoint endpoint;
@@ -50,8 +52,13 @@ final class DBDamRpcService implements AutoCloseable {
     private boolean active;
     private boolean closed;
 
-    DBDamRpcService(@NotNull DBDamChannel channel, @NotNull DBDamRpcRegistrationRegistry registrations) {
+    DBDamRpcService(
+        @NotNull DDRemoteDamChannel channel,
+        @NotNull DDRemoteDamStreams streams,
+        @NotNull DBDamRpcRegistrationRegistry registrations
+    ) {
         this.channel = channel;
+        this.streams = streams;
         this.registrations = registrations;
     }
 
@@ -110,10 +117,9 @@ final class DBDamRpcService implements AutoCloseable {
                 if (!status.isReady()) {
                     throw new DBException("DataDam RPC requires a ready message channel");
                 }
-                opened = MessagingRpcEndpoint.openForStreams(
+                opened = MessagingRpcEndpoint.open(
                     this::tracedTransport,
-                    new DDRemoteDamGsonRpcCodec(new Gson()),
-                    reference -> channel.registerIncomingStream(transferId(reference)));
+                    new DDRemoteDamGsonRpcCodec(new Gson(), streams));
                 log.debug("Opening DataDam RPC endpoint");
                 endpoint = opened;
                 invalidated = false;
@@ -139,7 +145,7 @@ final class DBDamRpcService implements AutoCloseable {
 
     @NotNull
     private MessagingRequestReplyTransport<MessagingRpcMessage<Object>> tracedTransport(@NotNull String topic) {
-        var delegate = channel.rpcTransport(topic, DBDamRpcService::executeRequest);
+        var delegate = DDRemoteDamRpcTransport.forChannel(channel, topic, DBDamRpcService::executeRequest);
         return new MessagingRequestReplyTransport<>() {
             @Override
             @NotNull
@@ -170,11 +176,6 @@ final class DBDamRpcService implements AutoCloseable {
             public void executeRequest(@NotNull Runnable request) {
                 delegate.executeRequest(request);
             }
-
-            @Override
-            public void discardResponse(@NotNull MessagingRpcMessage<Object> response) {
-                delegate.discardResponse(response);
-            }
         };
     }
 
@@ -182,18 +183,6 @@ final class DBDamRpcService implements AutoCloseable {
         Job.createSystem("Handle DataDam RPC request", monitor -> {
             request.run();
         }).schedule();
-    }
-
-    @NotNull
-    private static UUID transferId(@Nullable Object reference) {
-        if (!(reference instanceof String value) || value.length() != 36) {
-            throw new IllegalArgumentException("Expected a stream transfer ID");
-        }
-        UUID id = UUID.fromString(value);
-        if (!id.toString().equalsIgnoreCase(value)) {
-            throw new IllegalArgumentException("Invalid stream transfer ID");
-        }
-        return id;
     }
 
     private void requireActive() throws DBException {

@@ -138,7 +138,7 @@ public final class DBDamSessionService implements AutoCloseable {
     ) {
         this.tokens = tokens;
         this.channel = channel;
-        this.rpc = new DBDamRpcService(channel, registrations);
+        this.rpc = new DBDamRpcService(channel, channel.streams(), registrations);
     }
 
     @NotNull
