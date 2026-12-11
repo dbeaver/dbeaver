@@ -26,7 +26,7 @@ import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.ai.*;
-import org.jkiss.dbeaver.model.ai.utils.AIChatTimeUtils;
+import org.jkiss.dbeaver.model.ai.internal.AIChatMessages;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -40,7 +40,12 @@ import org.jkiss.dbeaver.ui.editors.sql.SQLEditorCommands;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -191,7 +196,29 @@ public class AIChatUtils {
 
     @NotNull
     public static String formatMessageTime(@NotNull AIMessage message) {
-        return AIChatTimeUtils.format(message.getTime(), false);
+        LocalDateTime time = message.getTime();
+        return time.format(time.toLocalDate().equals(LocalDate.now())
+            ? DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+            : DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM));
+    }
+
+    @NotNull
+    public static String formatHistoryTime(@NotNull LocalDateTime time) {
+        return formatHistoryTime(time, LocalDate.now(), Locale.getDefault(Locale.Category.FORMAT));
+    }
+
+    @NotNull
+    static String formatHistoryTime(@NotNull LocalDateTime time, @NotNull LocalDate today, @NotNull Locale locale) {
+        LocalDate date = time.toLocalDate();
+        String day;
+        if (date.equals(today)) {
+            day = AIChatMessages.ai_chat_date_today;
+        } else if (date.equals(today.minusDays(1))) {
+            day = AIChatMessages.ai_chat_date_yesterday;
+        } else {
+            day = date.format(DateTimeFormatter.ofPattern(date.getYear() == today.getYear() ? "d MMM" : "d MMM uuuu", locale));
+        }
+        return day + ", " + time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale));
     }
 
     /**

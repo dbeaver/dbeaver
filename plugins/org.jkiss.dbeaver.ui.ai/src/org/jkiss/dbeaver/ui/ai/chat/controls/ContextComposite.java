@@ -42,7 +42,6 @@ import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
-import org.jkiss.dbeaver.model.ai.utils.AIChatTimeUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
@@ -426,7 +425,7 @@ public class ContextComposite extends Composite {
             heading.setEnabled(false);
             for (AIChatConversation conversation : conversations) {
                 MenuItem item = new MenuItem(conversationMenu, SWT.RADIO);
-                setHistoryLabel(item, conversation.getCaption(), AIChatTimeUtils.format(conversation.getTime(), true), gc, textWidth);
+                setHistoryLabel(item, conversation.getCaption(), AIChatUtils.formatHistoryTime(conversation.getTime()), gc, textWidth);
                 item.setSelection(conversation == active);
                 item.addListener(SWT.Selection, event -> {
                     if (item.getSelection()) {

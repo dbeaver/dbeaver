@@ -172,7 +172,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
     }
 
-    private static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
+    protected static void rejectExecutableCommentMarkers(@NotNull SQLDialect dialect, @NotNull String sql) throws DBException {
         // Quoting rules may depend on the server session, so check the original text.
         if (dialect.getExecutableCommentPrefixes().stream().anyMatch(sql::contains)) {
             throw new DBException("AI SQL execution does not support executable comment markers");

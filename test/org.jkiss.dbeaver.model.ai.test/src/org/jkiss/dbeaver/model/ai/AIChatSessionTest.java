@@ -38,6 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -50,6 +52,17 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 public class AIChatSessionTest extends DBeaverUnitTest {
+    @Test
+    public void conversationTimestampUsesItsFirstMessageRatherThanItsLatestMessage() {
+        LocalDateTime created = LocalDate.of(2026, 11, 5).atTime(9, 5);
+        LocalDateTime latest = created.plusDays(1);
+        AIChatConversation conversation = new AIChatConversation(UUID.randomUUID(), "Chat", Mockito.mock(AIPromptGenerator.class),
+            List.of(new AIChatMessage(1, new AIMessage(AIMessageType.USER, "First", null, created, null)),
+                new AIChatMessage(2, new AIMessage(AIMessageType.ASSISTANT, "Last", null, latest, null))), null, 3, null);
+        Assertions.assertEquals(created, conversation.getTime());
+        Assertions.assertEquals(latest, conversation.getLastMessageTime());
+    }
+
     @Test
     public void lateCompletionDoesNotReactivateCanceledConversation() {
         AIChatConversation conversation = conversation();

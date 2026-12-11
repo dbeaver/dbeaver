@@ -16,7 +16,10 @@
  */
 package org.jkiss.dbeaver.model.ai.functions;
 
+import net.sf.jsqlparser.statement.ShowColumnsStatement;
+import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.select.Select;
+import net.sf.jsqlparser.statement.show.ShowTablesStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
@@ -25,6 +28,7 @@ import org.jkiss.dbeaver.model.ai.utils.AIDataExportUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
+import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.utils.CommonUtils;
 
 import java.math.BigDecimal;
@@ -45,6 +49,33 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
             AIDataExportUtils.getProcessor(CommonUtils.toString(parameters.get(FORMAT_PARAM), "csv")),
             maxRows);
         return new AIFunctionResult(getResultType(), result.output());
+    }
+
+    /** Validates the single result set used as a data transfer source without executing the query. */
+    public void verifyExportQuery(
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull SQLQuery query
+    ) throws DBException {
+        var dialect = executionContext.getDataSource().getSQLDialect();
+        rejectExecutableCommentMarkers(dialect, query.getText());
+        List<Statement> statements = SQLSemanticProcessor.parseQueries(dialect, query.getText());
+        if (statements.size() != 1) {
+            throw new DBException("A single SQL statement is required for transfer or export");
+        }
+        switch (statements.getFirst()) {
+            case ShowColumnsStatement columns -> verifyObject(context, executionContext, columns.getTableName());
+            case ShowTablesStatement tables -> {
+                verifyDatasourceScope(context);
+                if (tables.getLikeExpression() != null) {
+                    verifyExpressionObjects(context, executionContext, tables.getLikeExpression());
+                }
+                if (tables.getWhereCondition() != null) {
+                    verifyExpressionObjects(context, executionContext, tables.getWhereCondition());
+                }
+            }
+            default -> verifyStatement(context, executionContext, query);
+        }
     }
 
     int parseMaxRows(@NotNull Map<String, Object> parameters) throws DBException {

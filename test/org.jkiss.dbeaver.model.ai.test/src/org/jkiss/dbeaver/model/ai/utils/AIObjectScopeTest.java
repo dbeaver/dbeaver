@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIPromptGenerator;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.functions.ExecuteDQLFunction;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
@@ -47,6 +48,7 @@ import org.mockito.Mockito;
 import java.util.List;
 
 public class AIObjectScopeTest extends DBeaverUnitTest {
+    private final ExecuteDQLFunction dql = new ExecuteDQLFunction();
     private final AIDatabaseContext databaseContext = Mockito.mock(AIDatabaseContext.class);
     private final DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
     private final DBPDataSource dataSource = Mockito.mock(DBPDataSource.class,
@@ -67,6 +69,11 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
         DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
         Mockito.when(dataSource.getContainer()).thenReturn(container);
         Mockito.when(container.getPreferenceStore()).thenReturn(Mockito.mock(DBPPreferenceStore.class));
+        String allowedName = DBUtils.getUnQuotedNormalizedIdentifier(BasicSQLDialect.INSTANCE, "allowed");
+        Mockito.when(root.getChild(Mockito.any(), Mockito.eq(allowedName))).thenReturn(allowed);
+        String secretName = DBUtils.getUnQuotedNormalizedIdentifier(BasicSQLDialect.INSTANCE, "secret");
+        Mockito.when(root.getChild(Mockito.any(), Mockito.eq(secretName))).thenReturn(secret);
+        Mockito.when(root.getChild(Mockito.any(), Mockito.eq("allowed;name"))).thenReturn(allowed);
         Mockito.when(root.getDataSource()).thenReturn(dataSource);
         Mockito.doReturn(DBSTable.class).when(root).getPrimaryChildType(Mockito.any());
         Mockito.when(root.getChild(Mockito.any(), Mockito.eq("private"))).thenReturn(schema);
@@ -112,27 +119,15 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
 
     @Test
     public void sqlChecksTablesInJoinsAndSubqueries() throws DBException {
-        try (var dbUtils = Mockito.mockStatic(DBUtils.class, Mockito.CALLS_REAL_METHODS)) {
-            stubTable(dbUtils, "allowed", allowed);
-            stubTable(dbUtils, "secret", secret);
-            AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT * FROM allowed"));
-            Assertions.assertThrows(DBException.class, () -> AIUtils.checkQueryInScope(context,
-                new SQLQuery(dataSource, "SELECT * FROM allowed a JOIN secret s ON a.id=s.id")));
-            Assertions.assertThrows(DBException.class, () -> AIUtils.checkQueryInScope(context,
-                new SQLQuery(dataSource, "SELECT * FROM allowed WHERE EXISTS (SELECT 1 FROM secret)")));
-        }
+        verifyExportQuery("SELECT * FROM allowed");
+        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("SELECT * FROM allowed a JOIN secret s ON a.id=s.id"));
+        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("SELECT * FROM allowed WHERE EXISTS (SELECT 1 FROM secret)"));
     }
 
     @Test
     public void sqlResolvesCteSourcesWithoutTreatingAliasesAsTables() throws DBException {
-        try (var dbUtils = Mockito.mockStatic(DBUtils.class, Mockito.CALLS_REAL_METHODS)) {
-            stubTable(dbUtils, "allowed", allowed);
-            stubTable(dbUtils, "secret", secret);
-            AIUtils.checkQueryInScope(context,
-                new SQLQuery(dataSource, "WITH recent AS (SELECT * FROM allowed) SELECT * FROM recent"));
-            Assertions.assertThrows(DBException.class, () -> AIUtils.checkQueryInScope(context,
-                new SQLQuery(dataSource, "WITH recent AS (SELECT * FROM secret) SELECT * FROM recent")));
-        }
+        verifyExportQuery("WITH recent AS (SELECT * FROM allowed) SELECT * FROM recent");
+        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("WITH recent AS (SELECT * FROM secret) SELECT * FROM recent"));
     }
 
     @Test
@@ -144,9 +139,8 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
 
     @Test
     public void sqlRejectsServerQualifiedNames() {
-        DBException failure = Assertions.assertThrows(DBException.class, () -> AIUtils.checkQueryInScope(context,
-            new SQLQuery(dataSource, "SELECT * FROM remoteServer.allowed_db.dbo.allowed")));
-        Assertions.assertTrue(failure.getMessage().contains("Unsupported qualified table name"));
+        DBException failure = Assertions.assertThrows(DBException.class, () -> verifyExportQuery("SELECT * FROM remoteServer.allowed_db.dbo.allowed"));
+        Assertions.assertTrue(failure.getMessage().contains("Cannot verify this qualified object name"));
     }
 
     @Test
@@ -159,21 +153,19 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
 
     @Test
     public void sqlRejectsUnresolvedObjects() {
-        try (var dbUtils = Mockito.mockStatic(DBUtils.class, Mockito.CALLS_REAL_METHODS)) {
-            Assertions.assertThrows(DBException.class,
-                () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT * FROM missing")));
-        }
+        Assertions.assertThrows(DBException.class,
+            () -> verifyExportQuery("SELECT * FROM missing"));
     }
 
     @Test
     public void sqlRejectsUnparseableStatements() {
         Assertions.assertThrows(DBException.class,
-            () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT * FROM")));
+            () -> verifyExportQuery("SELECT * FROM"));
     }
 
     @Test
     public void sqlAllowsQueriesWithoutTableReferences() {
-        Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT 1")));
+        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SELECT 1"));
     }
 
     @Test
@@ -187,7 +179,7 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
             "SHOW COLUMNS FROM allowed; DELETE FROM secret"
         )) {
             DBException failure = Assertions.assertThrows(DBException.class,
-                () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, sql)));
+                () -> verifyExportQuery(sql));
             Assertions.assertTrue(failure.getMessage().contains("single SQL statement"));
         }
         Mockito.verify(root, Mockito.never()).getChild(Mockito.any(), Mockito.anyString());
@@ -196,7 +188,7 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     @Test
     public void sqlRejectsMalformedTrailingStatements() {
         Assertions.assertThrows(DBException.class,
-            () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT 1; INVALID SQL")));
+            () -> verifyExportQuery("SELECT 1; INVALID SQL"));
     }
 
     @Test
@@ -207,23 +199,20 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
             "SELECT 1 /* ; DELETE FROM secret */;",
             "SELECT ';' AS value; /* trailing comment */"
         )) {
-            AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, sql));
+            verifyExportQuery(sql);
         }
         Mockito.verify(root, Mockito.never()).getChild(Mockito.any(), Mockito.anyString());
     }
 
     @Test
     public void sqlSupportsShowTablesWithoutScopeRestrictions() {
-        Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES")));
-        Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES LIKE 'orders%'")));
+        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SHOW TABLES"));
+        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SHOW TABLES LIKE 'orders%'"));
     }
 
     @Test
     public void sqlAllowsDelimitersInsideQuotedIdentifiers() {
-        try (var dbUtils = Mockito.mockStatic(DBUtils.class, Mockito.CALLS_REAL_METHODS)) {
-            stubTable(dbUtils, "\"allowed;name\"", allowed);
-            Assertions.assertDoesNotThrow(() -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SELECT * FROM \"allowed;name\"")));
-        }
+        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SELECT * FROM \"allowed;name\""));
     }
 
     @Test
@@ -231,35 +220,27 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
         for (AIDatabaseScope scope : List.of(AIDatabaseScope.CURRENT_DATABASE, AIDatabaseScope.CURRENT_SCHEMA, AIDatabaseScope.CUSTOM)) {
             Mockito.when(databaseContext.getScope()).thenReturn(scope);
             Assertions.assertThrows(DBException.class,
-                () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES")));
+                () -> verifyExportQuery("SHOW TABLES"));
         }
         Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
         Mockito.when(databaseContext.hasDataSourceCustomScope()).thenReturn(true);
         Assertions.assertThrows(DBException.class,
-            () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW TABLES")));
+            () -> verifyExportQuery("SHOW TABLES"));
     }
 
     @Test
     public void sqlChecksObjectsReferencedByShowTablesFilters() {
-        try (var dbUtils = Mockito.mockStatic(DBUtils.class, Mockito.CALLS_REAL_METHODS)) {
-            stubTable(dbUtils, "secret", secret);
-            Assertions.assertThrows(DBException.class, () -> AIUtils.checkQueryInScope(context,
-                new SQLQuery(dataSource, "SHOW TABLES WHERE EXISTS (SELECT 1 FROM secret)")));
-        }
+        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("SHOW TABLES WHERE EXISTS (SELECT 1 FROM secret)"));
     }
 
     @Test
     public void sqlSupportsShowColumnsWithoutBypassingTableScope() throws DBException {
-        try (var dbUtils = Mockito.mockStatic(DBUtils.class, Mockito.CALLS_REAL_METHODS)) {
-            stubTable(dbUtils, "allowed", allowed);
-            stubTable(dbUtils, "secret", secret);
-            AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW COLUMNS FROM allowed"));
-            Assertions.assertThrows(DBException.class,
-                () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW COLUMNS FROM secret")));
-            Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
-            Mockito.when(databaseContext.getCustomEntities()).thenReturn(List.of(allowed));
-            AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, "SHOW COLUMNS FROM allowed"));
-        }
+        verifyExportQuery("SHOW COLUMNS FROM allowed");
+        Assertions.assertThrows(DBException.class,
+            () -> verifyExportQuery("SHOW COLUMNS FROM secret"));
+        Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
+        Mockito.when(databaseContext.getCustomEntities()).thenReturn(List.of(allowed));
+        verifyExportQuery("SHOW COLUMNS FROM allowed");
     }
 
     @Test
@@ -270,8 +251,8 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
                 Assertions.assertInstanceOf(UnsupportedStatement.class,
                     SQLSemanticProcessor.parseQueries(dataSource.getSQLDialect(), sql).getFirst());
                 DBException failure = Assertions.assertThrows(DBException.class,
-                    () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, sql)));
-                Assertions.assertInstanceOf(UnsupportedOperationException.class, failure.getCause());
+                    () -> verifyExportQuery(sql));
+                Assertions.assertTrue(failure.getMessage().contains("DQL"));
             }
         }
         Mockito.verify(root, Mockito.never()).getChild(Mockito.any(), Mockito.anyString());
@@ -282,8 +263,17 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
         String sql = "BEGIN SHOW FULL COLUMNS FROM secret; END";
         Assertions.assertInstanceOf(Block.class, SQLSemanticProcessor.parseQueries(dataSource.getSQLDialect(), sql).getFirst());
         DBException failure = Assertions.assertThrows(DBException.class,
-            () -> AIUtils.checkQueryInScope(context, new SQLQuery(dataSource, sql)));
-        Assertions.assertInstanceOf(UnsupportedOperationException.class, failure.getCause());
+            () -> verifyExportQuery(sql));
+        Assertions.assertTrue(failure.getMessage().contains("DQL"));
+    }
+
+    @Test
+    public void exportRequiresAReadQuery() {
+        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("UPDATE allowed SET id = 1"));
+    }
+
+    private void verifyExportQuery(@NotNull String sql) throws DBException {
+        dql.verifyExportQuery(context, executionContext, new SQLQuery(dataSource, sql));
     }
 
     private void stubTable(
