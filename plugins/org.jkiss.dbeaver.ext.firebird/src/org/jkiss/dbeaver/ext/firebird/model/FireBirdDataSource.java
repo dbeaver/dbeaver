@@ -241,6 +241,16 @@ public class FireBirdDataSource extends GenericDataSource
         return (List<FireBirdProcedure>) super.getProcedures(monitor);
     }
 
+    /**
+     * The precise element type lets the navigator find {@code FireBirdSequenceManager} to create sequences.
+     */
+    @Nullable
+    @Override
+    @SuppressWarnings("unchecked")
+    public Collection<FireBirdSequence> getSequences(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return (Collection<FireBirdSequence>) super.getSequences(monitor);
+    }
+
     @NotNull
     public Collection<FireBirdRole> getRoles(@NotNull DBRProgressMonitor monitor) throws DBException {
         return roleCache.getAllObjects(monitor, this);
