@@ -164,6 +164,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String projects_page_sync_help;
     public static String projects_name;
     public static String projects_description;
+    public static String projects_description_max_length;
     public static String projects_status;
     public static String projects_last_revision;
     public static String projects_edit;

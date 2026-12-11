@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.ui.datadam;
 
-import com.dbeaver.datadam.api.base.DDCommonUtils;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDConnectedRemoteDam;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDam;
@@ -124,6 +123,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private Text damIdText;
     private Text damNameText;
     private Text damDescriptionText;
+    private Label damDescriptionWarningSpacer;
+    private CInfoLabel damDescriptionWarning;
     private Label damNameWarningSpacer;
     private CInfoLabel damNameWarning;
     private Composite damNameRow;
@@ -358,17 +359,41 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH));
         damDescriptionText.addVerifyListener(e -> {
             String text = damDescriptionText.getText();
-            String description = (text.substring(0, e.start) + e.text + text.substring(e.end))
-                .replace("\r\n", "\n").replace('\r', '\n');
+            String description = text.substring(0, e.start) + e.text + text.substring(e.end);
             e.doit = description.codePointCount(0, description.length()) <= DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH;
+            if (!e.doit) {
+                showDamDescriptionWarning(true);
+            }
         });
         damDescriptionText.addModifyListener(e -> {
             if (!settingDamDescription) {
                 damDescriptionEdited = true;
             }
+            showDamDescriptionWarning(false);
             updateDamDescriptionHeight();
         });
         damDescriptionText.addListener(SWT.Resize, e -> updateDamDescriptionHeight());
+        damDescriptionWarningSpacer = UIUtils.createLabel(parent, "");
+        GridData spacerLayout = new GridData();
+        spacerLayout.exclude = true;
+        damDescriptionWarningSpacer.setLayoutData(spacerLayout);
+        damDescriptionWarningSpacer.setVisible(false);
+        damDescriptionWarning = new CInfoLabel(parent,
+            NLS.bind(DDTrackingUIMessages.sync_preference_page_dam_description_max_length, DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH),
+            DBIcon.SMALL_WARNING, 480);
+        GridData warningLayout = (GridData) damDescriptionWarning.getLayoutData();
+        warningLayout.exclude = true;
+        damDescriptionWarning.setVisible(false);
+    }
+
+    private void showDamDescriptionWarning(boolean visible) {
+        if (damDescriptionWarning.getVisible() != visible) {
+            damDescriptionWarningSpacer.setVisible(visible);
+            ((GridData) damDescriptionWarningSpacer.getLayoutData()).exclude = !visible;
+            damDescriptionWarning.setVisible(visible);
+            ((GridData) damDescriptionWarning.getLayoutData()).exclude = !visible;
+            content.layout(true, true);
+        }
     }
 
     private void updateDamDescriptionHeight() {
@@ -789,8 +814,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         }
         if (updateDescription) {
             try {
-                description = DDCommonUtils.normalizeDescription(damDescriptionText.getText(),
-                    DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH);
+                description = DDRemoteDam.normalizeDescription(damDescriptionText.getText());
             } catch (DBException e) {
                 DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_description_update_failed, e);
                 return false;
