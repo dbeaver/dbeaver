@@ -22,7 +22,6 @@ import org.eclipse.core.filesystem.provider.FileSystem;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
-import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystem;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystemRoot;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystems;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -80,19 +79,14 @@ public class EFSNIOFileSystem extends FileSystem {
                 DBNFileSystems fileSystemsNode = DBWorkbench.getPlatform().getNavigatorModel().getRoot().getExtraNode(DBNFileSystems.class);
                 if (fileSystemsNode != null) {
                     try {
-                        fileSystemsNode.getChildren(monitor);
-                        DBNFileSystem fsNode = fileSystemsNode.getFileSystem(fsType, fsId);
-                        if (fsNode != null) {
-                            fsNode.getChildren(monitor);
-                            DBNFileSystemRoot fsNodeRoot = fsNode.getRoot(fsRootPath);
-                            if (fsNodeRoot != null) {
-                                try {
-                                    relPath = CommonUtils.removeLeadingSlash(relPath);
-                                    relPath = URLDecoder.decode(relPath, StandardCharsets.UTF_8);
-                                    path = fsNodeRoot.getPath().resolve(relPath);
-                                } catch (Exception e) {
-                                    throw new IllegalArgumentException("Error resolving path '" + relPath + "'", e);
-                                }
+                        DBNFileSystemRoot fsNodeRoot = fileSystemsNode.getRootFolder(monitor, fsType, fsId, fsRootPath);
+                        if (fsNodeRoot != null) {
+                            try {
+                                relPath = CommonUtils.removeLeadingSlash(relPath);
+                                relPath = URLDecoder.decode(relPath, StandardCharsets.UTF_8);
+                                path = fsNodeRoot.getPath().resolve(relPath);
+                            } catch (Exception e) {
+                                throw new IllegalArgumentException("Error resolving path '" + relPath + "'", e);
                             }
                         } else {
                             log.debug("File system '" + fsType + ":" + fsId + "' not found");

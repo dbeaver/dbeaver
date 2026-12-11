@@ -121,8 +121,8 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
     }
 
     private boolean supportsExactPathUris() {
-        DBNFileSystem fsNode = DBNUtils.getParentOfType(DBNFileSystem.class, this);
-        return fsNode != null && fsNode.getFileSystem().supportsExactPathUris();
+        DBNFileSystemRoot rootNode = getFileSystemRoot();
+        return rootNode != null && rootNode.getRoot().getFileSystem().supportsExactPathUris();
     }
 
     @NotNull

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,7 +28,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Virtual file system root
+ * Virtual file system root. A {@link DBFVirtualFileSystem} that is itself a root can implement
+ * this interface directly to be mounted as a single selectable navigator node.
  */
 public interface DBFVirtualFileSystemRoot extends DBPNamedObject, Closeable {
 

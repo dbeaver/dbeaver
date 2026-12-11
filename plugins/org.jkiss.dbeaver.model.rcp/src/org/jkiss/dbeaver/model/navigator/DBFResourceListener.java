@@ -48,11 +48,16 @@ public class DBFResourceListener implements EFSNIOListener {
         }
         DBFVirtualFileSystemRoot dbfRoot = resource.getRoot().getRoot();
 
-        for (DBNFileSystem fs : fileSystems.getCachedChildren()) {
-            if (CommonUtils.equalObjects(fs.getFileSystem(), dbfRoot.getFileSystem())) {
-                DBNFileSystemRoot rootNode = fs.getRoot(dbfRoot);
+        for (DBNNode child : fileSystems.getCachedChildren()) {
+            var fs = DBNFileSystems.getNodeFileSystem(child);
+            if (CommonUtils.equalObjects(fs, dbfRoot.getFileSystem())) {
+                DBNFileSystemRoot rootNode = switch (child) {
+                    case DBNFileSystem group -> group.getRoot(dbfRoot);
+                    case DBNFileSystemRoot root when CommonUtils.equalObjects(root.getRoot(), dbfRoot) -> root;
+                    default -> null;
+                };
                 if (rootNode != null) {
-                    String[] pathSegments = fs.getFileSystem().getURISegments(resource.getFileStore().getPath().toUri());
+                    String[] pathSegments = dbfRoot.getFileSystem().getURISegments(resource.getFileStore().getPath().toUri());
                     //String[] pathSegments = getPathSegments(resource);
 
                     DBNPathBase parentNode = rootNode;
