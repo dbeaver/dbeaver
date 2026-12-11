@@ -19,17 +19,26 @@ package org.jkiss.dbeaver.model.ai.functions;
 import net.sf.jsqlparser.statement.UnsupportedStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
+import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.exec.DBCStatistics;
+import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
+import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLScriptElement;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityContainer;
 import org.jkiss.dbeaver.model.struct.DBSEntityType;
@@ -42,17 +51,191 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 class SQLExecutionFunctionsTest {
+
+    @Nested
+    class ExecuteDqlMaxRowsTest {
+        @Test
+        void acceptsExplicitRowLimit() {
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(
+                Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, 7)));
+        }
+
+        @Test
+        void acceptsRowLimitDeserializedFromToolCall() {
+            Map<String, Object> arguments = JSONUtils.GSON.fromJson("{\"maxRows\":7}", JSONUtils.MAP_TYPE_TOKEN);
+            Assertions.assertInstanceOf(Double.class, arguments.get(ExecuteDQLFunction.MAX_ROWS_PARAM));
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(arguments));
+        }
+
+        @Test
+        void acceptsOmittedRowLimit() {
+            Assertions.assertDoesNotThrow(() -> new ExecuteDQLFunction().parseMaxRows(Map.of()));
+        }
+
+        @ParameterizedTest(name = "rejects maxRows={0} before executing SQL")
+        @MethodSource("invalidRowLimits")
+        void rejectsInvalidRowLimitsBeforeExecutingSql(@NotNull Object value) {
+            AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
+            Assertions.assertThrows(DBException.class,
+                () -> new ExecuteDQLFunction().callFunction(context, Map.of(ExecuteDQLFunction.MAX_ROWS_PARAM, value)));
+        }
+
+        private static Stream<Object> invalidRowLimits() {
+            return Stream.of("1.5", "2147483648", "bad", 7.5, 2147483648.0, -1, 0);
+        }
+    }
+
+    @Test
+    void dataReadingDenialStopsSqlBeforeOpeningAnExecutionContext() {
+        DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)).thenReturn(true);
+        Mockito.when(connection.getExtensionModel(
+            Mockito.eq(AIContextSettingsDataSource.AI_DS_EXTENSION), Mockito.any()))
+            .thenAnswer(invocation -> JSONUtils.convertMapToObject(
+                Map.of("dataReadingAllowed", false), invocation.getArgument(1)));
+        DBSLogicalDataSource dataSource = Mockito.mock(DBSLogicalDataSource.class);
+        Mockito.when(dataSource.getDataSourceContainer()).thenReturn(connection);
+        AIDatabaseContext databaseContext = Mockito.mock(AIDatabaseContext.class);
+        Mockito.when(databaseContext.getDataSource()).thenReturn(dataSource);
+        AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
+        Mockito.when(context.getContext()).thenReturn(databaseContext);
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        DBException error = Assertions.assertThrows(DBException.class, () -> function.executeQueries(
+            context, Map.of(ExecuteSQLFunction.SQL_PARAM, "SELECT * FROM orders"), Mockito.mock(DataTransferProcessorDescriptor.class), 10));
+        Assertions.assertEquals("Data reading with AI is disabled for this connection", error.getMessage());
+        Mockito.verify(databaseContext, Mockito.never()).getExecutionContext();
+    }
+
+    @Test
+    void connectionScriptRestrictionStopsEverySqlFunctionBeforeOpeningAContext() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)).thenReturn(false);
+        for (ExecuteSQLFunction function : List.of(
+            new ExecuteDQLFunction(), new ExecuteDMLFunction(), new ExecuteDDLFunction(), new ExecuteDCLFunction()
+        )) {
+            DBException error = Assertions.assertThrows(DBException.class,
+                () -> function.executeQueries(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM, "SELECT 1"), null, 0));
+            Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
+        }
+        Mockito.verify(fixture.databaseContext, Mockito.never()).getExecutionContext();
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS)).thenReturn(true);
+        DBException error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDQLFunction().executeQueries(fixture.context, Map.of(), null, 0));
+        Assertions.assertEquals("Parameter 'sqlQuery' not specified", error.getMessage());
+    }
+
+    @Test
+    void dataEditRestrictionStopsDmlButAllowsReads() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)).thenReturn(false);
+        DBException error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDMLFunction().callFunction(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM,
+                "UPDATE public.orders SET id = 1")));
+        Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
+        Mockito.verify(fixture.databaseContext, Mockito.never()).getExecutionContext();
+        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT * FROM public.orders");
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA)).thenReturn(true);
+        error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDMLFunction().callFunction(fixture.context, Map.of()));
+        Assertions.assertEquals("Parameter 'sqlQuery' not specified", error.getMessage());
+    }
+
+    @Test
+    void structureEditRestrictionStopsDdlButAllowsDataChanges() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.connection.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)).thenReturn(false);
+        DBException error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDDLFunction().callFunction(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM,
+                "ALTER TABLE public.orders ADD amount integer")));
+        Assertions.assertEquals("SQL execution is restricted by connection settings", error.getMessage());
+        Mockito.verify(fixture.databaseContext, Mockito.never()).getExecutionContext();
+        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT * FROM public.orders");
+        error = Assertions.assertThrows(DBException.class,
+            () -> new ExecuteDMLFunction().callFunction(fixture.context, Map.of()));
+        Assertions.assertEquals("Parameter 'sqlQuery' not specified", error.getMessage());
+    }
+
+    @Test
+    void chatRejectsRestrictedScriptsBeforeAskingForConfirmation() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        DBPPlatformUI platformUI = Mockito.mock(DBPPlatformUI.class);
+        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.withSettings().mockMaker("mock-maker-inline"))) {
+            workbench.when(DBWorkbench::getPlatformUI).thenReturn(platformUI);
+            Map<DBPDataSourcePermission, String> restricted = Map.of(
+                DBPDataSourcePermission.PERMISSION_EDIT_DATA, "UPDATE public.orders SET id = 1",
+                DBPDataSourcePermission.PERMISSION_EDIT_METADATA, "CREATE TABLE public.copied (id integer)",
+                DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS, "SELECT 1");
+            for (var entry : restricted.entrySet()) {
+                Mockito.when(fixture.connection.hasModifyPermission(entry.getKey())).thenReturn(false);
+                Assertions.assertFalse(AIUtils.confirmExecutionIfNeeded(fixture.dataSource,
+                    List.of(new SQLQuery(null, "SELECT 1"), new SQLQuery(null, entry.getValue())), false));
+                Mockito.when(fixture.connection.hasModifyPermission(entry.getKey())).thenReturn(true);
+            }
+            workbench.verify(DBWorkbench::getPlatform, Mockito.never());
+            Mockito.verify(platformUI, Mockito.times(3)).showError(Mockito.any(), Mockito.isNull(), Mockito.isA(DBException.class));
+        }
+    }
+
+    @Test
+    void chatUsesExistingQueryModelAndRejectsUnclassifiedExecutionWhenEditingIsRestricted() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        for (DBPDataSourcePermission permission : List.of(
+            DBPDataSourcePermission.PERMISSION_EDIT_DATA, DBPDataSourcePermission.PERMISSION_EDIT_METADATA
+        )) {
+            Mockito.when(fixture.connection.hasModifyPermission(permission)).thenReturn(false);
+            AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, "SELECT * FROM public.orders")));
+            String allowed = permission == DBPDataSourcePermission.PERMISSION_EDIT_DATA
+                ? "CREATE TABLE public.copied (id integer)" : "UPDATE public.orders SET id = 1";
+            AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, allowed)));
+            for (String sql : List.of("CALL public.refresh_orders()",
+                "WITH changed AS (DELETE FROM public.orders RETURNING *) SELECT * FROM changed",
+                "SELECT * INTO public.copied FROM public.orders")) {
+                Assertions.assertThrows(DBException.class,
+                    () -> AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, sql))));
+            }
+            Assertions.assertThrows(DBException.class,
+                () -> AIUtils.checkQueryPermissions(fixture.connection, List.of(Mockito.mock(SQLScriptElement.class))));
+            Mockito.when(fixture.connection.hasModifyPermission(permission)).thenReturn(true);
+        }
+        AIUtils.checkQueryPermissions(fixture.connection, List.of(new SQLQuery(null, "CALL public.refresh_orders()")));
+    }
+
+    @Test
+    void readOnlyConnectionRejectsMutationsBeforeCheckingScopeButAllowsReads() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.connection.isConnectionReadOnly()).thenReturn(true);
+        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT 1", "SELECT 2");
+        for (String sql : List.of("UPDATE private.orders SET id = 1", "CREATE TABLE private.copied (id integer)")) {
+            DBException error = Assertions.assertThrows(DBException.class,
+                () -> fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT 1", sql));
+            Assertions.assertEquals("SQL execution is restricted by read-only connection settings", error.getMessage());
+        }
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
+        fixture.verifyQueries(new ExecuteDCLFunction(), "SET ROLE reader");
+        Mockito.when(fixture.connection.isConnectionReadOnly()).thenReturn(false);
+        fixture.verifyQueries(new ExecuteDMLFunction(), "UPDATE public.orders SET id = 1");
+    }
+
     @Test
     void verifyQueryDispatchesToSemanticOrTextChecks() throws DBException {
         class RecordingFunction extends ExecuteDQLFunction {
@@ -76,6 +259,9 @@ class SQLExecutionFunctionsTest {
         RecordingFunction function = new RecordingFunction();
         AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
         DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+        Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
         function.verifyQuery(context, executionContext, new SQLQuery(null, "SELECT 1"));
         SQLQuery unparsed = Mockito.mock(SQLQuery.class);
         Mockito.when(unparsed.getText()).thenReturn("SELECT unsupported syntax");
@@ -143,8 +329,12 @@ class SQLExecutionFunctionsTest {
             String sql = entry.getValue();
             AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
             DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
+            DBPDataSource dataSource = Mockito.mock(DBPDataSource.class);
+            Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
+            Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
             Assertions.assertThrows(DBException.class, () -> function.verifyQuery(context, executionContext, new SQLQuery(null, sql)));
-            Mockito.verifyNoInteractions(context, executionContext);
+            Mockito.verifyNoInteractions(context);
+            Mockito.verify(executionContext, Mockito.only()).getDataSource();
         }
     }
 
@@ -356,8 +546,60 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
+    void mysqlExecutableCommentMarkersRejectTheWholeScriptBeforeExecution() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
+        ExecuteDMLFunction function = new ExecuteDMLFunction();
+        for (String sql : List.of(
+            "INSERT INTO public.orders VALUES (1 /*! + 1 */)",
+            "INSERT INTO public.orders VALUES (1); INSERT INTO public.orders VALUES (2 /*!99999 + 1 */)",
+            "/*M! INSERT INTO public.orders VALUES (1) */",
+            "INSERT INTO public.orders VALUES (1 /*m!100000 + 1 */)",
+            "INSERT INTO public.orders VALUES ('/*!')"
+        )) {
+            DBException error = Assertions.assertThrows(DBException.class,
+                () -> function.callFunction(fixture.context, Map.of(ExecuteSQLFunction.SQL_PARAM, sql)), sql);
+            Assertions.assertEquals("AI SQL execution does not support executable comment markers", error.getMessage());
+        }
+        Mockito.verify(fixture.executionContext, Mockito.never()).openSession(Mockito.any(), Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
+    void mysqlOrdinaryCommentsAndHintsPassValidation() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT /* comment */ 1"));
+        Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, "SELECT /*+ hint */ id FROM public.orders"));
+    }
+
+    @Test
+    void tokenizerUsesTheActiveDialectsExecutableCommentPrefixes() {
+        MySQLDialect mysql = new MySQLDialect();
+        for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
+            String sql = "SELECT 1 " + prefix + " + 1 */";
+            Assertions.assertThrows(DBException.class, () -> ExecuteSQLFunction.tokenize(mysql, sql));
+            Assertions.assertDoesNotThrow(() -> ExecuteSQLFunction.tokenize(BasicSQLDialect.INSTANCE, sql));
+        }
+    }
+
+    @Test
+    void basicDialectTreatsMySqlExecutableCommentsAsOrdinaryComments() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        ExecuteDQLFunction function = new ExecuteDQLFunction();
+        for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
+            String sql = "SELECT id " + prefix + " + 1 */ FROM public.orders";
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, sql));
+            Assertions.assertDoesNotThrow(() -> fixture.verifyText(function, sql));
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT '" + prefix + "'"));
+            Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT 1 /* mentions " + prefix + " */"));
+        }
+    }
+
+    @Test
     void executableCommentsAndUnterminatedStringsCannotBypassTextChecks() throws Exception {
         ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
         Assertions.assertThrows(DBException.class,
             () -> fixture.verify(new ExecuteDQLFunction(), "SELECT * FROM public.orders /*! UNION SELECT * FROM private.orders */"));
         fixture.assertTextRestricted(new ExecuteDQLFunction(), "SELECT 'unterminated FROM public.orders");
@@ -413,6 +655,92 @@ class SQLExecutionFunctionsTest {
     }
 
     @Test
+    void unsupportedRoutineMetadataAllowsDatasourceScopedCalls() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        var schema = (DBSSchema) ((DBSObjectContainer) fixture.dataSource).getChild(null, "public");
+        var procedures = (DBSProcedureContainer) schema;
+        var unsupported = new DBException("Metadata unavailable", new DBException("Driver metadata error",
+            new SQLFeatureNotSupportedException()));
+        Mockito.when(procedures.getProcedure(Mockito.any(), Mockito.anyString())).thenThrow(unsupported);
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
+
+        Assertions.assertDoesNotThrow(() -> fixture.verify(new ExecuteDQLFunction(), "SELECT custom_function()"));
+        Map<ExecuteSQLFunction, List<String>> statements = Map.of(
+            new ExecuteDQLFunction(), List.of(
+                "SELECT custom_function() FROM public.orders", "SELECT public.custom_function() FROM public.orders"),
+            new ExecuteDMLFunction(), List.of("CALL public.custom_procedure()"),
+            new ExecuteDDLFunction(), List.of("DROP FUNCTION public.custom_function")
+        );
+        for (var entry : statements.entrySet()) {
+            for (String sql : entry.getValue()) {
+                Assertions.assertDoesNotThrow(() -> fixture.verify(entry.getKey(), sql), sql);
+                Assertions.assertDoesNotThrow(() -> fixture.verifyText(entry.getKey(), sql), sql);
+            }
+        }
+    }
+
+    @Test
+    void unsupportedRoutineMetadataKeepsBuiltinAndScopeChecks() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        var schema = (DBSSchema) ((DBSObjectContainer) fixture.dataSource).getChild(null, "public");
+        var procedures = (DBSProcedureContainer) schema;
+        Mockito.when(procedures.getProcedure(Mockito.any(), Mockito.anyString()))
+            .thenThrow(new DBException("Unsupported metadata", new SQLFeatureNotSupportedException()));
+        var function = new ExecuteDQLFunction();
+
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SELECT count(*) FROM public.orders"));
+        fixture.assertRestricted(function, "SELECT custom_function()");
+        fixture.assertRestricted(function, "SELECT public.custom_function()");
+        fixture.assertTextRestricted(function, "SELECT public.custom_function() FROM public.orders");
+        fixture.assertRestricted(new ExecuteDMLFunction(), "CALL public.custom_procedure()");
+        fixture.assertRestricted(new ExecuteDDLFunction(), "DROP FUNCTION public.custom_function");
+
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
+        Mockito.when(fixture.databaseContext.hasDataSourceCustomScope()).thenReturn(true);
+        fixture.assertRestricted(function, "SELECT custom_function()");
+        fixture.assertRestricted(function, "SELECT public.custom_function()");
+    }
+
+    @Test
+    void unsupportedRoutineEnumerationIsTreatedAsUnavailableMetadata() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        var schema = (DBSSchema) ((DBSObjectContainer) fixture.dataSource).getChild(null, "public");
+        var procedures = (DBSProcedureContainer) schema;
+        Mockito.when(procedures.getProcedure(Mockito.any(), Mockito.anyString())).thenReturn(null);
+        Mockito.when(procedures.getProcedures(Mockito.any()))
+            .thenThrow(new DBException("Unsupported enumeration", new SQLFeatureNotSupportedException()));
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
+
+        Assertions.assertDoesNotThrow(() -> fixture.verify(new ExecuteDQLFunction(), "SELECT public.custom_function()"));
+        Assertions.assertDoesNotThrow(() -> fixture.verifyText(new ExecuteDMLFunction(), "CALL public.custom_procedure()"));
+    }
+
+    @Test
+    void otherRoutineMetadataErrorsStillPropagate() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        var schema = (DBSSchema) ((DBSObjectContainer) fixture.dataSource).getChild(null, "public");
+        var procedures = (DBSProcedureContainer) schema;
+        var failure = new DBException("Cannot read metadata", new SQLException("Connection lost"));
+        Mockito.when(procedures.getProcedure(Mockito.any(), Mockito.anyString())).thenThrow(failure);
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
+
+        Assertions.assertSame(failure, Assertions.assertThrows(DBException.class,
+            () -> fixture.verify(new ExecuteDQLFunction(), "SELECT public.custom_function()")));
+        Assertions.assertSame(failure, Assertions.assertThrows(DBException.class,
+            () -> fixture.verifyText(new ExecuteDMLFunction(), "CALL public.custom_procedure()")));
+    }
+
+    @Test
+    void supportedMetadataStillRejectsMissingQualifiedRoutines() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
+
+        var failure = Assertions.assertThrows(DBException.class,
+            () -> fixture.verify(new ExecuteDQLFunction(), "SELECT public.missing_function()"));
+        Assertions.assertEquals("Database routine 'public.missing_function' not found", failure.getMessage());
+    }
+
+    @Test
     void explicitlyUnknownCatalogDoesNotSelectTheDefault() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDQLFunction function = new ExecuteDQLFunction();
@@ -450,6 +778,7 @@ class SQLExecutionFunctionsTest {
     }
 
     private static class ScopeFixture {
+        private final DBPDataSourceContainer connection = Mockito.mock(DBPDataSourceContainer.class);
         private final DBPDataSource dataSource = Mockito.mock(DBPDataSource.class,
             Mockito.withSettings().extraInterfaces(DBSObjectContainer.class));
         private final DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
@@ -457,7 +786,18 @@ class SQLExecutionFunctionsTest {
         private final AIFunctionContext context = Mockito.mock(AIFunctionContext.class);
 
         private ScopeFixture() throws DBException {
+            Mockito.when(connection.hasModifyPermission(Mockito.any())).thenReturn(true);
+            Mockito.when(connection.getPreferenceStore()).thenReturn(new SimplePreferenceStore() {
+                @Override
+                public void save() {
+                }
+            });
+            Mockito.when(dataSource.getContainer()).thenReturn(connection);
+            DBSLogicalDataSource logicalDataSource = Mockito.mock(DBSLogicalDataSource.class);
+            Mockito.when(logicalDataSource.getDataSourceContainer()).thenReturn(connection);
+            Mockito.when(databaseContext.getDataSource()).thenReturn(logicalDataSource);
             Mockito.when(dataSource.getSQLDialect()).thenReturn(new BasicSQLDialect() {
+                @NotNull
                 @Override
                 public DBPIdentifierCase storesUnquotedCase() {
                     return DBPIdentifierCase.LOWER;
@@ -480,6 +820,15 @@ class SQLExecutionFunctionsTest {
             Mockito.when(executionContext.getContextDefaults()).thenReturn(defaults);
             Mockito.doReturn(publicSchema).when(defaults).getDefaultSchema();
             Mockito.when(defaults.supportsSchemaChange()).thenReturn(true);
+        }
+
+        private void verifyQueries(@NotNull ExecuteSQLFunction function, @NotNull String... sql) throws DBException {
+            List<SQLQuery> queries = Arrays.stream(sql).map(text -> {
+                SQLQuery query = new SQLQuery(null, text);
+                query.setFirstKeyword(text.split(" ", 2)[0]);
+                return query;
+            }).toList();
+            function.verifyQueries(context, executionContext, queries, null);
         }
 
         @NotNull

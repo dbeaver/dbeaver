@@ -2,8 +2,8 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: DBeaver Generic Plug-in
 Bundle-SymbolicName: org.jkiss.dbeaver.ext.generic;singleton:=true
-Bundle-Version: 2.3.278.qualifier
-Bundle-Release-Date: 20261130
+Bundle-Version: 2.3.279.qualifier
+Bundle-Release-Date: 20261221
 Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
  org.jkiss.dbeaver.model.jdbc;visibility:=reexport,
  com.google.guava;visibility:=reexport,
@@ -11,7 +11,7 @@ Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
  org.apache.commons.commons-logging;visibility:=reexport,
  slf4j.api;visibility:=reexport
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Export-Package: org.jkiss.dbeaver.ext.generic,
  org.jkiss.dbeaver.ext.generic.data,

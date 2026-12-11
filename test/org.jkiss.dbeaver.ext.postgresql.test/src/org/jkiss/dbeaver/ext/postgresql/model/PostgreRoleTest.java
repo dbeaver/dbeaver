@@ -45,6 +45,13 @@ public class PostgreRoleTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void distinguishesPublicPseudoRoleFromCaseSensitiveRoleNames() {
+        Assertions.assertTrue(new PostgreRole(testDatabase, "public", null, false).isPublicRole());
+        Assertions.assertFalse(new PostgreRole(testDatabase, "PUBLIC", null, false).isPublicRole());
+        Assertions.assertFalse(new PostgreRole(testDatabase, "pUbLic", null, false).isPublicRole());
+    }
+
+    @Test
     public void generateRoleDDL_whenConnectionLimitIsZero_returnZeroLimit() throws Exception {
         String ddl = generateRoleDDL(0);
 

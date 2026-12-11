@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui.net.ssh.jsch;
 
 import com.jcraft.jsch.Session;
 import com.jcraft.jsch.UserInfo;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.jsch.ui.UserInfoPrompter;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
@@ -48,9 +49,9 @@ public class JSCHUIPromptProvider implements JSCHUserInfoPromptProvider {
 
         @Override
         public String[] promptKeyboardInteractive(String destination, String name, String instruction, String[] prompt, boolean[] echo) {
-            if (configuration.auth() instanceof SSHAuthConfiguration.WithPassword auth) {
-                if (auth.savePassword() || CommonUtils.isNotEmpty(auth.password())) {
-                    setPassword(auth.password());
+            if (configuration.auth() instanceof SSHAuthConfiguration.Password(String password, boolean savePassword)) {
+                if (savePassword || CommonUtils.isNotEmpty(password)) {
+                    setPassword(password);
                 }
             }
             return super.promptKeyboardInteractive(destination, name, instruction, prompt, echo);
@@ -58,10 +59,16 @@ public class JSCHUIPromptProvider implements JSCHUserInfoPromptProvider {
 
         @Override
         public boolean promptPassword(String message) {
-            if (configuration.auth() instanceof SSHAuthConfiguration.WithPassword auth) {
+            if (configuration.auth() instanceof SSHAuthConfiguration.Password auth && CommonUtils.isNotEmpty(auth.password())) {
                 setPassword(auth.password());
+                return true;
             }
-            return true;
+
+            try {
+                return super.promptPassword(message);
+            } catch (OperationCanceledException e) {
+                return false;
+            }
         }
 
         @Override

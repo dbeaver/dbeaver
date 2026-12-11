@@ -21,6 +21,30 @@ import org.eclipse.osgi.util.NLS;
 public class DTUIMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages"; //$NON-NLS-1$
 
+    public static String sql_script_resource_open_error_title;
+    public static String sql_script_resource_open_error_message;
+    public static String data_transfer_handler_unrecognized_objects_message;
+    public static String data_import_container_error_title;
+    public static String data_import_container_error_message;
+    public static String data_transfer_configuration_load_error_title;
+    public static String data_transfer_configuration_load_error_message;
+    public static String data_transfer_configuration_multiple_errors_message;
+    public static String data_transfer_settings_load_error_title;
+    public static String data_transfer_settings_load_error_message;
+    public static String database_sql_panel_create_error_title;
+    public static String database_sql_panel_create_error_message;
+    public static String stream_producer_file_not_found_message;
+    public static String stream_producer_file_resolve_error_message;
+    public static String stream_producer_settings_update_error_title;
+    public static String stream_producer_settings_update_error_message;
+    public static String data_transfer_stream_settings_unsupported_message;
+    public static String columns_mapping_error_title;
+    public static String columns_mapping_error_message;
+    public static String columns_mapping_value_error_title;
+    public static String columns_mapping_target_column_error_message;
+    public static String columns_mapping_target_error_message;
+    public static String database_container_init_error_title;
+
     public static String data_transfer_wizard_name;
     public static String data_transfer_wizard_format_group;
     public static String data_transfer_wizard_migration_group;
@@ -266,6 +290,11 @@ public class DTUIMessages extends NLS {
     public static String pref_open_fs_browser_on_enter;
     public static String pref_open_fs_browser_on_enter_tooltip;
 
+    public static String mapping_default_columns;
+    public static String mapping_save_column_defaults;
+    public static String mapping_task_columns;
+    public static String mapping_skip_missing_columns;
+    public static String mapping_invalid_rule;
     public static String mappings_rules_dialog_title;
     public static String mappings_rules_dialog_save_settings_checkbox;
     public static String mappings_rules_dialog_save_settings_checkbox_tip;

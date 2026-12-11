@@ -126,6 +126,9 @@ public class AIChatSession {
     ) throws DBException {
         // serialize the history snapshot and storage write with other saves of this conversation
         synchronized (conversation.getPersistenceLock()) {
+            if (conversation.isRemoved()) {
+                return;
+            }
             storage.saveConversation(sessionId, QMAIChatHistoryMapper.toQMAIChatHistory(conversation, settings, context));
         }
     }
@@ -156,7 +159,7 @@ public class AIChatSession {
         }
         AIContextSettingsDataSource dataSourceSettings = new AIContextSettingsDataSource(dataSource);
         AIContextSettingsChatConversation customSettings = conversation.getCustomSettings();
-        if (customSettings != null && !dataSourceSettings.equalsSettings(customSettings)) {
+        if (!AISettingsPolicy.isLocked() && customSettings != null && !dataSourceSettings.equalsSettings(customSettings)) {
             return customSettings;
         }
         return dataSourceSettings;
@@ -256,8 +259,11 @@ public class AIChatSession {
     public void removeConversation(@NotNull AIChatConversation conversation) throws DBException {
         init();
 
-        if (!conversation.isTemporary()) {
-            storage.deleteConversation(conversation.getId().toString());
+        synchronized (conversation.getPersistenceLock()) {
+            if (!conversation.isTemporary()) {
+                storage.deleteConversation(conversation.getId().toString());
+            }
+            conversation.markRemoved();
         }
         synchronized (conversationsLock) {
             conversations.remove(conversation.getId());
@@ -334,6 +340,9 @@ public class AIChatSession {
     }
 
     public void notifyMessageAdd(@NotNull AIChatConversation conversation, @NotNull AIChatMessage message) {
+        if (conversation.isRemoved()) {
+            return;
+        }
         this.notifyListeners(
             (aiChatListener, message1) ->
                 aiChatListener.messageAdded(conversation, message1), message
@@ -412,7 +421,7 @@ public class AIChatSession {
         @NotNull AIChatConversation conversation,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
-        if (!AIUtils.hasValidConfiguration()) {
+        if (!AIUtils.hasValidConfiguration(conversation.getProfile())) {
             throw new DBException("Invalid AI engine configuration");
         }
         final AIChatResponseConsumer subscriber = new AIChatSessionResponseConsumer(
@@ -447,6 +456,16 @@ public class AIChatSession {
         @Nullable AIContextSettings settings,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
+        if (conversation.isRemoved() || conversation.getState() == AIChatConversation.State.CANCELED) {
+            return CompletableFuture.completedFuture(conversation);
+        }
+        if (AISettingsPolicy.isLocked()) {
+            settings = getConversationSettings(conversation);
+            if (settings != null && !settings.isMetaTransferConfirmed()) {
+                chatListener.complete(List.of(), true, false);
+                return CompletableFuture.completedFuture(conversation);
+            }
+        }
         try {
             loadConversationImages(monitor, conversation);
         } catch (DBException exception) {
@@ -785,7 +804,7 @@ public class AIChatSession {
                     conversation.getProfile() == null ? null : conversation.getProfile().getEngineId()
                 );
             } catch (DBException e) {
-                log.error("Error renaming conversation", e);
+                log.error("Error changing conversation profile", e);
             }
         }
     }

@@ -44,6 +44,7 @@ options {
     import java.util.*;
 
     import org.jkiss.dbeaver.model.lsm.*;
+    import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 }
 
 @parser::members {
@@ -66,6 +67,40 @@ options {
     private Set<String> signatureModifierKeywords = Collections.emptySet();
     private Set<String> knownTypeNames = Collections.emptySet();
     private int maxKnownTypeWords = 1;
+    private SQLDialectFeatures.KnownValues knownValues;
+
+    private record KnownValueMatch(SQLDialectFeatures.GlobalVariableInfo value, int endTokenIndex) {}
+
+    // Prediction can look ahead repeatedly or from another position; never store an unkeyed last match.
+    private final Map<Integer, Optional<KnownValueMatch>> knownValueMatches = new HashMap<>();
+
+    private KnownValueMatch dialectKnownValueMatch() {
+        if (this.knownValues == null || this.knownValues.isEmpty()) {
+            return null;
+        }
+        return this.knownValueMatches.computeIfAbsent(this.getInputStream().index(), position -> {
+            SQLDialectFeatures.KnownValues.Match match = this.knownValues.findLongest(i -> {
+                Token token = this.getInputStream().LT(i + 1);
+                int type = token.getType();
+                return type == SQLStandardLexer.Identifier || type >= SQLStandardLexer.ACTION && type <= SQLStandardLexer.TIES
+                    ? token.getText() : null;
+            });
+            if (match == null) {
+                return Optional.empty();
+            }
+            Token next = this.getInputStream().LT(match.wordCount() + 1);
+            // A qualified reference is not a special value. Leave bare one-word names on the normal lookup path.
+            if (next.getType() == SQLStandardLexer.Period || match.wordCount() == 1
+                && (match.value().precision() == null || next.getType() != SQLStandardLexer.LeftParen)) {
+                return Optional.empty();
+            }
+            return Optional.of(new KnownValueMatch(match.value(), next.getTokenIndex()));
+        }).orElse(null);
+    }
+
+    private boolean dialectKnownValueAhead() {
+        return this.dialectKnownValueMatch() != null;
+    }
     private org.jkiss.dbeaver.model.sql.SQLDialectFeatures.TrailingSelectIntoSupport trailingSelectIntoSupport =
         org.jkiss.dbeaver.model.sql.SQLDialectFeatures.TrailingSelectIntoSupport.NONE;
     private boolean trailingSelectIntoAllowed() {
@@ -153,6 +188,7 @@ options {
         this.signatureModifierKeywords = parameters.signatureModifierKeywords();
         this.knownTypeNames = parameters.knownTypeNames();
         this.maxKnownTypeWords = this.knownTypeNames.stream().mapToInt(name -> name.split(" ").length).max().orElse(1);
+        this.knownValues = parameters.knownValues();
     }
 
     private boolean isGenericProceduralSyntax() {
@@ -271,11 +307,13 @@ intervalFractionalSecondsPrecision: UnsignedInteger;
 singleDatetimeField: (nonSecondDatetimeField (LeftParen intervalLeadingFieldPrecision RightParen)?|SECOND (LeftParen intervalLeadingFieldPrecision (Comma intervalFractionalSecondsPrecision)? RightParen)?);
 
 // column definition
-columnDefinition: columnName dataType typeModifier* defaultClause? columnConstraintDefinition* anyWordWithAnyValue?;
+columnDefinition: columnName dataType typeModifier* columnAttribute* anyWordWithAnyValue?;
 columnName: identifier;
+columnAttribute: defaultClause|onUpdateClause|columnConstraintDefinition;
 
-// default
+// column values
 defaultClause: DEFAULT valueExpression;
+onUpdateClause: ON UPDATE valueExpression;
 
 // column constraints
 columnConstraintDefinition: (constraintNameDefinition)? columnConstraint (constraintAttributes)?;
@@ -316,7 +354,7 @@ quantifiedComparisonPredicate: compOp quantifier tableSubquery?;
 matchPredicate: MATCH (UNIQUE)? (matchType)? tableSubquery?;
 overlapsPredicate: OVERLAPS rowValueConstructor?;
 
-compOp: (EqualsOperator|NotEqualsOperator|LessThanOperator|GreaterThanOperator|LessThanOrEqualsOperator|GreaterThanOrEqualsOperator|Tilda|REGEXP);
+compOp: (EqualsOperator|NotEqualsOperator|LessThanOperator|GreaterThanOperator|LessThanOrEqualsOperator|GreaterThanOrEqualsOperator|Tilda|REGEXP|Ampersand Ampersand);
 quantifier: (ALL|SOME|ANY);
 truthValue: (TRUE|FALSE|UNKNOWN);
 existsPredicate: EXISTS tableSubquery;
@@ -332,7 +370,8 @@ nullSpecification: NULL;
 defaultSpecification: DEFAULT;
 rowValueConstructorList: rowValueConstructorElement (Comma rowValueConstructorElement)*;
 rowSubquery: subquery;
-generalValueSpecification: (parameterSpecification|dynamicParameterSpecification|USER|CURRENT_USER|SESSION_USER|SYSTEM_USER|VALUE);
+// User keywords use the nonReserved identifier path in expressions.
+generalValueSpecification: (parameterSpecification|dynamicParameterSpecification|VALUE);
 parameterSpecification: parameterName (indicatorParameter)?;
 parameterName: Colon identifier;
 indicatorParameter: (INDICATOR)? parameterName;
@@ -446,7 +485,9 @@ valueExpressionAttributeSpec: Colon Identifier; // https://docs.snowflake.com/en
 valueExpressionCastSpec: TypeCast dataType typeModifier*;
 valueExpressionAtom: unsignedNumericLiteral|generalLiteral|countAllExpression
     |scalarSubquery|caseExpression|LeftParen valueExpression anyUnexpected?? RightParen|castSpecification
-    |nullSpecification|truthValue|variableExpression|generalValueSpecification|functionCallExpression|aggregateExpression|valueReference|anyWordsWithProperty;
+    |nullSpecification|truthValue|variableExpression|generalValueSpecification
+    |dialectKnownValue
+    |functionCallExpression|aggregateExpression|valueReference|anyWordsWithProperty;
 
 variableExpression: BatchVariableName|ClientVariableName|namedParameter|anonymouseParameter;
 namedParameter: {isNamedParametersEnabled}? (Colon|CustomNamedParameterPrefix) Identifier;
@@ -591,8 +632,9 @@ topExpression: TOP anyValue PERCENT? (WITH TIES)?;
 updateStatement: UPDATE anyWordsWithProperty?? tableReference? (SET setClauseList? fromClause? whereClause? orderByClause? limitClause? anyWordsWithProperty??)?;
 setClauseList: setClause (Comma setClause)*;
 setClause: ((setTarget | setTargetList) (EqualsOperator updateSource?)?)|anyUnexpected??;
-setTarget: columnName;
-setTargetList: LeftParen columnNameList? RightParen?;
+// Keep columnName for bare-target completion predictions alongside qualified value references.
+setTarget: valueReference|columnName|variableExpression;
+setTargetList: LeftParen (setTarget (Comma setTarget?)*)? RightParen?;
 updateSource: updateValue | (LeftParen updateValue (Comma updateValue)* RightParen?);
 updateValue: valueExpression|DEFAULT;
 
@@ -611,7 +653,7 @@ rollbackStatement: ROLLBACK (WORK)?;
 // session
 sqlSessionStatement: (setCatalogStatement|setSchemaStatement|setNamesStatement|setSessionAuthorizationIdentifierStatement|setLocalTimeZoneStatement);
 setCatalogStatement: SET CATALOG (identifier|valueSpecification);
-valueSpecification: (literal|generalValueSpecification);
+valueSpecification: (literal|generalValueSpecification|USER|CURRENT_USER|SESSION_USER|SYSTEM_USER);
 setSchemaStatement: SET SCHEMA (identifier|valueSpecification);
 setNamesStatement: SET NAMES (identifier|valueSpecification);
 setSessionAuthorizationIdentifierStatement: SET SESSION AUTHORIZATION valueSpecification;
@@ -731,7 +773,7 @@ proceduralLoop: {isGenericProceduralSyntax()}? LOOP proceduralStatements END LOO
 proceduralExceptionSection: EXCEPTION (WHEN proceduralCondition THEN proceduralStatements)+;
 proceduralCondition: (~(THEN|DO|LOOP|Semicolon|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|EXCEPTION))+;
 // Structured statement starts must not also enter the unknown-statement fallback.
-proceduralStatementTokens: ~(Semicolon|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION|
+proceduralStatementTokens: ~(Semicolon|Period|BEGIN|DECLARE|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION|
     SELECT|WITH|INSERT|UPDATE|DELETE|CALL|EXEC|EXECUTE|OPEN|FETCH|CLOSE|DEALLOCATE|FUNCTION|PROCEDURE|PROC)
     (~(Semicolon|BEGIN|END|ELSE|ELSEIF|ELSIF|THEN|WHEN|IF|CASE|LOOP|WHILE|FOR|REPEAT|UNTIL|EXCEPTION))*;
 
@@ -788,6 +830,25 @@ explainOption: QUERY PLAN                        // SQLite
     | LeftParen explainOptionItem (Comma explainOptionItem)* RightParen // PostgreSQL, Trino, CockroachDB
     | explainOptionItem;                        // MySQL, MariaDB, Hive, Spark, ClickHouse, etc.
 explainOptionItem: anyWord (EqualsOperator? explainOptionValue)?;
+
+dialectKnownValue locals[
+    SQLDialectFeatures.GlobalVariableInfo value
+] @init {
+    KnownValueMatch match = dialectKnownValueMatch();
+} : {dialectKnownValueAhead()}? { $value = match.value(); } dialectKnownValueName[match.endTokenIndex()] dialectKnownValuePrecision?;
+
+// Keep clause keywords out of the start set and bound continuation tokens to the trie match.
+dialectKnownValueName[int endTokenIndex]:
+    dialectKnownValueNameStart
+    (
+        {_input.index() < $endTokenIndex}? (dialectKnownValueNameStart|DEFAULT|GROUP)
+    )* {_input.index() == $endTokenIndex}?;
+
+dialectKnownValueNameStart: Identifier|nonReserved|FUNCTION|OPTION|TABLE|WITH;
+
+// Keep unsupported suffixes and malformed arguments in the special-value node for semantic diagnostics.
+dialectKnownValuePrecision: LeftParen (UnsignedInteger | anyValue (Comma anyValue)*)? RightParen;
+
 explainOptionValue: anyWord|literal|TRUE|FALSE|ON;
 explainTarget: qualifiedName (identifier|StringLiteralContent|Asterisk)? // EXPLAIN table [column or wildcard]
     | FOR anyWord UnsignedInteger;              // MySQL/MariaDB/TiDB FOR CONNECTION

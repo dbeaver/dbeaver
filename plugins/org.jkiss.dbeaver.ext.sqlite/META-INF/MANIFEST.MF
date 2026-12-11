@@ -2,8 +2,8 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: DBeaver SQLite Model
 Bundle-SymbolicName: org.jkiss.dbeaver.ext.sqlite;singleton:=true
-Bundle-Version: 1.0.241.qualifier
-Bundle-Release-Date: 20261130
+Bundle-Version: 1.0.242.qualifier
+Bundle-Release-Date: 20261221
 Require-Bundle: org.jkiss.dbeaver.ext.generic;visibility:=reexport,
  org.jkiss.dbeaver.data.gis;visibility:=reexport,
  org.jkiss.dbeaver.model.lsm;visibility:=reexport,
@@ -13,6 +13,6 @@ Export-Package: org.jkiss.dbeaver.ext.sqlite,
  org.jkiss.dbeaver.ext.sqlite.model.data
 Import-Package: org.jkiss.code
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Automatic-Module-Name: org.jkiss.dbeaver.ext.sqlite

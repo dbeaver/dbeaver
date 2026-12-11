@@ -20,7 +20,6 @@ import com.dbeaver.datadam.share.api.model.DDSharedProject;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.Status;
-import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobGroup;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
@@ -29,10 +28,11 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.app.DBPProjectManager;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DDDesktopAccessListener;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DDDesktopAccessService;
-import org.jkiss.dbeaver.model.datadam.rpc.DDRemoteDamSettingsStore;
+import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventsServiceDesktop;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.LocalProjectInfo;
@@ -42,11 +42,12 @@ import org.jkiss.dbeaver.model.navigator.DBNEmptyNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
-import org.jkiss.dbeaver.ui.datadam.DDDesktopTokenUIManager;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventListener;
 import org.jkiss.dbeaver.ui.datadam.project.job.*;
+import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectSyncPropertyTester;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorContent;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorView;
@@ -61,21 +62,15 @@ public class DDProjectUIManager {
     @Nullable
     private static DDProjectUIManager instance;
 
-    private final DDDesktopAccessService accessService = DDDesktopAccessService.getInstance();
+    private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @NotNull
     private final DDProjectManager projectManager = DDProjectManager.getInstance();
 
     private DDProjectUIManager() {
         DDSharedProjectEventsServiceDesktop.getInstance().subscribe(new DDProjectEventListener(this));
-        DDRemoteDamSettingsStore.getInstance().addListener(settings -> DDProjectSyncPropertyTester.firePropertyChange());
-        accessService.addKeyBundleListener(this::refreshProjectVisibility);
-        accessService.addAccessListener(new DDDesktopAccessListener() {
-            @Override
-            public void accessChanging() {
-            }
-
-            @Override
-            public void accessChanged() {
+        DBDamSettingsStore.getInstance().addListener(settings -> DDProjectSyncPropertyTester.firePropertyChange());
+        keys.addListener(status -> {
+            if (!DDProjectKeyUIManager.getInstance().isCleanupInProgress()) {
                 refreshProjectVisibility();
             }
         });
@@ -92,8 +87,7 @@ public class DDProjectUIManager {
 
     public boolean isProjectSyncReady() {
         return DDProductConfig.isIntegrationEnabled()
-            && accessService.getStatus() == DDDesktopAccessService.Status.SIGNED_IN
-            && accessService.getKeyBundle() != null;
+            && keys.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION;
     }
 
     @NotNull
@@ -105,6 +99,9 @@ public class DDProjectUIManager {
         DDProjectSyncPropertyTester.firePropertyChange();
         // Wait for navigator initialization, which may be running a master-password dialog's event loop.
         UIExecutionQueue.queueExec(() -> {
+            if (DBWorkbench.getPlatform().getWorkspace() instanceof DBPProjectManager manager) {
+                manager.notifyProjectVisibilityChanged();
+            }
             for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
                 for (IWorkbenchPage page : window.getPages()) {
                     refreshNavigator(page, ProjectNavigatorView.VIEW_ID);
@@ -112,6 +109,7 @@ public class DDProjectUIManager {
                     refreshNavigator(page, DatabaseNavigatorView.VIEW_ID);
                 }
             }
+            DDProjectKeyUIManager.getInstance().scheduleActiveProjectCheck();
         });
     }
 
@@ -137,9 +135,23 @@ public class DDProjectUIManager {
             return List.of();
         }
         List<ProjectListing> listings = loadProjectListings(monitor);
-        if (listings == null) {
+        return listings == null ? null : loadProjectViews(monitor, listings);
+    }
+
+    /** Refreshes an existing view without prompting for authentication or key recovery. */
+    @Nullable
+    public List<DDProjectView> refreshProjectViews(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (monitor.isCanceled() || !isProjectSyncReady()) {
             return null;
         }
+        List<ProjectListing> listings = readProjectListings(monitor);
+        return listings == null ? null : loadProjectViews(monitor, listings);
+    }
+
+    @Nullable
+    private List<DDProjectView> loadProjectViews(
+        @NotNull DBRProgressMonitor monitor, @NotNull List<ProjectListing> listings
+    ) throws DBException {
         DDProjectManager manager = getProjectManager();
         List<ProjectViewJob> jobs = new ArrayList<>();
         for (ProjectListing listing : listings) {
@@ -187,7 +199,7 @@ public class DDProjectUIManager {
             if (listing.localProject() == null && listing.remoteProject() != null) {
                 DDSharedProject remote = listing.remoteProject();
                 views.add(new DDProjectView(
-                    remote.name(), remote.description(), null, remote, null, ProjectStatus.NOT_ON_DEVICE
+                    remote.name(), remote.description(), null, remote, null, null, ProjectStatus.NOT_ON_DEVICE
                 ));
             }
         }
@@ -197,15 +209,20 @@ public class DDProjectUIManager {
     @Nullable
     public List<ProjectListing> loadProjectListings(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (monitor.isCanceled() || !DDProductConfig.isIntegrationEnabled()
-            || !DDDesktopTokenUIManager.getInstance().ensureTokenReady(monitor)) {
+            || !DDProjectKeyUIManager.getInstance().ensureKeysReady(monitor)) {
             return null;
         }
+        return readProjectListings(monitor);
+    }
+
+    @Nullable
+    private List<ProjectListing> readProjectListings(@NotNull DBRProgressMonitor monitor) throws DBException {
         DDProjectManager manager = getProjectManager();
         Map<UUID, DDSharedProject> remoteProjects = new LinkedHashMap<>();
         for (DDSharedProject remote : manager.getRemoteProjects()) {
             remoteProjects.put(remote.id(), remote);
         }
-        if (monitor.isCanceled()) {
+        if (monitor.isCanceled() || keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_SESSION) {
             return null;
         }
         List<ProjectListing> listings = new ArrayList<>();
@@ -262,7 +279,7 @@ public class DDProjectUIManager {
                 }
                 view = new DDProjectView(
                     project.getName(), remote == null ? project.getDescription() : remote.description(), project, remote,
-                    local.lastSyncedRevision(), status
+                    local.lastSyncedRevision(), local.lastSyncTime(), status
                 );
                 return Status.OK_STATUS;
             } catch (DBException e) {
@@ -347,11 +364,25 @@ public class DDProjectUIManager {
         if (jobs.isEmpty()) {
             return new ProjectJobBatchResult<>(List.of(), List.of(), false);
         }
+        DDKeyBundle validatedKeys;
+        try {
+            if (!DDProjectKeyUIManager.getInstance().ensureKeysReady(monitor)) {
+                return new ProjectJobBatchResult<>(List.of(), List.of(), true);
+            }
+            var snapshot = keys.getBundle();
+            validatedKeys = snapshot.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? snapshot.bundle() : null;
+            if (validatedKeys == null) {
+                return new ProjectJobBatchResult<>(List.of(), List.of(), true);
+            }
+        } catch (DBException e) {
+            return new ProjectJobBatchResult<>(List.of(), List.of(new ProjectJobFailure(title, Status.error(title, e))), false);
+        }
         JobGroup group = createJobGroup(title, maxThreads, jobs.size());
         boolean canceled;
         monitor.beginTask(title, jobs.size());
         try {
-            for (Job job : jobs) {
+            for (J job : jobs) {
+                job.setValidatedKeys(validatedKeys);
                 job.setJobGroup(group);
                 job.setSystem(true);
                 job.schedule();

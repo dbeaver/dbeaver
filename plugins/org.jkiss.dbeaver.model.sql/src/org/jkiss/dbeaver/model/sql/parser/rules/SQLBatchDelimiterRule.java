@@ -67,10 +67,6 @@ public class SQLBatchDelimiterRule extends SQLDelimiterRule {
     @Override
     @NotNull
     public TPToken evaluate(@NotNull TPCharacterScanner scanner) {
-        if (!hasOnlyWhitespaceBefore(scanner)) {
-            return TPTokenAbstract.UNDEFINED;
-        }
-
         int startOffset = scanner.getOffset();
         TPToken token = super.evaluate(scanner);
         if (token.isUndefined()) {
@@ -79,9 +75,14 @@ public class SQLBatchDelimiterRule extends SQLDelimiterRule {
 
         consumeSuffix(scanner);
         int delimiterEndOffset = scanner.getOffset();
-        boolean valid = hasValidLineEnding(scanner);
-        restoreOffset(scanner, valid ? delimiterEndOffset : startOffset);
-        return valid ? token : TPTokenAbstract.UNDEFINED;
+        boolean validEnding = hasValidLineEnding(scanner);
+        restoreOffset(scanner, startOffset);
+        // Only inspect the line prefix for a delimiter candidate with a valid suffix.
+        if (!validEnding || !scanner.hasOnlyWhitespaceBeforeOnLine()) {
+            return TPTokenAbstract.UNDEFINED;
+        }
+        restoreOffset(scanner, delimiterEndOffset);
+        return token;
     }
 
     /**
@@ -101,23 +102,6 @@ public class SQLBatchDelimiterRule extends SQLDelimiterRule {
         while (scanner.getOffset() < offset) {
             scanner.read();
         }
-    }
-
-    private static boolean hasOnlyWhitespaceBefore(@NotNull TPCharacterScanner scanner) {
-        int column;
-        try {
-            column = scanner.getColumn();
-        } catch (UnsupportedOperationException e) {
-            column = 0;
-        }
-        for (int i = 0; i < column; i++) {
-            scanner.unread();
-        }
-        boolean whitespace = true;
-        for (int i = 0; i < column; i++) {
-            whitespace &= Character.isWhitespace(scanner.read());
-        }
-        return whitespace;
     }
 
     private boolean hasValidLineEnding(@NotNull TPCharacterScanner scanner) {

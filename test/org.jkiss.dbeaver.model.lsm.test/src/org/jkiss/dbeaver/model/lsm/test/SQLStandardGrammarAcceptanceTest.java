@@ -30,9 +30,11 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
+import org.jkiss.dbeaver.model.stm.LSMInspections;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DynamicTest;
@@ -293,6 +295,9 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
               SELECT id FROM items;
               DROP TABLE items;
             END;
+            """),
+        new GrammarCase("dbeaver#39461 PostgreSQL range overlap operator", """
+            select * from public.newtable where validity && daterange(current_date, null);
             """)
     );
 
@@ -303,6 +308,31 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             testCase.name(),
             () -> assertAccepted(testCase.sql())
         ));
+    }
+
+    @Test
+    void parsesUserKeywordsAsIdentifiersInExpressions() {
+        SQLStandardParser parser = makeParser("SELECT CURRENT_USER, SESSION_USER, SYSTEM_USER, t.SESSION_USER FROM t");
+        SQLStandardParser.SqlQueryContext tree = parser.sqlQuery();
+
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1));
+        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueReference).size());
+        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_nonReserved).size());
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_generalValueSpecification).isEmpty());
+    }
+
+    @Test
+    void preservesUserKeywordsInSessionAuthorizationSyntax() {
+        for (String keyword : List.of("CURRENT_USER", "SESSION_USER", "SYSTEM_USER")) {
+            SQLStandardParser parser = makeParser("SET SESSION AUTHORIZATION " + keyword);
+            SQLStandardParser.SqlQueryContext tree = parser.sqlQuery();
+
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1));
+            Assertions.assertEquals(1,
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_setSessionAuthorizationIdentifierStatement).size());
+        }
     }
 
     @Test
@@ -850,6 +880,62 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         Assertions.assertEquals(1, Trees.findAllRuleNodes(types.iterator().next(), SQLStandardParser.RULE_typeArguments).size());
     }
 
+    @Test
+    void inspectsFollowingSeparatorAtCursorBoundary() {
+        Assertions.assertTrue(inspectAtCaret("SELECT a|, b FROM t").predictedWords().contains("AS"));
+        Assertions.assertFalse(inspectAtCaret("SELECT a,| b FROM t").predictedWords().contains("AS"));
+        Assertions.assertFalse(inspectAtCaret("UPDATE t SET a|= 1").predictedWords().contains("CAST"));
+        Assertions.assertTrue(inspectAtCaret("UPDATE t SET a=| 1").predictedWords().contains("CAST"));
+        var updateEquals = inspectAtCaret("UPDATE t SET a=|");
+        Assertions.assertEquals(updateEquals, inspectAtCaret("UPDATE t SET a= |"));
+        Assertions.assertTrue(updateEquals.expectingColumnReference());
+        Assertions.assertEquals(inspectAtCaret("UPDATE t SET a=1,|"), inspectAtCaret("UPDATE t SET a=1, |"));
+        var beforeWhere = inspectAtCaret("UPDATE t SET a=| WHERE a=2");
+        Assertions.assertTrue(beforeWhere.predictedWords().contains("CAST"));
+        Assertions.assertEquals(beforeWhere, inspectAtCaret("UPDATE t SET a= | WHERE a=2"));
+        var commaBeforeWhere = inspectAtCaret("UPDATE t SET a=1,| WHERE a=2");
+        Assertions.assertTrue(commaBeforeWhere.expectingColumnReference());
+        Assertions.assertEquals(commaBeforeWhere, inspectAtCaret("UPDATE t SET a=1, | WHERE a=2"));
+
+        var selectComma = inspectAtCaret("SELECT a,| FROM t");
+        Assertions.assertFalse(selectComma.expectingColumnName());
+        Assertions.assertTrue(selectComma.predictedWords().contains("CAST"));
+        var selectCommaSpace = inspectAtCaret("SELECT a, | FROM t");
+        Assertions.assertEquals(selectComma, selectCommaSpace);
+        Assertions.assertEquals(inspectAtCaret("SELECT COALESCE(x,|y) FROM t"),
+            inspectAtCaret("SELECT COALESCE(x, |y) FROM t"));
+        var openParen = inspectAtCaret("SELECT COALESCE(|x, y) FROM t");
+        Assertions.assertTrue(openParen.expectingColumnReference());
+        Assertions.assertEquals(openParen, inspectAtCaret("SELECT COALESCE( |x, y) FROM t"));
+        var closeParen = inspectAtCaret("SELECT COALESCE(x, y)| FROM t");
+        Assertions.assertTrue(closeParen.predictedWords().contains("AS"));
+        Assertions.assertEquals(closeParen, inspectAtCaret("SELECT COALESCE(x, y) | FROM t"));
+
+        Assertions.assertEquals(inspectAtCaret("SELECT x FROM t WHERE x=|"),
+            inspectAtCaret("SELECT x FROM t WHERE x= |"));
+        var plus = inspectAtCaret("SELECT x +| y FROM t");
+        Assertions.assertTrue(plus.predictedWords().contains("CAST"));
+        Assertions.assertEquals(plus, inspectAtCaret("SELECT x + | y FROM t"));
+        var lessThan = inspectAtCaret("SELECT x FROM t WHERE x<| y");
+        Assertions.assertTrue(lessThan.predictedWords().contains("CAST"));
+        Assertions.assertEquals(lessThan, inspectAtCaret("SELECT x FROM t WHERE x< | y"));
+        Assertions.assertEquals(inspectAtCaret("SELECT CAST(x AS INT)::|"),
+            inspectAtCaret("SELECT CAST(x AS INT):: |"));
+        Assertions.assertEquals(inspectAtCaret("SELECT x FROM t WHERE x=:|p"),
+            inspectAtCaret("SELECT x FROM t WHERE x=: |p"));
+        Assertions.assertTrue(inspectAtCaret("SELECT a FROM t;|").predictedWords().isEmpty());
+        Assertions.assertTrue(inspectAtCaret("SELECT a FROM t; |").predictedWords().isEmpty());
+    }
+
+    @NotNull
+    private static LSMInspections.SyntaxInspectionResult inspectAtCaret(@NotNull String marked) {
+        int position = marked.indexOf('|');
+        SQLStandardParser parser = makeParser(marked.substring(0, position) + marked.substring(position + 1));
+        var tree = parser.sqlQueries();
+        tree.fixup(parser);
+        return new LSMInspections(BasicSQLDialect.INSTANCE, tree).prepareAbstractSyntaxInspection(position);
+    }
+
     private static void assertPartialNativeControlFlow(
         @NotNull String sql, @NotNull SQLDialectFeatures.ProceduralSyntaxFamily family, int rule
     ) {
@@ -903,7 +989,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
 
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @Override
                     public Set<String> getTypeModifierKeywords() {
                         var modifiers = new java.util.HashSet<>(SQLDialectFeatures.Default.getInstance().getTypeModifierKeywords());
@@ -954,7 +1040,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
             @NotNull
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @NotNull
                     @Override
                     public SQLDialectFeatures.ProceduralSyntaxFamily getProceduralSyntaxFamily() {

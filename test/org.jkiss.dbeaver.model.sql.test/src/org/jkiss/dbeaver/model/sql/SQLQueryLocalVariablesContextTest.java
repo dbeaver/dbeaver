@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.sql;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
@@ -62,7 +63,7 @@ public class SQLQueryLocalVariablesContextTest extends DBeaverUnitTest {
             @NotNull
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @NotNull
                     @Override
                     public List<SQLDialectFeatures.LocalVariableNamespace> getLocalVariableNamespaces() {
@@ -88,7 +89,7 @@ public class SQLQueryLocalVariablesContextTest extends DBeaverUnitTest {
             @NotNull
             @Override
             public SQLDialectFeatures getDialectFeatures() {
-                return new SQLDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
                     @NotNull
                     @Override
                     public LocalVariableVisibility getLocalVariableVisibility(@NotNull LocalVariableKind kind) {

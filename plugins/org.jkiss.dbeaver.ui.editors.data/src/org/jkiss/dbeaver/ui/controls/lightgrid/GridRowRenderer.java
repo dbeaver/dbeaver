@@ -58,11 +58,8 @@ class GridRowRenderer extends AbstractRenderer {
         {
             gc.setForeground(grid.getLabelProvider().getHeaderBorder(element));
 
-            gc.drawLine(
-                bounds.x + bounds.width - 1,
-                bounds.y,
-                bounds.x + bounds.width - 1,
-                bounds.y + bounds.height - 1);
+            int divider = grid.getRowHeaderBorderX(bounds.x, bounds.width);
+            gc.drawLine(divider, bounds.y, divider, bounds.y + bounds.height - 1);
             gc.drawLine(
                 bounds.x,
                 bounds.y + bounds.height - 1,
@@ -76,7 +73,7 @@ class GridRowRenderer extends AbstractRenderer {
         }
         if (state != IGridContentProvider.ElementState.NONE) {
             Image expandImage = state == IGridContentProvider.ElementState.EXPANDED ? IMG_COLLAPSE : IMG_EXPAND;
-            gc.drawImage(expandImage, x, bounds.y + (bounds.height - EXPANDED_BOUNDS.height) / 2);
+            gc.drawImage(expandImage, bounds.x + x, bounds.y + (bounds.height - EXPANDED_BOUNDS.height) / 2);
             x += EXPANDED_BOUNDS.width + EXPANDER_SPACING;
         } else if (grid.getContentProvider().isElementExpandable(element) && level == 0) {
             x += EXPANDED_BOUNDS.width + EXPANDER_SPACING;
@@ -85,8 +82,9 @@ class GridRowRenderer extends AbstractRenderer {
         Image image = grid.getLabelProvider().getImage(element);
 
         if (image != null) {
-            gc.drawImage(image, x, bounds.y + (bounds.height - image.getBounds().height) / 2);
-            x += image.getBounds().width + IMAGE_SPACING;
+            Rectangle imageBounds = image.getBounds();
+            gc.drawImage(image, bounds.x + x, bounds.y + (bounds.height - imageBounds.height) / 2);
+            x += imageBounds.width + IMAGE_SPACING;
         }
 
         gc.setForeground(grid.getLabelProvider().getHeaderForeground(element, false));

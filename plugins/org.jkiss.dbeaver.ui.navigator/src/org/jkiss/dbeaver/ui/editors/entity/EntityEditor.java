@@ -24,6 +24,7 @@ import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.text.IUndoManager;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
@@ -253,8 +254,9 @@ public class EntityEditor extends MultiPageDatabaseEditor
             !DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_METADATA_EDITOR)
         ) {
             DBWorkbench.getPlatformUI().showNotification(
-                "Read-only",
-                "Object [" + DBUtils.getObjectFullName(getDatabaseObject(), DBPEvaluationContext.UI) + "] is read-only",
+                UINavigatorMessages.editors_entity_read_only_title,
+                NLS.bind(UINavigatorMessages.editors_entity_read_only_message,
+                    DBUtils.getObjectFullName(getDatabaseObject(), DBPEvaluationContext.UI)),
                 true, null);
             return;
         }
@@ -366,7 +368,7 @@ public class EntityEditor extends MultiPageDatabaseEditor
         }
     }
 
-    private boolean saveCommandContext(final DBRProgressMonitor monitor, Map<String, Object> options) {
+    private boolean saveCommandContext(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options) {
         monitor.beginTask("Save entity", 1);
         Throwable error = null;
         final DBECommandContext commandContext = getCommandContext();
@@ -405,24 +407,14 @@ public class EntityEditor extends MultiPageDatabaseEditor
         }
 
         if (error == null) {
-            // Refresh underlying node
-            // It'll refresh database object and all it's descendants
-            // So we'll get actual data from database
+            // Reconnect waits for the save job, so refresh before it can close this connection.
             final DBNDatabaseNode treeNode = getEditorInput().getNavigatorNode();
-            if (treeNode != null) {
-                boolean doRefresh = isNewObject;
-                new AbstractJob("Database node refresh") { //$NON-NLS-1$
-                    @NotNull
-                    @Override
-                    protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-                        try {
-                            treeNode.refreshNode(monitor, doRefresh ? DBNEvent.FORCE_REFRESH : DBNEvent.UPDATE_ON_SAVE);
-                        } catch (DBException e) {
-                            return GeneralUtils.makeExceptionStatus(e);
-                        }
-                        return Status.OK_STATUS;
-                    }
-                }.schedule();
+            if (treeNode != null && !monitor.isCanceled()) {
+                try {
+                    treeNode.refreshNode(monitor, isNewObject ? DBNEvent.FORCE_REFRESH : DBNEvent.UPDATE_ON_SAVE);
+                } catch (Exception e) {
+                    log.error("Error refreshing database node after save", e);
+                }
             }
         }
         monitor.done();
@@ -442,7 +434,8 @@ public class EntityEditor extends MultiPageDatabaseEditor
             // Show error dialog
 
             UIUtils.asyncExec(() ->
-                DBWorkbench.getPlatformUI().showError("Can't save '" + getDatabaseObject().getName() + "'", null, vError));
+                DBWorkbench.getPlatformUI().showError(
+                    NLS.bind(UINavigatorMessages.editors_entity_save_error_title, getDatabaseObject().getName()), null, vError));
             return false;
         }
     }
@@ -556,7 +549,8 @@ public class EntityEditor extends MultiPageDatabaseEditor
             return IDialogConstants.CANCEL_ID;
         } catch (InvocationTargetException e) {
             log.error(e);
-            DBWorkbench.getPlatformUI().showError("Script generate error", "Couldn't generate alter script", e.getTargetException());
+            DBWorkbench.getPlatformUI().showError(
+                UINavigatorMessages.error_sql_generation_title, UINavigatorMessages.error_sql_generation_message, e.getTargetException());
             return IDialogConstants.CANCEL_ID;
         } finally {
             saveInProgress = false;
