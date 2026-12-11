@@ -53,7 +53,7 @@ public class UIStatisticsActivator extends AbstractUIPlugin {
     }
 
     public static boolean getCurrentTrackingEnabled() {
-        return CommonUtils.toBoolean(getDefault().getPreferences().getString(PREF_FEATURE_TRACKING_ENABLED), true);
+        return CommonUtils.toBoolean(getDefault().getPreferences().getString(PREF_FEATURE_TRACKING_ENABLED), false);
     }
 
     public static void setTrackingEnabled(boolean enabled) {
@@ -70,8 +70,7 @@ public class UIStatisticsActivator extends AbstractUIPlugin {
 
     private static void setPreferenceValue(@NotNull String key, boolean value) {
         DBPPreferenceStore preferenceStore = getDefault().getPreferences();
-        // Preserve an explicit opt-out: the boolean setter removes false as the default,
-        // while an absent tracking preference is displayed as true in configuration.
+        // Preserve the explicit choice even when it matches the default.
         preferenceStore.setValue(key, Boolean.toString(value));
         try {
             preferenceStore.save();
