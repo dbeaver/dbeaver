@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,6 +22,8 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPCloseableObject;
 import org.jkiss.dbeaver.model.DBPObject;
 import org.jkiss.dbeaver.model.data.DBDValueMeta;
+
+import java.util.Map;
 
 /**
  * DBCResultSet
@@ -55,6 +57,12 @@ public interface DBCResultSet extends DBPObject, DBPCloseableObject
 
     @Nullable
     DBDValueMeta getRowMeta() throws DBCException;
+
+    /** Additional properties shared by the result, separate from its column and row values. */
+    @NotNull
+    default Map<String, Object> getResultProperties() {
+        return Map.of();
+    }
 
     boolean nextRow() throws DBCException;
 
