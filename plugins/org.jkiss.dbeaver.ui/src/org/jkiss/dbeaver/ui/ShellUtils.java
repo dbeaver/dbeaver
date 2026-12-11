@@ -133,14 +133,23 @@ public final class ShellUtils {
      */
     public static void showInSystemExplorer(@NotNull File file) {
         try {
-            final List<String> command = formShowInSystemExplorerCommand(file);
-            if (command.isEmpty() || command.getFirst().isEmpty()) {
-                throw new IOException("The system explorer command is empty");
+            final String command;
+            final Process process;
+            if (Util.isLinux() || Util.isMac()) {
+                List<String> arguments = formShowInSystemExplorerArguments(file);
+                if (arguments.isEmpty() || arguments.getFirst().isEmpty()) {
+                    throw new IOException("The system explorer command is empty");
+                }
+                command = arguments.toString();
+                process = new ProcessBuilder(arguments).start();
+            } else {
+                command = formShowInSystemExplorerCommand(file);
+                process = Runtime.getRuntime().exec(splitCommand(command));
             }
-            int code = new ProcessBuilder(command).start().waitFor();
+            int code = process.waitFor();
 
             if (code != 0 && !Util.isWindows()) {
-                log.debug("Execution of " + command + " failed with return code: " + code);
+                log.debug("Execution of '" + command + "' failed with return code: " + code);
             }
         } catch (IOException | InterruptedException e) {
             log.debug("Error opening file in explorer", e);
@@ -154,13 +163,13 @@ public final class ShellUtils {
     }
 
     @NotNull
-    private static List<String> splitCommand(@NotNull String command) {
-        var tokenizer = new StringTokenizer(command);
-        List<String> arguments = new ArrayList<>(tokenizer.countTokens());
-        while (tokenizer.hasMoreTokens()) {
-            arguments.add(tokenizer.nextToken());
+    private static String[] splitCommand(@NotNull String cmd) {
+        StringTokenizer st = new StringTokenizer(cmd);
+        String[] ca = new String[st.countTokens()];
+        for (int i = 0; st.hasMoreTokens(); i++) {
+            ca[i] = st.nextToken();
         }
-        return arguments;
+        return ca;
     }
 
     private static void executeWithReturnCodeCheck(@NotNull String... cmd) throws IOException, InterruptedException {
@@ -180,27 +189,32 @@ public final class ShellUtils {
      * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
      */
     @NotNull
-    private static List<String> formShowInSystemExplorerCommand(@NotNull File path) throws IOException {
+    private static List<String> formShowInSystemExplorerArguments(@NotNull File path) throws IOException {
         String command = IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
         File canonicalFile = path.getCanonicalFile();
         File parent = path.getParentFile();
         String parentPath = parent == null ? "" : parent.getCanonicalPath();
         String uri = canonicalFile.toURI().toString();
-        if (Util.isLinux() || Util.isMac()) {
-            // The Linux default passes the URI in a comma-separated D-Bus array.
-            return RuntimeUtils.splitCommandTemplate(command, Map.of(
-                "selected_resource_loc", canonicalFile.getPath(),
-                "selected_resource_uri", uri.replace(",", "%2C"),
-                "selected_resource_parent_loc", parentPath
-            ));
-        }
+        // The Linux default passes the URI in a comma-separated D-Bus array.
+        return RuntimeUtils.splitCommandTemplate(command, Map.of(
+            "selected_resource_loc", canonicalFile.getPath(),
+            "selected_resource_uri", uri.replace(",", "%2C"),
+            "selected_resource_parent_loc", parentPath
+        ));
+    }
 
-        // Retain the existing command-line handling for Windows Explorer.
-        command = Util.replaceAll(command, "${selected_resource_loc}", canonicalFile.getPath());
-        command = Util.replaceAll(command, "${selected_resource_uri}", uri);
+    /**
+     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
+     */
+    @NotNull
+    private static String formShowInSystemExplorerCommand(@NotNull File path) throws IOException {
+        String command = IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
+        command = Util.replaceAll(command, "${selected_resource_loc}", path.getCanonicalPath());
+        command = Util.replaceAll(command, "${selected_resource_uri}", path.getCanonicalFile().toURI().toString());
+        File parent = path.getParentFile();
         if (parent != null) {
-            command = Util.replaceAll(command, "${selected_resource_parent_loc}", parentPath);
+            command = Util.replaceAll(command, "${selected_resource_parent_loc}", parent.getCanonicalPath());
         }
-        return splitCommand(command);
+        return command;
     }
 }

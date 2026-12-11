@@ -31,7 +31,8 @@ class CommandTemplateTest {
         Assertions.assertEquals(
             List.of("open", "-R", path),
             RuntimeUtils.splitCommandTemplate(
-                "open -R \"${path}\"", Map.of("path", path, "other", "unexpected")
+                "open -R \"${selected_resource_loc}\"",
+                Map.of("selected_resource_loc", path, "other", "unexpected")
             )
         );
     }
@@ -43,7 +44,8 @@ class CommandTemplateTest {
         Assertions.assertEquals(
             List.of("/opt/File Manager/bin/open", "array:string:" + uri, "string:"),
             RuntimeUtils.splitCommandTemplate(
-                "\"/opt/File Manager/bin/open\" array:string:\"${uri}\" string:\"\"", Map.of("uri", uri)
+                "\"/opt/File Manager/bin/open\" array:string:\"${selected_resource_uri}\" string:\"\"",
+                Map.of("selected_resource_uri", uri)
             )
         );
     }

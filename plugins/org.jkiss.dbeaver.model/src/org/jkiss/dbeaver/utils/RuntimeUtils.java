@@ -657,7 +657,7 @@ public final class RuntimeUtils {
                     break;
                 case SINGLE_QUOTE:
                 case DOUBLE_QUOTE:
-                    if (ch == '\\' && escapesSupported && index + 1 < input.length()) {
+                    if (ch == '\\' && escapesSupported) {
                         final char next = input.charAt(++index);
                         if (next != quote && next != '\\') {
                             argument.append(ch);
