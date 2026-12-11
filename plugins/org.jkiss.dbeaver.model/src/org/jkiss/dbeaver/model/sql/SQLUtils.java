@@ -645,7 +645,9 @@ public final class SQLUtils {
             pos = scanner.skipWhitespacesAndComments(pos + SQLConstants.KEYWORD_RECURSIVE.length());
         }
         List<int[]> queryRanges = new ArrayList<>();
-        while (true) {
+        int statementPos = -1;
+        boolean hasMoreCtes = true;
+        while (hasMoreCtes) {
             pos = scanner.skipWhitespacesAndComments(pos);
             int nameEnd = scanner.skipCteName(pos);
             if (nameEnd < 0) {
@@ -679,15 +681,16 @@ public final class SQLUtils {
             }
             // Store the CTE query without the enclosing brackets
             queryRanges.add(new int[]{pos + 1, queryEnd - 1});
+            statementPos = queryEnd;
             pos = scanner.skipWhitespacesAndComments(queryEnd);
-            if (pos < query.length() && query.charAt(pos) == ',') {
+            hasMoreCtes = pos < query.length() && query.charAt(pos) == ',';
+            if (hasMoreCtes) {
                 pos++;
-                continue;
             }
-            result.queryRanges.addAll(queryRanges);
-            result.statementPos = queryEnd;
-            return result;
         }
+        result.queryRanges.addAll(queryRanges);
+        result.statementPos = statementPos;
+        return result;
     }
 
     /**
