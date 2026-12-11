@@ -195,13 +195,8 @@ class IndentFormatter {
                         result += insertReturnAndIndent(argList, index, indent);
                     }
                     break;
-                case "FROM":
-                case "WHERE":
                 case "START WITH":
                 case "CONNECT BY":
-                case "ORDER BY":
-                case "GROUP BY":
-                case "HAVING":  //$NON-NLS-1$
                     result += insertReturnAndIndent(argList, index, indent - 1);
                     if (!isCompact) {
                         result += insertReturnAndIndent(argList, index + 1, indent);
@@ -235,6 +230,7 @@ class IndentFormatter {
                     if (isFirstConditionInBrackets) {
                         result = checkConditionDepth(result, argList, index);
                     }
+                    break;
                 case "WHEN":
                     if ("CASE".equalsIgnoreCase(getPrevKeyword(argList, index))) {
                         break;
@@ -255,16 +251,8 @@ class IndentFormatter {
                     }
                     result += insertReturnAndIndent(argList, index + 1, indent);
                     break;
-                }
-                case "ON": {
-                    // FIXME: This produces double indent - #3679. But still needed in some cases?
-                    // Initially was added for proper MySQL views formatting.
-                    //indent++;
-                    result += insertReturnAndIndent(argList, index + 1, indent);
-                    break;
-                }
+                }                }
                 case "USING":  //$NON-NLS-1$ //$NON-NLS-2$
-                    result += insertReturnAndIndent(argList, index, indent + 1);
                     break;
                 case "TOP":  //$NON-NLS-1$ //$NON-NLS-2$
                     // SQL Server specific
