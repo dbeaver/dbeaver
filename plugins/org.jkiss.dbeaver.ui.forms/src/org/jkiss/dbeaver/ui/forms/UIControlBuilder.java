@@ -142,6 +142,15 @@ public sealed interface UIControlBuilder<B extends UIControlBuilder<B>>
      * The builder for a text control.
      */
     sealed interface TextBuilder<T> extends UIControlBuilder<TextBuilder<T>> permits UIControlBuilderImpl.TextBuilderImpl {
+        /** Controls user editing without disabling selection or model-to-widget updates. */
+        @NotNull
+        TextBuilder<T> editable(@NotNull UIObservable<Boolean> value);
+
+        @NotNull
+        default TextBuilder<T> editable(boolean value) {
+            return editable(UIObservable.of(value));
+        }
+
         @NotNull
         TextBuilder<T> message(@NotNull UIObservable<String> value);
 
