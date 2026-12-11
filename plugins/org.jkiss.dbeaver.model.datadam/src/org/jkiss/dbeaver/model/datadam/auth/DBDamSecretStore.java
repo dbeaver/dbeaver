@@ -25,7 +25,7 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 public final class DBDamSecretStore {
-    private static final String SECRET_ID_PREFIX = "datadam.desktop.dam-secret.";
+    private static final String SECRET_ID = "datadam.desktop.dam-secret";
     private static final int SECRET_BYTES = 32;
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -46,13 +46,12 @@ public final class DBDamSecretStore {
         if (!DDRemoteDamHandshakeRequest.isValidClientDamId(clientDamId)) {
             throw new DBException("Invalid client Dam ID");
         }
-        String secretId = SECRET_ID_PREFIX + clientDamId;
-        String secret = storage.getEncryptedSecretValue(secretId);
+        String secret = storage.getEncryptedSecretValue(SECRET_ID, clientDamId);
         if (secret == null) {
             byte[] bytes = new byte[SECRET_BYTES];
             RANDOM.nextBytes(bytes);
             secret = ENCODER.encodeToString(bytes);
-            storage.setEncryptedSecretValue(secretId, secret);
+            storage.setEncryptedSecretValue(SECRET_ID, clientDamId, secret);
         } else {
             try {
                 secret = new DDRemoteDamSecret(secret).value();
