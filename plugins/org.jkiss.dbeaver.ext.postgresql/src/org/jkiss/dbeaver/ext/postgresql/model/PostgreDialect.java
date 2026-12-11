@@ -100,11 +100,13 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
             return LocalVariableShadowing.ALLOW_OUTER;
         }
 
+        @NotNull
         @Override
         public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
             return EnumSet.of(
                 ProjectionAliasVisibilityScope.GROUP_BY,
-                ProjectionAliasVisibilityScope.ORDER_BY
+                ProjectionAliasVisibilityScope.ORDER_BY,
+                ProjectionAliasVisibilityScope.DISTINCT_ON
             );
         }
 
@@ -493,6 +495,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
         "clock_timestamp",
         "date_part",
         "date_trunc",
+        "extract",
         "isfinite",
         "justify_days",
         "justify_hours",
