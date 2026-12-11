@@ -50,7 +50,6 @@ import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.*;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -73,7 +72,6 @@ public final class RuntimeUtils {
 
     private static final byte[] NULL_MAC_ADDRESS = new byte[] {0, 0, 0, 0, 0, 0};
     private static final byte[] PLACEHOLDER_MAC_ADDRESS = {2, 0, 0, 0, 0, 0};
-    private static final Pattern COMMAND_ARGUMENT_VARIABLE = Pattern.compile("\\$\\{(\\w+)}");
     private static final Pattern PEER_INTERFACE = Pattern.compile("(?:awdl|llw)\\d+");
     private static final Pattern VIRTUAL_INTERFACE = Pattern.compile(
         "(?:bridge|docker|virbr|vboxnet|vmnet|vmenet|tun|tap|utun)\\d+|veth\\w+|br-[0-9a-f]{12}"
@@ -686,19 +684,18 @@ public final class RuntimeUtils {
     }
 
     /**
-     * Splits an executable and its arguments before substituting variables into the arguments.
-     * Values stay literal and cannot change either the executable or the argument boundaries.
+     * Replaces placeholders with quoted shell positional parameters. Pass their values separately to {@code sh -c}.
      */
     @NotNull
-    public static List<String> splitCommandTemplate(@NotNull String template, @NotNull Map<String, String> variables) {
-        List<String> arguments = splitCommandLine(template, true);
-        for (int index = 1; index < arguments.size(); index++) {
-            String argument = arguments.get(index);
-            String resolved = COMMAND_ARGUMENT_VARIABLE.matcher(argument).replaceAll(match ->
-                Matcher.quoteReplacement(variables.getOrDefault(match.group(1), match.group())));
-            arguments.set(index, resolved);
+    public static String replaceWithShellParameters(@NotNull String command, @NotNull String... variableNames) {
+        for (int index = 0; index < variableNames.length; index++) {
+            String placeholder = "${" + variableNames[index] + "}";
+            String parameter = "\"$" + (index + 1) + "\"";
+            command = command.replace("\"" + placeholder + "\"", parameter)
+                .replace("'" + placeholder + "'", parameter)
+                .replace(placeholder, parameter);
         }
-        return arguments;
+        return command;
     }
 
     @NotNull
