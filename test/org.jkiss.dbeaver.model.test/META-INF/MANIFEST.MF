@@ -1,0 +1,12 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DBeaver Model Tests
+Bundle-SymbolicName: org.jkiss.dbeaver.model.test;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-Vendor: DBeaver Corp
+Bundle-RequiredExecutionEnvironment: JavaSE-25
+Fragment-Host: org.jkiss.dbeaver.model
+Require-Bundle: org.jkiss.dbeaver.test.platform,
+ org.jkiss.dbeaver.model.jdbc,
+ org.jkiss.dbeaver.registry,
+ org.jkiss.dbeaver.ext.oracle
