@@ -104,6 +104,11 @@ public class OllamaProperties extends BaseAIEngineProperties {
     }
 
     @Override
+    public boolean supportsProfileModelDiscoveryFromEndpoint() {
+        return true;
+    }
+
+    @Override
     public boolean isValidConfiguration() {
         return !CommonUtils.isEmpty(getEffectiveHostname()) && !CommonUtils.isEmpty(getEffectiveModel()) && getContextWindowSize() > 0;
     }

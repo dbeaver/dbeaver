@@ -41,6 +41,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -48,12 +49,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class OpenAIModelCatalogTest extends DBeaverUnitTest {
@@ -286,6 +292,113 @@ class OpenAIModelCatalogTest extends DBeaverUnitTest {
             properties.selectModel(new AIModel("gpt-test-2025-04-14", 272_000, Set.of(AIModelFeature.CHAT)));
             Assertions.assertEquals(272_000, properties.getContextWindowSize());
         }
+    }
+
+    @Test
+    void loadsProfileModelsWithoutCredentialsAndFiltersByProviderAndType() throws Exception {
+        OpenAIProperties properties = new OpenAIProperties();
+        Assertions.assertFalse(properties.isValidConfiguration());
+        String providerId = properties.getProfileModelCatalogProviderId();
+        Assertions.assertEquals("openai", providerId);
+        AIModelCatalog catalog = new AIModelCatalog(null, Clock.systemUTC(), progress -> """
+            {"api":{
+              "openai":{"models":{
+                "chat":{"limit":{"context":128000},"modalities":{"input":["text"],"output":["text"]}},
+                "embeddings":{"type":"embedding","modalities":{"input":["text"],"output":["text"]}},
+                "tts":{"modalities":{"input":["text"],"output":["audio"]}},
+                "image":{"type":"image","modalities":{"input":["text"],"output":["text","image"]}}
+              }},
+              "anthropic":{"models":{"other-chat":{"modalities":{"input":["text"],"output":["text"]}}}}
+            }}
+            """);
+
+        List<AIModel> models = catalog.getProfileModels(monitor, providerId, false);
+        Assertions.assertEquals(List.of("chat"), models.stream().map(AIModel::name).toList());
+        Assertions.assertEquals(128_000, models.getFirst().contextWindowSize());
+        Assertions.assertTrue(models.getFirst().features().contains(AIModelFeature.CHAT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void profileCatalogDoesNotDependOnScopeEndpointOrAuthentication(boolean global) {
+        OpenAIProperties properties = new OpenAIProperties();
+        properties.setGlobal(global);
+        properties.setBaseUrl("https://custom-provider.example/v1");
+        Assertions.assertEquals("openai", properties.getProfileModelCatalogProviderId());
+        properties.setAuthentication(OpenAIProperties.AUTHENTICATION_CHATGPT_ACCOUNT);
+        Assertions.assertEquals("openai", properties.getProfileModelCatalogProviderId());
+    }
+
+    @Test
+    void profileRefreshBypassesTtlAndKeepsLastSnapshotOnFailure() throws Exception {
+        AtomicInteger downloads = new AtomicInteger();
+        AIModelCatalog catalog = new AIModelCatalog(null, Clock.systemUTC(), progress -> switch (downloads.incrementAndGet()) {
+            case 1 -> catalogWithProfileModel("first");
+            case 2 -> catalogWithProfileModel("second");
+            case 3 -> "{}";
+            default -> throw new AssertionError("Unexpected catalog download");
+        });
+
+        Assertions.assertEquals("first", catalog.getProfileModels(monitor, "openai", false).getFirst().name());
+        Assertions.assertEquals("first", catalog.getProfileModels(monitor, "openai", false).getFirst().name());
+        Assertions.assertEquals("second", catalog.getProfileModels(monitor, "openai", true).getFirst().name());
+        Assertions.assertThrows(DBException.class, () -> catalog.getProfileModels(monitor, "openai", true));
+        Assertions.assertEquals("second", catalog.getProfileModels(monitor, "openai", false).getFirst().name());
+        Assertions.assertEquals(3, downloads.get());
+    }
+
+    @Test
+    void nativeReaderUsesCurrentSnapshotWhileProfileRefreshIsInProgress() throws Exception {
+        CountDownLatch refreshStarted = new CountDownLatch(1);
+        CountDownLatch finishRefresh = new CountDownLatch(1);
+        AtomicInteger loads = new AtomicInteger();
+        AIModelCatalog catalog = new AIModelCatalog(null, Clock.systemUTC(), progress -> {
+            if (loads.incrementAndGet() == 1) {
+                return catalogWithProfileModel("cached");
+            }
+            refreshStarted.countDown();
+            Assertions.assertTrue(finishRefresh.await(10, TimeUnit.SECONDS));
+            return catalogWithProfileModel("updated");
+        });
+        Assertions.assertEquals(Set.of("cached"), catalog.getModels(monitor, "openai").keySet());
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var refresh = executor.submit(() -> catalog.getProfileModels(monitor, "openai", true));
+            try {
+                Assertions.assertTrue(refreshStarted.await(5, TimeUnit.SECONDS));
+                var reader = executor.submit(() -> catalog.getModels(monitor, "openai").keySet());
+                Assertions.assertEquals(Set.of("cached"), reader.get(5, TimeUnit.SECONDS));
+            } finally {
+                finishRefresh.countDown();
+            }
+            Assertions.assertEquals("updated", refresh.get(5, TimeUnit.SECONDS).getFirst().name());
+        }
+    }
+
+    @Test
+    void legacySnapshotIsUpgradedBeforeSuggestingProfileModels(@TempDir @NotNull Path directory) throws Exception {
+        Path cacheFile = directory.resolve("ai-model-catalog.json");
+        Files.writeString(cacheFile, """
+            {"nextRefreshAt":9223372036854775807,"providers":{"openai":{"models":{
+              "legacy":{"modalities":{"input":["text"],"output":["text"]}}
+            }}}}
+            """);
+        AIModelCatalog catalog = new AIModelCatalog(cacheFile, Clock.systemUTC(), progress -> catalogWithProfileModel("current"));
+
+        Assertions.assertTrue(catalog.getModels(monitor, "openai").containsKey("legacy"));
+        Assertions.assertEquals("current", catalog.getProfileModels(monitor, "openai", false).getFirst().name());
+
+        AIModelCatalog reloaded = new AIModelCatalog(cacheFile, Clock.systemUTC(), progress -> {
+            throw new AssertionError("Expected to reuse the persisted catalog");
+        });
+        Assertions.assertEquals("current", reloaded.getProfileModels(monitor, "openai", false).getFirst().name());
+    }
+
+    @NotNull
+    private static String catalogWithProfileModel(@NotNull String modelId) {
+        return """
+            {"api":{"openai":{"models":{"%s":{"modalities":{"input":["text"],"output":["text"]}}}}}}
+            """.formatted(modelId);
     }
 
     @Test

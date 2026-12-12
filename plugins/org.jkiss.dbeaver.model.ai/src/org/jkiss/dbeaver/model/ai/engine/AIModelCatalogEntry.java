@@ -29,8 +29,28 @@ public record AIModelCatalogEntry(
     @Nullable Boolean reasoning,
     @SerializedName("tool_call") @Nullable Boolean toolCall,
     @SerializedName("structured_output") @Nullable Boolean structuredOutput,
-    @Nullable Modalities modalities
+    @Nullable Modalities modalities,
+    @Nullable String type
 ) {
+    public AIModelCatalogEntry(
+        @Nullable Limits limit,
+        @Nullable Boolean temperature,
+        @Nullable Boolean reasoning,
+        @Nullable Boolean toolCall,
+        @Nullable Boolean structuredOutput,
+        @Nullable Modalities modalities
+    ) {
+        this(limit, temperature, reasoning, toolCall, structuredOutput, modalities, null);
+    }
+
+    boolean isTextChatModel() {
+        // Models.dev omits the type for regular language models.
+        return (type == null || "chat".equals(type))
+            && modalities != null
+            && modalities.input() != null && modalities.input().contains("text")
+            && modalities.output() != null && modalities.output().contains("text");
+    }
+
     @NotNull
     public AIModel enrich(@NotNull AIModel model) {
         AIModel result = new AIModel(
