@@ -603,6 +603,10 @@ public class SQLEditorUtils {
      * Checks whether template's context is suitable for the editor context
      */
     public static boolean isTemplateContextFitsEditorContext(@NotNull String templateContextTypeId, @NotNull SQLEditorBase editor) {
+        // The base SQL context does not depend on a connection and always fits an SQL editor
+        if (SQLContextTypeBase.ID_SQL.equalsIgnoreCase(templateContextTypeId)) {
+            return true;
+        }
         boolean result = false;
         if (editor instanceof SQLEditor) {
             DBPDataSourceContainer dsContainer = ((SQLEditor) editor).getDataSourceContainer();

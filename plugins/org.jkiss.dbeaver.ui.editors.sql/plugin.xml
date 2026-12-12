@@ -177,6 +177,10 @@
         <factory id="org.jkiss.dbeaver.ui.editors.sql.SQLEditorInputFactory" class="org.jkiss.dbeaver.ui.editors.sql.SQLEditorInputFactory"/>
     </extension>
 
+    <extension point="org.eclipse.ui.startup">
+        <startup class="org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesStartup"/>
+    </extension>
+
     <extension point="org.eclipse.ui.contexts">
         <context
                 id="org.jkiss.dbeaver.ui.editors.sql"
@@ -328,6 +332,10 @@
         <command id="org.jkiss.dbeaver.ui.editors.sql.FoldingsEnabled" name="%command.org.jkiss.dbeaver.ui.editors.sql.FoldingsEnabled.name" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.ExpandAllFoldings" name="%command.org.jkiss.dbeaver.ui.editors.sql.ExpandAllFoldings.name" categoryId="org.jkiss.dbeaver.core.sql"/>
         <command id="org.jkiss.dbeaver.ui.editors.sql.CollapseAllFoldings" name="%command.org.jkiss.dbeaver.ui.editors.sql.CollapseAllFoldings.name" categoryId="org.jkiss.dbeaver.core.sql"/>
+
+        <command id="org.jkiss.dbeaver.ui.editors.sql.template.apply" name="%command.org.jkiss.dbeaver.ui.editors.sql.template.apply.name" description="%command.org.jkiss.dbeaver.ui.editors.sql.template.apply.description" categoryId="org.jkiss.dbeaver.core.sql">
+            <commandParameter id="templateKey" name="Template key" optional="false"/>
+        </command>
     </extension>
 
     <extension point="org.eclipse.ui.commandImages">
@@ -823,6 +831,10 @@
             <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor.base"/></enabledWhen>
         </handler>
 
+        <handler commandId="org.jkiss.dbeaver.ui.editors.sql.template.apply" class="org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesApplyHandler">
+            <enabledWhen><reference definitionId="org.jkiss.dbeaver.core.ui.sql.editor.base"/></enabledWhen>
+        </handler>
+
     </extension>
 
     <extension point="org.eclipse.ui.bindings">
@@ -881,6 +893,7 @@
 
         <key commandId="org.jkiss.dbeaver.ui.editors.sql.gotoMatchingBracket" contextId="org.jkiss.dbeaver.ui.editors.sql" schemeId="org.eclipse.ui.defaultAcceleratorConfiguration" sequence="CTRL+SHIFT+["/>
         <key commandId="org.jkiss.dbeaver.ui.editors.sql.selectToMatchingBracket" contextId="org.jkiss.dbeaver.ui.editors.sql" schemeId="org.eclipse.ui.defaultAcceleratorConfiguration" sequence="CTRL+SHIFT+]"/>
+
     </extension>
 
     <extension point="org.eclipse.ui.menus">
@@ -1231,6 +1244,11 @@
                 <separator name="panels_config" visible="true"/>
                 <command commandId="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" label="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.code.name" style="radio"><parameter name="location" value="right"/></command>
                 <command commandId="org.jkiss.dbeaver.ui.editors.sql.place.extraPanels" label="%command.org.jkiss.dbeaver.ui.editors.sql.place.extraPanels.results.name" style="radio"><parameter name="location" value="results"/></command>
+            </menu>
+        </menuContribution>
+        <menuContribution allPopups="false" locationURI="popup:org.jkiss.dbeaver.ui.editors.sql.SQLEditor.EditorContext?after=sql.extras">
+            <menu id="org.jkiss.dbeaver.ui.editors.sql.SQLEditor.templates" label="%menu.org.jkiss.dbeaver.ui.editors.sql.SQLEditor.templates.label">
+                <dynamic id="org.jkiss.dbeaver.ui.editors.sql.SQLEditor.templates" class="org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesMenuContributor"/>
             </menu>
         </menuContribution>
         <menuContribution allPopups="false" locationURI="popup:org.jkiss.dbeaver.ui.editors.sql.SQLEditor.EditorContext?after=group.copy">
