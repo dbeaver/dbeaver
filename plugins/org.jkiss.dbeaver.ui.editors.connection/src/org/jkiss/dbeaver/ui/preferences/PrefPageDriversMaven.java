@@ -261,12 +261,19 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
         } else {
             disableButton.setEnabled(false);
             removeButton.setEnabled(false);
+            idText.setText("");
             idText.setEnabled(false);
+            nameText.setText("");
             nameText.setEnabled(false);
+            urlText.setText("");
             urlText.setEnabled(false);
+            scopeText.setText("");
             scopeText.setEnabled(false);
-            userNameText.setEnabled(false);
+            isSnapshotRepository.setSelection(false);
             isSnapshotRepository.setEnabled(false);
+            userNameText.setText("");
+            userNameText.setEnabled(false);
+            userPasswordText.setText("");
             userPasswordText.setEnabled(false);
         }
         moveUpButton.setEnabled(mavenRepoTable.getSelectionIndex() > 0);
