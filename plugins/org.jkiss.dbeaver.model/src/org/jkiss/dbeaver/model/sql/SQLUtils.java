@@ -1231,6 +1231,40 @@ public final class SQLUtils {
         return delimiter;
     }
 
+    /**
+     * Wraps a statement whose body contains the script delimiter (e.g. a stored routine) in the dialect's delimiter
+     * redefinition, so the script runs as is in an SQL editor or a command line client:
+     * <pre>
+     * DELIMITER $$
+     * CREATE PROCEDURE ... BEGIN ...; END
+     * $$
+     * DELIMITER ;
+     * </pre>
+     *
+     * @return the wrapped statement, or {@code null} if the dialect can't redefine the script delimiter
+     */
+    @Nullable
+    public static String wrapWithDelimiterRedefinition(
+        @NotNull SQLDialect sqlDialect,
+        @NotNull String statement,
+        @NotNull String lineSeparator
+    ) {
+        String redefiner = sqlDialect.getScriptDelimiterRedefiner();
+        String delimiter = getScriptLineDelimiter(sqlDialect);
+        if (CommonUtils.isEmpty(redefiner) || redefiner.equals(delimiter)) {
+            return null;
+        }
+        String body = statement.trim();
+        String defaultDelimiter = getDefaultScriptDelimiter(sqlDialect);
+        if (!defaultDelimiter.isEmpty() && body.endsWith(defaultDelimiter)) {
+            body = body.substring(0, body.length() - defaultDelimiter.length()).trim();
+        }
+        return redefiner + " " + DBEAVER_SCRIPT_DELIMITER + lineSeparator
+            + body + lineSeparator
+            + DBEAVER_SCRIPT_DELIMITER + lineSeparator
+            + redefiner + " " + delimiter.trim();
+    }
+
     @NotNull
     public static String[] splitFullIdentifier(@NotNull String fullName, char nameSeparator, @Nullable String[][] quoteStrings) {
         return splitFullIdentifier(fullName, String.valueOf(nameSeparator), quoteStrings, false);
