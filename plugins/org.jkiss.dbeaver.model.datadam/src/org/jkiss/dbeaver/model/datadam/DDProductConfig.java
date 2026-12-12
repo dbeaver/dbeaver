@@ -16,9 +16,12 @@
  */
 package org.jkiss.dbeaver.model.datadam;
 
+import com.dbeaver.datadam.api.base.DDProtocolVersion;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.impl.GlobalPropertyTester;
 import org.jkiss.dbeaver.model.impl.config.ProductConfigPropertyTester;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 
 public final class DDProductConfig {
     public static final String INTEGRATION_ENABLED = "datadam.integration.enabled";
@@ -26,6 +29,12 @@ public final class DDProductConfig {
     private static final GlobalPropertyTester PREFERENCE_TESTER = new GlobalPropertyTester();
 
     private DDProductConfig() {
+    }
+
+    @NotNull
+    public static String getProtocolVersion() {
+        String buildVersion = DDProtocolVersion.current();
+        return buildVersion == null ? GeneralUtils.getPlainVersion() : buildVersion;
     }
 
     public static boolean isIntegrationEnabled() {

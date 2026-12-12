@@ -16,15 +16,18 @@
  */
 package org.jkiss.dbeaver.model.datadam.ai;
 
+import com.dbeaver.datadam.api.base.DDProtocolVersion;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.engine.AIModel;
 import org.jkiss.dbeaver.model.ai.engine.AIModelFeature;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIClientResponses;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIEngine;
+import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -49,6 +52,9 @@ public class DDAIEngine extends OpenAIEngine<DDAIEngineProperties> {
         if (CommonUtils.isEmptyTrimmed(token)) {
             throw new DBException("DataDam API key is not set");
         }
-        return OpenAIClientResponses.createClient(properties.getEffectiveBaseUrl(), token, properties.getCustomHeaders());
+        var headers = new HashMap<>(properties.getCustomHeaders());
+        headers.keySet().removeIf(DDProtocolVersion.HTTP_HEADER::equalsIgnoreCase);
+        headers.put(DDProtocolVersion.HTTP_HEADER, DDProductConfig.getProtocolVersion());
+        return OpenAIClientResponses.createClient(properties.getEffectiveBaseUrl(), token, headers);
     }
 }
