@@ -60,6 +60,9 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
     private String persistedCharset;
     @Nullable
     private String persistedCollation;
+    // Type of the column as loaded from the database, null for a new column
+    @Nullable
+    private PersistedType persistedType;
 
     public FireBirdTableColumn(GenericTableBase table) {
         super(table);
@@ -84,6 +87,7 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
         persistedLength = getMaxLength();
         persistedCharset = getCharset();
         persistedCollation = getCollation();
+        persistedType = new PersistedType(getTypeName(), dataType, domainName, columnCollation);
     }
 
     @NotNull
@@ -139,7 +143,8 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
      * True if the column declares a collation other than the one of its data type (DOMAIN_NAME COLLATE X).
      */
     public boolean hasCollationOverride() {
-        return columnCollation != null && (dataType == null || !columnCollation.equalsIgnoreCase(dataType.getCollationName()));
+        // Collation names are compared as stored in the catalog: quoted names may differ only in case
+        return columnCollation != null && (dataType == null || !columnCollation.equals(dataType.getCollationName()));
     }
 
     /**
@@ -245,6 +250,15 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
     @Override
     public void setTypeName(@NotNull String typeName) throws DBException {
         super.setTypeName(typeName);
+        if (persistedType != null && persistedType.typeName().equals(typeName)) {
+            // Selecting the loaded type name again (e.g. undoing a type change in the property editor) restores
+            // the loaded type. For a column with a domain JDBC reports the underlying type name (CHAR),
+            // so the domain and the collation can't be derived from the type name.
+            this.dataType = persistedType.dataType();
+            this.domainName = persistedType.domainName();
+            this.columnCollation = persistedType.columnCollation();
+            return;
+        }
         // Keep the data type in sync even if the generic lookup didn't find it: sizes, charset and collation
         // of a selected domain are read from it
         if (getDataSource().getLocalDataType(typeName) instanceof FireBirdDataType fbDataType) {
@@ -328,5 +342,13 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
         public boolean isValidValue(@NotNull FireBirdTableColumn column, @Nullable Object value) throws IllegalArgumentException {
             return column.getDataSource().isServerVersionAtLeast(3, 0);
         }
+    }
+
+    private record PersistedType(
+        @NotNull String typeName,
+        @Nullable FireBirdDataType dataType,
+        @Nullable String domainName,
+        @Nullable String columnCollation
+    ) {
     }
 }
