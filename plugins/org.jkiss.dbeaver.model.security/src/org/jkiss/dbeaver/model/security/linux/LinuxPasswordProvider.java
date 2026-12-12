@@ -22,6 +22,7 @@ import org.eclipse.equinox.security.storage.provider.IPreferencesContainer;
 import org.eclipse.equinox.security.storage.provider.PasswordProvider;
 import org.jkiss.code.NotNull;
 
+import java.security.ProviderException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
@@ -45,7 +46,8 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
         }
         byte[] password = LinuxKeyring.getPassword();
         if (password == null && (passwordType & CREATE_NEW_PASSWORD) == 0) {
-            throw new IllegalStateException("Linux keyring encryption password is missing");
+            // Returning null can permit a clear-text write in a headless Equinox session.
+            throw new ProviderException("Linux keyring encryption password is missing");
         }
         if (password == null) {
             byte[] random = new byte[PASSWORD_LENGTH];
