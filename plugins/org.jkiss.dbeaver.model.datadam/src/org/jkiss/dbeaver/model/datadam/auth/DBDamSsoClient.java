@@ -29,6 +29,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
+import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.HttpConstants;
@@ -50,7 +51,7 @@ public class DBDamSsoClient extends AbstractRestClient implements AutoCloseable 
             DEFAULT_CONNECT_TIMEOUT,
             10_000,
             List.of(chain ->
-                chain.proceed(chain.request().withHeader(DDProtocolVersion.HTTP_HEADER, DDProtocolVersion.current()))),
+                chain.proceed(chain.request().withHeader(DDProtocolVersion.HTTP_HEADER, DDProductConfig.getProtocolVersion()))),
             HttpClient.Redirect.NEVER
         );
         requireSecureServer(issuer);

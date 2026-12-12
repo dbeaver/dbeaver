@@ -368,11 +368,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             try {
                 registration = encodeRegistration(attempt);
             } catch (DBException | RuntimeException e) {
-                finish(attempt, false, DDConnectionMessages.dam_secret_failed, null, true);
+                finish(attempt, false, DDConnectionMessages.dam_secret_failed, null, DDConnectionMonitor.RegistrationRejection.GENERAL);
                 return;
             }
             if (registration.getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
-                finish(attempt, false, DDConnectionMessages.invalid_message, null, true);
+                finish(attempt, false, DDConnectionMessages.invalid_message, null, DDConnectionMonitor.RegistrationRejection.GENERAL);
                 return;
             }
             if (!isCurrent(attempt)) {
@@ -678,11 +678,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     private void finish(@NotNull Attempt attempt, boolean retry, @NotNull String failure, @Nullable Throwable cause) {
-        finish(attempt, retry, failure, cause, false);
+        finish(attempt, retry, failure, cause, null);
     }
 
     private void finish(
-        @NotNull Attempt attempt, boolean retry, @NotNull String failure, @Nullable Throwable cause, boolean registrationRejected
+        @NotNull Attempt attempt,
+        boolean retry,
+        @NotNull String failure,
+        @Nullable Throwable cause,
+        @Nullable DDConnectionMonitor.RegistrationRejection registrationRejection
     ) {
         synchronized (lock) {
             if (current != attempt) {
@@ -693,8 +697,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 recovering = false;
                 resumeSessionId = null;
             }
-            if (registrationRejected) {
-                monitor.registrationRejected(failure);
+            if (registrationRejection != null) {
+                monitor.registrationRejected(failure, registrationRejection);
                 log.warn("DataDam desktop channel registration rejected: " + failure);
             } else {
                 recordFailure(failure, cause);
@@ -920,7 +924,8 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 return;
             }
             if (statusCode == DDRemoteDamProtocol.DAM_REGISTRATION_REJECTED) {
-                finish(attempt, false, DDConnectionMessages.dam_registration_rejected, null, true);
+                finish(attempt, false, DDConnectionMessages.dam_registration_rejected, null,
+                    DDConnectionMonitor.RegistrationRejection.GENERAL);
                 return;
             }
             String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));
@@ -928,7 +933,10 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 || statusCode == DDRemoteDamProtocol.RESUME_REJECTED
                 || statusCode == DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED) {
                 String safeReason = reason.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").strip();
-                finish(attempt, false, safeReason.isBlank() ? failure : safeReason, null, true);
+                var rejection = statusCode == DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED
+                    ? DDConnectionMonitor.RegistrationRejection.UNSUPPORTED_PROTOCOL_VERSION
+                    : DDConnectionMonitor.RegistrationRejection.GENERAL;
+                finish(attempt, false, safeReason.isBlank() ? failure : safeReason, null, rejection);
             } else {
                 if (statusCode == WebSocket.NORMAL_CLOSURE) {
                     synchronized (lock) {

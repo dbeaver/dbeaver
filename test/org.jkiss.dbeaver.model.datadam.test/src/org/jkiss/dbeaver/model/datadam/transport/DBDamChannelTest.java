@@ -909,6 +909,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             channel.observeState(status -> lateReason.set(channel.getMonitor().getRegistrationRejection())).close();
             Assertions.assertEquals(reason, lateReason.get());
             Assertions.assertEquals(reason, channel.getMonitor().snapshot().error());
+            Assertions.assertEquals(closeCode == DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED ? reason : null,
+                channel.getMonitor().getProtocolVersionRejection());
             Assertions.assertTrue(channel.getMonitor().getEvents().stream()
                 .anyMatch(event -> event.isError() && reason.equals(event.details())));
             Assertions.assertTrue(events.connected.isEmpty());
@@ -916,6 +918,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
             channel.start();
             Assertions.assertNull(observedReason.get());
+            Assertions.assertNull(channel.getMonitor().getProtocolVersionRejection());
             ready(clients, events, "after-limit");
         }
     }

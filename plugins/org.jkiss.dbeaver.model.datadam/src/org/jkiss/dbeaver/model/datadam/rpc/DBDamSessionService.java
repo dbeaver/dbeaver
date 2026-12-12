@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
-import com.dbeaver.datadam.api.base.DDProtocolVersion;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
@@ -156,7 +155,7 @@ public final class DBDamSessionService implements AutoCloseable {
                 GeneralUtils.getProductName(),
                 GeneralUtils.getProductVersion().toString(),
                 DBDamNameService.suggestDamName(),
-                DDProtocolVersion.current()
+                DDProductConfig.getProtocolVersion()
             );
             DBDamChannel channel = new DBDamChannel(
                 URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello,

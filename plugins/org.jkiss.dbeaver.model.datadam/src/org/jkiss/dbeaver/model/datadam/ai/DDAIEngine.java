@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.ai.engine.AIModel;
 import org.jkiss.dbeaver.model.ai.engine.AIModelFeature;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIClientResponses;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIEngine;
+import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.utils.CommonUtils;
 
@@ -53,7 +54,7 @@ public class DDAIEngine extends OpenAIEngine<DDAIEngineProperties> {
         }
         var headers = new HashMap<>(properties.getCustomHeaders());
         headers.keySet().removeIf(DDProtocolVersion.HTTP_HEADER::equalsIgnoreCase);
-        headers.put(DDProtocolVersion.HTTP_HEADER, DDProtocolVersion.current());
+        headers.put(DDProtocolVersion.HTTP_HEADER, DDProductConfig.getProtocolVersion());
         return OpenAIClientResponses.createClient(properties.getEffectiveBaseUrl(), token, headers);
     }
 }
