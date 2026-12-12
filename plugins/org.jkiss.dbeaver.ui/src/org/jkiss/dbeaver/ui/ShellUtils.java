@@ -132,19 +132,24 @@ public final class ShellUtils {
      */
     public static void showInSystemExplorer(@NotNull File file) {
         try {
-            final String cmd = formShowInSystemExplorerCommand(file);
+            final String command = IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
             final Process process;
-
             if (Util.isLinux() || Util.isMac()) {
-                process = Runtime.getRuntime().exec(new String[]{"/bin/sh", "-c", cmd}); //$NON-NLS-1$
+                String shellCommand = RuntimeUtils.replaceWithShellParameters(command,
+                    "selected_resource_loc", "selected_resource_uri", "selected_resource_parent_loc");
+                File canonicalFile = file.getCanonicalFile();
+                File parent = file.getParentFile();
+                process = Runtime.getRuntime().exec(new String[] {
+                    "/bin/sh", "-c", shellCommand, "sh",
+                    canonicalFile.getPath(), canonicalFile.toURI().toString(), parent == null ? "" : parent.getCanonicalPath()
+                });
             } else {
-                process = Runtime.getRuntime().exec(splitCommand(cmd));
+                process = Runtime.getRuntime().exec(splitCommand(formShowInSystemExplorerCommand(command, file)));
             }
-
             int code = process.waitFor();
 
             if (code != 0 && !Util.isWindows()) {
-                log.debug("Execution of '" + cmd + "' failed with return code: " + code);
+                log.debug("Execution of '" + command + "' failed with return code: " + code);
             }
         } catch (IOException | InterruptedException e) {
             log.debug("Error opening file in explorer", e);
@@ -184,28 +189,13 @@ public final class ShellUtils {
      * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
      */
     @NotNull
-    private static String formShowInSystemExplorerCommand(@NotNull File path) throws IOException {
-        String command = IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
-        command = Util.replaceAll(command, "${selected_resource_loc}", quotePath(path.getCanonicalPath()));
+    private static String formShowInSystemExplorerCommand(@NotNull String command, @NotNull File path) throws IOException {
+        command = Util.replaceAll(command, "${selected_resource_loc}", path.getCanonicalPath());
         command = Util.replaceAll(command, "${selected_resource_uri}", path.getCanonicalFile().toURI().toString());
         File parent = path.getParentFile();
         if (parent != null) {
-            command = Util.replaceAll(command, "${selected_resource_parent_loc}", quotePath(parent.getCanonicalPath()));
+            command = Util.replaceAll(command, "${selected_resource_parent_loc}", parent.getCanonicalPath());
         }
         return command;
-    }
-
-    /**
-     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
-     */
-    @NotNull
-    private static String quotePath(@NotNull String path) {
-        if (Util.isLinux() || Util.isMac()) {
-            // Quote for usage inside "", man sh, topic QUOTING:
-            return path.replaceAll("[\"$`]", "\\\\$0");
-        } else {
-            // Windows: Can't quote, since explorer.exe has a very special command line parsing strategy.
-            return path;
-        }
     }
 }

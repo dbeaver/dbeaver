@@ -683,6 +683,21 @@ public final class RuntimeUtils {
         return arguments;
     }
 
+    /**
+     * Replaces placeholders with quoted shell positional parameters. Pass their values separately to {@code sh -c}.
+     */
+    @NotNull
+    public static String replaceWithShellParameters(@NotNull String command, @NotNull String... variableNames) {
+        for (int index = 0; index < variableNames.length; index++) {
+            String placeholder = "${" + variableNames[index] + "}";
+            String parameter = "\"$" + (index + 1) + "\"";
+            command = command.replace("\"" + placeholder + "\"", parameter)
+                .replace("'" + placeholder + "'", parameter)
+                .replace(placeholder, parameter);
+        }
+        return command;
+    }
+
     @NotNull
     public static Path getWorkspacePath(@NotNull String workingDirectory, @NotNull String defaultAppWorkspaceName) {
         String customWorkspacePath = System.getenv(ENV_WORKSPACE_PATH);
