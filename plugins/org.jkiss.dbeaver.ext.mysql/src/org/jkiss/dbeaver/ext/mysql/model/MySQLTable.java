@@ -25,7 +25,6 @@ import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.*;
-import org.jkiss.dbeaver.model.impl.jdbc.JDBCConstants;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectCache;
 import org.jkiss.dbeaver.model.meta.*;
@@ -464,6 +463,41 @@ public class MySQLTable extends MySQLTableBase
         additionalInfo.loaded = true;
     }
 
+    /**
+     * SQL for {@link #loadForeignKeys}. The schema is the first bind and the table name the second.
+     *
+     * <p>Outgoing keys ({@code references == false}) filter {@code CONSTRAINT_SCHEMA} and
+     * {@code TABLE_NAME}. Connector/J 8.2 {@code getImportedKeys} joins {@code TABLE_CONSTRAINTS}
+     * on constraint name and table name only, so a same-named key in another schema supplies the
+     * wrong ON DELETE / ON UPDATE rule (dbeaver/dbeaver#43454). Incoming keys keep the
+     * referenced-table predicate.
+     */
+    @NotNull
+    static String buildForeignKeysQuery(boolean references) {
+        String predicate = references
+            ? "WHERE rc.UNIQUE_CONSTRAINT_SCHEMA = ? AND rc.REFERENCED_TABLE_NAME = ?"
+            : "WHERE rc.CONSTRAINT_SCHEMA = ? AND rc.TABLE_NAME = ?\n"
+                + "ORDER BY rc.CONSTRAINT_NAME, kcu.ORDINAL_POSITION";
+        return """
+            SELECT
+              kcu.TABLE_SCHEMA             AS fk_table_schema,
+              kcu.TABLE_NAME               AS fk_table_name,
+              kcu.COLUMN_NAME              AS fk_column_name,
+              rc.UNIQUE_CONSTRAINT_SCHEMA  AS pk_table_schema,
+              rc.REFERENCED_TABLE_NAME     AS pk_table_name,
+              kcu.REFERENCED_COLUMN_NAME   AS pk_column_name,
+              kcu.ORDINAL_POSITION         AS key_seq,
+              kcu.CONSTRAINT_NAME          AS fk_name,
+              rc.UPDATE_RULE,
+              rc.DELETE_RULE,
+              rc.UNIQUE_CONSTRAINT_NAME    AS pk_name
+            FROM information_schema.REFERENTIAL_CONSTRAINTS rc
+            JOIN information_schema.KEY_COLUMN_USAGE kcu
+              ON kcu.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA
+             AND kcu.CONSTRAINT_NAME   = rc.CONSTRAINT_NAME
+            """ + predicate + "\n";
+    }
+
     @NotNull
     private List<MySQLTableForeignKey> loadForeignKeys(
         @Nullable DBRProgressMonitor monitor,
@@ -478,83 +512,23 @@ public class MySQLTable extends MySQLTableBase
             Map<String, MySQLTableForeignKey> fkMap = new HashMap<>();
             Map<String, MySQLTableConstraint> pkMap = new HashMap<>();
 
-            if (references) {
-                String sql = """
-                    SELECT
-                      kcu.TABLE_SCHEMA             AS fk_table_schema,
-                      kcu.TABLE_NAME               AS fk_table_name,
-                      kcu.COLUMN_NAME              AS fk_column_name,
-                      rc.UNIQUE_CONSTRAINT_SCHEMA  AS pk_table_schema,
-                      rc.REFERENCED_TABLE_NAME     AS pk_table_name,
-                      kcu.REFERENCED_COLUMN_NAME   AS pk_column_name,
-                      kcu.ORDINAL_POSITION         AS key_seq,
-                      kcu.CONSTRAINT_NAME          AS fk_name,
-                      rc.UPDATE_RULE,
-                      rc.DELETE_RULE,
-                      rc.UNIQUE_CONSTRAINT_NAME    AS pk_name
-                    FROM information_schema.REFERENTIAL_CONSTRAINTS rc
-                    JOIN information_schema.KEY_COLUMN_USAGE kcu
-                      ON kcu.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA
-                     AND kcu.CONSTRAINT_NAME   = rc.CONSTRAINT_NAME
-                    WHERE rc.UNIQUE_CONSTRAINT_SCHEMA = ? AND rc.REFERENCED_TABLE_NAME = ?
-                    """;
+            try (JDBCPreparedStatement stmt = session.prepareStatement(buildForeignKeysQuery(references))) {
+                stmt.setString(1, getContainer().getName());
+                stmt.setString(2, getName());
 
-                try (JDBCPreparedStatement stmt = session.prepareStatement(sql)) {
-                    stmt.setString(1, getContainer().getName());
-                    stmt.setString(2, getName());
-
-                    try (JDBCResultSet dbResult = stmt.executeQuery()) {
-                        while (dbResult.next()) {
-                            String pkTableCatalog = JDBCUtils.safeGetString(dbResult, "pk_table_schema");
-                            String pkTableName = JDBCUtils.safeGetString(dbResult, "pk_table_name");
-                            String pkColumnName = JDBCUtils.safeGetString(dbResult, "pk_column_name");
-                            String fkTableCatalog = JDBCUtils.safeGetString(dbResult, "fk_table_schema");
-                            String fkTableName = JDBCUtils.safeGetString(dbResult, "fk_table_name");
-                            String fkColumnName = JDBCUtils.safeGetString(dbResult, "fk_column_name");
-                            int keySeq = JDBCUtils.safeGetInt(dbResult, "key_seq");
-                            int updateRule = convertRuleToNum(JDBCUtils.safeGetString(dbResult, "UPDATE_RULE"));
-                            int deleteRule = convertRuleToNum(JDBCUtils.safeGetString(dbResult, "DELETE_RULE"));
-                            String fkName = JDBCUtils.safeGetString(dbResult, "fk_name");
-                            String pkName = JDBCUtils.safeGetString(dbResult, "pk_name");
-
-                            processRow(
-                                monitor,
-                                references,
-                                updateRule,
-                                deleteRule,
-                                pkTableCatalog,
-                                pkTableName,
-                                fkTableCatalog,
-                                fkTableName,
-                                pkColumnName,
-                                fkColumnName,
-                                pkName,
-                                pkMap,
-                                keySeq,
-                                fkName,
-                                fkList,
-                                fkMap
-                            );
-                        }
-                    }
-                }
-            } else {
-                JDBCDatabaseMetaData meta = session.getMetaData();
-                try (JDBCResultSet dbResult = meta.getImportedKeys(
-                    getContainer().getName(), null, getName()
-                )) {
+                try (JDBCResultSet dbResult = stmt.executeQuery()) {
                     while (dbResult.next()) {
-                        String pkTableCatalog = JDBCUtils.safeGetString(dbResult, JDBCConstants.PKTABLE_CAT);
-                        String pkTableName = JDBCUtils.safeGetString(dbResult, JDBCConstants.PKTABLE_NAME);
-                        String pkColumnName = JDBCUtils.safeGetString(dbResult, JDBCConstants.PKCOLUMN_NAME);
-                        String fkTableCatalog = JDBCUtils.safeGetString(dbResult, JDBCConstants.FKTABLE_CAT);
-                        String fkTableName = JDBCUtils.safeGetString(dbResult, JDBCConstants.FKTABLE_NAME);
-                        String fkColumnName = JDBCUtils.safeGetString(dbResult, JDBCConstants.FKCOLUMN_NAME);
-                        int keySeq = JDBCUtils.safeGetInt(dbResult, JDBCConstants.KEY_SEQ);
-                        int updateRule = JDBCUtils.safeGetInt(dbResult, JDBCConstants.UPDATE_RULE);
-                        int deleteRule = JDBCUtils.safeGetInt(dbResult, JDBCConstants.DELETE_RULE);
-                        String fkName = JDBCUtils.safeGetString(dbResult, JDBCConstants.FK_NAME);
-                        String pkName = JDBCUtils.safeGetString(dbResult, JDBCConstants.PK_NAME);
+                        String pkTableCatalog = JDBCUtils.safeGetString(dbResult, "pk_table_schema");
+                        String pkTableName = JDBCUtils.safeGetString(dbResult, "pk_table_name");
+                        String pkColumnName = JDBCUtils.safeGetString(dbResult, "pk_column_name");
+                        String fkTableCatalog = JDBCUtils.safeGetString(dbResult, "fk_table_schema");
+                        String fkTableName = JDBCUtils.safeGetString(dbResult, "fk_table_name");
+                        String fkColumnName = JDBCUtils.safeGetString(dbResult, "fk_column_name");
+                        int keySeq = JDBCUtils.safeGetInt(dbResult, "key_seq");
+                        int updateRule = convertRuleToNum(JDBCUtils.safeGetString(dbResult, "UPDATE_RULE"));
+                        int deleteRule = convertRuleToNum(JDBCUtils.safeGetString(dbResult, "DELETE_RULE"));
+                        String fkName = JDBCUtils.safeGetString(dbResult, "fk_name");
+                        String pkName = JDBCUtils.safeGetString(dbResult, "pk_name");
 
                         processRow(
                             monitor,
@@ -574,7 +548,6 @@ public class MySQLTable extends MySQLTableBase
                             fkList,
                             fkMap
                         );
-
                     }
                 }
             }
