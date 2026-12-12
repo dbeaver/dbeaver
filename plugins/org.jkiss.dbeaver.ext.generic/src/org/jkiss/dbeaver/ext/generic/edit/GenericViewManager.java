@@ -42,11 +42,20 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Generic view manager
  */
 public class GenericViewManager extends SQLObjectEditor<GenericTableBase, GenericStructContainer> {
+
+    // Group 1 is the view name in the CREATE statement
+    private static final Pattern CREATE_VIEW_NAME_PATTERN = Pattern.compile(
+        "(?is)^\\s*CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:TEMP(?:ORARY)?\\s+)?VIEW\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?"
+            + "((?:\"(?:[^\"]|\"\")*\"|`[^`]*`|\\[[^\\]]*\\]|[^\\s.(]+)"
+            + "(?:\\s*\\.\\s*(?:\"(?:[^\"]|\"\")*\"|`[^`]*`|\\[[^\\]]*\\]|[^\\s.(]+))*)"
+    );
 
     @Override
     public long getMakerOptions(@NotNull DBPDataSource dataSource)
@@ -124,7 +133,22 @@ public class GenericViewManager extends SQLObjectEditor<GenericTableBase, Generi
     private void createOrReplaceViewQuery(List<DBEPersistAction> actions, DBECommandComposite<GenericTableBase, PropertyHandler> command)
     {
         final GenericView view = (GenericView)command.getObject();
-        actions.add(new SQLDatabasePersistAction("Create view", view.getDDL()));
+        actions.add(new SQLDatabasePersistAction(
+            "Create view",
+            updateViewName(view.getDDL(), view.getFullyQualifiedName(DBPEvaluationContext.DDL))));
+    }
+
+    // The definition template keeps the initial name, while the name may be edited before the object is persisted
+    @NotNull
+    private static String updateViewName(@Nullable String ddl, @NotNull String viewName) {
+        if (ddl == null) {
+            return "";
+        }
+        Matcher matcher = CREATE_VIEW_NAME_PATTERN.matcher(ddl);
+        if (!matcher.find() || matcher.group(1).equals(viewName)) {
+            return ddl;
+        }
+        return ddl.substring(0, matcher.start(1)) + viewName + ddl.substring(matcher.end(1));
     }
 
     @Override
