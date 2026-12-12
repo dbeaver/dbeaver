@@ -248,6 +248,7 @@ public class SQLEditor extends SQLEditorBase implements
     private boolean isShowScriptRulerOnExecution = true;
     private Boolean isDisableFetchResultSet = null;
     private boolean datasourceChanged;
+    private boolean deferWordWrap;
     private volatile boolean isPartControlInitialized = false;
 
     private final ArrayList<SQLEditorAddIn> addIns = new ArrayList<>();
@@ -1179,6 +1180,47 @@ public class SQLEditor extends SQLEditorBase implements
             }
         }
         return false;
+    }
+
+    @Override
+    public void restoreState(@Nullable IMemento memento) {
+        super.restoreState(memento);
+        deferWordWrap = memento != null && containsSavedState(memento) && getInitialWordWrapStatus();
+    }
+
+    @Override
+    public void setWordWrap(boolean enable) {
+        // During restore, even positioning the initial caret can trigger wrapping at a width of one pixel.
+        if (deferWordWrap && enable) {
+            return;
+        }
+        deferWordWrap = false;
+        super.setWordWrap(enable);
+    }
+
+    @Override
+    protected void doRestoreState(@NotNull IMemento memento) {
+        if (!deferWordWrap) {
+            super.doRestoreState(memento);
+            return;
+        }
+        deferWordWrap = false;
+        restoreWrappedState(getSourceViewer().getTextWidget(), getEditorInput(), memento);
+    }
+
+    private void restoreWrappedState(@NotNull StyledText text, @NotNull IEditorInput input, @NotNull IMemento memento) {
+        if (text.isDisposed()) {
+            return;
+        }
+        if (text.getClientArea().width <= text.getLeftMargin() + text.getRightMargin()) {
+            // Let the workbench finish layout before computing the saved caret and scroll positions.
+            UIUtils.executeOnResize(text, () -> UIUtils.asyncExec(() -> restoreWrappedState(text, input, memento)));
+            return;
+        }
+        setWordWrap(true);
+        if (getEditorInput() == input) {
+            super.doRestoreState(memento);
+        }
     }
 
     @Override
