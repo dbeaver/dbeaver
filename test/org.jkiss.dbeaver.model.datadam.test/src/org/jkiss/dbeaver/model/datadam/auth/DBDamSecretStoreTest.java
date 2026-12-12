@@ -31,31 +31,32 @@ class DBDamSecretStoreTest {
     void reusesTheStoredSecretOnlyForTheSameClientDamId() throws DBException {
         var storage = Mockito.mock(DDSecretStorage.class);
         var entries = new HashMap<String, String>();
-        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString()))
-            .thenAnswer(call -> entries.get(call.getArgument(0)));
+        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString(), Mockito.anyString()))
+            .thenAnswer(call -> entries.get(call.getArgument(1)));
         Mockito.doAnswer(call -> {
-            entries.put(call.getArgument(0), call.getArgument(1));
+            entries.put(call.getArgument(1), call.getArgument(2));
             return null;
-        }).when(storage).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString());
+        }).when(storage).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
 
         String first = new DBDamSecretStore(storage).getOrCreate("client-one");
         var reopened = new DBDamSecretStore(storage);
         Assertions.assertEquals(first, reopened.getOrCreate("client-one"));
         Assertions.assertNotEquals(first, reopened.getOrCreate("client-two"));
         Assertions.assertEquals(32, Base64.getUrlDecoder().decode(first).length);
-        Mockito.verify(storage, Mockito.times(2)).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString());
+        Mockito.verify(storage, Mockito.times(2)).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
     }
 
     @Test
     void doesNotOverwriteAnUnreadableOrInvalidSecret() throws DBException {
         var storage = Mockito.mock(DDSecretStorage.class);
         var failure = new DBException("Secure storage is locked");
-        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString())).thenThrow(failure).thenReturn("A".repeat(42) + "B");
+        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString(), Mockito.anyString()))
+            .thenThrow(failure).thenReturn("A".repeat(42) + "B");
         var store = new DBDamSecretStore(storage);
 
         Assertions.assertSame(failure, Assertions.assertThrows(DBException.class, () -> store.getOrCreate("client-one")));
         Assertions.assertThrows(DBException.class, () -> store.getOrCreate("client-one"));
-        Mockito.verify(storage, Mockito.never()).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString());
+        Mockito.verify(storage, Mockito.never()).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
     }
 
     @Test
@@ -73,17 +74,17 @@ class DBDamSecretStoreTest {
         var storage = Mockito.mock(DDSecretStorage.class);
         var entry = new AtomicReference<String>();
         var failure = new DBException("Secure storage could not be saved");
-        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString())).thenAnswer(call -> entry.get());
+        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString(), Mockito.anyString())).thenAnswer(call -> entry.get());
         Mockito.doThrow(failure).doNothing().when(storage).flushChanges();
         Mockito.doAnswer(call -> {
-            entry.set(call.getArgument(1));
+            entry.set(call.getArgument(2));
             return null;
-        }).when(storage).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString());
+        }).when(storage).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
         var store = new DBDamSecretStore(storage);
 
         Assertions.assertSame(failure, Assertions.assertThrows(DBException.class, () -> store.getOrCreate("client-one")));
         store.getOrCreate("client-one");
         Mockito.verify(storage, Mockito.times(2)).flushChanges();
-        Mockito.verify(storage).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString());
+        Mockito.verify(storage).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
     }
 }

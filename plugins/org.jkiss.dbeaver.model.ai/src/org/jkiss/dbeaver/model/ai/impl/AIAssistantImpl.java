@@ -512,8 +512,7 @@ public class AIAssistantImpl implements AIAssistant {
     }
 
     protected void checkAiEnablement() throws DBException {
-        AISettings aiSettings = AISettingsManager.getInstance().getSettings();
-        if (aiSettings.isAiDisabled()) {
+        if (!AIUtils.isAiEnabled()) {
             throw new DBException("AI integration is disabled");
         }
     }

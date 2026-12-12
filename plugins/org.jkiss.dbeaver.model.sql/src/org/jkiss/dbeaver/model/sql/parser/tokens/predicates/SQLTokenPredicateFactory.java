@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -52,6 +52,24 @@ class SQLTokenPredicateFactory extends TokenPredicateFactory {
         @Override
         public int getColumn() {
             throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean hasOnlyWhitespaceBeforeOnLine() {
+            int index = this.pos - 1;
+            if (index >= 0) {
+                char ch = this.string.charAt(index);
+                while (ch != '\n' && ch != '\r') {
+                    if (!Character.isWhitespace(ch)) {
+                        return false;
+                    } else if (index == 0) {
+                        break;
+                    } else {
+                        ch = this.string.charAt(--index);
+                    }
+                }
+            }
+            return true;
         }
 
         @Override
