@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.ai.*;
+import org.jkiss.dbeaver.model.ai.app.config.AIProductConfigFeatureTester;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.engine.AIModel;
 import org.jkiss.dbeaver.model.ai.internal.AIMessages;
@@ -72,6 +73,10 @@ public final class AIUtils {
             return linked;
         }
         return contactAdmin;
+    }
+
+    public static boolean isAiEnabled() {
+        return AIProductConfigFeatureTester.isEnabledByPolicy() && !AISettingsManager.getStaticSettings().isAiDisabled();
     }
 
     public static boolean hasValidConfiguration() throws DBException {

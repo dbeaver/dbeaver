@@ -60,7 +60,8 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
         }
         StringBuilder ddl = new StringBuilder();
 
-        String tableDDL = options.sendFullDDL() ? getFullDDL(monitor, options, entity) : null;
+        boolean requiresNativeDefinition = entity instanceof DBPScriptObject scriptObject && scriptObject.requiresNativeDefinition();
+        String tableDDL = options.sendFullDDL() || requiresNativeDefinition ? getFullDDL(monitor, options, entity) : null;
         if (!CommonUtils.isEmpty(tableDDL)) {
             DBStructUtils.addDDLLine(ddl, tableDDL);
         } else {
@@ -161,7 +162,7 @@ public class AISchemaGeneratorImpl implements AISchemaGenerator {
         if (options.objectFilter() != null) {
             ddlOptions.put(DBPScriptObject.OPTION_DDL_OBJECT_FILTER, options.objectFilter());
         }
-        // Explicit full-DDL requests include the allowed object's native definition verbatim.
+        // Include the allowed object's native definition verbatim.
         // Its embedded dependency names and vendor-specific clauses are part of that definition.
         if (entity instanceof DBPScriptObject scriptObject) {
             String nativeDDL = scriptObject.getObjectDefinitionText(monitor, ddlOptions);

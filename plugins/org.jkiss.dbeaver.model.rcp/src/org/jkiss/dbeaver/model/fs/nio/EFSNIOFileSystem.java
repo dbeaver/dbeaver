@@ -20,12 +20,15 @@ import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.filesystem.provider.FileSystem;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystem;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystemRoot;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystems;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.LocalCacheProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.CommonUtils;
 
@@ -49,9 +52,16 @@ public class EFSNIOFileSystem extends FileSystem {
     public EFSNIOFileSystem() {
     }
 
+    @NotNull
     @Override
-    public IFileStore getStore(URI uri) {
+    public IFileStore getStore(@NotNull URI uri) {
         try {
+            // EFS lookups also occur while painting editor tabs. Do not enter a nested
+            // modal event loop when the file system and its roots are already loaded.
+            IFileStore cachedStore = getFileStoreFromUri(new LocalCacheProgressMonitor(new VoidProgressMonitor()), uri);
+            if (cachedStore != null) {
+                return cachedStore;
+            }
             return DBWorkbench.getPlatformUI().runWithMonitor(
                 monitor -> getFileStoreFromUri(monitor, uri));
         } catch (Exception e) {
@@ -62,7 +72,8 @@ public class EFSNIOFileSystem extends FileSystem {
         }
     }
 
-    @NotNull
+    // A null result means that the cache-only lookup needs file system initialization.
+    @Nullable
     private static IFileStore getFileStoreFromUri(@NotNull DBRProgressMonitor monitor, @NotNull URI uri) {
         Path path = null;
 
@@ -80,10 +91,14 @@ public class EFSNIOFileSystem extends FileSystem {
                 DBNFileSystems fileSystemsNode = DBWorkbench.getPlatform().getNavigatorModel().getRoot().getExtraNode(DBNFileSystems.class);
                 if (fileSystemsNode != null) {
                     try {
-                        fileSystemsNode.getChildren(monitor);
+                        if (fileSystemsNode.getChildren(monitor) == null && monitor.isForceCacheUsage()) {
+                            return null;
+                        }
                         DBNFileSystem fsNode = fileSystemsNode.getFileSystem(fsType, fsId);
                         if (fsNode != null) {
-                            fsNode.getChildren(monitor);
+                            if (fsNode.getChildren(monitor) == null && monitor.isForceCacheUsage()) {
+                                return null;
+                            }
                             DBNFileSystemRoot fsNodeRoot = fsNode.getRoot(fsRootPath);
                             if (fsNodeRoot != null) {
                                 try {

@@ -33,6 +33,11 @@ import java.util.Map;
 import java.util.Set;
 
 public class ExecuteDCLFunction extends ExecuteSQLFunction {
+
+    public ExecuteDCLFunction() {
+        super(SQLQueryCategory.DCL);
+    }
+
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {
