@@ -389,21 +389,21 @@ public class SQLQueryModelRecognizer {
         @NotNull STMTreeNode root,
         @NotNull SQLQueryVariablesSubset variablesSubset
     ) {
+        Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns = Stream.of(this.dialect.getDialectFeatures().getGlobalVariables())
+            .map(v -> new SQLQueryResultPseudoColumn(
+                new SQLQuerySymbol(v.name()),
+                null,
+                null,
+                SQLQueryExprType.forPredefined(v.type()),
+                DBDPseudoAttribute.PropagationPolicy.GLOBAL_VARIABLE,
+                v.description()
+            ))
+            .collect(Collectors.toMap(c -> c.symbol.getName(), c -> c));
         if (this.recognitionContext.useRealMetadata()
             && this.executionContext != null
             && this.executionContext.getDataSource() instanceof DBSObjectContainer
-            && this.executionContext.getDataSource().getSQLDialect() instanceof BasicSQLDialect basicSQLDialect
+            && this.executionContext.getDataSource().getSQLDialect() instanceof BasicSQLDialect
         ) {
-            Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns = Stream.of(basicSQLDialect.getDialectFeatures().getGlobalVariables())
-                .map(v -> new SQLQueryResultPseudoColumn(
-                    new SQLQuerySymbol(v.name()),
-                    null,
-                    null,
-                    SQLQueryExprType.forPredefined(v.type()),
-                    DBDPseudoAttribute.PropagationPolicy.GLOBAL_VARIABLE,
-                    v.description()
-                )).collect(Collectors.toMap(c -> c.symbol.getName(), c -> c));
-
             Function<SQLQueryRowsSourceModel, List<SQLQueryResultPseudoColumn>> rowsetPseudoColumns;
             if (this.executionContext.getDataSource() instanceof DBDPseudoAttributeContainer pac) {
                 try {
@@ -442,7 +442,7 @@ public class SQLQueryModelRecognizer {
                 true
             );
             symbolEntries.clear();
-            return new SQLQueryConnectionDummyContext(this.dialect, variablesSubset, allColumnNames, allTableNames);
+            return new SQLQueryConnectionDummyContext(this.dialect, variablesSubset, allColumnNames, allTableNames, globalPseudoColumns);
         }
     }
 
@@ -728,6 +728,9 @@ public class SQLQueryModelRecognizer {
     }
 
     private static final Set<String> knownValueExpressionRootNames = Set.of(
+        STMKnownRuleNames.extractSource,
+        STMKnownRuleNames.signedNumericLiteral,
+        STMKnownRuleNames.valueExpressionPrimary,
         STMKnownRuleNames.valueExpression,
         STMKnownRuleNames.valueExpressionAtom,
         STMKnownRuleNames.searchCondition,
@@ -741,6 +744,8 @@ public class SQLQueryModelRecognizer {
     );
 
     private static final Set<String> knownRecognizableValueExpressionNames = Set.of(
+        STMKnownRuleNames.extractExpression,
+        STMKnownRuleNames.dialectKnownValue,
         STMKnownRuleNames.castSpecification,
         STMKnownRuleNames.functionCallExpression,
         STMKnownRuleNames.subquery,
@@ -1010,7 +1015,9 @@ public class SQLQueryModelRecognizer {
     @NotNull
     public SQLQueryValueExpression collectKnownValueExpression(@NotNull STMTreeNode node, @Nullable SQLQueryLexicalScope scope) {
         SQLQueryValueExpression result = switch (node.getNodeKindId()) {
+            case SQLStandardParser.RULE_dialectKnownValue -> this.collectDialectKnownValue(node);
             case SQLStandardParser.RULE_functionCallExpression -> this.collectFunctionCall(node, scope, false);
+            case SQLStandardParser.RULE_extractExpression -> this.collectExtractExpression(node, scope);
             case SQLStandardParser.RULE_subquery -> new SQLQueryValueSubqueryExpression(node, this.collectQueryExpression(node));
             case SQLStandardParser.RULE_valueReference -> this.collectValueReferenceExpression(node, false);
             case SQLStandardParser.RULE_valueExpressionPrimary -> {
@@ -1123,6 +1130,17 @@ public class SQLQueryModelRecognizer {
         return new SQLQueryValueConstantExpression(node, node.getTextContent(), type);
     }
 
+    @Nullable
+    private SQLQueryValueExpression collectDialectKnownValue(@NotNull STMTreeNode syntaxNode) {
+        SQLStandardParser.DialectKnownValueContext node = (SQLStandardParser.DialectKnownValueContext) syntaxNode;
+        if (node.value == null || node.dialectKnownValueName() == null) {
+            return null;
+        }
+        SQLStandardParser.DialectKnownValueNameContext name = node.dialectKnownValueName();
+        SQLQuerySymbolEntry symbol = this.registerSymbolEntry(name, node.value.name(), name.getTextContent(), null);
+        return new SQLQueryValueKnownValueExpression(node, symbol);
+    }
+
     @NotNull
     private SQLQueryValueExpression collectValueReferenceExpression(@NotNull STMTreeNode node, boolean rowRefAllowed) {
         interface LazyExpr {
@@ -1221,6 +1239,30 @@ public class SQLQueryModelRecognizer {
     }
 
     @NotNull
+    private SQLQueryValueFunctionExpression collectExtractExpression(@NotNull STMTreeNode node, @Nullable SQLQueryLexicalScope scope) {
+        STMTreeNode nameNode = node.findFirstChildOfName(STMKnownRuleNames.EXTRACT_TERM);
+        SQLQueryComplexName name = nameNode == null ? null : this.collectUnqualifiedFunctionName(nameNode);
+        List<SQLQueryValueExpression> operands = new ArrayList<>(2);
+        STMTreeNode field = node.findFirstChildOfName(STMKnownRuleNames.extractField);
+        if (field != null) {
+            operands.add(this.makeValueConstantExpression(field, SQLQueryExprType.STRING));
+        }
+        STMTreeNode source = node.findFirstChildOfName(STMKnownRuleNames.extractSource);
+        if (source != null) {
+            operands.add(this.collectValueExpression(source, scope));
+        }
+        return new SQLQueryValueFunctionExpression(node, name, operands, false, false);
+    }
+
+    @NotNull
+    private SQLQueryComplexName collectUnqualifiedFunctionName(@NotNull STMTreeNode term) {
+        String rawName = term.getTextContent();
+        String canonicalName = SQLUtils.identifierToCanonicalForm(this.dialect, rawName, false, false);
+        SQLQuerySymbolEntry nameEntry = this.registerSymbolEntry(term, canonicalName, rawName, null);
+        return new SQLQueryComplexName(term, List.of(nameEntry), 0, null);
+    }
+
+    @NotNull
     public SQLQueryValueFunctionExpression collectFunctionCall(
         @NotNull STMTreeNode callNode,
         @Nullable SQLQueryLexicalScope scope,
@@ -1235,14 +1277,7 @@ public class SQLQueryModelRecognizer {
                 name = this.collectQualifiedName(actualNameNode);
             } else {
                 STMTreeNode term = nameNode.findFirstNonErrorChild();
-                if (term != null) {
-                    String nameString = term.getTextContent();
-                    String canonicalNameString = SQLUtils.identifierToCanonicalForm(dialect, nameString, false, false);
-                    SQLQuerySymbolEntry nameEntry = this.registerSymbolEntry(term, canonicalNameString, nameString, null);
-                    name = new SQLQueryComplexName(term, List.of(nameEntry), 0, null);
-                } else {
-                    name = null;
-                }
+                name = term == null ? null : this.collectUnqualifiedFunctionName(term);
             }
         } else {
             name = null;

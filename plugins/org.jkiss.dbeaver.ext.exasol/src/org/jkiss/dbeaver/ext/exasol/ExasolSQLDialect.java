@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 
@@ -215,7 +216,7 @@ public class ExasolSQLDialect extends JDBCSQLDialect {
         return DialectFeatures.INSTANCE;
     }
 
-    private static class DialectFeatures extends SQLDialectFeatures {
+    private static class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
 
         @Override

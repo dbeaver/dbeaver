@@ -38,6 +38,7 @@ import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityContainer;
@@ -103,6 +104,20 @@ class SQLExecutionFunctionsTest {
         private static Stream<Object> invalidRowLimits() {
             return Stream.of("1.5", "2147483648", "bad", 7.5, 2147483648.0, -1, 0);
         }
+    }
+
+    @Test
+    void queryValidationUsesTheSqlToolsCategoryBeforeClassification() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        DBException rejection = new DBException("SQL tool requires SQL input");
+        String nativeQuery = "db.products.find()";
+        BasicSQLDialect dialect = Mockito.spy(BasicSQLDialect.INSTANCE);
+        Mockito.doThrow(rejection).when(dialect).validateSQLToolStatement(nativeQuery, SQLQueryCategory.DQL);
+        Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(dialect);
+
+        Assertions.assertSame(rejection, Assertions.assertThrows(DBException.class,
+            () -> fixture.verifyQueries(new ExecuteDQLFunction(), nativeQuery)));
+        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT 1");
     }
 
     @Test

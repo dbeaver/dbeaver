@@ -51,6 +51,11 @@ import java.util.Map;
 import java.util.Set;
 
 public class ExecuteDDLFunction extends ExecuteSQLFunction {
+
+    public ExecuteDDLFunction() {
+        super(SQLQueryCategory.DDL);
+    }
+
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {

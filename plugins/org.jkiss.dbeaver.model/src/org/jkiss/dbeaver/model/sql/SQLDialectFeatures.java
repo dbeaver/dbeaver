@@ -17,29 +17,46 @@
 package org.jkiss.dbeaver.model.sql;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataKind;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 /**
  * SQL dialect features used exclusively by the semantic analyzer (SQLQueryModelRecognizer)
  * and/or LSMAnalyzerParameters.
  * <p>
- * Members of this class are not used by any other part of the codebase outside the
+ * Members of this interface are not used by any other part of the codebase outside the
  * semantic analysis and LSM parsing infrastructure.
  * <p>
- * Dialects that need custom behaviour create a private nested subclass overriding
- * the required methods and return it from {@link SQLDialect#getDialectFeatures()}.
+ * Dialects can extend {@link AbstractSQLDialectFeatures} and return the resulting
+ * implementation from {@link SQLDialect#getDialectFeatures()}.
  */
-public abstract class SQLDialectFeatures {
+public interface SQLDialectFeatures {
+
+    @NotNull
+    KnownValues getKnownValues();
+
+    record ValuePrecision(int min, int max, boolean allowsEmpty) {}
+
+    interface KnownValues {
+        boolean isEmpty();
+
+        @Nullable
+        Match findLongest(@NotNull IntFunction<String> wordAt);
+
+        record Match(@NotNull GlobalVariableInfo value, int wordCount) {}
+    }
 
     /**
      * Keywords that modify a data type declaration, in uppercase.
      */
     @NotNull
-    public Set<String> getTypeModifierKeywords() {
+    default Set<String> getTypeModifierKeywords() {
         return Set.of("PRECISION", "VARYING", "LARGE", "OBJECT", "RAW");
     }
 
@@ -47,7 +64,7 @@ public abstract class SQLDialectFeatures {
      * Keywords that modify a routine parameter signature, including parameter directions, in uppercase.
      */
     @NotNull
-    public Set<String> getSignatureModifierKeywords() {
+    default Set<String> getSignatureModifierKeywords() {
         return Set.of("IN", "OUT", "INOUT");
     }
 
@@ -55,12 +72,13 @@ public abstract class SQLDialectFeatures {
      * Returns the visibility scope of projection aliases within a query.
      */
     @NotNull
-    public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
+    default EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
         return EnumSet.of(
             ProjectionAliasVisibilityScope.WHERE,
             ProjectionAliasVisibilityScope.GROUP_BY,
             ProjectionAliasVisibilityScope.HAVING,
-            ProjectionAliasVisibilityScope.ORDER_BY
+            ProjectionAliasVisibilityScope.ORDER_BY,
+            ProjectionAliasVisibilityScope.DISTINCT_ON
         );
     }
 
@@ -68,7 +86,7 @@ public abstract class SQLDialectFeatures {
      * Returns the policy for resolving conflicts between procedural variables and column names.
      */
     @NotNull
-    public ProceduralVariableConflictPolicy getProceduralVariableConflictPolicy() {
+    default ProceduralVariableConflictPolicy getProceduralVariableConflictPolicy() {
         return ProceduralVariableConflictPolicy.UNRESOLVED;
     }
 
@@ -76,7 +94,7 @@ public abstract class SQLDialectFeatures {
      * Returns the procedural syntax family for this dialect.
      */
     @NotNull
-    public ProceduralSyntaxFamily getProceduralSyntaxFamily() {
+    default ProceduralSyntaxFamily getProceduralSyntaxFamily() {
         return ProceduralSyntaxFamily.GENERIC;
     }
 
@@ -84,7 +102,7 @@ public abstract class SQLDialectFeatures {
      * Returns the trailing SELECT INTO support mode for this dialect.
      */
     @NotNull
-    public TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
+    default TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
         return TrailingSelectIntoSupport.NONE;
     }
 
@@ -92,14 +110,14 @@ public abstract class SQLDialectFeatures {
      * Returns how ARRAY(subquery) is typed. DEFAULT leaves ARRAY as an ordinary function call.
      */
     @NotNull
-    public ArraySubquerySemantics getArraySubquerySemantics() {
+    default ArraySubquerySemantics getArraySubquerySemantics() {
         return ArraySubquerySemantics.DEFAULT;
     }
 
     /**
      * Whether RETURNS TABLE column names are visible as variables in the routine body.
      */
-    public boolean areRoutineTableResultColumnsBodyVisible() {
+    default boolean areRoutineTableResultColumnsBodyVisible() {
         return false;
     }
 
@@ -107,7 +125,7 @@ public abstract class SQLDialectFeatures {
      * A capability must belong to exactly one namespace; a multi-capability binding can be indexed in several.
      */
     @NotNull
-    public List<LocalVariableNamespace> getLocalVariableNamespaces() {
+    default List<LocalVariableNamespace> getLocalVariableNamespaces() {
         return List.of(new LocalVariableNamespace(EnumSet.allOf(LocalVariableCapability.class)));
     }
 
@@ -115,7 +133,7 @@ public abstract class SQLDialectFeatures {
      * Returns the visibility of a local variable of the given kind.
      */
     @NotNull
-    public LocalVariableVisibility getLocalVariableVisibility(@NotNull LocalVariableKind kind) {
+    default LocalVariableVisibility getLocalVariableVisibility(@NotNull LocalVariableKind kind) {
         return LocalVariableVisibility.LEXICAL;
     }
 
@@ -123,7 +141,7 @@ public abstract class SQLDialectFeatures {
      * Returns the shadowing policy for a local variable of the given kind.
      */
     @NotNull
-    public LocalVariableShadowing getLocalVariableShadowing(@NotNull LocalVariableKind kind) {
+    default LocalVariableShadowing getLocalVariableShadowing(@NotNull LocalVariableKind kind) {
         return LocalVariableShadowing.ALLOW_OUTER;
     }
 
@@ -131,7 +149,7 @@ public abstract class SQLDialectFeatures {
      * Returns global variable information for this dialect, or empty array if none.
      */
     @NotNull
-    public GlobalVariableInfo[] getGlobalVariables() {
+    default GlobalVariableInfo[] getGlobalVariables() {
         return GlobalVariableInfo.EMPTY_ARRAY;
     }
 
@@ -139,7 +157,7 @@ public abstract class SQLDialectFeatures {
     // Default implementation for dialects needing no overrides
     // ------------------------------------------------------------------------
 
-    public static final class Default extends SQLDialectFeatures {
+    final class Default extends AbstractSQLDialectFeatures {
         private static final Default INSTANCE = new Default();
 
         public static Default getInstance() {
@@ -226,7 +244,9 @@ public abstract class SQLDialectFeatures {
         WHERE,
         HAVING,
         GROUP_BY,
-        ORDER_BY
+        ORDER_BY,
+        /** Projection aliases are visible to bare, unqualified DISTINCT ON keys. */
+        DISTINCT_ON
     }
 
     public enum ProceduralVariableConflictPolicy {
@@ -279,7 +299,16 @@ public abstract class SQLDialectFeatures {
         SQL_STANDARD_SINGLE_COLUMN
     }
 
-    public record GlobalVariableInfo(String name, String description, DBPDataKind type) {
+    public record GlobalVariableInfo(
+        @NotNull String name,
+        @Nullable String description,
+        @NotNull DBPDataKind type,
+        @Nullable ValuePrecision precision
+    ) {
         public static final GlobalVariableInfo[] EMPTY_ARRAY = new GlobalVariableInfo[0];
+
+        public GlobalVariableInfo(@NotNull String name, @Nullable String description, @NotNull DBPDataKind type) {
+            this(name, description, type, null);
+        }
     }
 }
