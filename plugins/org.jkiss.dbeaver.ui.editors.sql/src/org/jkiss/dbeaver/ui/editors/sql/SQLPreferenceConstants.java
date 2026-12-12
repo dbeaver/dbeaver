@@ -189,6 +189,7 @@ public class SQLPreferenceConstants {
     public static final String USE_GLOBAL_ASSISTANT                    = "SQLEditor.ContentAssistant.use.global.search";
     public static final String PROPOSALS_MATCH_CONTAINS                = "SQLEditor.ContentAssistant.matching.fuzzy";
     public static final String SHOW_COLUMN_PROCEDURES                  = "SQLEditor.ContentAssistant.show.column.procedures";
+    public static final String SUGGEST_FUNCTIONS_IN_FROM_AND_JOIN      = "SQLEditor.ContentAssistant.suggest.functions.from.join";
     public static final String SHOW_SERVER_HELP_TOPICS                 = "SQLEditor.ContentAssistant.show.helpTopics";
     public static final String SHOW_VALUES                             = "SQLEditor.ContentAssistant.show.values";
     public static final String QUALIFIED_COLUMN_NAMES                  = "SQLEditor.ContentAssistant.qualified.column.names";
