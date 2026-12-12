@@ -67,6 +67,9 @@ public class ResultSetModel implements DBDResultSetModel {
     private Long totalRowCount = null;
     private int changesCount = 0;
     private volatile boolean hasData = false;
+    // Attribute used for the last client-side ordering, null when rows are not ordered locally
+    @Nullable
+    private volatile DBDAttributeBinding localOrderingAttribute = null;
     // Flag saying that edited values update is in progress
     private volatile DataSourceJob updateInProgress = null;
 
@@ -940,6 +943,13 @@ public class ResultSetModel implements DBDResultSetModel {
         this.colorHelper.handleAppendDataColors(resolveVirtualEntity(), resetOldRows, newRows);
 
         refreshHintsInfo(monitor, newRows, resetOldRows);
+
+        DBDAttributeBinding orderingAttribute = localOrderingAttribute;
+        if (orderingAttribute != null && dataFilter.hasOrdering()) {
+            // Rows fetched after a client-side ordering must be ordered the same way
+            resetOrderingImpl(orderingAttribute);
+            applyQuickFilter();
+        }
     }
 
     void refreshHintsInfo(@NotNull DBRProgressMonitor monitor, @NotNull List<? extends DBDValueRow> newRows, boolean cleanupOldCache) {
@@ -959,6 +969,7 @@ public class ResultSetModel implements DBDResultSetModel {
         this.curRows = new ArrayList<>();
         this.totalRowCount = null;
         this.singleSourceEntity = null;
+        this.localOrderingAttribute = null;
 
         if (this.filteredRows != null) {
             this.filteredRows = new ArrayList<>();
@@ -1296,6 +1307,7 @@ public class ResultSetModel implements DBDResultSetModel {
             });
         }
         colorHelper.handlePostOrdering(resolveVirtualEntity());
+        this.localOrderingAttribute = hasOrdering ? columnElement : null;
     }
 
     private void updateAllVisualNumbers() {
