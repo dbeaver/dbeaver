@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.datadam.transport;
 
+import com.dbeaver.datadam.api.base.DDProtocolVersion;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamMessage;
@@ -46,6 +47,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -389,8 +391,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 client.close();
                 return;
             }
-            WebSocket socket = client.connect(endpoint,
-                Map.of(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + token), attempt.listener);
+            Map<String, String> headers = new HashMap<>();
+            headers.put(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + token);
+            if (hello.protocolVersion() != null) {
+                headers.put(DDProtocolVersion.HTTP_HEADER, hello.protocolVersion());
+            }
+            WebSocket socket = client.connect(endpoint, headers, attempt.listener);
             if (!isCurrent(attempt)) {
                 socket.abort();
             }
@@ -918,7 +924,9 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 return;
             }
             String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));
-            if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED || statusCode == DDRemoteDamProtocol.RESUME_REJECTED) {
+            if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED
+                || statusCode == DDRemoteDamProtocol.RESUME_REJECTED
+                || statusCode == DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED) {
                 String safeReason = reason.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").strip();
                 finish(attempt, false, safeReason.isBlank() ? failure : safeReason, null, true);
             } else {
