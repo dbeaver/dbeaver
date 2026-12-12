@@ -47,6 +47,11 @@ public class CrowsFootDiagramNotation extends ERDNotationBase implements ERDNota
     private static final Log log = Log.getLog(CrowsFootDiagramNotation.class);
 
     @Override
+    public boolean supportsDeleteRuleColors() {
+        return true;
+    }
+
+    @Override
     public void applyNotationForArrows(
         @NotNull DBRProgressMonitor monitor,
         @NotNull PolylineConnection conn,

@@ -17,8 +17,6 @@
 package org.jkiss.dbeaver.ui.editors.erd.editor;
 
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.core.runtime.jobs.IJobChangeEvent;
-import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.jface.action.IContributionManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.osgi.util.NLS;
@@ -191,12 +189,7 @@ public class ERDEditorEmbedded extends ERDEditorPart
                 }
             }, progressControl.createLoadVisualizer()
         );
-        diagramLoadingJob.addJobChangeListener(new JobChangeAdapter() {
-            @Override
-            public void done(IJobChangeEvent event) {
-                diagramLoadingJob = null;
-            }
-        });
+        addDiagramLoadCompletionListener(diagramLoadingJob);
         diagramLoadingJob.schedule();
     }
 
