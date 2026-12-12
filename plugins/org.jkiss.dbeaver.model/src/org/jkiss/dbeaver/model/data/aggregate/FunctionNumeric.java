@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,12 +16,18 @@
  */
 package org.jkiss.dbeaver.model.data.aggregate;
 
+import org.jkiss.code.Nullable;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+
 /**
  * FunctionSum
  */
 public abstract class FunctionNumeric implements IAggregateFunction {
 
-    protected static Number getNumeric(Object value) {
+    @Nullable
+    protected static Number getNumeric(@Nullable Object value) {
         if (value == null) {
             return null;
         }
@@ -33,25 +39,65 @@ public abstract class FunctionNumeric implements IAggregateFunction {
             try {
                 value = Double.parseDouble(strValue);
             } catch (NumberFormatException e) {
-                // Not a number. Its ok, do not warn  
+                // Not a number. Its ok, do not warn
             }
         }
-        if (value instanceof Number) {
-            return (Number) value;
+        if (value instanceof Number number) {
+            return number;
         }
         return null;
     }
 
-    protected static Comparable<?> getComparable(Object value, boolean aggregateAsStrings) {
+    @Nullable
+    protected static Comparable<?> getComparable(@Nullable Object value, boolean aggregateAsStrings) {
         if (!aggregateAsStrings) {
             Number num = FunctionNumeric.getNumeric(value);
             if (num != null) {
                 value = num;
             }
         }
-        if (value instanceof Comparable) {
-            return (Comparable<?>)value;
+        if (value instanceof Comparable<?> comparable) {
+            return comparable;
         }
         return null;
+    }
+
+    @Nullable
+    protected static BigDecimal getBigDecimal(@Nullable Object value) {
+        if (value == null) {
+            return null;
+        }
+
+        try {
+            if (value instanceof BigDecimal decimal) {
+                return decimal;
+            }
+            if (value instanceof BigInteger integer) {
+                return new BigDecimal(integer);
+            }
+            if (value instanceof Byte || value instanceof Short
+                || value instanceof Integer || value instanceof Long) {
+                return BigDecimal.valueOf(((Number) value).longValue());
+            }
+
+            return new BigDecimal(value.toString().trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    @Nullable
+    protected static Number getNumericForAggregation(@Nullable Object value) {
+        if (value instanceof Number number) {
+            return number;
+        }
+
+        BigDecimal decimal = getBigDecimal(value);
+        if (decimal != null) {
+            return decimal;
+        }
+
+        // Preserve support for special numeric strings such as NaN and Infinity.
+        return getNumeric(value);
     }
 }
