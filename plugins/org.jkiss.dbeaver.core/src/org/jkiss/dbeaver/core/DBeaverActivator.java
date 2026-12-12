@@ -18,20 +18,17 @@ package org.jkiss.dbeaver.core;
 
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
+import org.jkiss.awt.injector.ProxyInjector;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.awt.injector.ProxyInjector;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.ui.AWTUtils;
-import org.jkiss.dbeaver.ui.ShellUtils;
-import org.jkiss.dbeaver.ui.browser.BrowsePeerMethods;
-import org.jkiss.dbeaver.ui.preferences.UIPreferences;
+import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 
-import java.awt.*;
 import java.io.PrintStream;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
@@ -78,30 +75,20 @@ public class DBeaverActivator extends AbstractUIPlugin {
             injectProxyPeer();
         } catch (Throwable e) {
             getLog().warn(e.getMessage());
-            getPreferenceStore().setValue(UIPreferences.UI_USE_EMBEDDED_AUTH, false);
         }
     }
 
     private void injectProxyPeer() throws NoSuchFieldException, IllegalAccessException {
         if (!AWTUtils.isDesktopSupported()) {
-            getLog().warn("Desktop interface not available");
-            getPreferenceStore().setValue(UIPreferences.UI_USE_EMBEDDED_AUTH, false);
             return;
         }
-        ProxyInjector proxyInjector = new ProxyInjector();
-        if (getPreferenceStore().getBoolean(UIPreferences.UI_USE_EMBEDDED_AUTH)) {
-            // Redirect BROWSE requests to the embedded browser
-            proxyInjector.injectBrowseInteraction(
-                BrowsePeerMethods::canBrowseInSWTBrowser,
-                BrowsePeerMethods::browseInSWTBrowser
-            );
-        } else if (!Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-            // Redirect BROWSE requests to the system browser if it's not supported by AWT
-            proxyInjector.injectBrowseInteraction(
-                () -> true,
-                uri -> ShellUtils.launchProgram(uri.toString())
-            );
-        }
+        new ProxyInjector().injectBrowseInteraction((uri, nativeBrowseSupported) -> {
+            if (!BrowserLauncher.isWebUri(uri) || nativeBrowseSupported && !BrowserLauncher.hasOverride()) {
+                return false;
+            }
+            BrowserLauncher.open(uri, null);
+            return true;
+        });
     }
 
     @Override
