@@ -96,6 +96,8 @@ public class MySQLConstants {
     public static final String COL_TABLE_NAME = "TABLE_NAME";
     public static final String COL_TABLE_TYPE = "TABLE_TYPE";
     public static final String COL_ENGINE = "ENGINE";
+    public static final String ENGINE_INNODB = "InnoDB";
+    public static final String TABLE_OPTION_ROW_FORMAT = "ROW_FORMAT";
     public static final String COL_VERSION = "VERSION";
     public static final String COL_ROWS = "ROWS";
     public static final String COL_TABLE_ROWS = "TABLE_ROWS";
