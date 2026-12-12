@@ -76,7 +76,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
         Map<String, Object> functionArguments = new LinkedHashMap<>(arguments);
         var monitor = new VoidProgressMonitor();
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
-            AIDatabaseContext databaseContext = function.getPurpose() == AIFunctionPurpose.DAM ? null : createDatabaseContext(
+            AIDatabaseContext databaseContext = function.getPurpose().isDataDamOnly() ? null : createDatabaseContext(
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER),
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER),
                 monitor);

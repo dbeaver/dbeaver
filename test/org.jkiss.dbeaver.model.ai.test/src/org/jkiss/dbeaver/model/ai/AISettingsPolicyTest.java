@@ -152,21 +152,23 @@ class AISettingsPolicyTest extends DBeaverUnitTest {
         assertEquals(AIDatabaseScope.CURRENT_DATASOURCE, saved.getValue().scope);
     }
 
-    @Test
-    void lockedSessionUsesConnectionPermissionsInsteadOfConversationOverrides() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void lockedSessionUsesConnectionPermissionsInsteadOfConversationOverrides(boolean primary) {
         DBPDataSourceContainer connection = restrictedConnection();
         AIChatConversation conversation = Mockito.mock(AIChatConversation.class);
-        Mockito.when(conversation.getDataSource()).thenReturn(connection);
+        Mockito.when(conversation.getDataSource()).thenReturn(primary ? connection : null);
         AIChatSession session = Mockito.mock(AIChatSession.class, Mockito.CALLS_REAL_METHODS);
-        AIContextSettingsChatConversation custom = new AIContextSettingsChatConversation(session, conversation);
+        AIContextSettingsChatConversation custom = new AIContextSettingsChatConversation(session, conversation, connection);
         custom.setMetaTransferConfirmed(true);
         custom.setDataReadingAllowed(true);
         custom.setScope(AIDatabaseScope.CURRENT_DATASOURCE);
         Mockito.when(conversation.getCustomSettings()).thenReturn(custom);
-        assertSame(custom, session.getConversationSettings(conversation));
+        Mockito.when(conversation.getCustomSettings(connection)).thenReturn(custom);
+        assertSame(custom, session.getConversationSettings(conversation, connection));
 
         System.setProperty(AIConstants.POLICY_AI_SETTINGS_LOCKED, "true");
-        AIContextSettings effective = session.getConversationSettings(conversation);
+        AIContextSettings effective = session.getConversationSettings(conversation, connection);
         assertInstanceOf(AIContextSettingsDataSource.class, effective);
         assertFalse(effective.isMetaTransferConfirmed());
         assertFalse(effective.isDataReadingAllowed());

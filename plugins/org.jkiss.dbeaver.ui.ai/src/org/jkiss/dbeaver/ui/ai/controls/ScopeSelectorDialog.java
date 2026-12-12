@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIChatContextProvider;
 import org.jkiss.dbeaver.model.ai.AITextUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNModel;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
@@ -43,8 +44,10 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.model.runtime.ProxyProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
+import org.jkiss.dbeaver.model.struct.DBSEntityContainer;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
+import org.jkiss.dbeaver.model.struct.DBSStructContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -353,6 +356,20 @@ public class ScopeSelectorDialog extends BaseDialog {
         }
     }
 
+    public static boolean isSupportedNode(@NotNull DBNNode node) {
+        if (node instanceof DBNDatabaseFolder folder) {
+            Class<? extends DBSObject> childrenClass = folder.getChildrenClass();
+            return childrenClass != null && (DBSEntity.class.isAssignableFrom(childrenClass)
+                || DBSEntityContainer.class.isAssignableFrom(childrenClass)
+                || DBSStructContainer.class.isAssignableFrom(childrenClass));
+        }
+        if (node instanceof DBNDatabaseNode databaseNode) {
+            DBSObject object = databaseNode.getObject();
+            return object instanceof DBSEntity || object instanceof DBSEntityContainer || object instanceof DBSStructContainer;
+        }
+        return false;
+    }
+
     @Override
     protected void okPressed() {
         Set<DBNNode> resolvedNodes = new LinkedHashSet<>();
@@ -393,6 +410,32 @@ public class ScopeSelectorDialog extends BaseDialog {
         }
         selectedNodes = new ArrayList<>(resolvedNodes);
         super.okPressed();
+    }
+
+    public static void collectSelectedNodes(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBNNode node,
+        @NotNull Set<DBNNode> result
+    ) throws DBException, InterruptedException {
+        if (monitor.isCanceled()) {
+            throw new InterruptedException();
+        }
+        if (!isSupportedNode(node)) {
+            return;
+        }
+        if (node instanceof DBNDatabaseFolder folder) {
+            DBNNode[] children = folder.getChildren(monitor);
+            if (monitor.isCanceled()) {
+                throw new InterruptedException();
+            }
+            if (children != null) {
+                for (DBNNode child : children) {
+                    collectSelectedNodes(monitor, child, result);
+                }
+            }
+        } else {
+            result.add(node);
+        }
     }
 
     public List<? extends DBNNode> getSelectedNodes() {

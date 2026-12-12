@@ -23,6 +23,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.ai.*;
+import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 
 import java.util.*;
@@ -132,18 +133,8 @@ public class AIFunctionInternalRegistry {
     @NotNull
     public List<AIFunctionDescriptor> getAllFunctions(@NotNull AIFunctionPurpose purpose) {
         return functionsById.values().stream()
-            .filter(f -> functionFilter(f, purpose))
+            .filter(f -> f.getPurpose().isAvailableFor(purpose))
             .toList();
-    }
-
-    private boolean functionFilter(@NotNull AIFunctionDescriptor descriptor, @NotNull AIFunctionPurpose purpose) {
-        if (descriptor.getPurpose() == AIFunctionPurpose.DAM) {
-            return purpose == AIFunctionPurpose.DAM;
-        }
-        return descriptor.getPurpose() == purpose
-            || purpose == AIFunctionPurpose.DAM && descriptor.getPurpose() == AIFunctionPurpose.MCP
-            || descriptor.getPurpose() == AIFunctionPurpose.ALL
-            || purpose == AIFunctionPurpose.ALL;
     }
 
     @NotNull
@@ -153,6 +144,15 @@ public class AIFunctionInternalRegistry {
         @NotNull Map<String, Object> arguments
     ) throws DBException {
         AIFunction function = descriptor.getInstance();
+        context = context.forFunction(descriptor, arguments);
+        if (descriptor.supportsConnectionRouting() && descriptor.getParameter(AIFunctionParams.CONNECTION_ID_PARAM) != null
+            && function instanceof AIFunctionVerifier verifier
+            && verifier.getFunctionState(context, descriptor) == AIFunctionVerifier.FunctionState.NOT_APPLICABLE) {
+            String connection = context.getContext() == null ? "none"
+                : context.getContext().getDataSource().getDataSourceContainer().getId();
+            throw new DBException("Function '" + descriptor.getId() + "' is not supported by connection '" + connection
+                + "'. Use this connection's advertised capabilities to choose a supported database tool.");
+        }
         return function.callFunction(context, arguments);
     }
 }

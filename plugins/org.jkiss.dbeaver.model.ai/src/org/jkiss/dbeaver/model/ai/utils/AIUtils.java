@@ -521,14 +521,14 @@ public final class AIUtils {
         if (object instanceof DBPDataSource || object instanceof DBPDataSourceContainer) {
             return true;
         }
+        if (!context.isObjectAllowed(object)) {
+            return false;
+        }
         if (object instanceof DBSCatalog catalog) {
             return isCatalogInScope(context, executionContext, catalog);
         } else if (object instanceof DBSSchema schema) {
             return isSchemaInScope(context, executionContext, schema);
         } else {
-            if (!context.isObjectAllowed(object)) {
-                return false;
-            }
             if (context.getScope() == AIDatabaseScope.CUSTOM) {
                 // Check that this object in the custom entity list
                 List<DBSObject> customEntities = context.getCustomEntities();
@@ -652,6 +652,9 @@ public final class AIUtils {
         if (schema == null) {
             throw new DBException("Cannot find schema '" + schemaName + "' in current scope");
         } else if (schema instanceof DBSSchema dbsSchema) {
+            if (!isObjectInScope(dbContext, executionContext, dbsSchema)) {
+                throw new DBException("Schema '" + schemaName + "' is outside the allowed scope. Access restricted.");
+            }
             return dbsSchema;
         } else {
             throw new DBException("Schema '" + schemaName + "' is not a valid schema object");
@@ -695,6 +698,9 @@ public final class AIUtils {
 
         SQLIdentifierDetector wordDetector = new SQLIdentifierDetector(dialect);
         String[] nameParts = wordDetector.splitIdentifier(tableName);
+        if (nameParts.length > 3) {
+            throw new DBException("Unsupported qualified table name: " + tableName);
+        }
         if (nameParts.length == 1) {
             if (!CommonUtils.isEmpty(schemaName)) {
                 if (!CommonUtils.isEmpty(catalogName)) {
@@ -716,10 +722,62 @@ public final class AIUtils {
         if (table == null) {
             throw new DBException("Table '" + tableName + "' not found");
         } else if (table instanceof DBSDataContainer entity) {
+            if (!isObjectInScope(dbContext, executionContext, entity)) {
+                throw new DBException("Table '" + tableName + "' is outside the allowed scope. Access restricted.");
+            }
             return entity;
         } else {
             throw new DBException("Table '" + tableName + "' is not a data container (" + table + ")");
         }
+    }
+
+    @NotNull
+    public static DBSObjectContainer findTableContainerInContext(
+        @NotNull AIFunctionContext context,
+        @Nullable String tableName
+    ) throws DBException {
+        AIDatabaseContext databaseContext = context.getContext();
+        if (databaseContext == null) {
+            throw new DBException("Not connected to database");
+        }
+        DBCExecutionContext executionContext = databaseContext.getExecutionContext();
+        DBPDataSource dataSource = executionContext.getDataSource();
+        if (!(dataSource instanceof DBSObjectContainer root)) {
+            throw new DBException("Cannot determine object container in data source " + dataSource);
+        }
+        SQLDialect dialect = dataSource.getSQLDialect();
+        String[] parts = CommonUtils.isEmptyTrimmed(tableName) ? new String[0]
+            : new SQLIdentifierDetector(dialect).splitIdentifier(tableName);
+        if (parts.length > 3) {
+            throw new DBException("Invalid target table name: " + tableName);
+        }
+        DBSObject container;
+        if (parts.length < 2) {
+            container = DBUtils.getSelectedObject(executionContext);
+            if (container == null) {
+                container = root;
+            }
+        } else {
+            DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
+            boolean supportsSchemas = defaults != null && (defaults.getDefaultSchema() != null || defaults.supportsSchemaChange()) ||
+                DBSSchema.class.isAssignableFrom(root.getPrimaryChildType(context.getMonitor()));
+            String parentName = DBUtils.getUnQuotedNormalizedIdentifier(dialect, parts[parts.length - 2]);
+            String catalogName = parts.length == 3 ? DBUtils.getUnQuotedNormalizedIdentifier(dialect, parts[0])
+                : supportsSchemas ? null : parentName;
+            String schemaName = parts.length == 3 || supportsSchemas ? parentName : null;
+            container = DBUtils.getObjectByPath(context.getMonitor(), executionContext, root, catalogName, schemaName, null, true);
+        }
+        if (!(container instanceof DBSObjectContainer targetContainer)) {
+            throw new DBException("Cannot determine target table container. Specify a catalog/schema in targetTable.");
+        }
+        Class<? extends DBSObject> childType = targetContainer.getPrimaryChildType(context.getMonitor());
+        if (!DBSDataContainer.class.isAssignableFrom(childType) && !DBSEntity.class.isAssignableFrom(childType)) {
+            throw new DBException("Target container does not contain tables. Specify a catalog/schema in targetTable.");
+        }
+        if (!isObjectInScope(databaseContext, executionContext, targetContainer)) {
+            throw new DBException("Target container is outside the allowed scope. Access restricted.");
+        }
+        return targetContainer;
     }
 
     /**

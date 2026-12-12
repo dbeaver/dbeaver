@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.ai.*;
+import org.jkiss.dbeaver.model.ai.internal.AIChatMessages;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -39,10 +40,12 @@ import org.jkiss.dbeaver.ui.editors.sql.SQLEditorCommands;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -107,10 +110,9 @@ public class AIChatUtils {
     ) {
         try {
             if (conversation != null) {
-                if (settings instanceof AIContextSettingsChatConversation cs) {
-                    conversation.setCustomSettings(cs);
-                } else {
-                    conversation.setCustomSettings(null);
+                DBPDataSourceContainer container = settings.getDataSourceContainer();
+                if (container != null) {
+                    conversation.setCustomSettings(container, settings instanceof AIContextSettingsChatConversation cs ? cs : null);
                 }
             }
             settings.saveSettings();
@@ -166,14 +168,8 @@ public class AIChatUtils {
             .collect(Collectors.joining(". "));
     }
 
-    /**
-     * Executes the specified text in the editor using the provided AIChatController.
-     *
-     * @param chatController the AIChatController instance used to execute the text in the editor; must not be null
-     * @param text the text to be executed in the editor; must not be null
-     */
-    public static void executeInEditor(@NotNull AIChatController chatController, @NotNull String text) {
-        chatController.executeInEditor(text);
+    public static void executeInEditor(@NotNull AIChatControl chat, @NotNull String text) {
+        chat.getController().executeInEditor(text, chat.getActiveConversation());
     }
 
     /**
@@ -198,22 +194,32 @@ public class AIChatUtils {
         }
     }
 
-    /**
-     * Formats the message timestamp into a user-friendly string representation.
-     * If the message was sent on the current day, it returns only the time in a short format (e.g., "10:30 AM").
-     * Otherwise, it includes both the date and time in a medium format (e.g., "Jul 30, 2025, 10:30 AM").
-     *
-     * @param message the AIMessage instance from which the timestamp is extracted; must not be null.
-     * @return a string representing the formatted timestamp of the message.
-     */
     @NotNull
     public static String formatMessageTime(@NotNull AIMessage message) {
         LocalDateTime time = message.getTime();
-        if (time.getDayOfYear() == LocalDateTime.now().getDayOfYear()) {
-            return time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT));
+        return time.format(time.toLocalDate().equals(LocalDate.now())
+            ? DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+            : DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM));
+    }
+
+    @NotNull
+    public static String formatHistoryTime(@NotNull LocalDateTime time) {
+        return formatHistoryTime(time, LocalDate.now(), Locale.getDefault(Locale.Category.FORMAT));
+    }
+
+    @NotNull
+    static String formatHistoryTime(@NotNull LocalDateTime time, @NotNull LocalDate today, @NotNull Locale locale) {
+        LocalDate date = time.toLocalDate();
+        String day;
+        if (date.equals(today)) {
+            day = AIChatMessages.ai_chat_date_today;
+        } else if (date.equals(today.minusDays(1))) {
+            day = AIChatMessages.ai_chat_date_yesterday;
         } else {
-            return time.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM));
+            String datePattern = date.getYear() == today.getYear() ? "MMMd" : "yMMMd";
+            day = date.format(DateTimeFormatter.ofLocalizedPattern(datePattern).withLocale(locale));
         }
+        return day + ", " + time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale));
     }
 
     /**

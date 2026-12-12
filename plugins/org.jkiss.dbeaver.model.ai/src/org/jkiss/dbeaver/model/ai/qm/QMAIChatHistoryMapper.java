@@ -42,6 +42,7 @@ import org.jkiss.utils.CommonUtils;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -68,6 +69,17 @@ public class QMAIChatHistoryMapper {
             : new QMAIDataSource(chatDataSource.getProject().getId(), chatDataSource.getId());
         String contextJson = contextSettings == null ? null : contextSettings.saveSettingsToString();
         QMAIContext qmaiContext = new QMAIContext(contextJson, (context == null ? Set.of() : toQMAIContextObjects(context)));
+        if (conversation.getAllConnectionsProjectId() != null) {
+            qmaiContext = qmaiContext.withAllConnectionsProject(conversation.getAllConnectionsProjectId());
+        }
+        Map<String, Map<String, Object>> connectionSettings = new LinkedHashMap<>();
+        for (DBPDataSourceContainer connection : conversation.getDataSources()) {
+            AIContextSettingsChatConversation settings = conversation.getCustomSettings(connection);
+            if (connection != chatDataSource && settings != null) {
+                connectionSettings.put(connection.getId(), settings.saveSettingsToMap());
+            }
+        }
+        qmaiContext = qmaiContext.withConnectionSettings(connectionSettings);
 
         return new QMAIConversationHistory(
             conversation.getId().toString(),
@@ -75,7 +87,10 @@ public class QMAIChatHistoryMapper {
             conversation.getPromptGenerator().generatorId(),
             dataSource,
             chatMessages,
-            qmaiContext,
+            qmaiContext.withAdditionalDataSources(conversation.getDataSources().stream()
+                .filter(container -> container != chatDataSource && !container.isTemporary())
+                .map(container -> new QMAIDataSource(container.getProject().getId(), container.getId()))
+                .toList()),
             conversation.getProfile() == null ? null : conversation.getProfile().getProfileId(),
             conversation.getProfile() == null ? null : conversation.getProfile().getEngineId(),
             conversation.getNextMessageId(),
@@ -109,10 +124,9 @@ public class QMAIChatHistoryMapper {
             }
         }
 
-        AISettings aiSettings = AISettingsManager.getInstance().getSettings();
         AIConfigurationProfile profile;
         if (history.getProfileId() != null) {
-            profile = aiSettings.getConfigurationOrNull(history.getProfileId());
+            profile = AISettingsManager.getInstance().getSettings().getConfigurationOrNull(history.getProfileId());
             if (profile == null) {
                 log.debug("AI configuration '" + history.getProfileId() + "' not found");
             }
@@ -129,6 +143,10 @@ public class QMAIChatHistoryMapper {
             history.getNextMessageId(),
             profile
         );
+        String projectId = history.getContext().getAllConnectionsProjectId();
+        if (projectId != null && container == null) {
+            conversation.setAllConnectionsProjectId(projectId);
+        }
         conversation.setImagesLoaded(history.areImagesLoaded());
         return conversation;
     }

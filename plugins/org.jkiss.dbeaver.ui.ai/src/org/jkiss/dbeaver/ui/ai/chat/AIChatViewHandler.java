@@ -98,7 +98,11 @@ final class AIChatViewHandler {
     }
 
     private void updateActiveConversation(@Nullable IWorkbenchWindow window) {
-        if (window == null || window.getActivePage() == null) {
+        if (window == null || window.getActivePage() == null || chat.isDisposed()) {
+            return;
+        }
+        AIChatConversation activeConversation = chat.getActiveConversation();
+        if (activeConversation.getAllConnectionsProjectId() != null) {
             return;
         }
         IEditorPart activeEditor = window.getActivePage().getActiveEditor();
@@ -108,15 +112,8 @@ final class AIChatViewHandler {
             if (container != null && container == chat.getDataSourceContainer()) {
                 return;
             }
-            if (chat.isDisposed()) {
-                return;
-            }
-
-            AIChatConversation activeConversation = chat.getActiveConversation();
-            DBPDataSourceContainer activeContainer = activeConversation.getDataSource();
-
             if (chat.isWaitingForResponse()) {
-                container = activeContainer;
+                container = activeConversation.getDataSource();
             }
         }
         if (container == null) {
