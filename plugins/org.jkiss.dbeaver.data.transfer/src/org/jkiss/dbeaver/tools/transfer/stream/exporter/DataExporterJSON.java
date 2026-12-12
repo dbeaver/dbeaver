@@ -150,7 +150,7 @@ public class DataExporterJSON extends StreamExporterAbstract implements IDocumen
     }
 
     private void writeDocument(DBCSession session, DBDDocument document) throws DBException, IOException {
-        document.serializeDocument(session.getProgressMonitor(), getWriter());
+        document.serializeDocumentAsJSON(session.getProgressMonitor(), getWriter());
     }
 
     @Override
