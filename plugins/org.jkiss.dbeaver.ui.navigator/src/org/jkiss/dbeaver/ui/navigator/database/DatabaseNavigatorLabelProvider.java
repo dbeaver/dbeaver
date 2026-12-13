@@ -133,7 +133,7 @@ public class DatabaseNavigatorLabelProvider extends ColumnLabelProvider implemen
             text = "?";
         }
         if (isFilteredElement(obj)) {
-            text += " (...)";
+            text += " (" + UINavigatorMessages.navigator_nodes_filtered_by_settings_text + ")";
         }
         return text;
     }
