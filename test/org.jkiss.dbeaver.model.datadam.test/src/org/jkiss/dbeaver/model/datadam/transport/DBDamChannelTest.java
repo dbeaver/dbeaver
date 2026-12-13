@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.datadam.transport;
 
+import com.dbeaver.datadam.api.base.DDProtocolVersion;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamProtocol;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeResponse;
@@ -77,7 +78,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     private static final URI ENDPOINT = URI.create("wss://external.example/ws");
     private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
         "deployment", "app-instance", "workspace", "d29ya3NwYWNlOjAwMDEyMzQ1NjdhYg", "DBeaver",
-        "1.0", "DBeaver: workstation");
+        "1.0", "DBeaver: workstation", DDProtocolVersion.BASELINE);
     private static final DDRemoteDamMessage MESSAGE = message("topic", "value");
     private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
 
@@ -127,7 +128,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void stopsWithoutRetryingOnProtocolMismatch(boolean closedByServer) throws Exception {
+    void stopsWithoutRetryingOnWireVersionMismatch(boolean closedByServer) throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
         try (var channel = channel(clients, resource -> "token")) {
@@ -147,6 +148,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Mockito.verify(peer.client, Mockito.timeout(1_000)).close();
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
             Assertions.assertNotNull(channel.getMonitor().getRegistrationRejection());
+            Assertions.assertNull(channel.getMonitor().getProtocolVersionRejection());
             Assertions.assertTrue(events.connected.isEmpty());
         }
     }
@@ -231,6 +233,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             channel.observeState(events);
             channel.start();
             Peer peer = clients.next();
+            Assertions.assertEquals(HELLO.protocolVersion(), peer.headers.get(DDProtocolVersion.HTTP_HEADER));
             peer.open();
             expectHello(peer.nextSent());
             peer.text(DDRemoteDamProtocol.encodeHandshakeResponse(new DDRemoteDamHandshakeResponse(
@@ -557,7 +560,9 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Peer peer = clients.next();
             peer.open();
             expectHello(peer.nextSent());
-            Assertions.assertEquals(Map.of("Authorization", "Bearer token"), peer.headers);
+            Assertions.assertEquals(Map.of(
+                "Authorization", "Bearer token",
+                DDProtocolVersion.HTTP_HEADER, HELLO.protocolVersion()), peer.headers);
             Assertions.assertEquals(ENDPOINT, peer.endpoint);
             Assertions.assertTrue(events.connected.isEmpty());
             fails(channel.send(MESSAGE));
@@ -595,6 +600,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Assertions.assertEquals("first", take(events.disconnected).damSessionId());
             Peer second = resumed(clients, events, "first");
             Assertions.assertEquals("Bearer token-2", second.headers.get("Authorization"));
+            Assertions.assertEquals(HELLO.protocolVersion(), second.headers.get(DDProtocolVersion.HTTP_HEADER));
             second.text(DDRemoteDamProtocol.encode(MESSAGE));
             DDRemoteDamSessionInfo session = take(messages);
             Assertions.assertEquals("first", session.damSessionId());
@@ -978,11 +984,14 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         }
     }
 
-    @Test
-    void reportsDamLimitWithoutRetryingAndAllowsAnExplicitRestart() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED, DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED})
+    void reportsRegistrationFailureWithoutRetryingAndAllowsAnExplicitRestart(int closeCode) throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        String reason = "Your plan allows up to 5 registered Dams.";
+        String reason = closeCode == DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED
+            ? "Update DBeaver to 26.3.2 or later to connect to DataDam"
+            : "Your plan allows up to 5 registered Dams.";
         AtomicReference<String> observedReason = new AtomicReference<>();
         try (var channel = channel(clients, resource -> "token")) {
             channel.observeState(events);
@@ -992,7 +1001,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             peer.open();
             peer.nextSent();
 
-            peer.listener.onClose(peer.socket, DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED, reason);
+            peer.listener.onClose(peer.socket, closeCode, reason);
 
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
             Assertions.assertEquals(reason, observedReason.get());
@@ -1000,6 +1009,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             channel.observeState(status -> lateReason.set(channel.getMonitor().getRegistrationRejection())).close();
             Assertions.assertEquals(reason, lateReason.get());
             Assertions.assertEquals(reason, channel.getMonitor().snapshot().error());
+            Assertions.assertEquals(closeCode == DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED ? reason : null,
+                channel.getMonitor().getProtocolVersionRejection());
             Assertions.assertTrue(channel.getMonitor().getEvents().stream()
                 .anyMatch(event -> event.isError() && reason.equals(event.details())));
             Assertions.assertTrue(events.connected.isEmpty());
@@ -1007,6 +1018,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
             channel.start();
             Assertions.assertNull(observedReason.get());
+            Assertions.assertNull(channel.getMonitor().getProtocolVersionRejection());
             ready(clients, events, "after-limit");
         }
     }
@@ -1029,7 +1041,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"not-json", "{}", "{\"type\":\"ready\",\"payload\":{\"protocolVersion\":"
+    @ValueSource(strings = {"not-json", "{}", "{\"type\":\"ready\",\"payload\":{\"wireVersion\":"
         + DDRemoteDamProtocol.PROTOCOL_VERSION + "}}"})
     void malformedHandshakeRetriesWithoutReportingConnected(@NotNull String text) throws Exception {
         Clients clients = new Clients();
