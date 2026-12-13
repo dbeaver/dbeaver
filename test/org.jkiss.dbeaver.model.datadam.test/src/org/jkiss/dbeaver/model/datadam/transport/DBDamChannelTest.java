@@ -138,7 +138,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             peer.open();
             expectHello(peer.nextSent());
             if (closedByServer) {
-                peer.listener.onClose(peer.socket, DDRemoteDamProtocol.PROTOCOL_ERROR, "Update your client");
+                peer.listener.onClose(
+                    peer.socket, DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED, "Update DBeaver to connect to DataDam");
             } else {
                 peer.text("""
                     {"type":"ready","payload":{"damSessionId":"session","accountId":"%s"}}
@@ -148,7 +149,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Mockito.verify(peer.client, Mockito.timeout(1_000)).close();
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
             Assertions.assertNotNull(channel.getMonitor().getRegistrationRejection());
-            Assertions.assertNull(channel.getMonitor().getProtocolVersionRejection());
+            Assertions.assertNotNull(channel.getMonitor().getProtocolVersionRejection());
             Assertions.assertTrue(events.connected.isEmpty());
         }
     }
@@ -1042,7 +1043,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"not-json", "{}", "{\"type\":\"ready\",\"payload\":{\"wireVersion\":"
-        + DDRemoteDamProtocol.PROTOCOL_VERSION + "}}"})
+        + DDRemoteDamProtocol.WIRE_VERSION + "}}"})
     void malformedHandshakeRetriesWithoutReportingConnected(@NotNull String text) throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
