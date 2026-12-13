@@ -601,7 +601,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                         case BinaryFrame binary -> deliverBinary(attempt, binary.payload());
                     }
                 } catch (DDRemoteDamProtocol.VersionMismatchException e) {
-                    finish(attempt, false, e.getMessage(), null, DDConnectionMonitor.RegistrationRejection.GENERAL);
+                    finish(attempt, false, e.getMessage(), null, DDConnectionMonitor.RegistrationRejection.UNSUPPORTED_PROTOCOL_VERSION);
                 } catch (RuntimeException e) {
                     finish(attempt, true, DDConnectionMessages.invalid_message);
                 }
@@ -1025,9 +1025,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                 return;
             }
             String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));
-            boolean wireVersionRejected = statusCode == DDRemoteDamProtocol.PROTOCOL_ERROR
-                && getStatus().state() == DDRemoteDamChannelState.CONNECTING;
-            if (wireVersionRejected || statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED
+            if (statusCode == DDRemoteDamProtocol.REGISTRATION_LIMIT_EXCEEDED
                 || statusCode == DDRemoteDamProtocol.RESUME_REJECTED
                 || statusCode == DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED) {
                 String safeReason = reason.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", " ").strip();
