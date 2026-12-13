@@ -31,6 +31,7 @@ import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamMessageListener;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamProtocol.Command;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamRefs;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import com.google.gson.Gson;
@@ -1082,7 +1083,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
                 var call = worker.submit(() -> proxy.push("example", new ByteArrayInputStream(new byte[] {1, 2, 3})));
                 var request = DDRemoteDamProtocol.decode(peer.nextSent().text());
                 var arguments = (List<?>) ((Map<?, ?>) request.payload().get("data")).get("data");
-                UUID streamId = UUID.fromString((String) arguments.get(1));
+                UUID streamId = DDRemoteDamStreamRefs.parse(arguments.get(1));
 
                 peer.text(encodeStreamControl(Command.PULL, streamId));
                 Assertions.assertEquals(DDRemoteDamStreamProtocol.encodeChunk(streamId, new byte[] {1, 2, 3}), take(binary));
