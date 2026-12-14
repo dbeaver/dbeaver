@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
@@ -47,7 +48,6 @@ import java.lang.reflect.InvocationTargetException;
 
 public final class DDManagementActions {
     public static final String PREFERENCE_PAGE = "org.jkiss.dbeaver.preferences.synchronization";
-    public static final String MCP_CONNECTIONS_PAGE = PREFERENCE_PAGE + ".mcpConnections";
 
     private DDManagementActions() {
     }
@@ -57,7 +57,7 @@ public final class DDManagementActions {
         DDRemoteDamSettings settings = DBDamSettingsStore.getInstance().getSettings();
         if (DDProductConfig.isIntegrationEnabled() && settings != null
             && settings.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false)) {
-            pages = ArrayUtils.add(String.class, pages, MCP_CONNECTIONS_PAGE);
+            pages = ArrayUtils.add(String.class, pages, McpConnectionsPreferencePage.PAGE_ID);
         }
         UIUtils.showPreferencesFor(UIUtils.getActiveWorkbenchShell(), null, pages);
     }

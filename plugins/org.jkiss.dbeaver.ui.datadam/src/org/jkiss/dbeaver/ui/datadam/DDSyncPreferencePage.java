@@ -51,6 +51,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.ui.BaseEditorColors;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
 import org.jkiss.dbeaver.ui.controls.CInfoLabel;
 import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
@@ -213,7 +214,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                     .row(row -> row.visible(mcpConnectionsInfoVisible).control(p -> UIUtils.createPreferenceLink(
                         p,
                         DDTrackingUIMessages.sync_preference_page_mcp_connections_info,
-                        DDManagementActions.MCP_CONNECTIONS_PAGE,
+                        McpConnectionsPreferencePage.PAGE_ID,
                         getContainer() instanceof IWorkbenchPreferenceContainer container ? container : null,
                         null)))
                     .row(row -> row.control(p -> UIUtils.createInfoLink(p,
