@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,7 @@
 package org.jkiss.dbeaver.ui.controls.resultset;
 
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPImage;
@@ -53,11 +54,13 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
     private final List<ObjectType> adaptsTypes = new ArrayList<>();
     private final boolean supportsRecordMode;
     private final boolean supportsPanels;
+    private final boolean showPanelsByDefault;
     private final boolean supportsNavigation;
     private final boolean supportsEdit;
     private final boolean supportsHints;
+    private final boolean requiresExplicitActivation;
 
-    protected ResultSetPresentationDescriptor(IConfigurationElement config) {
+    protected ResultSetPresentationDescriptor(@NotNull IConfigurationElement config) {
         super(config);
 
         this.id = config.getAttribute("id");
@@ -69,9 +72,12 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
         this.presentationType = IResultSetPresentation.PresentationType.valueOf(config.getAttribute("type").toUpperCase(Locale.ENGLISH));
         this.supportsRecordMode = CommonUtils.toBoolean(config.getAttribute("supportsRecordMode"), false);
         this.supportsPanels = CommonUtils.getBoolean(config.getAttribute("supportsPanels"), true);
+        this.showPanelsByDefault = CommonUtils.getBoolean(
+            config.getAttribute("showPanelsByDefault"), presentationType == IResultSetPresentation.PresentationType.COLUMNS);
         this.supportsNavigation = CommonUtils.getBoolean(config.getAttribute("supportsNavigation"), true);
         this.supportsEdit = CommonUtils.getBoolean(config.getAttribute("supportsEdit"), true);
         this.supportsHints = CommonUtils.getBoolean(config.getAttribute("supportsHints"), false);
+        this.requiresExplicitActivation = CommonUtils.getBoolean(config.getAttribute("requiresExplicitActivation"), false);
 
         for (IConfigurationElement typeCfg : config.getChildren(CONTENT_TYPE)) {
             String type = typeCfg.getAttribute("type");
@@ -169,6 +175,10 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
         return supportsPanels;
     }
 
+    public boolean showPanelsByDefault() {
+        return showPanelsByDefault;
+    }
+
     public boolean supportsNavigation() {
         return supportsNavigation;
     }
@@ -181,6 +191,14 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
         return supportsHints;
     }
 
+    /**
+     * Whether this presentation must be opened explicitly before appearing in a viewer's presentation list.
+     */
+    public boolean requiresExplicitActivation() {
+        return requiresExplicitActivation;
+    }
+
+    @NotNull
     @Override
     public String toString() {
         return id;

@@ -2947,19 +2947,9 @@ public class SpreadsheetPresentation extends AbstractPresentation
                 }
             }
 
-            if (!controller.isRecordMode() && showOddRows && !isHighContrastTheme) {
-                // Determine odd/even row
-                if (rowBatchSize < 1) {
-                    rowBatchSize = 1;
-                }
-
-                int rowNumber = row.getVisualNumber();
-                int rowRelativeNumber = rowNumber % (rowBatchSize * 2);
-
-                boolean odd = rowRelativeNumber < rowBatchSize;
-                if (odd) {
-                    return ResultSetThemeSettings.instance.backgroundOdd;
-                }
+            if (!controller.isRecordMode() && showOddRows && !isHighContrastTheme
+                && SpreadsheetBase.isOddRow(row.getVisualNumber(), rowBatchSize)) {
+                return ResultSetThemeSettings.instance.backgroundOdd;
             }
 
             if (backgroundDefault == null) {
