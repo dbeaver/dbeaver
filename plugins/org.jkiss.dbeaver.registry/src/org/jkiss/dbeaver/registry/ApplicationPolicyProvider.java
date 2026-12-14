@@ -41,6 +41,7 @@ public class ApplicationPolicyProvider implements DBPPolicyProvider {
     public static final String POLICY_DATA_EDIT = "policy.data.edit.disabled"; //$NON-NLS-1$
     public static final String POLICY_SQL_EXECUTION = "policy.sql.execution.disabled"; //$NON-NLS-1$
     public static final String POLICY_CREDENTIALS_EDIT = "connection.credentials.save.restricted"; //$NON-NLS-1$
+    public static final String POLICY_DB_USER_PASSWORD_CHANGE_DISABLED = "policy.db.user.password.change.disabled"; //$NON-NLS-1$
 
     private static ApplicationPolicyProvider instance = new ApplicationPolicyProvider();
 
