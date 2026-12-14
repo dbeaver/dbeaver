@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryConnectionContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryConnectionRealContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryExprType;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryLocalVariableInfo;
+import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultColumn;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
@@ -47,19 +48,25 @@ import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableAlterModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableCreateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueAggregateCallExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueArrayConstructorExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueConstantExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFunctionExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTargetReferenceExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTypeCastExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.*;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCorrelatedSourceModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsLocalTableModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionDistinctModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQuerySelectionResultColumnSpec;
 import org.jkiss.dbeaver.model.sql.semantics.model.statements.*;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
+import org.jkiss.dbeaver.model.stm.STMTreeTermErrorNode;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.DBSTypeDescriptor;
@@ -832,6 +839,97 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
                 SQLQueryValueReferenceExpression.class, model.findNodeContaining(position), reference);
             Assertions.assertNotNull(column.getName().parts.getLast().getDefinition(), reference);
         }
+    }
+
+    @Test
+    void recognizesPostgreSqlArrayComparisonInCommaLateral() throws DBException {
+        String sql = """
+            WITH sample_rows AS (SELECT 1 AS row_id, 'alpha' AS tag)
+            SELECT computed.flag, computed.row_count
+            FROM sample_rows AS base
+            JOIN sample_rows AS tagged ON tagged.row_id = base.row_id
+            LEFT JOIN sample_rows AS extra ON extra.row_id = base.row_id,
+            LATERAL (
+                SELECT CASE WHEN tagged.tag::text = ANY (ARRAY['alpha'::text, 'beta'::text])
+                            THEN 1 ELSE 0 END AS flag,
+                       (SELECT count(*) FROM sample_rows AS inner_row WHERE inner_row.row_id = tagged.row_id) AS row_count
+            ) AS computed
+            LEFT JOIN sample_rows AS tail ON tail.row_id = computed.flag
+            WHERE tail.row_id = 1 AND computed.row_count > 0
+            """;
+        var dialect = DBWorkbench.getPlatform().getSQLDialectRegistry().getDialect("postgresql");
+        Assertions.assertNotNull(dialect);
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(
+            createContext(new VoidProgressMonitor(), dialect.createInstance()), sql);
+        Assertions.assertNotNull(model);
+        var cte = Assertions.assertInstanceOf(SQLQueryRowsCteModel.class, model.getQueryModel());
+        var outer = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, cte.getAllQueries().getLast());
+
+        var flag = assertColumnBinding(model, sql, "computed.flag,");
+        var lateralSource = Assertions.assertInstanceOf(SQLQueryRowsCorrelatedSourceModel.class, flag.source);
+        Assertions.assertEquals("computed", lateralSource.getAlias().getRawName());
+        var lateral = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, lateralSource.getSource());
+        var projection = Assertions.assertInstanceOf(
+            SQLQuerySelectionResultColumnSpec.class, lateral.getResult().getSublists().getFirst());
+        var expression = projection.getValueExpression();
+        Assertions.assertNotNull(expression);
+        Assertions.assertTrue(expression.getExprContent().startsWith("CASE WHEN tagged.tag::text = ANY (ARRAY["));
+        assertNoSyntaxRecovery(expression.getSyntaxNode());
+
+        var array = Assertions.assertInstanceOf(
+            SQLQueryValueArrayConstructorExpression.class, model.findNodeContaining(sql.indexOf("ARRAY[") + 1));
+        Assertions.assertEquals("ARRAY['alpha'::text, 'beta'::text]", array.getExprContent());
+        Assertions.assertEquals(List.of("'alpha'::text", "'beta'::text"),
+            array.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList());
+        array.getOperands().forEach(operand -> Assertions.assertInstanceOf(SQLQueryValueTypeCastExpression.class, operand));
+
+        var castInput = assertColumnBinding(model, sql, "tagged.tag::text");
+        var tagged = Assertions.assertInstanceOf(SQLQueryRowsCorrelatedSourceModel.class, castInput.source);
+        Assertions.assertEquals("tagged", tagged.getAlias().getRawName());
+        var correlatedId = assertColumnBinding(model, sql, "tagged.row_id)");
+        Assertions.assertSame(tagged, correlatedId.source);
+        Assertions.assertSame(assertColumnBinding(model, sql, "tagged.row_id =").symbol, correlatedId.symbol);
+        Assertions.assertSame(flag.symbol, assertColumnBinding(model, sql, "computed.flag\n").symbol);
+
+        var where = outer.getWhereClause();
+        Assertions.assertNotNull(where);
+        Assertions.assertEquals("tail.row_id = 1 AND computed.row_count > 0", where.getExprContent());
+        var joinedId = assertColumnBinding(model, sql, "tail.row_id = computed");
+        var filteredId = assertColumnBinding(model, sql, "tail.row_id = 1");
+        Assertions.assertSame(joinedId.symbol, filteredId.symbol);
+        Assertions.assertSame(joinedId.source, filteredId.source);
+        var rowCount = assertColumnBinding(model, sql, "computed.row_count\n");
+        Assertions.assertSame(lateralSource, rowCount.source);
+        Assertions.assertSame(rowCount.symbol, assertColumnBinding(model, sql, "computed.row_count > 0").symbol);
+    }
+
+    private static void assertNoSyntaxRecovery(@NotNull STMTreeNode node) {
+        Assertions.assertFalse(node instanceof STMTreeTermErrorNode,
+            () -> "Unexpected parser recovery at " + node.getRealInterval());
+        node.getChildren().forEach(SQLQueryModelRecognizerTest::assertNoSyntaxRecovery);
+    }
+
+    @NotNull
+    private static SQLQueryResultColumn assertColumnBinding(
+        @NotNull SQLQueryModel model, @NotNull String sql, @NotNull String anchor
+    ) {
+        int start = sql.indexOf(anchor);
+        Assertions.assertTrue(start >= 0, anchor);
+        int position = start + anchor.indexOf('.') + 1;
+        var reference = Assertions.assertInstanceOf(
+            SQLQueryValueReferenceExpression.class, model.findNodeContaining(position), anchor);
+        var name = reference.getColumnName();
+        Assertions.assertNotNull(name, anchor);
+        Assertions.assertEquals(position, name.getInterval().a, anchor);
+        var column = reference.getColumnIfTrivialExpression();
+        Assertions.assertNotNull(column, anchor);
+        Assertions.assertNotNull(name.getDefinition(), anchor);
+        Assertions.assertSame(column.symbol.getDefinition(), name.getDefinition(), anchor);
+        Assertions.assertTrue(
+            name.getSymbolClass() == SQLQuerySymbolClass.COLUMN || name.getSymbolClass() == SQLQuerySymbolClass.COLUMN_DERIVED,
+            anchor
+        );
+        return column;
     }
 
     @Test

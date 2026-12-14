@@ -763,6 +763,7 @@ public class SQLQueryModelRecognizer {
         STMKnownRuleNames.dialectKnownValue,
         STMKnownRuleNames.castSpecification,
         STMKnownRuleNames.functionCallExpression,
+        STMKnownRuleNames.arrayValueConstructor,
         STMKnownRuleNames.subquery,
         STMKnownRuleNames.columnReference,
         STMKnownRuleNames.valueReference,
@@ -1068,6 +1069,11 @@ public class SQLQueryModelRecognizer {
                 yield new SQLQueryValueSubqueryExpression(node, this.collectQueryExpression(node), scalar);
             }
             case SQLStandardParser.RULE_columnReference -> this.collectColumnReferenceExpression(node, false);
+            case SQLStandardParser.RULE_arrayValueConstructor -> {
+                STMTreeNode keyword = Objects.requireNonNull(node.findFirstChildOfName(STMKnownRuleNames.ARRAY_TERM));
+                SQLQuerySymbolEntry entry = this.registerSymbolEntry(keyword, STMKnownRuleNames.ARRAY_TERM, keyword.getTextContent(), null);
+                yield this.collectArrayConstructor(node, node.findFirstChildOfName(STMKnownRuleNames.arrayElementList), entry, scope);
+            }
             case SQLStandardParser.RULE_valueReference -> this.collectValueReferenceExpression(node, scope, false);
             case SQLStandardParser.RULE_valueRefNestedExpr -> this.collectParenthesizedValue(node, scope, false);
             case SQLStandardParser.RULE_intervalExpressionBased -> {
@@ -1269,6 +1275,50 @@ public class SQLQueryModelRecognizer {
             }
         }
         return this.collectValueExpression(expression, scope);
+    }
+
+    @NotNull
+    private SQLQueryValueArrayConstructorExpression collectArrayConstructor(
+        @NotNull STMTreeNode syntaxNode,
+        @Nullable STMTreeNode list,
+        @NotNull SQLQuerySymbolEntry arrayKeyword,
+        @Nullable SQLQueryLexicalScope scope
+    ) {
+        List<SQLQueryValueExpression> elements = new ArrayList<>();
+        if (list != null) {
+            for (STMTreeNode child : list.findNonErrorChildren()) {
+                switch (child.getNodeKindId()) {
+                    case SQLStandardParser.RULE_valueExpression -> {
+                        STMTreeNode nullLiteral = findArrayNullLiteral(child);
+                        elements.add(nullLiteral == null
+                            ? this.collectValueExpression(child, scope)
+                            : this.makeValueConstantExpression(nullLiteral, SQLQueryExprType.UNKNOWN));
+                    }
+                    case SQLStandardParser.RULE_arrayElementList ->
+                        elements.add(this.collectArrayConstructor(child, child, arrayKeyword, scope));
+                    default -> {
+                    }
+                }
+            }
+        }
+        return new SQLQueryValueArrayConstructorExpression(syntaxNode, arrayKeyword, elements);
+    }
+
+    @Nullable
+    private static STMTreeNode findArrayNullLiteral(@NotNull STMTreeNode expression) {
+        STMTreeNode node = expression;
+        // Only unwrap syntax wrappers and plain parentheses; operators, casts and tuples are separate expressions.
+        while (node != null && !node.hasErrorChildren()) {
+            if (node.getNodeKindId() == SQLStandardParser.RULE_nullSpecification) {
+                return node;
+            }
+            if (node.getNodeKindId() == SQLStandardParser.RULE_valueRefNestedExpr && node.getChildCount() == 3) {
+                node = node.findFirstChildOfName(STMKnownRuleNames.valueExpression);
+            } else {
+                node = node.getChildCount() == 1 ? node.findFirstNonErrorChild() : null;
+            }
+        }
+        return null;
     }
 
     private static boolean isBooleanOperator(@NotNull STMTreeNode node) {

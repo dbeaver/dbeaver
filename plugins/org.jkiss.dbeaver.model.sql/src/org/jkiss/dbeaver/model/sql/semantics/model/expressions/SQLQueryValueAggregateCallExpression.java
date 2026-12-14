@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryComplexName;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
@@ -65,5 +66,11 @@ public class SQLQueryValueAggregateCallExpression extends SQLQueryValueFunctionE
     @Override
     protected boolean hasUnambiguousArgumentList() {
         return this.unambiguousArgumentList;
+    }
+
+    @Nullable
+    @Override
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+        return visitor.visitValueAggregateCallExpr(this, arg);
     }
 }

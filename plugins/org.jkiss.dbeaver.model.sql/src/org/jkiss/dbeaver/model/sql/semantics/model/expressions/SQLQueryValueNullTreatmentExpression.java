@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
 import java.util.List;
@@ -44,5 +46,11 @@ public class SQLQueryValueNullTreatmentExpression extends SQLQueryValueFlattened
 
     public boolean isPostfix() {
         return this.postfix;
+    }
+
+    @Nullable
+    @Override
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+        return visitor.visitValueNullTreatmentExpr(this, arg);
     }
 }

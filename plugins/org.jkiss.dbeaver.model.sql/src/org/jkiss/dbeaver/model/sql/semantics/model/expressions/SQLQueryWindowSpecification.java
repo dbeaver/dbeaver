@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
 import java.util.List;
@@ -62,5 +63,11 @@ public class SQLQueryWindowSpecification extends SQLQueryValueFlattenedExpressio
     @Nullable
     public STMTreeNode getBaseReference() {
         return this.baseReference;
+    }
+
+    @Nullable
+    @Override
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+        return visitor.visitValueWindowSpecification(this, arg);
     }
 }

@@ -385,7 +385,7 @@ comparisonPredicate: compOp (quantifiedComparisonPredicate|characterValueExpress
 betweenPredicate: NOT? BETWEEN (characterValueExpression (AND characterValueExpression?)?)?;
 inPredicate: (NOT)? IN inPredicateValue?;
 nullPredicate: NULL;
-quantifiedComparisonPredicate: quantifier tableSubquery?;
+quantifiedComparisonPredicate: quantifier (tableSubquery|LeftParen valueExpression RightParen)?;
 matchPredicate: MATCH (UNIQUE)? (matchType)? tableSubquery?;
 overlapsPredicate: OVERLAPS characterValueExpression?;
 
@@ -552,7 +552,14 @@ valueExpressionAtom: unsignedNumericLiteral|generalLiteral
     |scalarSubquery|existsPredicate|caseExpression|intervalExpressionBased|valueRefNestedExpr
     |castSpecification|nullSpecification|truthValue|variableExpression|generalValueSpecification
     |dialectKnownValue
-    |functionCallExpression|columnReference;
+    |arrayValueConstructor|functionCallExpression|columnReference;
+
+arrayValueConstructor: ARRAY arrayElementList;
+// Recover after a comma while keeping ARRAY[lower:upper] on the subscript path.
+arrayElementList: LeftBracket (
+    RightBracket
+    | (valueExpression|arrayElementList) (RightBracket | (Comma (valueExpression|arrayElementList)?)+ RightBracket?)
+);
 
 variableExpression: BatchVariableName|ClientVariableName|namedParameter|anonymouseParameter;
 namedParameter: {isNamedParametersEnabled}? (Colon|CustomNamedParameterPrefix) Identifier;

@@ -245,6 +245,8 @@ public class STMKnownRuleNames {
     // functions and operators
     public static final String valueExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpression];
     public static final String valueExpressionAtom = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionAtom];
+    public static final String arrayValueConstructor = SQLStandardParser.ruleNames[SQLStandardParser.RULE_arrayValueConstructor];
+    public static final String arrayElementList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_arrayElementList];
     public static final String dialectKnownValue = SQLStandardParser.ruleNames[SQLStandardParser.RULE_dialectKnownValue];
     public static final String valueExpressionPrimary = SQLStandardParser.ruleNames[SQLStandardParser.RULE_valueExpressionPrimary];
     public static final String characterValueExpression = SQLStandardParser.ruleNames[SQLStandardParser.RULE_characterValueExpression];

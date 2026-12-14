@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
 import java.util.List;
@@ -66,5 +67,11 @@ public class SQLQueryValueListaggOverflowExpression extends SQLQueryValueFlatten
     @Nullable
     public SQLQueryValueExpression getFiller() {
         return this.filler;
+    }
+
+    @Nullable
+    @Override
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+        return visitor.visitValueListaggOverflowExpr(this, arg);
     }
 }

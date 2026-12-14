@@ -365,6 +365,32 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void distinguishesArrayConstructorsFromPostfixIndexes() {
+        SQLStandardParser parser = makeParser("""
+            SELECT ARRAY[], ARRAY[t.id + 1, NULL][1], ARRAY[[t.id], [t.other_id]],
+                   t.array[2], "array"[3], array, array[1:2]
+            FROM items t
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("ARRAY[]", "ARRAY[t.id+1,NULL]", "ARRAY[[t.id],[t.other_id]]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_arrayValueConstructor).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("[]", "[t.id+1,NULL]", "[[t.id],[t.other_id]]", "[t.id]", "[t.other_id]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_arrayElementList).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("[1]", "[2]", "[3]", "[1:2]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueRefIndexingStep).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("t.id", "t.id", "t.other_id", "t.array", "\"array\"", "array", "array"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_columnReference).stream()
+                .map(ParseTree::getText).toList(), context);
+    }
+
+    @Test
     void acceptsWindowDeclarationsAndKeepsWindowUsableAsAnIdentifier() {
         for (String sql : List.of(
             "SELECT window FROM window window ORDER BY window",
@@ -452,6 +478,57 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         Assertions.assertEquals(List.of("ANY(SELECTxFROMitems)"),
             Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_quantifiedComparisonPredicate).stream().map(ParseTree::getText).toList(),
             context);
+    }
+
+    @Test
+    void distinguishesQuantifiedScalarOperandsFromTableSubqueries() {
+        SQLStandardParser parser = makeParser("""
+            SELECT t.id FROM items t
+            WHERE t.id = ANY (ARRAY[t.other_id, 0]) AND t.id <> SOME (t.ids) AND t.id > ALL (make_array(t.id))
+              AND t.id = ANY (SELECT id FROM source)
+              AND t.id <> SOME (SELECT id FROM source)
+              AND t.id > ALL (SELECT id FROM source)
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        var comparisons = Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_quantifiedComparisonPredicate).stream()
+            .map(SQLStandardParser.QuantifiedComparisonPredicateContext.class::cast).toList();
+        Assertions.assertEquals(List.of("ANY", "SOME", "ALL", "ANY", "SOME", "ALL"),
+            comparisons.stream().map(comparison -> comparison.quantifier().getText()).toList(), context);
+        Assertions.assertEquals(List.of("ARRAY[t.other_id,0]", "t.ids", "make_array(t.id)"),
+            comparisons.stream().filter(comparison -> comparison.valueExpression() != null)
+                .map(comparison -> comparison.valueExpression().getText()).toList(), context);
+        Assertions.assertEquals(List.of("(SELECTidFROMsource)", "(SELECTidFROMsource)", "(SELECTidFROMsource)"),
+            comparisons.stream().filter(comparison -> comparison.tableSubquery() != null)
+                .map(comparison -> comparison.tableSubquery().getText()).toList(), context);
+    }
+
+    @Test
+    void retainsQuantifiedArrayWithAnUnfinishedElement() {
+        for (String closingBracket : List.of("]", "")) {
+            String array = "ARRAY[t.id, " + closingBracket;
+            SQLStandardParser parser = makeParser(
+                "SELECT * FROM items t WHERE t.id = ANY (" + array + ") AND t.id > 0 ORDER BY t.id");
+            var tree = parser.sqlQuery();
+            String context = tree.toStringTree(parser);
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+            Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+            Assertions.assertEquals(List.of("ARRAY[t.id," + closingBracket),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_arrayValueConstructor).stream()
+                    .map(ParseTree::getText).toList(), context);
+            Assertions.assertEquals(List.of("ANY(ARRAY[t.id," + closingBracket + ")"),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_quantifiedComparisonPredicate).stream()
+                    .map(ParseTree::getText).toList(), context);
+            Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_rowValuePredicate).stream()
+                .anyMatch(predicate -> predicate.getText().equals("t.id>0")), context);
+            Assertions.assertEquals(List.of("ORDERBYt.id"),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_orderByClause).stream()
+                    .map(ParseTree::getText).toList(), context);
+        }
     }
 
     @Test
