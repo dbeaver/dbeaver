@@ -571,6 +571,7 @@ public abstract class LightGrid extends Canvas {
      */
     public void refreshData(boolean refreshColumns, boolean keepState, boolean fitValue) {
         GridPos savedFocus = keepState ? getFocusPos() : null;
+        Object savedFocusRow = keepState ? getFocusRowElement() : null;
         int savedHSB = keepState ? hScroll.getSelection() : -1;
         int savedVSB = keepState ? vScroll.getSelection() : -1;
 
@@ -725,7 +726,18 @@ public abstract class LightGrid extends Canvas {
             if (itemCount == 0) {
                 savedFocus.row = -1;
             } else {
-                savedFocus.row = Math.min(savedFocus.row, itemCount - 1);
+                // Rows can be reordered between refreshes (e.g. after appending client-side ordered data),
+                // so restore the focus by the row object and fall back to the old index if the row is gone
+                int focusRowIndex = -1;
+                if (savedFocusRow != null) {
+                    for (int i = 0; i < gridRows.length; i++) {
+                        if (gridRows[i].getElement() == savedFocusRow) {
+                            focusRowIndex = i;
+                            break;
+                        }
+                    }
+                }
+                savedFocus.row = focusRowIndex >= 0 ? focusRowIndex : Math.min(savedFocus.row, itemCount - 1);
             }
             savedFocus.col = Math.min(savedFocus.col, getColumnCount() - 1);
             setFocusItem(savedFocus.row);
