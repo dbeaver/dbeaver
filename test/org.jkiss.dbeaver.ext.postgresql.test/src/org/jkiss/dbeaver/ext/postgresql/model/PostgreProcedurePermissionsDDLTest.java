@@ -124,7 +124,7 @@ public class PostgreProcedurePermissionsDDLTest extends DBeaverUnitTest {
     @Test
     public void revokesFromOwnerNamedUppercasePublic() throws DBException {
         // A real role "PUBLIC" owns the function and proacl is {}
-        PostgreRole owner = new PostgreRole(testSchema.getDatabase(), "PUBLIC", "test", true);
+        PostgreRole owner = new PostgreRole(testSchema.getDataSource(), "PUBLIC", "test", true);
         String ddl = generatePermissionsDDL(PostgreProcedureKind.f, owner, createAclArray(new String[0]));
 
         Assertions.assertTrue(ddl.endsWith(
@@ -136,7 +136,7 @@ public class PostgreProcedurePermissionsDDLTest extends DBeaverUnitTest {
 
     @Test
     public void ownerNamedUppercasePublicKeepsItsGrant() throws DBException {
-        PostgreRole owner = new PostgreRole(testSchema.getDatabase(), "PUBLIC", "test", true);
+        PostgreRole owner = new PostgreRole(testSchema.getDataSource(), "PUBLIC", "test", true);
         String ddl = generatePermissionsDDL(PostgreProcedureKind.f, owner, createAclArray(new String[]{"PUBLIC=X/PUBLIC"}));
 
         Assertions.assertTrue(ddl.endsWith(
@@ -149,7 +149,7 @@ public class PostgreProcedurePermissionsDDLTest extends DBeaverUnitTest {
     @Test
     public void matchesOwnerNameCaseSensitively() throws DBException {
         // AclOwner and aclowner are different roles in the catalog
-        PostgreRole owner = new PostgreRole(testSchema.getDatabase(), "AclOwner", "test", true);
+        PostgreRole owner = new PostgreRole(testSchema.getDataSource(), "AclOwner", "test", true);
         String ddl = generatePermissionsDDL(
             PostgreProcedureKind.f, owner, createAclArray(new String[]{"=X/AclOwner", "aclowner=X/AclOwner"}));
 
@@ -188,7 +188,7 @@ public class PostgreProcedurePermissionsDDLTest extends DBeaverUnitTest {
     @Test
     public void parsesOwnerNameWithEqualsSign() throws DBException {
         // proacl for a function owned by role "a=b", as PostgreSQL prints it
-        PostgreRole owner = new PostgreRole(testSchema.getDatabase(), "a=b", "test", true);
+        PostgreRole owner = new PostgreRole(testSchema.getDataSource(), "a=b", "test", true);
         String ddl = generatePermissionsDDL(
             PostgreProcedureKind.f, owner, createAclArray(new String[]{"=X/\"a=b\"", "\"a=b\"=X/\"a=b\""}));
 
@@ -199,7 +199,7 @@ public class PostgreProcedurePermissionsDDLTest extends DBeaverUnitTest {
     @Test
     public void parsesOwnerNameWithSlashAndQuote() throws DBException {
         // role x"/y is printed as "x""/y" in aclitem text
-        PostgreRole owner = new PostgreRole(testSchema.getDatabase(), "x\"/y", "test", true);
+        PostgreRole owner = new PostgreRole(testSchema.getDataSource(), "x\"/y", "test", true);
         String ddl = generatePermissionsDDL(
             PostgreProcedureKind.f, owner, createAclArray(new String[]{"\"x\"\"/y\"=X/\"x\"\"/y\""}));
 
@@ -210,7 +210,7 @@ public class PostgreProcedurePermissionsDDLTest extends DBeaverUnitTest {
     @Test
     public void preservesBackslashesInAclRoleNames() throws DBException {
         for (String roleName : new String[]{"a\\", "a\\\\", "a\\\"b", "a\\\"/b=c"}) {
-            PostgreRole owner = new PostgreRole(testSchema.getDatabase(), roleName, "test", true);
+            PostgreRole owner = new PostgreRole(testSchema.getDataSource(), roleName, "test", true);
             // aclitem doubles embedded quotes; backslashes are literal after JDBC decodes the array.
             String quotedRoleName = "\"" + roleName.replace("\"", "\"\"") + "\"";
             String ddl = generatePermissionsDDL(
