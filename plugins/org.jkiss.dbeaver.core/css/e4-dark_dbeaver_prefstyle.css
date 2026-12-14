@@ -47,6 +47,10 @@ ColorDefinition#org-jkiss-dbeaver-ui-navigator-node-statistics-background {
     color: #696969;
 }
 
+ColorDefinition#org-jkiss-dbeaver-sql-resultset-color-data-panel-foreground {
+    color: #ffffff;
+}
+
 Text.readOnlyConnectionUrl {
     background-color: '#org-eclipse-ui-workbench-DARK_BACKGROUND';
     /* Matches Eclipse's dark-theme read-only text color. */
