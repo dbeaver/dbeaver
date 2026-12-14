@@ -384,7 +384,7 @@
                     <file type="jar" path="drivers/oracle" bundle="drivers.oracle"/>
                 </driver>
                 <provider-properties>
-                    <propertyGroup label="@common.connection.misc">
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.misc">
                         <property id="@dbeaver-sid-service@" label="%connection.property.serviceType.label" type="string" supportedConfigurationTypes="MANUAL" description="%connection.property.serviceType.description" defaultValue="SERVICE" validValues="SID,SERVICE"/>
                         <property id="oracle.logon-as" label="%connection.property.role.label" type="string" description="%connection.property.role.description" defaultValue="Normal" validValues="Normal,SYSASM,SYSBACKUP,SYSDBA,SYSDG,SYSKM,SYSOPER,SYSRAC"/>
                         <property id="oracle.set-os-user" label="%connection.property.setOsUser.label" type="boolean" description="%connection.property.setOsUser.description"/>

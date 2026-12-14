@@ -697,11 +697,11 @@
                 </driver>
 
                 <provider-properties drivers="*">
-                    <propertyGroup label="@common.connection.misc">
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.misc">
                         <property id="@dbeaver-chosen-role@" label="%provider.property.userRole.name" type="string" description="%provider.property.userRole.description"/>
                     </propertyGroup>
                     <propertyGroup label="%provider.property.group.databases">
-                        <property id="@dbeaver-show-non-default-db@" label="@common.connection.showAllDatabases" type="boolean" description="@common.connection.provider.property.showAllDatabases.description"/>
+                        <property id="@dbeaver-show-non-default-db@" label="%org.jkiss.dbeaver.model/common.connection.showAllDatabases" type="boolean" description="%org.jkiss.dbeaver.model/common.connection.provider.property.showAllDatabases.description"/>
                         <property id="@dbeaver-show-template-db@" label="%provider.property.showTemplateDatabases.name" type="boolean" description="%provider.property.showTemplateDatabases.description"/>
                         <property id="@dbeaver-show-unavailable-db@" label="%provider.property.showUnavailableDatabases.name" type="boolean" description="%provider.property.showUnavailableDatabases.description"/>
                         <property id="@dbeaver-read-all-data-types-db@" label="%provider.property.readAllDataTypes.name" type="boolean" description="%provider.property.readAllDataTypes.description"/>
@@ -709,8 +709,8 @@
                         <property id="replace-legacy-timezone" label="%provider.property.replaceLegacyTimeZone.name" type="boolean" description="%provider.property.replaceLegacyTimeZone.description"/>
                     </propertyGroup>
                     <propertyGroup label="SQL">
-                        <property id="postgresql.dd.plain.string" label="@common.connection.sql.dollarQuoteAsString" type="boolean" description="@common.connection.sql.dollarQuoteAsString"/>
-                        <property id="postgresql.dd.tag.string" label="@common.connection.sql.taggedDollarQuoteAsString" type="boolean" description="@common.connection.sql.taggedDollarQuoteAsString"/>
+                        <property id="postgresql.dd.plain.string" label="%org.jkiss.dbeaver.model/common.connection.sql.dollarQuoteAsString" type="boolean" description="%org.jkiss.dbeaver.model/common.connection.sql.dollarQuoteAsString"/>
+                        <property id="postgresql.dd.tag.string" label="%org.jkiss.dbeaver.model/common.connection.sql.taggedDollarQuoteAsString" type="boolean" description="%org.jkiss.dbeaver.model/common.connection.sql.taggedDollarQuoteAsString"/>
                     </propertyGroup>
                 </provider-properties>
 
@@ -810,7 +810,7 @@
                 codeName="SSL"
                 prefix="ssl"
                 label="SSL"
-                description="@common.connection.ssl.secureSocketLayer"
+                description="%org.jkiss.dbeaver.model/common.connection.ssl.secureSocketLayer"
                 desktop="false"
                 secured="false"
                 order="2"
@@ -819,10 +819,10 @@
                 <property id="ssl.method" label="Method" type="string" validValues="CERTIFICATES" defaultValue="CERTIFICATES"
                           desktop="true" hidden="true"/>
             </propertyGroup>
-            <propertyGroup label="@common.connection.ssl.settings">
-                <property id="ssl.ca.cert.value" label="@common.connection.ssl.caCertificate.label" type="file" description="@common.connection.ssl.caCertificate.description" features="secured,file" length="MULTILINE"/>
-                <property id="ssl.client.cert.value" label="@common.connection.ssl.clientCertificate.label" type="file" description="@common.connection.ssl.clientCertificate.description" features="secured,file" length="MULTILINE"/>
-                <property id="ssl.client.key.value" label="@common.connection.ssl.clientPrivateKey.label" type="file" description="@common.connection.ssl.clientPrivateKey.description" features="secured,password,file" length="MULTILINE"/>
+            <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.ssl.settings">
+                <property id="ssl.ca.cert.value" label="%org.jkiss.dbeaver.model/common.connection.ssl.caCertificate.label" type="file" description="%org.jkiss.dbeaver.model/common.connection.ssl.caCertificate.description" features="secured,file" length="MULTILINE"/>
+                <property id="ssl.client.cert.value" label="%org.jkiss.dbeaver.model/common.connection.ssl.clientCertificate.label" type="file" description="%org.jkiss.dbeaver.model/common.connection.ssl.clientCertificate.description" features="secured,file" length="MULTILINE"/>
+                <property id="ssl.client.key.value" label="%org.jkiss.dbeaver.model/common.connection.ssl.clientPrivateKey.label" type="file" description="%org.jkiss.dbeaver.model/common.connection.ssl.clientPrivateKey.description" features="secured,password,file" length="MULTILINE"/>
                 <property id="ssl.ca.cert" label="CA Certificate Path" type="string" description="Path to a CA certificate file"
                           desktop="true"/>
                 <property id="ssl.client.cert" label="Client Certificate Path" type="string" description="Path to a client certificate file"
@@ -830,8 +830,8 @@
                 <property id="ssl.client.key" label="Client Private Key Path" type="string" description="Path to a client private key file"
                           desktop="true"/>
             </propertyGroup>
-            <propertyGroup label="@common.connection.ssl.advancedSettings">
-                <property id="sslMode" label="@common.connection.ssl.mode" type="string" description="@common.connection.ssl.mode" validValues="disable,allow,prefer,require,verify-ca,verify-full" defaultValue=""/>
+            <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.ssl.advancedSettings">
+                <property id="sslMode" label="%org.jkiss.dbeaver.model/common.connection.ssl.mode" type="string" description="%org.jkiss.dbeaver.model/common.connection.ssl.mode" validValues="disable,allow,prefer,require,verify-ca,verify-full" defaultValue=""/>
                 <property id="sslNegotiation" label="%handler.ssl.property.sslNegotiation.name" type="string"
                           description="%handler.ssl.property.sslNegotiation.description" validValues="postgres,direct" defaultValue=""/>
                 <property id="sslFactory" label="%handler.ssl.property.sslFactory.name" type="file" description="%handler.ssl.property.sslFactory.name"/>

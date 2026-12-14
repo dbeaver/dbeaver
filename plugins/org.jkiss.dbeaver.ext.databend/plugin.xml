@@ -76,7 +76,7 @@
                 codeName="SSL"
                 prefix="ssl"
                 label="SSL"
-                description="@common.connection.ssl.description"
+                description="%org.jkiss.dbeaver.model/common.connection.ssl.description"
                 secured="false"
                 desktop="false"
                 order="2"

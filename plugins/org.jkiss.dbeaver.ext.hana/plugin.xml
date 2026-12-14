@@ -150,7 +150,7 @@
                 </driver>
 
                 <provider-properties drivers="*">
-                    <propertyGroup label="@common.connection.settings">
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.settings">
                         <property id="instanceNumber" label="%provider.property.instanceNumber.label" type="string"/>
                     </propertyGroup>
                 </provider-properties>
