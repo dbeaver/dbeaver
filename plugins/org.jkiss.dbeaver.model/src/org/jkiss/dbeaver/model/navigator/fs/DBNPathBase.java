@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.navigator.fs;
 
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -307,7 +308,7 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
                     try (InputStream inputStream = node.getAdapter(InputStream.class)) {
                         if (inputStream != null) {
                             monitor.subTask("Copy file");
-                            Files.copy(inputStream, folder.resolve(node.getNodeDisplayName()), StandardCopyOption.REPLACE_EXISTING);
+                            DBFUtils.copyFile(monitor, inputStream, folder.resolve(node.getNodeDisplayName()));
                         } else {
                             log.debug("No input stream found for node uri: %s copying will be skipped".formatted(node.getNodeUri()));
                         }
@@ -333,7 +334,7 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
                         walkFileTree(
                             resource,
                             folder,
-                            (file, targetFile) -> Files.copy(file, targetFile, StandardCopyOption.REPLACE_EXISTING),
+                            (file, targetFile) -> DBFUtils.copyFile(monitor, file, targetFile),
                             null
                         );
                     } else {
@@ -344,6 +345,9 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
                 }
             }
             // Refresh folder
+            nodeToRefresh.refreshNode(monitor, this);
+        } catch (OperationCanceledException e) {
+            // Earlier files in the same drop may already have been copied.
             nodeToRefresh.refreshNode(monitor, this);
         } catch (Exception e) {
             throw new DBException("Error creating NIO resource", e);
