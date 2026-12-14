@@ -260,8 +260,10 @@ public class VerticalButton extends Canvas {
                     e.gc.setBackground(selectedBackColor);
                     e.gc.fillRectangle(0, 0, size.x, size.y);
                 }
-                e.gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-                e.gc.drawRectangle(0, 0, size.x - 1, size.y - 1);
+                if ((getStyle() & SWT.FLAT) == 0) {
+                    e.gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
+                    e.gc.drawRectangle(0, 0, size.x - 1, size.y - 1);
+                }
             }
         }
 

@@ -21,6 +21,7 @@ import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
@@ -58,6 +59,8 @@ public class GridColumn implements IGridColumn {
     private int width = DEFAULT_WIDTH;
     private int height = -1;
     private int pinIndex = -1;
+    private Rectangle sortControlBounds;
+    private Rectangle filterControlBounds;
 
     public static class HintsInfo {
         List<DBPImage> icons = new ArrayList<>();
@@ -146,17 +149,7 @@ public class GridColumn implements IGridColumn {
     }
 
     public boolean isOverFilterButton(int x, int y) {
-        if (!isFilterable()) {
-            return false;
-        }
-
-        Rectangle bounds = getBounds();
-
-        Rectangle filterBounds = GridColumnRenderer.getFilterControlBounds();
-        filterBounds.x = bounds.width - filterBounds.width - GridColumnRenderer.RIGHT_MARGIN;
-        filterBounds.y = bounds.y + GridColumnRenderer.TOP_MARGIN;
-
-        return filterBounds.contains(x, y);
+        return isFilterable() && filterControlBounds != null && filterControlBounds.contains(x, y);
     }
 
     public boolean isOverSortArrow(int x, int y) {
@@ -165,17 +158,13 @@ public class GridColumn implements IGridColumn {
             return false;
         }
 
-        Rectangle bounds = getBounds();
+        return sortControlBounds != null && sortControlBounds.contains(x, y);
+    }
 
-        Rectangle sortBounds = GridColumnRenderer.getSortControlBounds();
-        sortBounds.x = bounds.width - sortBounds.width - GridColumnRenderer.RIGHT_MARGIN;
-        sortBounds.y = bounds.y + GridColumnRenderer.TOP_MARGIN;
-
-        if (isFilterable()) {
-            sortBounds.x -= GridColumnRenderer.getFilterControlBounds().width + GridColumnRenderer.IMAGE_SPACING;
-        }
-
-        return sortBounds.contains(x, y);
+    void setHeaderControlBounds(@Nullable Rectangle sortBounds, @Nullable Rectangle filterBounds) {
+        // Store the painted hit areas: column-relative X and grid-relative Y, as used by header hover detection.
+        sortControlBounds = sortBounds;
+        filterControlBounds = filterBounds;
     }
 
     public boolean isOverIcon(int x, int y) {
@@ -277,20 +266,16 @@ public class GridColumn implements IGridColumn {
     /**
      * Causes the receiver to be resized to its preferred size.
      */
-    void pack(GC gc, boolean reflect) {
+    void pack(@NotNull GC gc, boolean reflect) {
         int newWidth = computeHeaderWidth(gc);
         if (CommonUtils.isEmpty(children)) {
-            // Calculate width of visible cells
-            int topIndex = grid.getTopIndex();
-            int bottomIndex = grid.getBottomIndex();
+            // Include all fetched rows, so values below the viewport do not get truncated on scrolling.
             int maxValueWidth = 0;
-            if (topIndex >= 0 && bottomIndex >= topIndex) {
-                int itemCount = grid.getItemCount();
-                for (int i = topIndex; i <= bottomIndex && i < itemCount; i++) {
-                    maxValueWidth = Math.max(maxValueWidth, computeCellWidth(gc, grid.getRow(i)));
-                    newWidth = Math.max(newWidth, maxValueWidth);
-                }
+            int itemCount = grid.getItemCount();
+            for (int i = 0; i < itemCount; i++) {
+                maxValueWidth = Math.max(maxValueWidth, computeCellWidth(gc, grid.getRow(i)));
             }
+            newWidth = Math.max(newWidth, maxValueWidth);
             // Respect hints
             int columnHintsWidth = grid.getContentProvider().getColumnHintsWidth(this);
             if (columnHintsWidth > 0) {

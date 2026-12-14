@@ -31,6 +31,7 @@ public record DDProjectView(
     @Nullable DBPProject localProject,
     @Nullable DDSharedProject remoteProject,
     @Nullable LocalDateTime lastSyncedRevision,
+    @Nullable LocalDateTime lastSyncTime,
     @NotNull ProjectStatus status
 ) {
 }

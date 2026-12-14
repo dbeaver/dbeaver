@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.datadam.sync.core.PreparedFiles;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectSyncUtils;
 import org.jkiss.utils.Pair;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -193,7 +194,7 @@ public class DDProjectSyncService {
 
             content.write(project, pullResult.files());
             DDProjectSyncLocalBinding binding = new DDProjectSyncLocalBinding(
-                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds());
+                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds(), LocalDateTime.now());
             log.debug("Imported DataDam project " + remote.id() + " as local project '" + project.getName() + "'");
             return binding;
         } catch (DBException e) {
