@@ -23,6 +23,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceMetaModelProvider;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 
@@ -86,9 +87,6 @@ public final class QueryTransformerRegistry {
      * The transformer can still decline an individual query at execution time.
      */
     public boolean supports(@NotNull DBPDriver driver, @NotNull DBCQueryTransformType type) {
-        if (findByDriver(driver.getFullId(), type) != null) {
-            return true;
-        }
         DBPDataSourceProvider<?> provider = driver.getDataSourceProvider();
         return findByClass(type, Target.DATA_SOURCE, provider.getDataSourceClass()) != null ||
             findByClass(type, Target.META_MODEL, provider.getQueryTransformerMetaModelClass(driver)) != null;
@@ -96,27 +94,21 @@ public final class QueryTransformerRegistry {
 
     @Nullable
     public DBCQueryTransformer create(@NotNull DBPDataSource dataSource, @NotNull DBCQueryTransformType type) {
-        String driverId = dataSource.getQueryTransformerDriverId();
-        IConfigurationElement element = findByDriver(driverId, type);
-        if (element == null) {
-            element = findByClass(type, Target.DATA_SOURCE, dataSource.getClass());
-        }
-        if (element == null) {
-            element = findByClass(type, Target.META_MODEL, dataSource.getQueryTransformerMetaModelClass());
+        IConfigurationElement element = findByClass(type, Target.DATA_SOURCE, dataSource.getClass());
+        if (element == null && dataSource instanceof DBPDataSourceMetaModelProvider<?> provider) {
+            Object metaModel = provider.getMetaModel();
+            if (metaModel != null) {
+                element = findByClass(type, Target.META_MODEL, metaModel.getClass());
+            }
         }
         if (element != null) {
             try {
                 return (DBCQueryTransformer) element.createExecutableExtension("class");
             } catch (CoreException | ClassCastException e) {
-                log.warn("Can't create query transformer for " + driverId + " (" + type + ")", e);
+                log.warn("Can't create query transformer for " + dataSource.getClass().getName() + " (" + type + ")", e);
             }
         }
         return null;
-    }
-
-    @Nullable
-    private IConfigurationElement findByDriver(@NotNull String driverId, @NotNull DBCQueryTransformType type) {
-        return registrations.get(new Key(type, Target.DRIVER, driverId));
     }
 
     @Nullable
@@ -135,7 +127,6 @@ public final class QueryTransformerRegistry {
     }
 
     private enum Target {
-        DRIVER("driver"),
         DATA_SOURCE("dataSource"),
         META_MODEL("metaModel");
 

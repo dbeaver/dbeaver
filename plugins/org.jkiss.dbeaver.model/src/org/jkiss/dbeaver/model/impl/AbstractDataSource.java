@@ -33,24 +33,16 @@ public abstract class AbstractDataSource implements DBPDataSource, DBSObject, DB
 
     @NotNull
     protected final DBPDataSourceContainer container;
-    private final String queryTransformerDriverId;
     private final Map<String, Object> contextAttributes = new LinkedHashMap<>();
 
     public AbstractDataSource(@NotNull DBPDataSourceContainer container) {
         this.container = container;
-        this.queryTransformerDriverId = container.getDriver().getFullId();
     }
 
     @NotNull
     @Override
     public DBPDataSourceContainer getContainer() {
         return container;
-    }
-
-    @NotNull
-    @Override
-    public String getQueryTransformerDriverId() {
-        return queryTransformerDriverId;
     }
 
     @NotNull

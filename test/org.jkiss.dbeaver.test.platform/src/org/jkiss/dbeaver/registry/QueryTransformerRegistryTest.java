@@ -83,7 +83,7 @@ class QueryTransformerRegistryTest extends DBeaverUnitTest {
 
         var generic = mock(GenericDataSource.class);
         when(generic.getContainer()).thenReturn(container);
-        doReturn(SQLiteMetaModel.class).when(generic).getQueryTransformerMetaModelClass();
+        when(generic.getMetaModel()).thenReturn(new SQLiteMetaModel());
         assertEquals("SELECT * FROM test\nLIMIT 30", transformPage(generic));
     }
 

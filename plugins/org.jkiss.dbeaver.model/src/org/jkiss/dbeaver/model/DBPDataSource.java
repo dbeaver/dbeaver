@@ -17,7 +17,6 @@
 package org.jkiss.dbeaver.model;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
@@ -106,23 +105,6 @@ public interface DBPDataSource extends DBSInstanceContainer, DBPContextWithAttri
      */
     @NotNull
     SQLDialect getSQLDialect();
-
-    /**
-     * The qualified driver ID to use for query transformer lookup.
-     * Data sources whose containers can change drivers while connected should retain their original ID.
-     */
-    @NotNull
-    default String getQueryTransformerDriverId() {
-        return getContainer().getDriver().getFullId();
-    }
-
-    /**
-     * The meta-model class used by this open data source for query transformer lookup, if any.
-     */
-    @Nullable
-    default Class<?> getQueryTransformerMetaModelClass() {
-        return null;
-    }
 
     /**
      * Reads base metadata from remote database or do any necessarily initialization routines.

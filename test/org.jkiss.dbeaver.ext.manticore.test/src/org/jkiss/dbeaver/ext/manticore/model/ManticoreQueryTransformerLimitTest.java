@@ -218,11 +218,10 @@ class ManticoreQueryTransformerLimitTest extends DBeaverUnitTest {
         preferences.setValue(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL, true);
         DBPDataSourceContainer container = mock(DBPDataSourceContainer.class);
         when(container.getPreferenceStore()).thenReturn(preferences);
-        when(container.getDriver()).thenReturn(getManticoreDriver());
         ManticoreDataSource dataSource = mock(ManticoreDataSource.class);
         when(dataSource.getContainer()).thenReturn(container);
         when(dataSource.getSQLDialect()).thenReturn(new ManticoreSQLDialect());
-        doReturn(ManticoreMetaModel.class).when(dataSource).getQueryTransformerMetaModelClass();
+        when(dataSource.getMetaModel()).thenReturn(new ManticoreMetaModel());
         DBCSession session = mock(DBCSession.class);
         when(session.getDataSource()).thenReturn(dataSource);
         return session;

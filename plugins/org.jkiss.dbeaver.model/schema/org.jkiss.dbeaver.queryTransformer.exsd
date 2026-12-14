@@ -19,7 +19,7 @@
 
    <element name="transformer">
       <annotation>
-         <documentation>Specify exactly one target. A driver registration takes precedence over a data source class registration, which takes precedence over a generic meta-model class registration. Class registrations also apply to subclasses, with the most specific class winning.</documentation>
+         <documentation>Specify exactly one target. A data source class registration takes precedence over a generic meta-model class registration. Class registrations also apply to subclasses, with the most specific class winning.</documentation>
       </annotation>
       <complexType>
          <attribute name="type" use="required">
@@ -31,9 +31,6 @@
                   <enumeration value="FILTER"/>
                </restriction>
             </simpleType>
-         </attribute>
-         <attribute name="driver" type="string">
-            <annotation><documentation>Qualified driver identifier (provider-id:driver-id).</documentation></annotation>
          </attribute>
          <attribute name="dataSource" type="string">
             <annotation><documentation>Data source implementation class or one of its superclasses. Offline lookup uses the class advertised by the driver provider; execution uses the open data source's class.</documentation></annotation>
