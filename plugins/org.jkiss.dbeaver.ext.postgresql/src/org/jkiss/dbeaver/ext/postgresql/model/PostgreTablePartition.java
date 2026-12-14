@@ -102,6 +102,14 @@ public class PostgreTablePartition extends PostgreTable implements DBSTableParti
         return partitionOf;
     }
 
+    @Override
+    void refreshInheritanceReferences(@NotNull PostgreTableBase previous, @Nullable PostgreTableBase replacement) {
+        super.refreshInheritanceReferences(previous, replacement);
+        if (partitionOf == previous) {
+            partitionOf = replacement instanceof PostgreTable table ? table : null;
+        }
+    }
+
     /**
      * Resolves the parent table (and, for subpartitions, the whole parent chain) from inheritance metadata.
      * Partitions read from the schema table list do not know their parent table.

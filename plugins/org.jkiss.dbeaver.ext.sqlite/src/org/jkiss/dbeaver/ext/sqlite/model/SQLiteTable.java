@@ -202,6 +202,7 @@ public class SQLiteTable extends GenericTable implements DBDPseudoAttributeConta
         return (SQLiteTableForeignKey) super.getAssociation(monitor, name);
     }
 
+    @NotNull
     @Override
     public Collection<SQLiteTableForeignKey> getReferences(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (!isPersisted() || !getDataSource().getInfo().supportsReferentialIntegrity() || monitor.isForceCacheUsage()) {
@@ -209,6 +210,10 @@ public class SQLiteTable extends GenericTable implements DBDPseudoAttributeConta
         }
         List<SQLiteTableForeignKey> list = new ArrayList<>();
         for (GenericTableBase table : getDataSource().getTables(monitor)) {
+            // SQLite implicit indexes can be listed as utility tables and have no foreign keys.
+            if (table.isUtility()) {
+                continue;
+            }
             Collection<? extends GenericTableForeignKey> tableForeignKeys = table.getAssociations(monitor);
             if (Objects.nonNull(tableForeignKeys)) {
                 tableForeignKeys

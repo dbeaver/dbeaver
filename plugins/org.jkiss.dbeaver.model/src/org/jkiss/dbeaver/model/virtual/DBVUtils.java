@@ -53,6 +53,16 @@ public abstract class DBVUtils {
 
     private static final Log log = Log.getLog(DBVUtils.class);
 
+    // JEXL resolves table and row properties through get(String).
+    private static final JexlPermissions EXPRESSION_PERMISSIONS = JexlPermissions.SECURE.compose("""
+        org.jkiss.dbeaver.model.virtual -{
+            DBVDataContext {
+                +TableInfo { get(); }
+                +RowInfo { get(); }
+            }
+        }
+        """);
+
     // Entities for unmapped attributes (custom queries, pseudo attributes, etc)
     private static final Map<String, DBVEntity> orphanVirtualEntities = new HashMap<>();
 
@@ -487,7 +497,7 @@ public abstract class DBVUtils {
     public static JexlExpression parseExpression(@NotNull String expression) {
         var namespaces = getExpressionNamespaces();
         var classes = namespaces.values().toArray(Class<?>[]::new);
-        var permissions = new JexlPermissions.ClassPermissions(JexlPermissions.SECURE, classes);
+        var permissions = new JexlPermissions.ClassPermissions(EXPRESSION_PERMISSIONS, classes);
 
         @SuppressWarnings("unchecked")
         var engine = new JexlBuilder()
@@ -497,6 +507,39 @@ public abstract class DBVUtils {
             .create();
 
         return engine.createExpression(expression);
+    }
+
+    public static boolean shouldSwapVirtualForeignKeyDirection(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull List<DBSEntityAttribute> source,
+        @NotNull List<DBSEntityAttribute> target
+    ) throws DBException {
+        if (source.isEmpty() || target.isEmpty()) {
+            return false;
+        }
+        if (source.size() == 1 && target.size() == 1) {
+            int sourceKeySize = primaryKeySizeContaining(monitor, source.getFirst());
+            if (sourceKeySize > 0) {
+                int targetKeySize = primaryKeySizeContaining(monitor, target.getFirst());
+                if (targetKeySize > 0 && (sourceKeySize == 1) != (targetKeySize == 1)) {
+                    // One column is the whole primary key. The other belongs to the referencing table.
+                    return sourceKeySize == 1;
+                }
+            }
+        }
+        return !isIdentifyingAttributes(monitor, source) && isIdentifyingAttributes(monitor, target);
+    }
+
+    private static int primaryKeySizeContaining(@NotNull DBRProgressMonitor monitor, @NotNull DBSEntityAttribute attribute) throws DBException {
+        for (var constraint : CommonUtils.safeCollection(attribute.getParentObject().getConstraints(monitor))) {
+            if (constraint.getConstraintType() == DBSEntityConstraintType.PRIMARY_KEY && constraint instanceof DBSEntityReferrer key) {
+                var columns = key.getAttributeReferences(monitor);
+                if (columns != null && columns.stream().anyMatch(column -> column.getAttribute() == attribute)) {
+                    return columns.size();
+                }
+            }
+        }
+        return 0;
     }
 
     public static boolean isIdentifyingAttributes(@NotNull DBRProgressMonitor monitor, @NotNull List<DBSEntityAttribute> attributes) throws DBException {

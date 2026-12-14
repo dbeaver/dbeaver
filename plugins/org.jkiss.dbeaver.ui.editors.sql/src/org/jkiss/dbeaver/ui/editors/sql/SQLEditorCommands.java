@@ -61,8 +61,7 @@ public interface SQLEditorCommands
     String CMD_DISABLE_SQL_SYNTAX_PARSER = "org.jkiss.dbeaver.ui.editors.sql.disableSQLSyntaxParser"; //$NON-NLS-1$
 
     String CMD_NAVIGATE_OBJECT = "org.jkiss.dbeaver.ui.editors.sql.navigate.object";
-    String CMD_RESULTS_BELOW = "org.jkiss.dbeaver.ui.editors.sql.resultsBelow";
-    String CMD_RESULTS_RIGHT = "org.jkiss.dbeaver.ui.editors.sql.resultsRight";
+    String CMD_TOGGLE_RESULTS_LAYOUT = "org.jkiss.dbeaver.ui.editors.sql.toggleResultsLayout";
     String CMD_TOGGLE_SEPARATE_CONNECTION = "org.jkiss.dbeaver.ui.editors.sql.connection.separate";
 
     String CMD_AI_SUGGESTION = "com.dbeaver.ai.sql.suggestion";

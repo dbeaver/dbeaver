@@ -30,7 +30,6 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainerProvider;
 import org.jkiss.dbeaver.ui.ConnectionLabelUtils;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.editors.EditorUtils;
-import org.jkiss.dbeaver.ui.editors.ILazyEditorInput;
 
 import java.util.WeakHashMap;
 
@@ -61,11 +60,8 @@ public final class DBeaverEditorPartUtils {
 
     static boolean isEditorUninitialized(@NotNull MPart part) {
         // Painting must not restore the editor or its input: either may prompt for credentials.
-        IEditorPart editorPart = getEditorPart(part);
-        if (editorPart != null) {
-            return editorPart.getEditorInput() instanceof ILazyEditorInput;
-        }
-        return CompatibilityEditor.MODEL_ELEMENT_ID.equals(part.getElementId());
+        // A live editor has already been activated, even if its input was unloaded on disconnect.
+        return getEditorPart(part) == null && CompatibilityEditor.MODEL_ELEMENT_ID.equals(part.getElementId());
     }
 
     /**

@@ -109,7 +109,7 @@ public abstract class AIChatControllerBase implements AIChatController {
             parserContext, 0, text.length(), true, false, true
         );
 
-        DBPDataSource dataSource = this.getActiveDataSource();
+        DBPDataSource dataSource = container.getDataSource();
         if (dataSource == null) {
             return;
         }
@@ -150,6 +150,18 @@ public abstract class AIChatControllerBase implements AIChatController {
                 if (reExtracted != null) {
                     queriesToExecute = reExtracted;
                 }
+            }
+            DBPDataSourceContainer executionContainer = editor.getDataSourceContainer();
+            if (executionContainer == null) {
+                editor.setShowScriptRulerOnExecution(oldShowScriptRulerOnExecution);
+                return;
+            }
+            try {
+                AIUtils.checkQueryPermissions(executionContainer, queriesToExecute);
+            } catch (DBException e) {
+                editor.setShowScriptRulerOnExecution(oldShowScriptRulerOnExecution);
+                DBWorkbench.getPlatformUI().showError(AIChatMessagesUI.ai_chat_query_execution_error, null, e);
+                return;
             }
             editor.processQueries(
                 queriesToExecute,

@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.datadam.sync.project.ConflictResolution;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
 
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
@@ -78,7 +79,13 @@ public class DDProject {
         }
         return switch (snapshot.change()) {
             case CONFLICT -> ProjectStatus.CONFLICT;
-            case UNCHANGED -> ProjectStatus.UP_TO_DATE;
+            case UNCHANGED -> {
+                DDProjectSyncLocalBinding binding = snapshot.binding();
+                bindingStore.save(new DDProjectSyncLocalBinding(
+                    binding.remoteProjectId(), binding.accountId(), binding.lastSyncedRevision(), binding.unitIds(),
+                    LocalDateTime.now()));
+                yield ProjectStatus.UP_TO_DATE;
+            }
             case LOCAL -> transfer(
                 snapshot,
                 state -> syncService.pushFiles(project, state.binding(), state.preparedFiles())
@@ -138,7 +145,7 @@ public class DDProject {
         DDProjectSyncLocalBinding current = snapshot.binding();
         DDSharedProjectRevision revision = operation.apply(snapshot);
         bindingStore.save(new DDProjectSyncLocalBinding(
-            current.remoteProjectId(), current.accountId(), revision, current.unitIds()));
+            current.remoteProjectId(), current.accountId(), revision, current.unitIds(), LocalDateTime.now()));
         return ProjectStatus.UP_TO_DATE;
     }
 

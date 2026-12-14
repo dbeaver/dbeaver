@@ -56,6 +56,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ClickhouseDataSource extends GenericDataSource {
 
@@ -65,6 +67,9 @@ public class ClickhouseDataSource extends GenericDataSource {
     private final TableEnginesCache engineCache = new TableEnginesCache();
     // output_format_binary_write_json_as_string was introduced in ClickHouse 24.10.
     private static final Version JSON_AS_STRING_MIN_VERSION = new Version(24, 10, 0);
+    // Vendor builds (e.g. Altinity's 26.8.39.20001.altinityantalya) append a suffix to the version
+    // returned by VERSION(), which OSGi Version rejects because qualifiers may not contain dots.
+    private static final Pattern SERVER_VERSION_PATTERN = Pattern.compile("\\d+(?:\\.\\d+){0,2}");
     // Driver methods used to enable JSON-as-string serialization. Resolved once (the driver class does not
     // change during a data source's lifetime) and reused, so we don't re-resolve on every connection.
     private Method getDefaultQuerySettingsMethod;
@@ -224,8 +229,9 @@ public class ClickhouseDataSource extends GenericDataSource {
         if (databaseVersion == null) {
             try {
                 String version = JDBCUtils.executeQuery(session, "SELECT VERSION()");
-                if (version != null) {
-                    databaseVersion = new Version(version);
+                Version serverVersion = parseServerVersion(version);
+                if (serverVersion != null) {
+                    databaseVersion = serverVersion;
                 }
             } catch (Throwable e) {
                 log.error("Error determining server version", e);
@@ -233,6 +239,28 @@ public class ClickhouseDataSource extends GenericDataSource {
             if (databaseVersion == null) {
                 super.readDatabaseServerVersion(session, metaData);
             }
+        }
+    }
+
+    /**
+     * Parses the leading {@code major[.minor[.patch]]} of a server version string, so that vendor
+     * suffixes (e.g. Altinity's {@code 26.8.39.20001.altinityantalya}) do not break the parsing.
+     *
+     * @return the parsed version or {@code null} if the string does not start with a version number
+     */
+    @Nullable
+    static Version parseServerVersion(@Nullable String versionString) {
+        if (CommonUtils.isEmpty(versionString)) {
+            return null;
+        }
+        Matcher matcher = SERVER_VERSION_PATTERN.matcher(versionString.trim());
+        if (!matcher.lookingAt()) {
+            return null;
+        }
+        try {
+            return Version.parseVersion(matcher.group());
+        } catch (IllegalArgumentException e) {
+            return null;
         }
     }
 
@@ -442,7 +470,12 @@ public class ClickhouseDataSource extends GenericDataSource {
     private boolean isJsonStringSerializationSupported(@NotNull Connection connection) {
         try {
             String serverVersion = connection.getMetaData().getDatabaseProductVersion();
-            return new Version(serverVersion).compareTo(JSON_AS_STRING_MIN_VERSION) >= 0;
+            Version version = parseServerVersion(serverVersion);
+            if (version == null) {
+                log.debug("Can't determine ClickHouse server version for JSON rendering: " + serverVersion);
+                return false;
+            }
+            return version.compareTo(JSON_AS_STRING_MIN_VERSION) >= 0;
         } catch (Throwable e) {
             log.debug("Can't determine ClickHouse server version for JSON rendering", e);
             return false;

@@ -141,11 +141,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                     synchronized (session) {
                         var isolated = session.getConnection();
                         if (isolated != null && isolated.isConnected()) {
-                            AIDatabaseContext context = createDatabaseContext(isolated, source, monitor, false);
-                            if (context == null) {
-                                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
-                                    "The authenticated database connection is unavailable");
-                            }
+                            AIDatabaseContext context = createDatabaseContext(isolated, source, monitor);
                             return invoke(function, arguments, monitor, context);
                         }
                         databaseSessions.remove(session);
@@ -172,7 +168,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                 if (canRequestAuthentication && !source.isConnected() && !source.isConnecting() && !source.isCredentialsSaved()) {
                     return authenticationRequired(binding, call.functionId(), projectId, source);
                 }
-                context = createDatabaseContext(source, source, monitor, canRequestAuthentication);
+                context = createDatabaseContext(source, source, monitor);
             } catch (DBException e) {
                 if (isMasterPasswordRequired(e)) {
                     throw masterPasswordRequired();
@@ -226,23 +222,25 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
         return new DDMcpFunctionResult(result.getValue(), false);
     }
 
-    @Nullable
+    @NotNull
     private AIDatabaseContext createDatabaseContext(
         @NotNull DBPDataSourceContainer connection,
         @NotNull DBPDataSourceContainer source,
-        @NotNull DBRProgressMonitor monitor,
-        boolean detectAuthenticationFailure
+        @NotNull DBRProgressMonitor monitor
     ) throws DBException {
         try {
-            boolean connected = connection == source ? connectOrWait(connection, monitor) : connection.isConnected();
-            if (!connected) {
-                log.debug("Could not connect DataDam MCP datasource " + connection.getId());
-                return null;
+            if (connection == source) {
+                connectOrWait(connection, monitor);
             }
-            DBPDataSource dataSource = connection.getDataSource();
+            DBPDataSource dataSource = connection.isConnected() ? connection.getDataSource() : null;
             if (dataSource == null) {
-                log.debug("DataDam MCP datasource is unavailable after connection: " + connection.getId());
-                return null;
+                if (connection != source) {
+                    throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                        "The authenticated database connection is unavailable");
+                }
+                String connectionError = connection.getConnectionError();
+                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                    CommonUtils.isEmpty(connectionError) ? "Database connection is unavailable" : connectionError);
             }
             DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
             AIContextSettingsDataSource settings = new AIContextSettingsDataSource(source);
@@ -277,11 +275,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
             if (isMasterPasswordRequired(e)) {
                 throw masterPasswordRequired();
             }
-            if (detectAuthenticationFailure && isAuthenticationFailure(source, e)) {
-                throw e;
-            }
-            log.debug("Cannot create DataDam MCP database context", e);
-            return null;
+            throw e;
         }
     }
 
@@ -300,7 +294,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
             "Unlock the master password in DBeaver and retry the MCP request");
     }
 
-    private boolean connectOrWait(@NotNull DBPDataSourceContainer connection, @NotNull DBRProgressMonitor monitor)
+    private void connectOrWait(@NotNull DBPDataSourceContainer connection, @NotNull DBRProgressMonitor monitor)
         throws DBException, DDMcpFunctionException {
         if (!connection.isConnected() && !connection.isConnecting()) {
             connection.connect(monitor, true, false);
@@ -308,7 +302,6 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
         if (connection.isConnecting()) {
             waitForConnection(connection);
         }
-        return connection.isConnected();
     }
 
     private void waitForConnection(@NotNull DBPDataSourceContainer connection) throws DDMcpFunctionException {
@@ -322,9 +315,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                     "Waiting for database connection was interrupted");
             }
         }
-        if (!connection.isConnected()) {
+        if (connection.isConnecting()) {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
-                connection.isConnecting() ? "Timed out waiting for database connection" : "Database connection is unavailable");
+                "Timed out waiting for database connection");
         }
     }
 

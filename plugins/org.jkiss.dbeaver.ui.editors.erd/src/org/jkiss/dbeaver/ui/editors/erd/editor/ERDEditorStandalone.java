@@ -108,7 +108,11 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
     @Override
     public void setDirty(boolean dirty) {
         super.setDirty(dirty);
-        revertAction.setEnabled(isDirty());
+        boolean enabled = isDirty();
+        if (revertAction.isEnabled() != enabled) {
+            revertAction.setEnabled(enabled);
+            updateToolbarActions();
+        }
     }
 
     @Override
