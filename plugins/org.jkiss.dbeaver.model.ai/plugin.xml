@@ -56,18 +56,18 @@
         </command>
     </extension>
 
+    <extension point="org.eclipse.core.expressions.propertyTesters">
+        <propertyTester
+            id="org.jkiss.dbeaver.model.ai.enablement"
+            namespace="org.jkiss.dbeaver.model.ai"
+            class="org.jkiss.dbeaver.model.ai.app.config.AIProductConfigFeatureTester"
+            properties="enabledByPolicy"
+            type="java.lang.Object"/>
+    </extension>
+
     <extension point="org.eclipse.core.expressions.definitions">
-        <!-- Enabled by the policy, has precedence over the user's preference -->
         <definition id="org.jkiss.dbeaver.core.ai.completion.enabled.by.policy">
-            <and>
-                <not>
-                    <or>
-                        <test property="org.jkiss.dbeaver.core.global.hasPreference" value="ai.disabled"/>
-                        <test property="org.jkiss.dbeaver.core.global.hasEnvVariable" value="DBEAVER_AI_DISABLED"/>
-                    </or>
-                </not>
-                <test property="org.jkiss.dbeaver.app.config.isFeatureEnabled" value="ai"/>
-            </and>
+            <test property="org.jkiss.dbeaver.model.ai.enabledByPolicy" forcePluginActivation="true"/>
         </definition>
     </extension>
 

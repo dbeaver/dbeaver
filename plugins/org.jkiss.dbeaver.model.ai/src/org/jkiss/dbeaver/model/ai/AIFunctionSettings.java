@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.model.ai;
 
 import com.google.gson.annotations.SerializedName;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.DBException;
 
 import java.util.*;
 
@@ -33,8 +32,6 @@ public final class AIFunctionSettings {
         "executeSQL", "executeDQL"
     );
 
-    @SerializedName("enabled")
-    private boolean functionsEnabled = true;
     @SerializedName("mcpEncrypted")
     private boolean mcpConfigEncrypted = false;
     private final Map<String, ToolboxSettings> functions = new LinkedHashMap<>();
@@ -199,23 +196,6 @@ public final class AIFunctionSettings {
             }
             return ids;
         }
-    }
-
-    public static boolean isEnabledFor(@NotNull AIAssistant assistant, @NotNull AIConfigurationProfile profile) throws DBException {
-        return assistant.isFunctionSupported(profile)
-            && profile.getEngineDescriptor().isSupportsFunctions()
-            && assistant.getToolboxManager().getFunctionSettings().isFunctionsEnabled();
-    }
-
-    public boolean isFunctionsEnabled() {
-        return functionsEnabled;
-    }
-
-    public void setFunctionsEnabled(boolean functionsEnabled) {
-        if (AISettingsPolicy.isLocked()) {
-            return;
-        }
-        this.functionsEnabled = functionsEnabled;
     }
 
     public boolean isMcpConfigEncrypted() {

@@ -25,7 +25,6 @@ import org.jkiss.dbeaver.model.ai.qm.QMAIChatHistoryMapper;
 import org.jkiss.dbeaver.model.ai.qm.QMAIContext;
 import org.jkiss.dbeaver.model.ai.quota.QuotaStatus;
 import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
-import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.app.DBPProject;
@@ -39,8 +38,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -159,10 +156,9 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         Mockito.verifyNoInteractions(listener);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    public void snapshotWithoutToolsAsksForPrimaryMetadataConsent(boolean engineSupportsFunctions) throws DBException {
-        configureFunctions(engineSupportsFunctions, false);
+    @Test
+    public void snapshotWithoutToolsAsksForPrimaryMetadataConsent() throws DBException {
+        Mockito.when(assistant.isFunctionSupported(conversation.getProfile())).thenReturn(false);
         consent.put("primary", false);
         Mockito.when(provider.confirmMetaTransfer(Mockito.any())).thenReturn(true);
         Assertions.assertSame(conversation, processAndCheckConnections(true));
@@ -319,7 +315,7 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
 
     @Test
     public void sendingAPromptDoesNotAskForPendingConnectionConsent() throws DBException {
-        configureFunctions(true, true);
+        Mockito.when(assistant.isFunctionSupported(conversation.getProfile())).thenReturn(true);
         consent.put("primary", false);
         consent.put("additional", false);
         Mockito.when(primary.isTemporary()).thenReturn(true);
@@ -357,19 +353,6 @@ public class AIChatConnectionStartupTest extends DBeaverUnitTest {
         AIChatConversation reopened = QMAIChatHistoryMapper.toAIChatConversation(assistant, history, null);
         Assertions.assertEquals("project", reopened.getAllConnectionsProjectId());
         Assertions.assertNull(reopened.getDataSource());
-    }
-
-    private void configureFunctions(boolean engineSupportsFunctions, boolean functionsEnabled) throws DBException {
-        AIConfigurationProfile profile = conversation.getProfile();
-        var descriptor = Mockito.mock(AIEngineDescriptor.class);
-        var toolbox = Mockito.mock(AIToolboxManager.class);
-        Mockito.when(assistant.isFunctionSupported(profile)).thenReturn(engineSupportsFunctions);
-        Mockito.when(profile.getEngineDescriptor()).thenReturn(descriptor);
-        Mockito.when(descriptor.isSupportsFunctions()).thenReturn(engineSupportsFunctions);
-        Mockito.when(assistant.getToolboxManager()).thenReturn(toolbox);
-        var functionSettings = Mockito.mock(AIFunctionSettings.class);
-        Mockito.when(functionSettings.isFunctionsEnabled()).thenReturn(functionsEnabled);
-        Mockito.when(toolbox.getFunctionSettings()).thenReturn(functionSettings);
     }
 
     @NotNull

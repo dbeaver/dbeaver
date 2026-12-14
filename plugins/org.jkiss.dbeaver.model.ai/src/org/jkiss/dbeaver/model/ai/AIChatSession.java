@@ -699,7 +699,7 @@ public class AIChatSession {
             if (primary != null) {
                 AIContextSettingsDataSource permissions = new AIContextSettingsDataSource(primary);
                 boolean confirmed = permissions.isMetaTransferConfirmed();
-                if (!confirmed && !AISettingsPolicy.isLocked() && !AIFunctionSettings.isEnabledFor(getAssistant(), configurationProfile)) {
+                if (!confirmed && !AISettingsPolicy.isLocked() && !getAssistant().isFunctionSupported(configurationProfile)) {
                     if (!contextProvider.confirmMetaTransfer(permissions)) {
                         chatListener.complete(List.of(), true, false);
                         return CompletableFuture.completedFuture(conversation);

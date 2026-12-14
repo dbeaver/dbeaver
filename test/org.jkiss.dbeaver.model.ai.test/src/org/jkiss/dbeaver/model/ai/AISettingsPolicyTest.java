@@ -84,7 +84,6 @@ class AISettingsPolicyTest extends DBeaverUnitTest {
         loaded.finishSettingsLoading();
         AIFunctionSettings.ToolboxSettings settings = loaded.getToolboxSettings(toolbox);
 
-        loaded.setFunctionsEnabled(true);
         settings.setEnabled(true);
         settings.setFunctionEnabled(function, true);
         settings.setFunctionAllowMode(function, AIFunctionAllowMode.ALWAYS_ALLOW);
@@ -94,7 +93,7 @@ class AISettingsPolicyTest extends DBeaverUnitTest {
         settings.setAskFunctions(Set.of("anotherFunction"));
         loaded.setMcpConfigEncrypted(true);
 
-        assertFalse(loaded.isFunctionsEnabled());
+        assertFalse(JSONUtils.GSON.toJsonTree(loaded).getAsJsonObject().has("enabled"));
         assertFalse(settings.isEnabled());
         assertFalse(settings.isFunctionEnabled(function));
         assertEquals(Set.of("readTableData"), settings.getDisabledFunctions());
@@ -105,11 +104,9 @@ class AISettingsPolicyTest extends DBeaverUnitTest {
         assertTrue(loaded.isMcpConfigEncrypted());
 
         System.setProperty(AIConstants.POLICY_AI_SETTINGS_LOCKED, "false");
-        loaded.setFunctionsEnabled(true);
         settings.setEnabled(true);
         settings.setFunctionEnabled(function, true);
         settings.setFunctionAllowMode(function, AIFunctionAllowMode.ALWAYS_ALLOW);
-        assertTrue(loaded.isFunctionsEnabled());
         assertTrue(settings.isEnabled());
         assertTrue(settings.isFunctionEnabled(function));
         assertEquals(AIFunctionAllowMode.ALWAYS_ALLOW, settings.getFunctionAllowMode(function));
