@@ -375,6 +375,93 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesDistinctOnBeforeProjection() {
+        assertSelectFeature(
+            "SELECT DISTINCT ON (t.id, t.active = TRUE) t.name FROM items t ORDER BY t.id",
+            SQLStandardParser.RULE_distinctOnClause
+        );
+        assertSelectFeature("SELECT DISTINCT t.name FROM items t", SQLStandardParser.RULE_setQuantifier);
+    }
+
+    @Test
+    void recognizesFetchAsRowLimit() {
+        for (String sql : List.of(
+            "SELECT t.name FROM items t ORDER BY t.id DESC FETCH FIRST 5 ROWS WITH TIES",
+            "SELECT t.name FROM items t ORDER BY t.id FETCH NEXT (2 + 3) ROWS ONLY",
+            "SELECT name FROM items FETCH FIRST ROW ONLY",
+            "SELECT name FETCH FIRST ROW ONLY",
+            "SELECT 1 AS name FETCH FIRST ROW ONLY"
+        )) {
+            assertSelectFeature(sql, SQLStandardParser.RULE_fetchClause);
+        }
+        assertSelectFeature("SELECT fetch.name FROM items fetch ORDER BY fetch.name LIMIT 5", SQLStandardParser.RULE_limitClause);
+    }
+
+    @Test
+    void recognizesRowUnitWithoutFetchCount() {
+        for (String sql : List.of(
+            "SELECT 1 FETCH FIRST ROW",
+            "SELECT 1 FETCH FIRST ROW ONLY",
+            "WITH a AS (SELECT 1 FETCH FIRST ROW ONLY) SELECT * FROM a"
+        )) {
+            SQLStandardParser parser = makeParser(sql);
+            var tree = parser.sqlQuery();
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), sql);
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), sql);
+            var clauses = Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_fetchClause);
+            Assertions.assertEquals(1, clauses.size(), sql);
+            var fetch = Assertions.assertInstanceOf(SQLStandardParser.FetchClauseContext.class, clauses.iterator().next());
+            Assertions.assertNotNull(fetch.ROW(), sql);
+            Assertions.assertNull(fetch.fetchCount(), sql);
+            Assertions.assertEquals(sql.contains("ONLY"), fetch.ONLY() != null, sql);
+        }
+    }
+
+    @Test
+    void recognizesIncompleteFetchWithoutConsumingAliases() {
+        for (String suffix : List.of("FIRST", "NEXT 5", "FIRST 5 ROWS", "NEXT 5 ROWS WITH")) {
+            assertSelectFeature("SELECT 1 FETCH " + suffix, SQLStandardParser.RULE_fetchClause);
+            assertSelectFeature("SELECT t.name FROM items t ORDER BY t.id FETCH " + suffix, SQLStandardParser.RULE_fetchClause);
+        }
+        assertSelectFeature("SELECT 1 fetch", SQLStandardParser.RULE_asClause);
+        assertSelectFeature("SELECT 1 AS fetch", SQLStandardParser.RULE_asClause);
+    }
+
+    @Test
+    void recognizesExtractWithQuotedOrUnquotedField() {
+        for (String sql : List.of(
+            "SELECT EXTRACT('year' FROM t.created) AS name FROM items t",
+            "SELECT EXTRACT(year FROM t.created) AS name FROM items t",
+            "SELECT -EXTRACT(year FROM t.created) AS name FROM items t",
+            "SELECT 1 + EXTRACT('year' FROM t.created) AS name FROM items t"
+        )) {
+            assertSelectFeature(sql, SQLStandardParser.RULE_extractExpression);
+        }
+        assertSelectFeature(
+            "SELECT EXTRACT('year' FROM t.created) - 1 AS name FROM items t", SQLStandardParser.RULE_extractExpressionBased);
+        assertSelectFeature(
+            "SELECT -EXTRACT('year' FROM t.created) * 2 AS name FROM items t", SQLStandardParser.RULE_extractExpressionSignedBased);
+        assertSelectFeature("SELECT extract('year', t.created) AS name FROM items t", SQLStandardParser.RULE_functionCallExpression);
+    }
+
+    private static void assertSelectFeature(@NotNull String select, int rule) {
+        SQLStandardParser standalone = makeParser(select);
+        var standaloneTree = standalone.sqlQuery();
+        Assertions.assertEquals(0, standalone.getNumberOfSyntaxErrors(), select);
+        Assertions.assertEquals(Token.EOF, standalone.getInputStream().LA(1), select);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(standaloneTree, rule).size(), select);
+
+        String sql = "WITH a AS (" + select + "), b AS (SELECT a.name FROM a) SELECT b.name FROM b";
+        SQLStandardParser nested = makeParser(sql);
+        var nestedTree = nested.sqlQuery();
+        Assertions.assertEquals(0, nested.getNumberOfSyntaxErrors(), sql);
+        Assertions.assertEquals(Token.EOF, nested.getInputStream().LA(1), sql);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(nestedTree, rule).size(), sql);
+        Assertions.assertEquals(2, Trees.findAllRuleNodes(nestedTree, SQLStandardParser.RULE_with_list_element).size(), sql);
+        Assertions.assertEquals(3, Trees.findAllRuleNodes(nestedTree, SQLStandardParser.RULE_querySpecification).size(), sql);
+    }
+
+    @Test
     void recognizesNestedSqlAndClosingDollarTag() {
         String sql = "DO $outer$ BEGIN SELECT 1; SELECT '$outer$'; END; $outer$;";
         SQLStandardParser parser = makeParser(sql);

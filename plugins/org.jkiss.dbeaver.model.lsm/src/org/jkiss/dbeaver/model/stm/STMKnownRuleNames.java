@@ -180,6 +180,7 @@ public class STMKnownRuleNames {
     public static final String simpleTable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_simpleTable];
     public static final String querySpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_querySpecification];
     public static final String setQuantifier = SQLStandardParser.ruleNames[SQLStandardParser.RULE_setQuantifier];
+    public static final String distinctOnClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_distinctOnClause];
     public static final String selectList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectList]; // (Comma selectSublist)* contains any quantifier for error recovery;
     public static final String selectSublist = SQLStandardParser.ruleNames[SQLStandardParser.RULE_selectSublist]; // (.*?) for whole rule to handle select fields autocompletion when from immediately after select
     public static final String derivedColumn = SQLStandardParser.ruleNames[SQLStandardParser.RULE_derivedColumn];
@@ -289,6 +290,7 @@ public class STMKnownRuleNames {
     // order by
     public static final String orderByClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_orderByClause];
     public static final String limitClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_limitClause];
+    public static final String fetchClause = SQLStandardParser.ruleNames[SQLStandardParser.RULE_fetchClause];
     public static final String sortSpecificationList = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sortSpecificationList];
     public static final String sortSpecification = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sortSpecification];
     public static final String sortKey = SQLStandardParser.ruleNames[SQLStandardParser.RULE_sortKey];
@@ -423,6 +425,7 @@ public class STMKnownRuleNames {
     public static final String localTypedVariable = SQLStandardParser.ruleNames[SQLStandardParser.RULE_localTypedVariable];
 
     public static final String ARRAY_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.ARRAY);
+    public static final String EXTRACT_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.EXTRACT);
     public static final String RECURSIVE_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.RECURSIVE);
     public static final String SET_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.SET);
     public static final String SELECT_TERM = SQLStandardLexer.VOCABULARY.getSymbolicName(SQLStandardLexer.SELECT);

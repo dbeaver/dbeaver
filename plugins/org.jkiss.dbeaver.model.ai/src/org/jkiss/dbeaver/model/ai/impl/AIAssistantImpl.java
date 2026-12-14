@@ -399,11 +399,6 @@ public class AIAssistantImpl implements AIAssistant {
 
     @Override
     public boolean isFunctionSupported(@NotNull AIConfigurationProfile profile) {
-        AIToolboxManager toolboxManager = this.getToolboxManager();
-        AIFunctionSettings functionSettings = toolboxManager.getFunctionSettings();
-        if (!functionSettings.isFunctionsEnabled()) {
-            return false;
-        }
         try {
             AIEngineDescriptor engineDescriptor = profile.getEngineDescriptor();
             return engineDescriptor.isSupportsFunctions();
@@ -473,7 +468,7 @@ public class AIAssistantImpl implements AIAssistant {
         }
         AIFunctionSettings settings = getToolboxManager().getFunctionSettings();
         AIToolbox toolbox = function.getToolbox();
-        if (!settings.isFunctionsEnabled() || !toolbox.isEnabled() || !toolbox.isAccessible()
+        if (!toolbox.isEnabled() || !toolbox.isAccessible()
             || !settings.getToolboxSettings(toolbox).isEnabled()
             || !settings.getToolboxSettings(toolbox).isFunctionEnabled(function)) {
             throw new DBCMessageException("Function '" + functionName + "' is disabled");
@@ -512,8 +507,7 @@ public class AIAssistantImpl implements AIAssistant {
     }
 
     protected void checkAiEnablement() throws DBException {
-        AISettings aiSettings = AISettingsManager.getInstance().getSettings();
-        if (aiSettings.isAiDisabled()) {
+        if (!AIUtils.isAiEnabled()) {
             throw new DBException("AI integration is disabled");
         }
     }
