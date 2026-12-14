@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreDataSource;
+import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.data.*;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
@@ -33,10 +34,16 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 
 import java.sql.SQLException;
 import java.sql.Types;
+import java.text.FieldPosition;
+import java.text.Format;
+import java.text.ParsePosition;
+import java.text.SimpleDateFormat;
 import java.time.LocalTime;
 import java.time.OffsetTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
+import java.util.TimeZone;
 
 /**
  * PostgreDateTimeValueHandler.
@@ -52,6 +59,14 @@ public class PostgreDateTimeValueHandler extends JDBCDateTimeValueHandler {
     private static final long NEGATIVE_SMALLER_INFINITY = -185543533774800000L;
     private static final long POSITIVE_INFINITY = 9223372036825200000L;
     private static final long POSITIVE_SMALLER_INFINITY = 185543533774800000L;
+
+    // SimpleDateFormat's "Z" writes the offset as hours and minutes only, so a local-mean-time offset such as
+    // +00:09:21 (Europe/Paris before 1911) would lose its seconds. The date part stays on SimpleDateFormat so
+    // pre-1582 values keep the Julian calendar of java.util.Date, and "xxxxx" adds offset seconds only when present.
+    private static final ThreadLocal<SimpleDateFormat> NATIVE_TIMESTAMPTZ_DATE_FORMAT =
+        ThreadLocal.withInitial(() -> new SimpleDateFormat("''" + DBConstants.DEFAULT_TIMESTAMP_FORMAT + " "));
+    private static final DateTimeFormatter NATIVE_TIMESTAMPTZ_OFFSET_FORMAT = DateTimeFormatter.ofPattern("xxxxx''");
+    private static final Format NATIVE_TIMESTAMPTZ_FORMAT = new NativeTimestampTzFormat();
 
     public PostgreDateTimeValueHandler(DBDFormatSettings formatSettings) {
         super(formatSettings);
@@ -168,6 +183,42 @@ public class PostgreDateTimeValueHandler extends JDBCDateTimeValueHandler {
                 return DBDDataFormatter.TYPE_NAME_TIMESTAMP_TZ;
         }
         return super.getFormatterId(column);
+    }
+
+    @Nullable
+    @Override
+    protected Format getNativeValueFormat(@NotNull DBSTypedObject type) {
+        // PgJDBC reports timestamptz as Types.TIMESTAMP, so check the type name to keep the offset
+        if (PostgreConstants.TYPE_TIMESTAMPTZ.equals(type.getTypeName())) {
+            return NATIVE_TIMESTAMPTZ_FORMAT;
+        }
+        return super.getNativeValueFormat(type);
+    }
+
+    /**
+     * Formats the date part with SimpleDateFormat in the JVM default zone and appends the offset with seconds when present.
+     */
+    private static class NativeTimestampTzFormat extends Format {
+        @NotNull
+        @Override
+        public StringBuffer format(@NotNull Object obj, @NotNull StringBuffer toAppendTo, @NotNull FieldPosition pos) {
+            Date date = (Date) obj;
+            TimeZone zone = TimeZone.getDefault();
+            SimpleDateFormat dateFormat = NATIVE_TIMESTAMPTZ_DATE_FORMAT.get();
+            dateFormat.setTimeZone(zone);
+            dateFormat.format(date, toAppendTo, pos);
+            ZoneOffset offset = ZoneOffset.ofTotalSeconds(zone.getOffset(date.getTime()) / 1000);
+            NATIVE_TIMESTAMPTZ_OFFSET_FORMAT.formatTo(offset, toAppendTo);
+            return toAppendTo;
+        }
+
+        @Nullable
+        @Override
+        public Object parseObject(@NotNull String source, @NotNull ParsePosition pos) {
+            // Used for formatting only
+            pos.setErrorIndex(pos.getIndex());
+            return null;
+        }
     }
 
 }
