@@ -19,8 +19,15 @@ package org.jkiss.dbeaver.model.fs;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
+import org.jkiss.dbeaver.model.app.DBPWorkspace;
+import org.jkiss.dbeaver.model.fs.event.DBFEvent;
+import org.jkiss.dbeaver.model.navigator.DBNModel;
+import org.jkiss.dbeaver.model.navigator.DBNNode;
+import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystems;
+import org.jkiss.dbeaver.model.runtime.DBRRunnableWithReturn;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
@@ -108,6 +115,126 @@ class DBFFileSystemManagerTest {
         }
     }
 
+    @Test
+    void scopedRefreshKeepsUnchangedProviderAndItsNavigatorNode() throws Exception {
+        var drive = Mockito.mock(DBFFileSystemProvider.class);
+        var other = Mockito.mock(DBFFileSystemProvider.class);
+        var driveDescriptor = descriptor("drive", drive);
+        var otherDescriptor = descriptor("other", other);
+        Mockito.when(registry.getFileSystemProviders()).thenReturn(new DBFFileSystemDescriptor[]{driveDescriptor, otherDescriptor});
+
+        var originalDrive = directFileSystem("Before rename");
+        var renamedDrive = directFileSystem("After rename");
+        var otherFs = fileSystem("other");
+        Mockito.when(otherFs.getId()).thenReturn("account");
+        Mockito.when(otherFs.getFileSystemDisplayName()).thenReturn("Other account");
+        Mockito.when(drive.getAvailableFileSystems(monitor, container))
+            .thenReturn(new DBFVirtualFileSystem[]{originalDrive})
+            .thenReturn(new DBFVirtualFileSystem[]{renamedDrive})
+            .thenReturn(new DBFVirtualFileSystem[0]);
+        Mockito.when(other.getAvailableFileSystems(monitor, container)).thenReturn(new DBFVirtualFileSystem[]{otherFs});
+
+        var platform = platform();
+        var workspace = Mockito.mock(DBPWorkspace.class);
+        Mockito.when(workspace.getFileSystemManager()).thenReturn(manager);
+        var model = new DBNModel(platform, workspace);
+        model.initialize();
+        var navigator = new DBNFileSystems(model.getRoot());
+        model.getRoot().getExtraNodes().add(navigator);
+        var ui = synchronousUI();
+        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.withSettings().mockMaker(MockMakers.INLINE))) {
+            workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
+            workbench.when(DBWorkbench::getPlatformUI).thenReturn(ui);
+            var event = new DBFEvent(DBFEvent.Action.REFRESH, "drive");
+
+            manager.handleFileSystemEvent(event);
+            navigator.refreshFromCache();
+            Mockito.verifyNoInteractions(drive, other);
+
+            DBNNode[] initialNodes = navigator.getChildren(monitor);
+            assertEquals(2, initialNodes.length);
+            var driveNode = initialNodes[0];
+            var otherNode = initialNodes[1];
+            assertSame(originalDrive, DBNFileSystems.getNodeFileSystem(driveNode));
+            assertSame(otherFs, DBNFileSystems.getNodeFileSystem(otherNode));
+
+            manager.handleFileSystemEvent(event);
+            navigator.refreshFromCache();
+            DBNNode[] refreshedNodes = navigator.getCachedChildren();
+            assertEquals("After rename", refreshedNodes[0].getNodeDisplayName());
+            assertTrue(driveNode.isDisposed());
+            assertSame(otherNode, refreshedNodes[1]);
+            Mockito.verify(drive, Mockito.times(2)).getAvailableFileSystems(monitor, container);
+            Mockito.verify(other).getAvailableFileSystems(monitor, container);
+            Mockito.verify(originalDrive).close();
+            Mockito.verify(otherFs, Mockito.never()).close();
+
+            manager.handleFileSystemEvent(event);
+            navigator.refreshFromCache();
+            assertEquals(List.of(otherNode), List.of(navigator.getCachedChildren()));
+            assertTrue(refreshedNodes[0].isDisposed());
+            Mockito.verify(renamedDrive).close();
+            Mockito.verify(other, Mockito.times(1)).getAvailableFileSystems(monitor, container);
+            Mockito.verify(otherFs, Mockito.never()).close();
+
+            manager.handleFileSystemEvent(new DBFEvent(DBFEvent.Action.REFRESH));
+            Mockito.verify(drive, Mockito.times(4)).getAvailableFileSystems(monitor, container);
+            Mockito.verify(other, Mockito.times(2)).getAvailableFileSystems(monitor, container);
+            Mockito.verify(otherFs).close();
+        } finally {
+            model.dispose();
+        }
+    }
+
+    @Test
+    void failedScopedRefreshInvalidatesOnlyTheChangedProvider() throws DBException {
+        var drive = Mockito.mock(DBFFileSystemProvider.class);
+        var other = Mockito.mock(DBFFileSystemProvider.class);
+        var driveDescriptor = descriptor("drive", drive);
+        var otherDescriptor = descriptor("other", other);
+        Mockito.when(registry.getFileSystemProviders()).thenReturn(new DBFFileSystemDescriptor[]{driveDescriptor, otherDescriptor});
+        var failure = new DBException("Cannot reload the provider");
+        var driveFs = fileSystem("drive");
+        Mockito.when(drive.getAvailableFileSystems(monitor, container))
+            .thenReturn(new DBFVirtualFileSystem[]{driveFs})
+            .thenThrow(failure);
+        var otherFs = fileSystem("other");
+        Mockito.when(other.getAvailableFileSystems(monitor, container)).thenReturn(new DBFVirtualFileSystem[]{otherFs});
+        var platform = platform();
+        var ui = synchronousUI();
+        URI driveUri = URI.create("drive://drive-account/file");
+        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.withSettings().mockMaker(MockMakers.INLINE))) {
+            workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
+            workbench.when(DBWorkbench::getPlatformUI).thenReturn(ui);
+
+            assertTrue(manager.reloadFileSystems(monitor));
+            manager.handleFileSystemEvent(new DBFEvent(DBFEvent.Action.REFRESH, "drive"));
+            assertEquals(List.of(otherFs), List.copyOf(manager.getVirtualFileSystems(monitor)));
+            assertSame(failure, assertThrows(DBException.class, () -> manager.getPathFromURI(monitor, driveUri)).getCause());
+            Mockito.verify(drive, Mockito.never()).supportsUnconfiguredFileSystems();
+            Mockito.verify(other).getAvailableFileSystems(monitor, container);
+        }
+    }
+
+    @NotNull
+    private DBPPlatformUI synchronousUI() throws DBException {
+        var ui = Mockito.mock(DBPPlatformUI.class);
+        Mockito.when(ui.runWithMonitor(Mockito.any())).thenAnswer(invocation ->
+            invocation.<DBRRunnableWithReturn<?>>getArgument(0).runTask(monitor));
+        return ui;
+    }
+
+    @NotNull
+    private static DBFVirtualFileSystem directFileSystem(@NotNull String name) {
+        var fs = Mockito.mock(DBFVirtualFileSystem.class, Mockito.withSettings().extraInterfaces(DBFVirtualFileSystemRoot.class));
+        var root = (DBFVirtualFileSystemRoot) fs;
+        Mockito.when(fs.getId()).thenReturn("account");
+        Mockito.when(fs.getProviderId()).thenReturn("drive");
+        Mockito.when(root.getFileSystem()).thenReturn(fs);
+        Mockito.when(root.getName()).thenReturn(name);
+        return fs;
+    }
+
     @NotNull
     private DBPPlatform platform() {
         var platform = Mockito.mock(DBPPlatform.class);
@@ -120,6 +247,7 @@ class DBFFileSystemManagerTest {
         var descriptor = Mockito.mock(DBFFileSystemDescriptor.class);
         Mockito.when(descriptor.getId()).thenReturn(id);
         Mockito.when(descriptor.getInstance()).thenReturn(provider);
+        Mockito.when(registry.getFileSystemProvider(id)).thenReturn(descriptor);
         Mockito.when(registry.getFileSystemProviderBySchema(id)).thenReturn(descriptor);
         return descriptor;
     }

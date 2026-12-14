@@ -44,6 +44,8 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.List;
 
@@ -208,15 +210,24 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         @Nullable DBNNode[] mergeWith
     ) throws DBException {
         monitor.beginTask("Read available file systems", 1);
-        List<DBNNode> result = new ArrayList<>();
-        DBFFileSystemManager fileSystemManager = getFileSystemManager();
+        try {
+            return createChildNodes(getFileSystemManager().getVirtualFileSystems(monitor), mergeWith);
+        } finally {
+            monitor.done();
+        }
+    }
 
-        for (DBFVirtualFileSystem fs : fileSystemManager.getVirtualFileSystems(monitor)) {
+    @NotNull
+    private DBNNode[] createChildNodes(
+        @NotNull Collection<DBFVirtualFileSystem> fileSystems,
+        @Nullable DBNNode[] previousChildren
+    ) {
+        List<DBNNode> result = new ArrayList<>();
+        for (DBFVirtualFileSystem fs : fileSystems) {
             DBNNode newChild = null;
-            if (mergeWith != null) {
-                for (DBNNode oldNode : mergeWith) {
-                    DBFVirtualFileSystem oldFS = getNodeFileSystem(oldNode);
-                    if (oldFS != null && equalsFS(fs, oldFS)) {
+            if (previousChildren != null) {
+                for (DBNNode oldNode : previousChildren) {
+                    if (fs == getNodeFileSystem(oldNode)) {
                         newChild = oldNode;
                         break;
                     }
@@ -232,7 +243,6 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
         }
 
         result.sort((o1, o2) -> o1.getNodeDisplayName().compareToIgnoreCase(o2.getNodeDisplayName()));
-        monitor.done();
         return result.toArray(DBNNode[]::new);
     }
 
@@ -248,10 +258,6 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
             }
         }
         return fsContainer.getFileSystemManager();
-    }
-
-    private boolean equalsFS(DBFVirtualFileSystem fs1, DBFVirtualFileSystem fs2) {
-        return fs1.getType().equals(fs2.getType()) && fs1.getId().equals(fs2.getId());
     }
 
     @Nullable
@@ -372,6 +378,23 @@ public class DBNFileSystems extends DBNNode implements DBNNodeWithCache, DBPHidd
     public DBNNode refreshNode(@NotNull DBRProgressMonitor monitor, @Nullable Object source) throws DBException {
         refreshFileSystems(monitor);
         return this;
+    }
+
+    /** Updates an initialized navigator after the manager has handled a filesystem event. */
+    public void refreshFromCache() {
+        DBNNode[] previousChildren = children;
+        if (previousChildren == null) {
+            return;
+        }
+        DBNNode[] updatedChildren = createChildNodes(getFileSystemManager().getCachedVirtualFileSystems(), previousChildren);
+        children = updatedChildren;
+        List<DBNNode> retained = Arrays.asList(updatedChildren);
+        for (DBNNode oldNode : previousChildren) {
+            if (!retained.contains(oldNode)) {
+                DBNUtils.disposeNode(oldNode, false);
+            }
+        }
+        getModel().fireNodeUpdate(this, this, DBNEvent.NodeChange.REFRESH);
     }
 
     private void refreshFileSystems(DBRProgressMonitor monitor) throws DBException {

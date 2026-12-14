@@ -35,6 +35,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -43,7 +44,7 @@ public class DBFFileSystemManager implements DBFEventListener {
     public static final Pattern URI_SCHEME_PREFIX = Pattern.compile("[a-z\\d]+:/.+", Pattern.CASE_INSENSITIVE);
 
     private static final Log log = Log.getLog(DBFFileSystemManager.class);
-    private volatile Map<String, DBFVirtualFileSystem> dbfFileSystems;
+    private Map<FileSystemKey, DBFVirtualFileSystem> dbfFileSystems;
     private Map<String, DBException> providerFailures = Map.of();
     @NotNull
     private final DBFFileSystemContainer fsContainer;
@@ -55,32 +56,18 @@ public class DBFFileSystemManager implements DBFEventListener {
 
     /** Reloads the available filesystems, returning false if any provider failed. */
     public synchronized boolean reloadFileSystems(@NotNull DBRProgressMonitor monitor) throws DBException {
-        Map<String, DBFVirtualFileSystem> oldFileSystems = dbfFileSystems;
+        Map<FileSystemKey, DBFVirtualFileSystem> oldFileSystems = dbfFileSystems;
         dbfFileSystems = null;
         providerFailures = Map.of();
         if (oldFileSystems != null) {
             closeFileSystems(oldFileSystems.values());
         }
-        Map<String, DBFVirtualFileSystem> fsList = new LinkedHashMap<>();
+        Map<FileSystemKey, DBFVirtualFileSystem> fsList = new LinkedHashMap<>();
         Map<String, DBException> failures = new LinkedHashMap<>();
         var fsRegistry = DBWorkbench.getPlatform().getFileSystemRegistry();
         try {
             for (DBFFileSystemDescriptor descriptor : fsRegistry.getFileSystemProviders()) {
-                if (monitor.isCanceled()) {
-                    throw new DBInterruptedException("File system reload was canceled");
-                }
-                try {
-                    var fsProvider = descriptor.getInstance();
-                    for (DBFVirtualFileSystem fileSystem : fsProvider.getAvailableFileSystems(monitor, fsContainer)) {
-                        fsList.put(fileSystem.getId(), fileSystem);
-                    }
-                } catch (DBInterruptedException | OperationCanceledException e) {
-                    throw e;
-                } catch (DBException | RuntimeException e) {
-                    DBException failure = new DBException("Error loading file systems from provider '" + descriptor.getId() + "'", e);
-                    failures.put(descriptor.getId(), failure);
-                    log.warn(failure.getMessage(), e);
-                }
+                loadFileSystems(monitor, descriptor, fsList, failures);
             }
         } catch (DBInterruptedException | RuntimeException e) {
             closeFileSystems(fsList.values());
@@ -91,13 +78,70 @@ public class DBFFileSystemManager implements DBFEventListener {
         return failures.isEmpty();
     }
 
+    private synchronized void reloadProvider(@NotNull DBRProgressMonitor monitor, @NotNull String providerId) throws DBException {
+        if (dbfFileSystems == null) {
+            // A manager that has not discovered any filesystems will see the new configuration on first use.
+            return;
+        }
+        Map<FileSystemKey, DBFVirtualFileSystem> fsList = new LinkedHashMap<>();
+        for (var entry : dbfFileSystems.entrySet()) {
+            if (providerId.equals(entry.getKey().providerId())) {
+                closeFileSystem(entry.getValue());
+            } else {
+                fsList.put(entry.getKey(), entry.getValue());
+            }
+        }
+        Map<String, DBException> failures = new LinkedHashMap<>(providerFailures);
+        failures.remove(providerId);
+        try {
+            var descriptor = DBWorkbench.getPlatform().getFileSystemRegistry().getFileSystemProvider(providerId);
+            if (descriptor != null) {
+                loadFileSystems(monitor, descriptor, fsList, failures);
+            }
+        } catch (DBInterruptedException | OperationCanceledException e) {
+            // The account configuration has already changed. Do not serve its old entries or fallback credentials.
+            failures.put(providerId, new DBException("File system reload was canceled", e));
+            throw e;
+        } finally {
+            providerFailures = failures;
+            dbfFileSystems = fsList;
+        }
+    }
+
+    private void loadFileSystems(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBFFileSystemDescriptor descriptor,
+        @NotNull Map<FileSystemKey, DBFVirtualFileSystem> fileSystems,
+        @NotNull Map<String, DBException> failures
+    ) throws DBInterruptedException {
+        if (monitor.isCanceled()) {
+            throw new DBInterruptedException("File system reload was canceled");
+        }
+        try {
+            var provider = descriptor.getInstance();
+            for (DBFVirtualFileSystem fs : provider.getAvailableFileSystems(monitor, fsContainer)) {
+                fileSystems.put(new FileSystemKey(fs.getProviderId(), fs.getId()), fs);
+            }
+        } catch (DBInterruptedException | OperationCanceledException e) {
+            throw e;
+        } catch (DBException | RuntimeException e) {
+            DBException failure = new DBException("Error loading file systems from provider '" + descriptor.getId() + "'", e);
+            failures.put(descriptor.getId(), failure);
+            log.warn(failure.getMessage(), e);
+        }
+    }
+
     private static void closeFileSystems(@NotNull Collection<DBFVirtualFileSystem> fileSystems) {
         for (DBFVirtualFileSystem fileSystem : fileSystems) {
-            try {
-                fileSystem.close();
-            } catch (IOException | RuntimeException e) {
-                log.debug("Error closing virtual FS", e);
-            }
+            closeFileSystem(fileSystem);
+        }
+    }
+
+    private static void closeFileSystem(@NotNull DBFVirtualFileSystem fileSystem) {
+        try {
+            fileSystem.close();
+        } catch (IOException | RuntimeException e) {
+            log.debug("Error closing virtual FS", e);
         }
     }
 
@@ -155,17 +199,34 @@ public class DBFFileSystemManager implements DBFEventListener {
         return dbfFileSystems.values();
     }
 
+    /** Returns the current snapshot without discovering filesystems. */
+    @NotNull
+    public synchronized Collection<DBFVirtualFileSystem> getCachedVirtualFileSystems() {
+        return dbfFileSystems == null ? List.of() : List.copyOf(dbfFileSystems.values());
+    }
+
     @Override
     public void handleFileSystemEvent(@NotNull DBFEvent event) {
         try {
-            DBWorkbench.getPlatformUI().runWithMonitor(this::reloadFileSystems);
-        } catch (DBException e) {
+            String providerId = event.providerId();
+            if (providerId == null) {
+                DBWorkbench.getPlatformUI().runWithMonitor(this::reloadFileSystems);
+            } else {
+                DBWorkbench.getPlatformUI().runWithMonitor(monitor -> {
+                    reloadProvider(monitor, providerId);
+                    return null;
+                });
+            }
+        } catch (DBException | OperationCanceledException e) {
             log.error(e);
         }
     }
 
     public void close() {
         DBFEventManager.getInstance().removeListener(this);
+    }
+
+    private record FileSystemKey(@NotNull String providerId, @NotNull String id) {
     }
 
 }
