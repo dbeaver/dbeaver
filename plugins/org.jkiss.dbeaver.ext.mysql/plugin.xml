@@ -9,9 +9,9 @@
             label="MariaDB"
             description="MariaDB database"
             dataSourceInformation="Relational database management system"
-            icon="icons/mariadb_icon.png"
-            iconBig="icons/mariadb_icon_big.png"
-            logoImage="icons/mariadb_logo.png"/>
+            icon="icons/mariadb_icon.svg"
+            iconBig="icons/mariadb_icon_big.svg"
+            logoImage="icons/mariadb_logo.svg"/>
         <datasource
             class="org.jkiss.dbeaver.ext.mysql.MySQLDataSourceProvider"
             description="MySQL connector"

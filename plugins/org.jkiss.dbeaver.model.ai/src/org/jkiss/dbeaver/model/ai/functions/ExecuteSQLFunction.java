@@ -106,6 +106,16 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
     public static final String SQL_PARAM = "sqlQuery";
 
+    private final SQLQueryCategory queryCategory;
+
+    protected ExecuteSQLFunction() {
+        this(SQLQueryCategory.UNKNOWN);
+    }
+
+    protected ExecuteSQLFunction(@NotNull SQLQueryCategory queryCategory) {
+        this.queryCategory = queryCategory;
+    }
+
     protected record ExecutionResult(@NotNull String output, @NotNull DBCStatistics statistics) {
     }
 
@@ -120,7 +130,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
-        rejectExecutableCommentMarkers(executionContext.getDataSource().getSQLDialect(), query.getText());
+        SQLDialect dialect = executionContext.getDataSource().getSQLDialect();
+        rejectExecutableCommentMarkers(dialect, query.getText());
+        dialect.validateSQLToolStatement(query.getText(), queryCategory);
         if (query.getStatement() == null || query.getParseError() != null || query.getStatement() instanceof UnsupportedStatement) {
             verifyQueryText(context, executionContext, query.getText());
         } else {

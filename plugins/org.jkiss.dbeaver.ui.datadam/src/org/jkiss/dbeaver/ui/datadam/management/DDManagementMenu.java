@@ -29,13 +29,20 @@ import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
+import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.dialogs.WizardDialogModeless;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class DDManagementMenu extends CompoundContributionItem {
+    private static final String SYNC_ALL_COMMAND_ID = "org.jkiss.dbeaver.datadam.commands.project.syncAll";
+
     @Override
     @NotNull
     protected IContributionItem[] getContributionItems() {
@@ -47,7 +54,8 @@ public class DDManagementMenu extends CompoundContributionItem {
         if (!signedIn) {
             return new IContributionItem[] {new ActionContributionItem(login)};
         }
-        var page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
+        var window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+        var page = window.getActivePage();
         Action configure = action(DDTrackingUIMessages.configuration, IAction.AS_PUSH_BUTTON, DDManagementActions::configure);
         Action tracking = action(DDTrackingUIMessages.tracking_title, IAction.AS_CHECK_BOX, () -> {
             var view = page.findView(DDTrackingView.ID);
@@ -109,11 +117,18 @@ public class DDManagementMenu extends CompoundContributionItem {
             job.setSystem(true);
             job.schedule();
         }
-        return new IContributionItem[] {
-            new ActionContributionItem(configure), new ActionContributionItem(tracking),
-            new ActionContributionItem(mcp), new ActionContributionItem(manageConnections),
-            new Separator(), new ActionContributionItem(login)
-        };
+        List<IContributionItem> items = new ArrayList<>();
+        items.add(new ActionContributionItem(configure));
+        if (enabled && DDProjectUIManager.getInstance().isProjectSyncReady()) {
+            items.add(new ActionContributionItem(action(DDTrackingUIMessages.projects_sync_all, IAction.AS_PUSH_BUTTON,
+                () -> ActionUtils.runCommand(SYNC_ALL_COMMAND_ID, window))));
+        }
+        items.add(new ActionContributionItem(tracking));
+        items.add(new ActionContributionItem(mcp));
+        items.add(new ActionContributionItem(manageConnections));
+        items.add(new Separator());
+        items.add(new ActionContributionItem(login));
+        return items.toArray(IContributionItem[]::new);
     }
 
     @NotNull

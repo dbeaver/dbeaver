@@ -2165,7 +2165,7 @@ public class DataSourceDescriptor
             return reqAuthProvider;
         }
         if (getConnectionConfiguration().getAuthModel() instanceof DBAAuthModelExternal<?> authModelExternal) {
-            return authModelExternal.getRequiredExternalAuth(getConnectionConfiguration());
+            return authModelExternal.getRequiredExternalAuth(this, getConnectionConfiguration());
         }
         return CommonUtils.isEmpty(reqAuthProvider) ? null : reqAuthProvider;
     }

@@ -60,6 +60,7 @@ public final class DBDamSessionService implements AutoCloseable {
     private static final String RPC_INITIALIZATION_ERROR = DDConnectionMessages.rpc_initialization_failed;
 
     private static DBDamSessionService instance;
+    private static String currentClientDamId;
 
     private final DBDamTokenManager tokens;
     private final DBDamChannel channel;
@@ -145,11 +146,17 @@ public final class DBDamSessionService implements AutoCloseable {
         if (instance == null) {
             DBDamTokenManager tokens = DBDamTokenManager.getInstance();
             String workspaceId = DBWorkbench.getPlatform().getWorkspace().getWorkspaceId();
-            String clientDamId = formatClientDamId(workspaceId, readMacHash());
+            String clientDamId = getCurrentClientDamId();
             DDRemoteDamHandshakeRequest hello = new DDRemoteDamHandshakeRequest(
-                DBWorkbench.getPlatform().getDeploymentId(), APP_INSTANCE_ID,
-                workspaceId, clientDamId,
-                GeneralUtils.getProductName(), GeneralUtils.getProductVersion().toString(), DBDamNameService.suggestDamName());
+                DBWorkbench.getPlatform().getDeploymentId(),
+                APP_INSTANCE_ID,
+                workspaceId,
+                clientDamId,
+                GeneralUtils.getProductName(),
+                GeneralUtils.getProductVersion().toString(),
+                DBDamNameService.suggestDamName(),
+                DDProductConfig.getProtocolVersion()
+            );
             DBDamChannel channel = new DBDamChannel(
                 URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello,
                 resource -> tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
@@ -161,6 +168,14 @@ public final class DBDamSessionService implements AutoCloseable {
             log.debug("Created DataDam desktop session service");
         }
         return instance;
+    }
+
+    @NotNull
+    public static synchronized String getCurrentClientDamId() {
+        if (currentClientDamId == null) {
+            currentClientDamId = formatClientDamId(DBWorkbench.getPlatform().getWorkspace().getWorkspaceId(), readMacHash());
+        }
+        return currentClientDamId;
     }
 
     @NotNull
