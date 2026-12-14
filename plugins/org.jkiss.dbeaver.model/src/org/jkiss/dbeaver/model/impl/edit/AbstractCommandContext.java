@@ -168,6 +168,7 @@ public abstract class AbstractCommandContext implements DBECommandContext {
         // Execute commands
         List<CommandInfo> executedCommands = new ArrayList<>();
         try {
+            prepareCommandActions(monitor, options, executionContext, commandQueues);
             for (CommandQueue queue : commandQueues) {
                 // Make list of not-executed commands
                 for (int i = 0; i < queue.commands.size(); i++) {
@@ -180,14 +181,7 @@ public abstract class AbstractCommandContext implements DBECommandContext {
                         cmd = cmd.mergedBy;
                     }
                     if (!cmd.executed) {
-                        // Persist changes
-                        DBEPersistAction[] persistActions = cmd.command.getPersistActions(monitor, executionContext, options);
-                        if (!ArrayUtils.isEmpty(persistActions)) {
-                            cmd.persistActions = new ArrayList<>(persistActions.length);
-                            for (DBEPersistAction action : persistActions) {
-                                cmd.persistActions.add(new PersistInfo(action));
-                            }
-                        }
+                        // Persist changes (actions are prepared by prepareCommandActions)
                         if (!CommonUtils.isEmpty(cmd.persistActions)) {
                             try (DBCSession session = executionContext == this.executionContext
                                 ? openCommandPersistContext(monitor, cmd.command)
@@ -198,6 +192,11 @@ public abstract class AbstractCommandContext implements DBECommandContext {
                                     DBEPersistAction.ActionType actionType = persistInfo.action.getType();
                                     if (actionType == DBEPersistAction.ActionType.COMMENT) {
                                         // Skip pure comments
+                                        continue;
+                                    }
+                                    if (persistInfo.merged) {
+                                        // Already ran as part of a merged statement of an earlier command
+                                        persistInfo.executed = true;
                                         continue;
                                     }
                                     if (persistInfo.executed && actionType == DBEPersistAction.ActionType.NORMAL) {
@@ -740,8 +739,56 @@ public abstract class AbstractCommandContext implements DBECommandContext {
     {
     }
 
+    /**
+     * Gets the persist actions of all commands to execute, before any of them runs, so that adjacent
+     * ALTER TABLE clauses of different commands run as one statement (see {@link SQLAlterTableClauseAction}).
+     */
+    private void prepareCommandActions(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull Map<String, Object> options,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull List<CommandQueue> commandQueues
+    ) throws DBException {
+        List<PersistInfo> allActions = new ArrayList<>();
+        Set<CommandInfo> prepared = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (CommandQueue queue : commandQueues) {
+            for (CommandInfo cmd : queue.commands) {
+                while (cmd.mergedBy != null) {
+                    cmd = cmd.mergedBy;
+                }
+                if (cmd.executed || !prepared.add(cmd)) {
+                    continue;
+                }
+                DBEPersistAction[] persistActions = cmd.command.getPersistActions(monitor, executionContext, options);
+                if (!ArrayUtils.isEmpty(persistActions)) {
+                    cmd.persistActions = new ArrayList<>(persistActions.length);
+                    for (DBEPersistAction action : persistActions) {
+                        PersistInfo persistInfo = new PersistInfo(action);
+                        cmd.persistActions.add(persistInfo);
+                        allActions.add(persistInfo);
+                    }
+                }
+            }
+        }
+        List<DBEPersistAction> actions = new ArrayList<>(allActions.size());
+        for (PersistInfo persistInfo : allActions) {
+            actions.add(persistInfo.action);
+        }
+        DBEPersistAction[] mergedActions = SQLAlterTableClauseAction.mergeAdjacent(actions);
+        for (int i = 0; i < mergedActions.length; i++) {
+            PersistInfo persistInfo = allActions.get(i);
+            if (mergedActions[i] == null) {
+                persistInfo.merged = true;
+            } else {
+                persistInfo.action = mergedActions[i];
+            }
+        }
+    }
+
     private static class PersistInfo {
-        final DBEPersistAction action;
+        DBEPersistAction action;
+        // The action runs as part of a merged statement of an earlier action
+        boolean merged = false;
         boolean executed = false;
         Throwable error;
 
