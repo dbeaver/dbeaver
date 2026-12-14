@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.datadam.mcp.DDMcpConnectionCatalog.DiscoveryResult;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListDatasourcesFunction;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -73,7 +74,7 @@ public class DDMcpProjectDiscoveryTest extends DBeaverUnitTest {
 
         var result = DDMcpConnectionCatalog.discoverConnections(projects, "locked");
 
-        Assertions.assertEquals(new DDMcpConnectionCatalog.DiscoveryResult(List.of(), 0), result);
+        Assertions.assertEquals(new DiscoveryResult(List.of(), 0), result);
         Assertions.assertEquals(result, DDMcpConnectionCatalog.discoverConnections(projects, "unknown"));
         Mockito.verify(locked, Mockito.never()).getDataSourceRegistry();
         Mockito.verify(other, Mockito.never()).getDataSourceRegistry();
@@ -86,21 +87,23 @@ public class DDMcpProjectDiscoveryTest extends DBeaverUnitTest {
             singleton.when(DDMcpConnectionCatalog::getInstance).thenReturn(catalog);
             var first = connection("first");
             var second = connection("second");
-            Mockito.when(catalog.getAllowedConnections()).thenReturn(List.of(first, first, second));
+            Mockito.when(catalog.discoverConnections(null)).thenReturn(new DiscoveryResult(List.of(first, first, second), 1));
+            var function = new DDMcpListProjectsFunction();
             var context = Mockito.mock(AIFunctionContext.class);
 
-            var projects = Assertions.assertInstanceOf(DDMcpListProjectsResult.class,
-                new DDMcpListProjectsFunction().callFunction(context, Map.of()).getValue()).projects();
+            var result = Assertions.assertInstanceOf(DDMcpListProjectsResult.class,
+                function.callFunction(context, Map.of()).getValue());
 
+            Assertions.assertEquals(1, result.lockedProjects());
+            var projects = result.projects();
             Assertions.assertEquals(2, projects.size());
             Assertions.assertEquals("first", projects.get(0).id());
             Assertions.assertEquals("Project first", projects.get(0).name());
             Assertions.assertNull(projects.get(0).description());
             Assertions.assertEquals("second", projects.get(1).id());
 
-            Mockito.when(catalog.getAllowedConnections()).thenReturn(List.of());
-            Assertions.assertTrue(Assertions.assertInstanceOf(DDMcpListProjectsResult.class,
-                new DDMcpListProjectsFunction().callFunction(context, Map.of()).getValue()).projects().isEmpty());
+            Mockito.when(catalog.discoverConnections(null)).thenReturn(new DiscoveryResult(List.of(), 2));
+            Assertions.assertEquals(new DDMcpListProjectsResult(List.of(), 2), function.callFunction(context, Map.of()).getValue());
         }
     }
 
@@ -111,22 +114,26 @@ public class DDMcpProjectDiscoveryTest extends DBeaverUnitTest {
             singleton.when(DDMcpConnectionCatalog::getInstance).thenReturn(catalog);
             var first = connection("first");
             var second = connection("second");
-            Mockito.when(catalog.getAllowedConnections(null)).thenReturn(List.of(first, second));
-            Mockito.when(catalog.getAllowedConnections("second")).thenReturn(List.of(second));
-            Mockito.when(catalog.getAllowedConnections("unknown")).thenReturn(List.of());
+            Mockito.when(catalog.discoverConnections(null)).thenReturn(new DiscoveryResult(List.of(first, second), 1));
+            Mockito.when(catalog.discoverConnections("second")).thenReturn(new DiscoveryResult(List.of(second), 0));
+            Mockito.when(catalog.discoverConnections("unknown")).thenReturn(new DiscoveryResult(List.of(), 0));
             var function = new DDMcpListDatasourcesFunction();
             var context = Mockito.mock(AIFunctionContext.class);
 
-            Assertions.assertEquals(2, Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
-                function.callFunction(context, Map.of()).getValue()).datasources().size());
+            var result = Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
+                function.callFunction(context, Map.of()).getValue());
+            Assertions.assertEquals(2, result.datasources().size());
+            Assertions.assertEquals(1, result.lockedProjects());
+
             var filtered = Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
-                function.callFunction(context, Map.of("projectId", "second")).getValue()).datasources();
-            Assertions.assertEquals(1, filtered.size());
-            Assertions.assertEquals("second", filtered.get(0).projectId());
-            Assertions.assertTrue(Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
-                function.callFunction(context, Map.of("projectId", "unknown")).getValue()).datasources().isEmpty());
-            Mockito.verify(catalog).getAllowedConnections("second");
-            Mockito.verify(catalog).getAllowedConnections("unknown");
+                function.callFunction(context, Map.of("projectId", "second")).getValue());
+            Assertions.assertEquals(1, filtered.datasources().size());
+            Assertions.assertEquals("second", filtered.datasources().get(0).projectId());
+            Assertions.assertEquals(0, filtered.lockedProjects());
+            Assertions.assertEquals(new DDMcpListDatasourcesResult(List.of(), 0),
+                function.callFunction(context, Map.of("projectId", "unknown")).getValue());
+            Mockito.verify(catalog).discoverConnections("second");
+            Mockito.verify(catalog).discoverConnections("unknown");
         }
     }
 
