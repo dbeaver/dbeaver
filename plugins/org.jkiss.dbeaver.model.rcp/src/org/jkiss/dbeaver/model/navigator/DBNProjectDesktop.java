@@ -20,11 +20,13 @@ import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.Platform;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
+import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -100,6 +102,26 @@ public class DBNProjectDesktop extends DBNProject {
             }
         } catch (Exception e) {
             throw new DBException("Can't rename project: " + e.getMessage(), e);
+        }
+        notifyProjectRenamed(project, newName);
+    }
+
+    private void notifyProjectRenamed(@NotNull RCPProject project, @NotNull String newName) throws DBException {
+        if (DBWorkbench.isDistributed()) {
+            return;
+        }
+        ProjectRenameListener listener = (ProjectRenameListener) Platform.getAdapterManager().loadAdapter(
+            this, ProjectRenameListener.class.getName());
+        if (listener != null) {
+            DBPProject renamedProject = project.getWorkspace().getProject(newName);
+            if (renamedProject == null) {
+                throw new DBException("Project was renamed locally, but the new project could not be found: " + newName);
+            }
+            try {
+                listener.projectRenamed(renamedProject);
+            } catch (DBException e) {
+                throw new DBException("Project was renamed locally, but its remote name could not be updated", e);
+            }
         }
     }
 
