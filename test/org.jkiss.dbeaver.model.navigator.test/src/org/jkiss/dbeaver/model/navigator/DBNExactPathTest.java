@@ -17,12 +17,14 @@
 package org.jkiss.dbeaver.model.navigator;
 
 import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IResource;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.fs.DBFFileSystemManager;
+import org.jkiss.dbeaver.model.fs.DBFResourceAdapter;
 import org.jkiss.dbeaver.model.fs.DBFVirtualFileSystem;
 import org.jkiss.dbeaver.model.fs.DBFVirtualFileSystemRoot;
 import org.jkiss.dbeaver.model.fs.nio.EFSNIOFile;
@@ -32,6 +34,7 @@ import org.jkiss.dbeaver.model.fs.nio.EFSNIOFileSystemRoot;
 import org.jkiss.dbeaver.model.fs.nio.EFSNIOListener;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystemRoot;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystems;
+import org.jkiss.dbeaver.model.navigator.fs.DBNPath;
 import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.runtime.LocalCacheProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
@@ -55,7 +58,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DBNExactPathTest {
-    private final DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
+    private final DBPWorkspace workspace = Mockito.mock(
+        DBPWorkspace.class, Mockito.withSettings().extraInterfaces(DBFResourceAdapter.class));
     private final DBPPlatform platform = Mockito.mock(DBPPlatform.class);
     private final DBNModel model = new DBNModel(platform, workspace);
     private final DBFVirtualFileSystem fs = Mockito.mock(
@@ -162,6 +166,29 @@ class DBNExactPathTest {
         var cacheOnly = new LocalCacheProgressMonitor(monitor);
         assertSame(firstChildren, firstFolder.getChildren(cacheOnly));
         assertNull(secondFolder.getChildren(cacheOnly));
+    }
+
+    @Test
+    void nodesHeldBySelectionDoNotAdaptAfterFileSystemRefresh() {
+        var adapter = (DBFResourceAdapter) workspace;
+        var childPath = path("file.sql", rootPath, "testfs://account/file.sql?ids=file");
+        var child = new DBNPath(root, childPath);
+        var rootResource = resource(rootPath);
+        var childResource = resource(childPath);
+        Mockito.when(adapter.adaptResource(fsRoot, rootPath, IResource.class)).thenReturn(rootResource);
+        Mockito.when(adapter.adaptResource(fsRoot, childPath, IResource.class)).thenReturn(childResource);
+        assertSame(rootResource, root.getAdapter(IResource.class));
+        assertSame(childResource, child.getAdapter(IResource.class));
+
+        Mockito.when(workspace.getFileSystemManager().getCachedVirtualFileSystems()).thenReturn(List.of());
+        fileSystems.refreshFromCache();
+
+        assertTrue(root.isDisposed());
+        assertNull(root.getAdapter(IResource.class));
+        assertNull(child.getAdapter(IResource.class));
+        assertNull(root.getAdapter(Path.class));
+        assertNull(child.getAdapter(Path.class));
+        Mockito.verify(adapter, Mockito.never()).adaptResource(Mockito.isNull(), Mockito.any(), Mockito.eq(IResource.class));
     }
 
     @NotNull

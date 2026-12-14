@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.DBPObject;
 import org.jkiss.dbeaver.model.fs.DBFResourceAdapter;
 import org.jkiss.dbeaver.model.fs.DBFUtils;
+import org.jkiss.dbeaver.model.fs.DBFVirtualFileSystemRoot;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.navigator.*;
@@ -435,19 +436,25 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
         return owner instanceof DBFResourceAdapter ra ? ra : null;
     }
 
+    @Nullable
     @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
+        DBNFileSystemRoot rootNode = getFileSystemRoot();
+        DBFVirtualFileSystemRoot root = rootNode == null ? null : rootNode.getAdapter(DBFVirtualFileSystemRoot.class);
+        // A refresh can dispose the root while the workbench still holds a selection under it.
+        if (rootNode != null && root == null) {
+            return null;
+        }
         if (adapter == Path.class) {
             return adapter.cast(getPath());
         }
         // Try to get resource adapter from parent (project or workspace)
-        DBNFileSystemRoot rootNode = getFileSystemRoot();
-        if (rootNode != null) {
+        if (root != null) {
             DBFResourceAdapter ra = getOwnerResourceAdapter();
             if (ra != null) {
-                T result = ra.adaptResource(rootNode.getRoot(), getPath(), adapter);
-                if (result != null) {
-                    return result;
+                Path path = getPath();
+                if (path != null) {
+                    return ra.adaptResource(root, path, adapter);
                 }
             }
         }
