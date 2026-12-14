@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.StringTokenizer;
 
 /**
@@ -132,24 +133,21 @@ public final class ShellUtils {
      */
     public static void showInSystemExplorer(@NotNull File file) {
         try {
-            final String command = IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
-            final Process process;
+            final String[] cmd;
             if (Util.isLinux() || Util.isMac()) {
-                String shellCommand = RuntimeUtils.replaceWithShellParameters(command,
-                    "selected_resource_loc", "selected_resource_uri", "selected_resource_parent_loc");
-                File canonicalFile = file.getCanonicalFile();
-                File parent = file.getParentFile();
-                process = Runtime.getRuntime().exec(new String[] {
-                    "/bin/sh", "-c", shellCommand, "sh",
-                    canonicalFile.getPath(), canonicalFile.toURI().toString(), parent == null ? "" : parent.getCanonicalPath()
-                });
+                cmd = formShowInSystemExplorerArguments(file);
             } else {
-                process = Runtime.getRuntime().exec(splitCommand(formShowInSystemExplorerCommand(command, file)));
+                cmd = splitCommand(formShowInSystemExplorerCommand(file));
             }
+            if (cmd.length == 0) {
+                throw new IOException("Command for launching system explorer is empty");
+            }
+
+            final Process process = Runtime.getRuntime().exec(cmd);
             int code = process.waitFor();
 
             if (code != 0 && !Util.isWindows()) {
-                log.debug("Execution of '" + command + "' failed with return code: " + code);
+                log.debug("Execution of '" + String.join(" ", cmd) + "' failed with return code: " + code);
             }
         } catch (IOException | InterruptedException e) {
             log.debug("Error opening file in explorer", e);
@@ -186,10 +184,27 @@ public final class ShellUtils {
     }
 
     /**
-     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
+     * Splits the configured command into arguments first and only then inserts the paths.
+     * The command is run without a shell, so a file name can never become a part of the command.
      */
     @NotNull
-    private static String formShowInSystemExplorerCommand(@NotNull String command, @NotNull File path) throws IOException {
+    private static String[] formShowInSystemExplorerArguments(@NotNull File path) throws IOException {
+        File parent = path.getParentFile();
+        List<String> arguments = RuntimeUtils.splitCommandTemplate(getShowInSystemExplorerCommand(), Map.of(
+            "selected_resource_loc", path.getCanonicalPath(),
+            "selected_resource_uri", path.getCanonicalFile().toURI().toString(),
+            "selected_resource_parent_loc", parent == null ? "" : parent.getCanonicalPath()
+        ));
+        return arguments.toArray(new String[0]);
+    }
+
+    /**
+     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}.
+     * Used on Windows only: explorer.exe has a very special command line parsing strategy, so paths are inserted as is.
+     */
+    @NotNull
+    private static String formShowInSystemExplorerCommand(@NotNull File path) throws IOException {
+        String command = getShowInSystemExplorerCommand();
         command = Util.replaceAll(command, "${selected_resource_loc}", path.getCanonicalPath());
         command = Util.replaceAll(command, "${selected_resource_uri}", path.getCanonicalFile().toURI().toString());
         File parent = path.getParentFile();
@@ -197,5 +212,10 @@ public final class ShellUtils {
             command = Util.replaceAll(command, "${selected_resource_parent_loc}", parent.getCanonicalPath());
         }
         return command;
+    }
+
+    @NotNull
+    private static String getShowInSystemExplorerCommand() {
+        return IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
     }
 }

@@ -684,18 +684,19 @@ public final class RuntimeUtils {
     }
 
     /**
-     * Replaces placeholders with quoted shell positional parameters. Pass their values separately to {@code sh -c}.
+     * Splits a command template into arguments and then replaces {@code ${name}} variables in each argument.
+     * Variable values are inserted after splitting, so they are never parsed as command line syntax.
      */
     @NotNull
-    public static String replaceWithShellParameters(@NotNull String command, @NotNull String... variableNames) {
-        for (int index = 0; index < variableNames.length; index++) {
-            String placeholder = "${" + variableNames[index] + "}";
-            String parameter = "\"$" + (index + 1) + "\"";
-            command = command.replace("\"" + placeholder + "\"", parameter)
-                .replace("'" + placeholder + "'", parameter)
-                .replace(placeholder, parameter);
+    public static List<String> splitCommandTemplate(@NotNull String template, @NotNull Map<String, String> variables) {
+        List<String> arguments = new ArrayList<>();
+        for (String argument : splitCommandLine(template, true)) {
+            for (Map.Entry<String, String> variable : variables.entrySet()) {
+                argument = argument.replace("${" + variable.getKey() + "}", variable.getValue());
+            }
+            arguments.add(argument);
         }
-        return command;
+        return arguments;
     }
 
     @NotNull
