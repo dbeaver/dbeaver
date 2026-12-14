@@ -17,14 +17,16 @@
 package org.jkiss.dbeaver.model.datadam.mcp;
 
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
-import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
+import com.dbeaver.datadam.mcp.api.model.DDMcpRequestContext;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 class DDMcpConnectionLimiterTest {
@@ -46,32 +48,99 @@ class DDMcpConnectionLimiterTest {
     }
 
     @Test
+    void clientAndSourceChangesDoNotResetTheFreeAllowance() throws Exception {
+        var userId = UUID.randomUUID();
+        var accountId = UUID.randomUUID();
+        var first = new DDMcpRequestContext("client-a", userId, "127.0.0.1", accountId, null);
+        var second = new DDMcpRequestContext("client-b", userId, "127.0.0.2", accountId, null);
+        use(first, "a");
+        use(first, "b");
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(second, "c"));
+        use(second, "a");
+    }
+
+    @Test
     void scopesPaidLimitByUserAndAccount() throws Exception {
-        var paid = new DDMcpFunctionCall.Limits(UUID.randomUUID(), UUID.randomUUID(), 10);
+        var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 10);
         for (int i = 0; i < 10; i++) {
             use(paid, Integer.toString(i));
         }
         Assertions.assertThrows(DDMcpFunctionException.class, () -> use(paid, "extra"));
-        use(new DDMcpFunctionCall.Limits(paid.accountId(), UUID.randomUUID(), 2), "extra");
-        use(new DDMcpFunctionCall.Limits(UUID.randomUUID(), paid.userId(), 2), "extra");
+        use(DDMcpRequestContext.forAccount(paid.accountId(), UUID.randomUUID(), 2), "extra");
+        use(DDMcpRequestContext.forAccount(UUID.randomUUID(), paid.userId(), 2), "extra");
     }
 
     @Test
     void overlappingAttemptsShareOneSlotAndFailuresReleaseIt() throws Exception {
-        var limits = new DDMcpFunctionCall.Limits(UUID.randomUUID(), UUID.randomUUID(), 1);
-        try (var first = limiter.reserve(limits, "project", "a");
-             var second = limiter.reserve(limits, "project", "a")) {
-            Assertions.assertThrows(DDMcpFunctionException.class, () -> limiter.reserve(limits, "other", "a"));
+        var context = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 1);
+        try (var first = limiter.reserve(context, "project", "a");
+             var second = limiter.reserve(context, "project", "a")) {
+            Assertions.assertThrows(DDMcpFunctionException.class, () -> limiter.reserve(context, "other", "a"));
         }
-        use(limits, "b");
-        try (var failed = limiter.reserve(limits, "project", "b")) {
-            Assertions.assertThrows(DDMcpFunctionException.class, () -> use(limits, "a"));
+        use(context, "b");
+        try (var failed = limiter.reserve(context, "project", "b")) {
+            Assertions.assertThrows(DDMcpFunctionException.class, () -> use(context, "a"));
         }
-        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(limits, "a"));
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(context, "a"));
     }
 
-    private void use(@Nullable DDMcpFunctionCall.Limits limits, @NotNull String id) throws DDMcpFunctionException {
-        try (var reservation = limiter.reserve(limits, "project", id)) {
+    @Test
+    void downgradeRetainsOnlyTheMostRecentlyUsedConnections() throws Exception {
+        var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 10);
+        var free = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 2);
+        use(paid, "a");
+        use(paid, "b");
+        use(paid, "c");
+        use(paid, "a");
+        try (var pending = limiter.reserve(paid, "project", "d")) {
+            Assertions.assertThrows(DDMcpFunctionException.class, () -> use(free, "b"));
+            pending.connected();
+        }
+        use(free, "c");
+        use(free, "a");
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(free, "d"));
+        use(paid, "b");
+    }
+
+    @Test
+    void concurrentRequestsCannotTakeTheSameLastSlotTwice() throws Exception {
+        var caller = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 1);
+        var started = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var first = executor.submit(() -> {
+                try (var pending = limiter.reserve(caller, "project", "a")) {
+                    started.countDown();
+                    Assertions.assertTrue(finish.await(2, TimeUnit.SECONDS));
+                }
+                return null;
+            });
+            try {
+                Assertions.assertTrue(started.await(2, TimeUnit.SECONDS));
+                Assertions.assertThrows(DDMcpFunctionException.class, () -> use(caller, "b"));
+                use(caller, "a");
+            } finally {
+                finish.countDown();
+            }
+            first.get(2, TimeUnit.SECONDS);
+            Assertions.assertThrows(DDMcpFunctionException.class, () -> use(caller, "b"));
+        }
+    }
+
+    @Test
+    void closingTwiceDoesNotReleaseAnotherPendingAttempt() throws Exception {
+        var caller = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 1);
+        try (var pending = limiter.reserve(caller, "project", "a")) {
+            var second = limiter.reserve(caller, "project", "a");
+            second.close();
+            second.close();
+            Assertions.assertThrows(DDMcpFunctionException.class, () -> use(caller, "b"));
+        }
+        use(caller, "b");
+    }
+
+    private void use(@Nullable DDMcpRequestContext context, @NotNull String id) throws DDMcpFunctionException {
+        try (var reservation = limiter.reserve(context, "project", id)) {
             reservation.connected();
         }
     }

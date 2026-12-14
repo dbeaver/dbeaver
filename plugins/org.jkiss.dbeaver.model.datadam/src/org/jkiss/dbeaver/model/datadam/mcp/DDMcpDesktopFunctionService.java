@@ -21,6 +21,7 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
+import com.dbeaver.datadam.mcp.api.model.DDMcpRequestContext;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import org.eclipse.equinox.security.storage.StorageException;
 import org.jkiss.code.NotNull;
@@ -48,11 +49,18 @@ import java.util.concurrent.TimeUnit;
 public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
-    // Keep usage across RPC reconnects and MCP sessions in this Desktop process.
-    private static final DDMcpConnectionLimiter LIMITER = new DDMcpConnectionLimiter(System::nanoTime);
+    private final DDMcpConnectionLimiter limiter;
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
     private final DDMcpAiFunctionCatalog catalog = new DDMcpAiFunctionCatalog();
+
+    public DDMcpDesktopFunctionService() {
+        this(new DDMcpConnectionLimiter(System::nanoTime));
+    }
+
+    DDMcpDesktopFunctionService(@NotNull DDMcpConnectionLimiter limiter) {
+        this.limiter = limiter;
+    }
 
     @NotNull
     @Override
@@ -82,7 +90,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
             AIDatabaseContext databaseContext = function.getPurpose() == AIFunctionPurpose.DAM ? null : createDatabaseContext(
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER),
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER),
-                call.limits(), monitor);
+                call.requestContext(), monitor);
             AIFunctionContext context = new AIFunctionContext(monitor, databaseContext, new EmptyPromptGenerator());
             AIFunctionResult result = function.getInstance().callFunction(context, functionArguments);
             return new DDMcpFunctionResult(result.getValue(), false);
@@ -101,11 +109,11 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     private AIDatabaseContext createDatabaseContext(
         @NotNull String projectId,
         @NotNull String datasourceId,
-        @Nullable DDMcpFunctionCall.Limits limits,
+        @Nullable DDMcpRequestContext requestContext,
         @NotNull DBRProgressMonitor monitor
     ) throws DBException, DDMcpFunctionException {
         DBPDataSourceContainer connection = connections.getAllowedConnection(projectId, datasourceId).connection();
-        try (var reservation = LIMITER.reserve(limits, projectId, datasourceId)) {
+        try (var reservation = limiter.reserve(requestContext, projectId, datasourceId)) {
             connectOrWait(connection, monitor);
             DBPDataSource dataSource = connection.isConnected() ? connection.getDataSource() : null;
             if (dataSource == null) {

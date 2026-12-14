@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -45,8 +46,10 @@ class DDMcpDesktopRpcRegistrationTest {
     @Test
     void keepsTheCatalogWhenDisabledAndClosesSubscriptionsOnReconnect() throws DDMcpFunctionException {
         var descriptors = List.of(new DDMcpFunctionDescriptor("tool", "Tool", null, List.of()));
+        var limiters = new ArrayList<DDMcpConnectionLimiter>();
         try (var statistics = Mockito.mockStatic(DBRFeatureRegistry.class);
-            var functions = Mockito.mockConstruction(DDMcpDesktopFunctionService.class);
+            var functions = Mockito.mockConstruction(DDMcpDesktopFunctionService.class,
+                (service, context) -> limiters.add((DDMcpConnectionLimiter) context.arguments().getFirst()));
             var catalogs = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class,
                 (catalog, context) -> Mockito.when(catalog.getFunctions()).thenReturn(descriptors))) {
             var registration = new DDMcpDesktopRpcRegistration();
@@ -83,6 +86,9 @@ class DDMcpDesktopRpcRegistrationTest {
             registration.register(first, enabled);
             registration.register(second, enabled);
             registration.unregister(first);
+            Assertions.assertEquals(3, limiters.size());
+            Assertions.assertSame(limiters.getFirst(), limiters.get(1));
+            Assertions.assertSame(limiters.getFirst(), limiters.getLast());
             Assertions.assertEquals(1, active.get());
             registration.register(second, DDRemoteDamSettings.EMPTY);
             Assertions.assertEquals(1, active.get());

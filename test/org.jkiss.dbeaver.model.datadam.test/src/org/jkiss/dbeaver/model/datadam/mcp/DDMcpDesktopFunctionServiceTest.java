@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
+import com.dbeaver.datadam.mcp.api.model.DDMcpRequestContext;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIFunction;
@@ -97,7 +98,7 @@ class DDMcpDesktopFunctionServiceTest {
             var service = new DDMcpDesktopFunctionService();
             var call = new DDMcpFunctionCall("db_listTableNames",
                 Map.of("project_id", "project", "datasource_id", "connection", "connectionsPerHour", 100),
-                new DDMcpFunctionCall.Limits(UUID.randomUUID(), UUID.randomUUID(), 0));
+                DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 0));
 
             var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(call));
 

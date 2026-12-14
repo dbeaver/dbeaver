@@ -42,6 +42,8 @@ import java.util.Map;
 
 public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
     private static final Log log = Log.getLog(DDMcpDesktopRpcRegistration.class);
+    // Registrations outlive individual endpoints and MCP sessions.
+    private final DDMcpConnectionLimiter limiter = new DDMcpConnectionLimiter(System::nanoTime);
     private final Object subscriptionLock = new Object();
 
     @Nullable
@@ -84,7 +86,7 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
             .setObjectToNumberStrategy(ToNumberPolicy.BIG_DECIMAL)
             .create());
         DDMcpFunctionService service = enableExecution
-            ? new DDMcpTrackingFunctionService(new DDMcpDesktopFunctionService())
+            ? new DDMcpTrackingFunctionService(new DDMcpDesktopFunctionService(limiter))
             : new CatalogOnly();
         var registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
         synchronized (subscriptionLock) {
