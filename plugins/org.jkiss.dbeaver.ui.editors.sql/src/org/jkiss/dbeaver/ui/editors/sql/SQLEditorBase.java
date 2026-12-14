@@ -1434,7 +1434,8 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
     }
 
     /**
-     * When set, the formatter formats the whole script even if "Format active query only" is enabled.
+     * When set, the formatter formats the whole script, even if a part of it is selected
+     * or "Format active query only" is enabled.
      */
     boolean isFormatWholeScript() {
         return formatWholeScript;

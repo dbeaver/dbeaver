@@ -41,7 +41,9 @@ class SQLContentFormatter extends ContentFormatter implements IContentFormatterE
         }
 
         IRegion region;
-        if (!editor.isFormatWholeScript() && editor.getActivePreferenceStore().getBoolean(SQLPreferenceConstants.SQL_FORMAT_ACTIVE_QUERY)) {
+        if (editor.isFormatWholeScript()) {
+            region = new Region(0, document.getLength());
+        } else if (editor.getActivePreferenceStore().getBoolean(SQLPreferenceConstants.SQL_FORMAT_ACTIVE_QUERY)) {
             SQLScriptElement activeQuery = editor.extractActiveQuery();
             if (activeQuery == null) {
                 return;
