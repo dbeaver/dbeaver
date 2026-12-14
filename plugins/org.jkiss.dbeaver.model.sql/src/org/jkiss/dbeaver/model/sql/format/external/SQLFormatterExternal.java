@@ -45,6 +45,8 @@ public class SQLFormatterExternal implements SQLFormatter {
 
     private static final Log log = Log.getLog(SQLFormatterExternal.class);
     public static final String VAR_FILE = "file";
+    // How long to wait for the rest of the error output after the formatter has exited, in milliseconds
+    private static final long ERROR_READ_TIMEOUT = 1000;
 
     @Override
     public String format(String source, SQLFormatterConfiguration configuration) {
@@ -116,8 +118,19 @@ public class SQLFormatterExternal implements SQLFormatter {
                 }
                 List<String> commandList = ArgumentTokenizer.tokenize(command, false);
                 ProcessBuilder pb = new ProcessBuilder(commandList);
-                pb.redirectErrorStream(true);
                 process = pb.start();
+                // Only the standard output is the formatted script, errors and warnings are read separately.
+                // Both streams are read at once, so that the process does not block on a full pipe.
+                StringWriter errorBuf = new StringWriter();
+                Thread errorReader = new Thread(() -> {
+                    try (Reader error = new InputStreamReader(process.getErrorStream(), sourceEncoding)) {
+                        IOUtils.copyText(error, errorBuf);
+                    } catch (IOException e) {
+                        log.debug("Error reading the error output of the external formatter", e);
+                    }
+                }, "External formatter error reader");
+                errorReader.setDaemon(true);
+                errorReader.start();
                 try {
                     if (tmpFile == null) {
                         try (final OutputStream stdout = process.getOutputStream()) {
@@ -129,16 +142,23 @@ public class SQLFormatterExternal implements SQLFormatter {
                         IOUtils.copyText(input, buf);
                     }
                     int rc = process.waitFor();
+                    errorReader.join(ERROR_READ_TIMEOUT);
                     String output = buf.toString();
+                    String errorOutput = errorBuf.toString().trim();
                     if (rc != 0) {
-                        // The output of a failed formatter is an error message, keep the script as is
-                        log.warn("External formatter [" + command + "] failed with result code " + rc + ": " + output);
+                        // A failed formatter did not format the script, keep the script as is
+                        log.warn("External formatter [" + command + "] failed with result code " + rc + ": "
+                            + (errorOutput.isEmpty() ? output : errorOutput));
                         result = source;
                     } else if (output.isBlank() && !source.isBlank()) {
                         // No output means nothing was formatted, the script must not be replaced with an empty text
-                        log.warn("External formatter [" + command + "] returned no output");
+                        log.warn("External formatter [" + command + "] returned no output"
+                            + (errorOutput.isEmpty() ? "" : ": " + errorOutput));
                         result = source;
                     } else {
+                        if (!errorOutput.isEmpty()) {
+                            log.warn("External formatter [" + command + "]: " + errorOutput);
+                        }
                         result = output;
                     }
                 } finally {
