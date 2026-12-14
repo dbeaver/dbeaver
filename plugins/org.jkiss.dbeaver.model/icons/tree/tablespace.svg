@@ -1,16 +1,5 @@
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_3821_10626)">
-<path d="M1 4V15H15V4H1ZM2 14V5H14V14H2Z" fill="#3387C5"/>
-<path d="M14 5H2V7H14V5Z" fill="#3387C5"/>
-<path d="M8 6H7V15H8V6Z" fill="#3387C5"/>
-<path d="M14 10H2V11H14V10Z" fill="#3387C5"/>
-<path d="M15 1H14V3H15V1Z" fill="#3387C5"/>
-<path d="M8 1H7V3H8V1Z" fill="#3387C5"/>
-<path d="M15 2V1L7.5 1V2L15 2Z" fill="#3387C5"/>
-</g>
-<defs>
-<clipPath id="clip0_3821_10626">
-<rect width="14" height="14" fill="white" transform="translate(1 1)"/>
-</clipPath>
-</defs>
+<path d="M11.5 14.5H1.5V4.5H11.5V14.5ZM14.5 11.5H13V3H5.5V1.5H14.5V11.5Z" fill="white"/>
+<path opacity="0.15" d="M11.5 12.5H1.5V5.5H11.5V12.5ZM14.5 11.5H13V4H3.5V2.5H14.5V11.5Z" fill="#3387C5"/>
+<path d="M12 13H1V5H12V13ZM2 12H6V10H2V12ZM7 12H11V10H7V12ZM15 12H13V11H14V3H4V4H3V2H15V12ZM2 9H6V7H2V9ZM7 9H11V7H7V9Z" fill="#3387C5"/>
 </svg>

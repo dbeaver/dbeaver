@@ -234,7 +234,10 @@ public class ProgressPageControl extends ConComposite implements ISearchContextP
 
         searchControlsComposite = new ConComposite(infoGroup);
         searchControlsComposite.setGridLayout(1);
-        searchControlsComposite.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
+        GridData searchControlsData = new GridData(GridData.FILL_HORIZONTAL);
+        // Reserve the preferred width of search/progress controls when the toolbar wraps.
+        searchControlsData.minimumWidth = SWT.DEFAULT;
+        searchControlsComposite.setLayoutData(searchControlsData);
         searchControlsComposite.setBackgroundMode(SWT.INHERIT_FORCE);
 
         // Placeholder toolbar (need to set initial height of search composite)
@@ -242,10 +245,11 @@ public class ProgressPageControl extends ConComposite implements ISearchContextP
         CSSUtils.markConnectionTypeColor(phToolBar);
 
         defaultToolbarManager = new ToolBarManager(SWT.FLAT | SWT.HORIZONTAL | SWT.RIGHT);
-        customToolbarManager = new ToolBarManager(SWT.FLAT | SWT.HORIZONTAL | SWT.RIGHT);
+        customToolbarManager = new ToolBarManager(SWT.FLAT | SWT.HORIZONTAL | SWT.RIGHT | SWT.WRAP);
 
         hideControls(true);
 
+        UIUtils.installAndUpdateMainFont(infoGroup);
         return infoGroup;
     }
 
@@ -295,14 +299,17 @@ public class ProgressPageControl extends ConComposite implements ISearchContextP
 
                 // Recreate custom controls
                 UIUtils.disposeChildControls(customControlsComposite);
+                customControlsComposite.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_END));
 
                 customToolbarManager.removeAll();
                 fillCustomActions(customToolbarManager);
                 if (!customToolbarManager.isEmpty()) {
+                    // Both the toolbar and its container must shrink for SWT to calculate the wrapped height.
+                    customControlsComposite.setLayoutData(GridDataFactory.fillDefaults().grab(true, false).create());
                     ToolBar toolbar = customToolbarManager.createControl(customControlsComposite);
                     CSSUtils.markConnectionTypeColor(toolbar);
                     toolbar.setFont(BaseThemeSettings.instance.baseFont);
-                    toolbar.setLayoutData(new GridData(GridData.FILL_HORIZONTAL | GridData.HORIZONTAL_ALIGN_END));
+                    toolbar.setLayoutData(GridDataFactory.fillDefaults().grab(true, false).create());
                     populateCustomActions(customToolbarManager);
                     UIUtils.populateToolItemCommandIds(customToolbarManager);
                 }

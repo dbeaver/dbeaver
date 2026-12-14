@@ -22,24 +22,42 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Spinner;
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreMessages;
 import org.jkiss.dbeaver.ext.postgresql.PostgreUIUtils;
 import org.jkiss.dbeaver.ext.postgresql.tasks.PostgreBackupRestoreSettings;
 import org.jkiss.dbeaver.ext.postgresql.tasks.PostgreDatabaseBackupSettings;
+import org.jkiss.dbeaver.ext.postgresql.tasks.PostgreDumpVersion;
+import org.jkiss.dbeaver.model.connection.DBPNativeClientLocation;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.DBRRunnableWithResult;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+
 
 class PostgreBackupWizardPageSettings extends PostgreToolWizardPageSettings<PostgreBackupWizard> {
+
+    private static final Log log = Log.getLog(PostgreBackupWizardPageSettings.class);
 
     private Combo formatCombo;
     private Combo compressCombo;
     private Combo encodingCombo;
     private Button useInsertsCheck;
+    private Label rowsPerInsertLabel;
+    private Spinner rowsPerInsertSpinner;
     private Button noPrivilegesCheck;
     private Button noOwnerCheck;
     private Button dropObjects;
     private Button createDatabase;
+    private DBPNativeClientLocation checkedClientHome;
+    private boolean supportsMultipleRowsPerInsert;
 
     PostgreBackupWizardPageSettings(PostgreBackupWizard wizard)
     {
@@ -99,7 +117,20 @@ class PostgreBackupWizardPageSettings extends PostgreToolWizardPageSettings<Post
             settings.isUseInserts(),
             2
         );
-        useInsertsCheck.addSelectionListener(changeListener);
+        useInsertsCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+            updateRowsPerInsertState();
+            updateState();
+        }));
+        rowsPerInsertLabel = UIUtils.createControlLabel(formatGroup, PostgreMessages.wizard_backup_page_setting_label_rows_per_insert);
+        rowsPerInsertSpinner = UIUtils.createSpinner(
+            formatGroup,
+            PostgreMessages.wizard_backup_page_setting_label_rows_per_insert_tip,
+            settings.getRowsPerInsert(),
+            1,
+            Integer.MAX_VALUE
+        );
+        rowsPerInsertSpinner.setEnabled(false);
+        rowsPerInsertSpinner.addModifyListener(e -> updateState());
 
         noPrivilegesCheck = UIUtils.createCheckbox(formatGroup,
             PostgreMessages.wizard_backup_page_setting_checkbox_no_privileges,
@@ -151,6 +182,73 @@ class PostgreBackupWizardPageSettings extends PostgreToolWizardPageSettings<Post
     }
 
     @Override
+    public void activatePage() {
+        updatePageCompletion();
+    }
+
+    @Override
+    protected void updatePageCompletion() {
+        checkPgDumpVersion();
+        super.updatePageCompletion();
+    }
+
+    private void checkPgDumpVersion() {
+        if (rowsPerInsertSpinner == null || rowsPerInsertSpinner.isDisposed()) {
+            return;
+        }
+        if (!useInsertsCheck.getSelection()) {
+            return;
+        }
+        DBPNativeClientLocation clientHome = wizard.getSettings().getClientHome();
+        if (clientHome == checkedClientHome) {
+            return;
+        }
+        checkedClientHome = clientHome;
+        supportsMultipleRowsPerInsert = false;
+        updateRowsPerInsertState();
+        if (clientHome == null) {
+            return;
+        }
+        var versionCheck = new DBRRunnableWithResult<Boolean>() {
+            @Override
+            public void run(@NotNull DBRProgressMonitor monitor) throws InvocationTargetException, InterruptedException {
+                try {
+                    if (!clientHome.validateFilesPresence(monitor)) {
+                        throw new IOException("PostgreSQL native client files are not available");
+                    }
+                    result = PostgreDumpVersion.getMajorVersion(clientHome) >= PostgreDumpVersion.MIN_ROWS_PER_INSERT_VERSION;
+                } catch (IOException | DBException e) {
+                    throw new InvocationTargetException(e);
+                }
+            }
+        };
+        try {
+            // Validation may download the client. Keep Finish from starting a second download.
+            UIUtils.run(getContainer(), true, true, versionCheck);
+            supportsMultipleRowsPerInsert = versionCheck.getResult();
+            if (!supportsMultipleRowsPerInsert && rowsPerInsertSpinner.getSelection() > 1) {
+                rowsPerInsertSpinner.setSelection(1);
+                wizard.getSettings().setRowsPerInsert(1);
+            }
+            updateRowsPerInsertState();
+        } catch (InvocationTargetException e) {
+            checkedClientHome = null;
+            log.debug("Could not determine pg_dump version", e.getTargetException());
+        } catch (InterruptedException e) {
+            checkedClientHome = null;
+        }
+    }
+
+    private void updateRowsPerInsertState() {
+        rowsPerInsertSpinner.setEnabled(useInsertsCheck.getSelection() && supportsMultipleRowsPerInsert);
+        String tooltip = !useInsertsCheck.getSelection() || supportsMultipleRowsPerInsert
+            ? PostgreMessages.wizard_backup_page_setting_label_rows_per_insert_tip
+            : PostgreMessages.wizard_backup_page_setting_label_rows_per_insert_requires_pg_dump_12;
+        rowsPerInsertLabel.setToolTipText(tooltip);
+        rowsPerInsertSpinner.setToolTipText(tooltip);
+    }
+
+    @Override
     protected String getExtension() {
         return getChosenExportFormat().getExt();
     }
@@ -177,6 +275,7 @@ class PostgreBackupWizardPageSettings extends PostgreToolWizardPageSettings<Post
         settings.setCompression(compressCombo.getText());
         settings.setEncoding(encodingCombo.getText());
         settings.setUseInserts(useInsertsCheck.getSelection());
+        settings.setRowsPerInsert(rowsPerInsertSpinner.getSelection());
         settings.setNoPrivileges(noPrivilegesCheck.getSelection());
         settings.setNoOwner(noOwnerCheck.getSelection());
         settings.setDropObjects(dropObjects.getSelection());

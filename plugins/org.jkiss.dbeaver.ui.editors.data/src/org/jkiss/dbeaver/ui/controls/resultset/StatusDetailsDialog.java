@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,42 +22,50 @@ import org.eclipse.swt.events.MouseAdapter;
 import org.eclipse.swt.events.MouseEvent;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
-import org.jkiss.dbeaver.ui.dialogs.EditTextDialog;
+import org.jkiss.dbeaver.ui.dialogs.AbstractPopupPanel;
 import org.jkiss.dbeaver.ui.dialogs.ViewExceptionDialog;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.List;
 
-class StatusDetailsDialog extends EditTextDialog {
+class StatusDetailsDialog extends AbstractPopupPanel {
 
     private static final String DIALOG_ID = "DBeaver.StatusDetailsDialog";//$NON-NLS-1$
 
     private final List<Throwable> warnings;
+    private final String message;
     private Table warnTable;
 
-    public StatusDetailsDialog(Shell shell, String message, List<Throwable> warnings) {
-        super(shell, ResultSetMessages.dialog_title_status_details, message);
+    public StatusDetailsDialog(@NotNull Shell shell, @NotNull String message, @NotNull List<Throwable> warnings) {
+        super(shell, ResultSetMessages.dialog_title_status_details);
         this.warnings = warnings;
-        textHeight = 100;
-        setReadonly(true);
+        this.message = message;
+        setModeless(true);
     }
 
+    @NotNull
     @Override
     protected IDialogSettings getDialogBoundsSettings()
     {
         return UIUtils.getDialogSettings(DIALOG_ID);
     }
 
+    @NotNull
     @Override
-    protected void createControlsBeforeText(Composite composite) {
-        UIUtils.createControlLabel(composite, ResultSetMessages.dialog_control_label_massage);
-    }
-
-    @Override
-    protected Composite createDialogArea(Composite parent) {
+    protected Composite createDialogArea(@NotNull Composite parent) {
         Composite composite = super.createDialogArea(parent);
+        UIUtils.createControlLabel(composite, ResultSetMessages.dialog_control_label_massage);
+        Text messageText = new Text(composite, SWT.BORDER | SWT.WRAP | SWT.V_SCROLL | SWT.READ_ONLY);
+        messageText.setText(message);
+        GridData messageData = new GridData(GridData.FILL_BOTH);
+        messageData.widthHint = 300;
+        messageData.heightHint = 100;
+        messageData.minimumWidth = 100;
+        messageData.minimumHeight = 100;
+        messageText.setLayoutData(messageData);
         if (!CommonUtils.isEmpty(warnings)) {
             // Create warnings table
             UIUtils.createControlLabel(composite, "Warnings");
@@ -91,6 +99,7 @@ class StatusDetailsDialog extends EditTextDialog {
                 }
             });
         }
+        closeOnFocusLost();
         return composite;
     }
 

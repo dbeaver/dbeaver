@@ -20,15 +20,16 @@ import org.eclipse.jface.fieldassist.ComboContentAdapter;
 import org.eclipse.jface.fieldassist.ContentProposal;
 import org.eclipse.jface.fieldassist.IContentProposal;
 import org.eclipse.jface.fieldassist.IContentProposalProvider;
+import org.eclipse.jface.preference.PreferenceManager;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
+import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.preferences.IWorkbenchPreferenceContainer;
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.DBeaverPreferences;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.core.CoreMessages;
 import org.jkiss.dbeaver.model.DBConstants;
@@ -40,11 +41,8 @@ import org.jkiss.dbeaver.registry.language.PlatformLanguageDescriptor;
 import org.jkiss.dbeaver.registry.language.PlatformLanguageRegistry;
 import org.jkiss.dbeaver.registry.timezone.TimezoneRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils;
-import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
-import org.jkiss.dbeaver.ui.services.ApplicationPolicyService;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.PrefUtils;
 import org.jkiss.utils.CommonUtils;
@@ -60,11 +58,9 @@ import java.util.List;
 public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPreferencePage {
     public static final String PAGE_ID = "org.jkiss.dbeaver.preferences.general"; //$NON-NLS-1$
 
-    private static final String PRODUCT_CONFIGURATION_COMMAND_ID =
-        "org.jkiss.dbeaver.ui.app.config.showWizard"; //$NON-NLS-1$
+    private static final String PRODUCT_CONFIGURATION_PAGE_ID =
+        "org.jkiss.dbeaver.preferences.productConfiguration"; //$NON-NLS-1$
 
-    @Nullable
-    private Button automaticUpdateCheck;
     private Combo workspaceLanguage;
     private Combo clientTimezone;
 
@@ -80,31 +76,11 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
     @Override
     protected Control createPreferenceContent(@NotNull Composite parent) {
         Composite composite = UIUtils.createPlaceholder(parent, 1, 5);
-        createGeneralSettings(composite);
         createRegionalSettings(composite);
-        createProductConfigurationButton(composite);
+        createProductConfigurationLink(composite);
         setSettings();
         injectConfigurators(composite);
         return composite;
-    }
-
-    private void createGeneralSettings(@NotNull Composite parent) {
-        if (ApplicationPolicyService.getInstance().isInstallUpdateDisabled()) {
-            return;
-        }
-        Composite group = UIUtils.createTitledComposite(
-            parent,
-            UIConnectionMessages.pref_page_ui_general_group_general,
-            2,
-            GridData.VERTICAL_ALIGN_BEGINNING
-        );
-        automaticUpdateCheck = UIUtils.createCheckbox(
-            group,
-            CoreMessages.pref_page_ui_general_checkbox_automatic_updates,
-            null,
-            false,
-            2
-        );
     }
 
     private void createRegionalSettings(@NotNull Composite parent) {
@@ -174,9 +150,11 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
         ));
     }
 
-    private void createProductConfigurationButton(@NotNull Composite parent) {
-        var command = ActionUtils.findCommand(PRODUCT_CONFIGURATION_COMMAND_ID);
-        if (command == null) {
+    private void createProductConfigurationLink(@NotNull Composite parent) {
+        if (!(getContainer() instanceof IWorkbenchPreferenceContainer container)
+            || PlatformUI.getWorkbench().getPreferenceManager().getElements(PreferenceManager.POST_ORDER).stream()
+                .noneMatch(node -> PRODUCT_CONFIGURATION_PAGE_ID.equals(node.getId()))
+        ) {
             return;
         }
         Composite group = UIUtils.createTitledComposite(
@@ -185,21 +163,22 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
             1,
             GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
         );
-        Button button = UIUtils.createPushButton(
+        Label hint = new Label(group, SWT.WRAP);
+        hint.setText(CoreMessages.pref_page_general_product_configuration_hint);
+        GridData hintData = new GridData(GridData.FILL_HORIZONTAL);
+        hintData.widthHint = 400;
+        hint.setLayoutData(hintData);
+        UIUtils.createPreferenceLink(
             group,
-            CoreMessages.pref_page_general_button_open_product_configuration,
-            null,
-            SelectionListener.widgetSelectedAdapter(e ->
-                ActionUtils.runCommand(PRODUCT_CONFIGURATION_COMMAND_ID, UIUtils.getActiveWorkbenchWindow()))
+            CoreMessages.pref_page_general_product_configuration_link,
+            PRODUCT_CONFIGURATION_PAGE_ID,
+            container,
+            null
         );
-        button.setEnabled(command.isEnabled());
     }
 
     private void setSettings() {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        if (automaticUpdateCheck != null) {
-            automaticUpdateCheck.setSelection(store.getBoolean(DBeaverPreferences.UI_AUTO_UPDATE_CHECK));
-        }
         String timezone = store.getString(ModelPreferences.CLIENT_TIMEZONE);
         clientTimezone.setText(DBConstants.DEFAULT_TIMEZONE.equals(timezone) ? DBConstants.DEFAULT_TIMEZONE : timezone);
     }
@@ -207,9 +186,6 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
     @Override
     protected void performDefaults() {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        if (automaticUpdateCheck != null) {
-            automaticUpdateCheck.setSelection(store.getDefaultBoolean(DBeaverPreferences.UI_AUTO_UPDATE_CHECK));
-        }
         UIUtils.setComboSelection(clientTimezone, store.getDefaultString(ModelPreferences.CLIENT_TIMEZONE));
         super.performDefaults();
     }
@@ -217,10 +193,6 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
     @Override
     public boolean performOk() {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        store.setValue(
-            DBeaverPreferences.UI_AUTO_UPDATE_CHECK,
-            automaticUpdateCheck == null ? Boolean.FALSE : automaticUpdateCheck.getSelection()
-        );
         PrefUtils.savePreferenceStore(store);
 
         if (DBConstants.DEFAULT_TIMEZONE.equals(clientTimezone.getText())) {
@@ -240,9 +212,8 @@ public class PrefPageGeneral extends AbstractPrefPage implements IWorkbenchPrefe
                 }
                 if (UIUtils.confirmAction(
                     getShell(),
-                    "Restart " + GeneralUtils.getProductName(),
-                    "You need to restart " + GeneralUtils.getProductName()
-                        + " to perform actual language change.\nDo you want to restart?"
+                    NLS.bind(CoreMessages.pref_page_ui_language_restart_title, GeneralUtils.getProductName()),
+                    NLS.bind(CoreMessages.pref_page_ui_language_restart_message, GeneralUtils.getProductName())
                 )) {
                     restartWorkbenchOnPrefChange();
                 }

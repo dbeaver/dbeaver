@@ -415,7 +415,7 @@ public class MySQLUserEditorPrivileges extends MySQLUserEditorAbstract
                     List<MySQLPrivilege> tablePrivs = new ArrayList<>();
                     if (privs != null) {
                         for (MySQLPrivilege priv : privs) {
-                            if (priv.getKind() == MySQLPrivilege.Kind.ADMIN) {
+                            if (!priv.isApplicableToDatabase()) {
                                 continue;
                             }
                             if (priv.getContext().contains("Table")) {

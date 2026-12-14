@@ -16,14 +16,18 @@
  */
 package org.jkiss.dbeaver.model.ai;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.annotations.JsonAdapter;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.secret.DBSSecretController;
 
 /**
  * AI engine settings profile
@@ -41,6 +45,8 @@ public class AIConfigurationProfile {
     private AIEngineProperties configuration;
 
     private transient AIEngineDescriptor engineDescriptor;
+    private transient JsonObject unavailableProfile;
+    private transient boolean secretsResolved;
 
     public AIConfigurationProfile() {
     }
@@ -72,11 +78,34 @@ public class AIConfigurationProfile {
         this.engineId = engineId;
     }
 
+    public boolean isAvailable() {
+        return AIEngineRegistry.getInstance().getEngineDescriptor(engineId) != null;
+    }
+
+    @Nullable
+    public JsonObject getUnavailableProfile() {
+        return unavailableProfile;
+    }
+
+    public void setUnavailableProfile(@NotNull JsonObject unavailableProfile) {
+        this.unavailableProfile = unavailableProfile;
+        JsonElement properties = unavailableProfile.get("configuration");
+        if (properties != null && properties.isJsonObject()) {
+            JsonElement globalValue = properties.getAsJsonObject().get("global");
+            if (globalValue != null && globalValue.isJsonPrimitive() && globalValue.getAsJsonPrimitive().isBoolean()) {
+                global = globalValue.getAsBoolean();
+            }
+        }
+    }
+
     public boolean isGlobal() {
         return configuration == null ? global : configuration.isGlobal();
     }
 
-    public void setGlobal(boolean global) {
+    public synchronized void setGlobal(boolean global) {
+        if (isGlobal() != global) {
+            secretsResolved = false;
+        }
         this.global = global;
         if (configuration != null) {
             configuration.setGlobal(global);
@@ -97,7 +126,8 @@ public class AIConfigurationProfile {
         if (engineDescriptor == null) {
             engineDescriptor = AIEngineRegistry.getInstance().getEngineDescriptor(engineId);
             if (engineDescriptor == null) {
-                throw new DBException("AI engine " + engineId + " not found");
+                throw new DBException("AI provider '" + engineId
+                    + "' is unavailable in this product. Select an available AI profile.");
             }
         }
         return engineDescriptor;
@@ -117,19 +147,34 @@ public class AIConfigurationProfile {
         return configuration;
     }
 
-    public void setConfiguration(@NotNull AIEngineProperties configuration) {
+    public synchronized void setConfiguration(@NotNull AIEngineProperties configuration) {
         this.configuration = configuration;
         this.global = configuration.isGlobal();
+        secretsResolved = false;
     }
 
     public void saveSecrets() throws DBException {
-        if (configuration != null) {
+        if (AIUserProfileCredentials.isUserProfile(this)) {
+            AIUserProfileCredentials.save(this);
+        } else if (configuration != null) {
             configuration.saveSecrets(this);
         }
     }
 
-    public void resolveSecrets() throws DBException {
-        getConfiguration().resolveSecrets(this);
+    public synchronized void resolveSecrets() throws DBException {
+        if (secretsResolved) {
+            return;
+        }
+        if (AIUserProfileCredentials.isUserProfile(this)) {
+            AIUserProfileCredentials.load(this);
+            secretsResolved = true;
+        } else {
+            boolean secretControllerAvailable = DBSSecretController.getGlobalSecretControllerOrNull() != null;
+            getConfiguration().resolveSecrets(this);
+            // Missing optional secrets can be cached only after secure storage was available.
+            // Otherwise, retry when the session secret controller is initialized.
+            secretsResolved = secretControllerAvailable;
+        }
     }
 
     @Override

@@ -33,8 +33,6 @@ public class ProductConfigDataCollectionPage extends ProductConfigWizardPage {
     public ProductConfigDataCollectionPage() {
         super(ProductConfigMessages.data_collection_title, ProductConfigMessages.data_collection_description);
         setPageComplete(false);
-
-        sendUsageStatistics.addChangeListener((o, n) -> setPageComplete(n != null));
     }
 
     @Override
@@ -44,7 +42,21 @@ public class ProductConfigDataCollectionPage extends ProductConfigWizardPage {
 
     @Override
     public void loadSettings() {
-        sendUsageStatistics.set(collectionRequired || UIStatisticsActivator.getCurrentTrackingEnabled());
+        if (collectionRequired) {
+            sendUsageStatistics.set(true);
+        } else {
+            sendUsageStatistics.set(UIStatisticsActivator.getCurrentTrackingEnabled());
+        }
+        // A preselected default is not a confirmation until the user has seen the page.
+        setPageComplete(UIStatisticsActivator.isSkipDataShareConfirmation());
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        super.setVisible(visible);
+        if (visible) {
+            setPageComplete(true);
+        }
     }
 
     @Override

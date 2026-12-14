@@ -669,10 +669,9 @@ public class PostgreSchema implements
         }
         try (DBCSession session = DBUtils.openMetaSession(monitor, this, "Read relation statistics")) {
             try (JDBCPreparedStatement dbStat = ((JDBCSession)session).prepareStatement(
-                """
-                    select c.oid,pg_catalog.pg_total_relation_size(c.oid) as total_rel_size,pg_catalog.pg_relation_size(c.oid) as rel_size
-                    FROM pg_class c
-                    WHERE c.relnamespace=?"""))
+                "select c.oid," + PostgreTableReal.getTotalRelationSizeExpression("c") + " as total_rel_size," +
+                    "pg_catalog.pg_relation_size(c.oid) as rel_size " +
+                    "FROM pg_class c WHERE c.relnamespace=?"))
             {
                 dbStat.setLong(1, getObjectId());
                 try (JDBCResultSet dbResult = dbStat.executeQuery()) {
@@ -842,6 +841,111 @@ public class PostgreSchema implements
             setListOrderComparator(DBUtils.nameComparator());
         }
 
+        @Nullable
+        PostgreTableBase getInheritanceTable(
+            @NotNull DBRProgressMonitor monitor,
+            @NotNull String name,
+            long oid,
+            @Nullable Boolean partition
+        ) throws DBException {
+            PostgreTableBase table = PostgreUtils.getObjectById(monitor, this, PostgreSchema.this, oid);
+            if (matchesInheritanceTable(table, oid, partition)) {
+                return table;
+            }
+            if (monitor.isCanceled() || monitor.isForceCacheUsage()) {
+                return null;
+            }
+
+            // Reload even if the name is cached with a stale OID or partition flag.
+            PostgreTableBase cached = table == null ? getCachedObject(name) : table;
+            PostgreTableBase loaded = reloadObject(monitor, PostgreSchema.this, null, name);
+            if (!matchesInheritanceTable(loaded, oid, partition) || monitor.isCanceled()) {
+                return null;
+            }
+            synchronized (getCacheSync()) {
+                PostgreTableBase current = getCachedObject(name);
+                if (current != cached) {
+                    return matchesInheritanceTable(current, oid, partition) ? current : null;
+                }
+                if (current != null) {
+                    removeObject(current, false);
+                }
+                cacheObject(loaded);
+            }
+            if (cached != null) {
+                refreshTableReferences(cached, loaded);
+            }
+            return loaded;
+        }
+
+        private static boolean matchesInheritanceTable(@Nullable PostgreTableBase table, long oid, @Nullable Boolean partition) {
+            return table != null && table.getObjectId() == oid && (partition == null || table.isPartition() == partition);
+        }
+
+        private void refreshTableReferences(@NotNull PostgreTableBase table, @NotNull PostgreTableBase replacement) {
+            constraintCache.clearCache();
+            if (indexCache != null) {
+                indexCache.clearObjectCache(table);
+                indexCache.setFullCache(false);
+            }
+            PostgreTableBase sameRelation = table.getObjectId() == replacement.getObjectId() ? replacement : null;
+            refreshInheritanceReferences(table, sameRelation);
+            // Foreign keys hold the referenced table, constraint and columns, including across schemas.
+            for (PostgreSchema schema : database.schemaCache.getCachedObjects()) {
+                if (schema == PostgreSchema.this) {
+                    continue;
+                }
+                schema.tableCache.refreshInheritanceReferences(table, sameRelation);
+                if (schema.constraintCache.hasForeignKeysReferencing(table)) {
+                    schema.constraintCache.clearCache();
+                }
+            }
+        }
+
+        private void refreshInheritanceReferences(@NotNull PostgreTableBase previous, @Nullable PostgreTableBase replacement) {
+            List<PostgreTableBase> tables;
+            synchronized (getCacheSync()) {
+                tables = new ArrayList<>(getCachedObjects());
+            }
+            for (PostgreTableBase table : tables) {
+                if (table instanceof PostgreTable child) {
+                    child.refreshInheritanceReferences(previous, replacement);
+                }
+            }
+        }
+
+        @NotNull
+        public List<PostgreTableColumn> readTemporaryTableColumns(@NotNull JDBCSession session, @NotNull String tableName)
+                throws SQLException, DBException {
+            // A temporary relation may be absent from the navigator cache. Load it through the query
+            // session rather than opening a separate metadata connection in getChildren().
+            try (JDBCStatement lookup = prepareLookupStatement(session, PostgreSchema.this, null, tableName)) {
+                lookup.executeStatement();
+                try (JDBCResultSet tables = lookup.getResultSet()) {
+                    if (tables == null || !tables.next()) {
+                        return List.of();
+                    }
+                    PostgreTableBase table = fetchObject(session, PostgreSchema.this, tables);
+                    if (table == null) {
+                        return List.of();
+                    }
+                    try (JDBCStatement columnsStatement = prepareChildrenStatement(session, PostgreSchema.this, table)) {
+                        columnsStatement.executeStatement();
+                        try (JDBCResultSet columns = columnsStatement.getResultSet()) {
+                            List<PostgreTableColumn> attributes = new ArrayList<>();
+                            while (columns != null && columns.next()) {
+                                PostgreTableColumn attribute = fetchChild(session, PostgreSchema.this, table, columns);
+                                if (attribute != null && attribute.getOrdinalPosition() > 0) {
+                                    attributes.add(attribute);
+                                }
+                            }
+                            return attributes;
+                        }
+                    }
+                }
+            }
+        }
+
         @NotNull
         @Override
         public JDBCStatement prepareLookupStatement(
@@ -942,6 +1046,15 @@ public class PostgreSchema implements
     public class ConstraintCache extends JDBCCompositeCache<PostgreTableContainer, PostgreTableBase, PostgreTableConstraintBase<?>, PostgreTableConstraintColumn> {
         protected ConstraintCache() {
             super(getTableCache(), PostgreTableBase.class, "tabrelname", "conname");
+        }
+
+        private boolean hasForeignKeysReferencing(@NotNull PostgreTableBase table) {
+            for (PostgreTableConstraintBase<?> constraint : getCachedObjects(null)) {
+                if (constraint instanceof PostgreTableForeignKey foreignKey && foreignKey.getAssociatedEntity() == table) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @NotNull
@@ -1116,6 +1229,20 @@ public class PostgreSchema implements
     class IndexCache extends JDBCCompositeCache<PostgreTableContainer, PostgreTableBase, PostgreIndex, PostgreIndexColumn> {
         protected IndexCache() {
             super(getTableCache(), PostgreTableBase.class, "tabrelname", "relname");
+        }
+
+        @Override
+        protected void loadObjects(
+            @NotNull DBRProgressMonitor monitor,
+            @NotNull PostgreTableContainer container,
+            @Nullable PostgreTableBase forParent
+        ) throws DBException {
+            if (forParent == null && !isFullyCached() && !monitor.isForceCacheUsage()) {
+                // Each unique index looks up its owner constraint (see PostgreIndex). Read the constraints of the
+                // whole schema at once, otherwise every table with a unique index runs its own constraint query.
+                constraintCache.getAllObjects(monitor, container);
+            }
+            super.loadObjects(monitor, container, forParent);
         }
 
         @NotNull

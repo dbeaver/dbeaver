@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.ai;
 
+import com.google.gson.JsonObject;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithReturn;
@@ -30,6 +31,8 @@ public class AIFunctionResult {
     private final Throwable exception;
     @Nullable
     private final transient DBRRunnableWithReturn<?> callback;
+    @Nullable
+    private final JsonObject data;
 
     public AIFunctionResult(
         @NotNull AIFunctionType type,
@@ -52,10 +55,21 @@ public class AIFunctionResult {
         @Nullable DBRRunnableWithReturn<?> callback,
         @Nullable Throwable exception
     ) {
+        this(type, value, callback, exception, null);
+    }
+
+    public AIFunctionResult(
+        @NotNull AIFunctionType type,
+        @NotNull Object value,
+        @Nullable DBRRunnableWithReturn<?> callback,
+        @Nullable Throwable exception,
+        @Nullable JsonObject data
+    ) {
         this.type = type;
         this.value = value;
         this.callback = callback;
         this.exception = exception;
+        this.data = data;
     }
 
     @NotNull
@@ -76,5 +90,10 @@ public class AIFunctionResult {
     @Nullable
     public Throwable getException() {
         return exception;
+    }
+
+    @Nullable
+    public JsonObject getData() {
+        return data;
     }
 }

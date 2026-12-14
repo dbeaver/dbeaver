@@ -117,6 +117,7 @@ public class AIEngineDescriptor extends AbstractDescriptor {
 
     @NotNull
     public AIEngine<?> createEngineInstance(@NotNull AIConfigurationProfile profile) throws DBException {
+        profile.resolveSecrets();
         return createEngineInstance(profile.getConfiguration());
     }
 

@@ -22,6 +22,10 @@ import org.eclipse.osgi.util.NLS;
 public class ERDUIMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.editors.erd.internal.ERDUIMessages"; //$NON-NLS-1$
 
+    public static String logical_key_delete_confirm_title;
+    public static String logical_key_delete_confirm_message;
+    public static String file_overwrite_confirm_title;
+    public static String file_overwrite_confirm_message;
     static {
         // initialize resource bundle
         NLS.initializeMessages(BUNDLE_NAME, ERDUIMessages.class);
@@ -74,6 +78,7 @@ public class ERDUIMessages extends NLS {
     public static String erd_preference_page_title_color_pref;
     public static String erd_preference_page_title_change_border_colors;
     public static String erd_preference_page_title_change_header_colors;
+    public static String erd_preference_page_title_change_arrow_colors;
     public static String erd_tool_color_action_text_set_color;
     public static String erd_tool_color_action_tip_text_set_figure_color;
     public static String erd_tool_color_action_text_reset_color;
@@ -152,6 +157,28 @@ public class ERDUIMessages extends NLS {
     public static String erd_job_layout_diagram;
     public static String erd_job_visuallize_content;
     
+
+    public static String erd_object_open_title;
+    public static String erd_property_view_open_error;
+    public static String erd_outline_view_open_error;
+    public static String erd_entity_collect_error_title;
+    public static String erd_entity_collect_error_message;
+    public static String erd_diagram_request_error_title;
+    public static String erd_diagram_request_error_message;
+    public static String erd_diagram_create_error_title;
+    public static String erd_diagram_create_error_message;
+    public static String erd_no_virtual_entity_title;
+    public static String erd_no_virtual_entity_message;
+    public static String erd_save_graphml_title;
+    public static String erd_save_image_title;
+    public static String erd_save_diagram_title;
+    public static String erd_export_title;
+    public static String erd_export_no_extension;
+    public static String erd_export_unknown_extension;
+    public static String erd_export_error_title;
+    public static String erd_diagram_load_error_title;
+    public static String erd_diagram_load_error_message;
+    public static String erd_vqb_diagram_load_error_title;
 
     private ERDUIMessages() {
     }
