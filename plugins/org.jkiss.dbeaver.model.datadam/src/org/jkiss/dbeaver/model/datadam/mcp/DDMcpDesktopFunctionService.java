@@ -48,6 +48,9 @@ import java.util.concurrent.TimeUnit;
 public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
+    // Keep usage across RPC reconnects and MCP sessions in this Desktop process.
+    private static final DDMcpConnectionLimiter LIMITER = new DDMcpConnectionLimiter(System::nanoTime);
+
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
     private final DDMcpAiFunctionCatalog catalog = new DDMcpAiFunctionCatalog();
 
@@ -63,7 +66,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
         log.debug("Calling DataDam MCP function " + call.functionId());
         AIFunctionDescriptor aiFunction = catalog.getFunction(call.functionId());
         if (aiFunction != null) {
-            return callAiFunction(aiFunction, call.arguments());
+            return callAiFunction(aiFunction, call);
         }
         throw new DDMcpFunctionException(DDMcpFunctionErrorCode.FUNCTION_NOT_FOUND, "Function '" + call.functionId() + "' not found");
     }
@@ -71,18 +74,20 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     @NotNull
     private DDMcpFunctionResult callAiFunction(
         @NotNull AIFunctionDescriptor function,
-        @NotNull Map<String, Object> arguments
+        @NotNull DDMcpFunctionCall call
     ) throws DDMcpFunctionException {
-        Map<String, Object> functionArguments = new LinkedHashMap<>(arguments);
+        Map<String, Object> functionArguments = new LinkedHashMap<>(call.arguments());
         var monitor = new VoidProgressMonitor();
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
             AIDatabaseContext databaseContext = function.getPurpose() == AIFunctionPurpose.DAM ? null : createDatabaseContext(
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER),
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER),
-                monitor);
+                call.limits(), monitor);
             AIFunctionContext context = new AIFunctionContext(monitor, databaseContext, new EmptyPromptGenerator());
             AIFunctionResult result = function.getInstance().callFunction(context, functionArguments);
             return new DDMcpFunctionResult(result.getValue(), false);
+        } catch (DDMcpFunctionException e) {
+            throw e;
         } catch (DBException e) {
             if (e.getCause() instanceof DDMcpFunctionException functionError) {
                 throw functionError;
@@ -96,10 +101,11 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     private AIDatabaseContext createDatabaseContext(
         @NotNull String projectId,
         @NotNull String datasourceId,
+        @Nullable DDMcpFunctionCall.Limits limits,
         @NotNull DBRProgressMonitor monitor
     ) throws DBException, DDMcpFunctionException {
         DBPDataSourceContainer connection = connections.getAllowedConnection(projectId, datasourceId).connection();
-        try {
+        try (var reservation = LIMITER.reserve(limits, projectId, datasourceId)) {
             connectOrWait(connection, monitor);
             DBPDataSource dataSource = connection.isConnected() ? connection.getDataSource() : null;
             if (dataSource == null) {
@@ -107,6 +113,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
                     CommonUtils.isEmpty(connectionError) ? "Database connection is unavailable" : connectionError);
             }
+            reservation.connected();
             DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
             AIContextSettingsDataSource settings = new AIContextSettingsDataSource(connection);
             AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, connection, executionContext);

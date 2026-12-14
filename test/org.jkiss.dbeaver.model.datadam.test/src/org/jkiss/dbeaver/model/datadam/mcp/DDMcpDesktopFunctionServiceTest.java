@@ -35,6 +35,7 @@ import org.mockito.Mockito;
 import java.net.UnknownHostException;
 import java.sql.SQLException;
 import java.util.Map;
+import java.util.UUID;
 
 class DDMcpDesktopFunctionServiceTest {
     @Test
@@ -78,6 +79,31 @@ class DDMcpDesktopFunctionServiceTest {
 
             Assertions.assertEquals(DDMcpFunctionErrorCode.FUNCTION_ERROR, error.getCode());
             Assertions.assertEquals("Function failed:\nSQL failed:\nPermission denied", error.getMessage());
+        }
+    }
+
+    @Test
+    void checksGatewayLimitBeforeOpeningTheConnection() throws Exception {
+        var connections = Mockito.mock(DDMcpConnectionCatalog.class);
+        var connection = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(connections.getAllowedConnection("project", "connection")).thenReturn(
+            new DDMcpConnectionCatalog.AvailableConnection(Mockito.mock(DBPProject.class), connection, true));
+        var descriptor = Mockito.mock(AIFunctionDescriptor.class);
+        Mockito.when(descriptor.getPurpose()).thenReturn(AIFunctionPurpose.ALL);
+        try (var catalogs = Mockito.mockStatic(DDMcpConnectionCatalog.class);
+             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
+                 Mockito.when(catalog.getFunction("db_listTableNames")).thenReturn(descriptor))) {
+            catalogs.when(DDMcpConnectionCatalog::getInstance).thenReturn(connections);
+            var service = new DDMcpDesktopFunctionService();
+            var call = new DDMcpFunctionCall("db_listTableNames",
+                Map.of("project_id", "project", "datasource_id", "connection", "connectionsPerHour", 100),
+                new DDMcpFunctionCall.Limits(UUID.randomUUID(), UUID.randomUUID(), 0));
+
+            var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(call));
+
+            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, error.getCode());
+            Mockito.verifyNoInteractions(connection);
+            Mockito.verify(descriptor, Mockito.never()).getInstance();
         }
     }
 
