@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.sql.parser.tokens.predicates;
+package org.jkiss.dbeaver.model.sql.parser;
 
 
 import org.jkiss.code.NotNull;
@@ -28,6 +28,34 @@ import java.util.Comparator;
  * @param <T> type of the items to compare
  */
 public interface TrieLookupComparator<T> extends Comparator<T> {
+    /**
+     * Uses the same total ordering for storage and lookup, with no partial matches.
+     */
+    @NotNull
+    static <T> TrieLookupComparator<T> exact(@NotNull Comparator<T> comparator) {
+        return new TrieLookupComparator<>() {
+            @Override
+            public boolean isPartiallyComparable(@NotNull T term) {
+                return true;
+            }
+
+            @Override
+            public boolean isStronglyComparable(@NotNull T term) {
+                return true;
+            }
+
+            @Override
+            public boolean match(@NotNull T key, @NotNull T term) {
+                return this.compare(key, term) == 0;
+            }
+
+            @Override
+            public int compare(@NotNull T first, @NotNull T second) {
+                return comparator.compare(first, second);
+            }
+        };
+    }
+
     /**
      * @param term used as a path item key during trie lookup operations
      * @return true if the term contains enough information to be sure that it can be ordered relatively to the other terms containing not less amount of information
@@ -52,4 +80,3 @@ public interface TrieLookupComparator<T> extends Comparator<T> {
      */
     boolean match(@NotNull T key, @NotNull T term);
 }
-

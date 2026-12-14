@@ -148,9 +148,15 @@ public final class DBDamSessionService implements AutoCloseable {
             String workspaceId = DBWorkbench.getPlatform().getWorkspace().getWorkspaceId();
             String clientDamId = getCurrentClientDamId();
             DDRemoteDamHandshakeRequest hello = new DDRemoteDamHandshakeRequest(
-                DBWorkbench.getPlatform().getDeploymentId(), APP_INSTANCE_ID,
-                workspaceId, clientDamId,
-                GeneralUtils.getProductName(), GeneralUtils.getProductVersion().toString(), DBDamNameService.suggestDamName());
+                DBWorkbench.getPlatform().getDeploymentId(),
+                APP_INSTANCE_ID,
+                workspaceId,
+                clientDamId,
+                GeneralUtils.getProductName(),
+                GeneralUtils.getProductVersion().toString(),
+                DBDamNameService.suggestDamName(),
+                DDProductConfig.getProtocolVersion()
+            );
             DBDamChannel channel = new DBDamChannel(
                 URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello,
                 resource -> tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN

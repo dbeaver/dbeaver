@@ -37,6 +37,10 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
     public static final String FORMAT_PARAM = "format";
     private static final int DEFAULT_MAX_ROWS = 10;
 
+    public ExecuteDQLFunction() {
+        super(SQLQueryCategory.DQL);
+    }
+
     @NotNull
     @Override
     public AIFunctionResult callFunction(@NotNull AIFunctionContext context, @NotNull Map<String, Object> parameters) throws DBException {
