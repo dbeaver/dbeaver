@@ -32,8 +32,6 @@ public final class AIFunctionSettings {
         "executeSQL", "executeDQL"
     );
 
-    @SerializedName("enabled")
-    private boolean functionsEnabled = true;
     @SerializedName("mcpEncrypted")
     private boolean mcpConfigEncrypted = false;
     private final Map<String, ToolboxSettings> functions = new LinkedHashMap<>();
@@ -198,17 +196,6 @@ public final class AIFunctionSettings {
             }
             return ids;
         }
-    }
-
-    public boolean isFunctionsEnabled() {
-        return functionsEnabled;
-    }
-
-    public void setFunctionsEnabled(boolean functionsEnabled) {
-        if (AISettingsPolicy.isLocked()) {
-            return;
-        }
-        this.functionsEnabled = functionsEnabled;
     }
 
     public boolean isMcpConfigEncrypted() {

@@ -324,6 +324,38 @@ public class UIUtils {
         }
     }
 
+    /**
+     * Packs the table using the same fitting rules as a tree. Ratios divide spare space, and the optional
+     * minimum widths (in SWT logical pixels) supplement header widths. Both arrays use column indices.
+     */
+    public static void packColumns(@NotNull Table table, boolean fit, @Nullable float[] ratios, @Nullable int[] minimumWidths) {
+        table.setRedraw(false);
+        GC gc = new GC(table);
+        try {
+            gc.setFont(table.getFont());
+            TableColumn[] columns = table.getColumns();
+            TableColumn sortColumn = table.getSortDirection() == SWT.NONE ? null : table.getSortColumn();
+            int[] widths = new int[columns.length];
+            int[] minimums = new int[columns.length];
+            for (int i = 0; i < columns.length; i++) {
+                TableColumn column = columns[i];
+                column.pack();
+                minimums[i] = getColumnHeaderWidth(gc, column, sortColumn == column);
+                if (minimumWidths != null && i < minimumWidths.length) {
+                    minimums[i] = Math.max(minimums[i], minimumWidths[i]);
+                }
+                widths[i] = Math.max(column.getWidth(), minimums[i]);
+            }
+            fitPackedColumns(widths, minimums, getColumnPackingWidth(table), fit, ratios);
+            for (int i = 0; i < columns.length; i++) {
+                columns[i].setWidth(widths[i]);
+            }
+        } finally {
+            gc.dispose();
+            table.setRedraw(true);
+        }
+    }
+
     public static void packColumns(@NotNull Tree tree) {
         packColumns(tree, false, null);
     }
@@ -340,73 +372,68 @@ public class UIUtils {
                     return;
                 }
             }
-            final TreeColumn[] columns = tree.getColumns();
+            TreeColumn[] columns = tree.getColumns();
             TreeColumn sortColumn = tree.getSortDirection() == SWT.NONE ? null : tree.getSortColumn();
-            for (TreeColumn column : columns) {
+            int[] widths = new int[columns.length];
+            int[] minimums = new int[columns.length];
+            for (int i = 0; i < columns.length; i++) {
+                TreeColumn column = columns[i];
                 column.pack();
-                column.setWidth(Math.max(column.getWidth(), getColumnHeaderWidth(gc, column, sortColumn == column)));
+                minimums[i] = getColumnHeaderWidth(gc, column, sortColumn == column);
+                widths[i] = Math.max(column.getWidth(), minimums[i]);
             }
-
-            Rectangle clientArea = tree.getClientArea();
-            if (clientArea.isEmpty()) {
-                return;
-            }
-            if (RuntimeUtils.isMacOS()) {
-                ScrollBar verticalBar = tree.getVerticalBar();
-                if (verticalBar != null) {
-                    clientArea.width -= verticalBar.getSize().x;
-                }
-            }
-            int totalWidth = 0;
-            for (TreeColumn column : columns) {
-                int colWidth = column.getWidth();
-                if (colWidth > clientArea.width) {
-                    // Too wide column - make it a bit narrower
-                    colWidth = Math.max(clientArea.width, getColumnHeaderWidth(gc, column, sortColumn == column));
-                    column.setWidth(colWidth);
-                }
-                totalWidth += colWidth;
-            }
-            if (fit) {
-                int areaWidth = clientArea.width;
-                //                if (tree.getVerticalBar() != null) {
-                //                    areaWidth -= tree.getVerticalBar().getSize().x;
-                //                }
-                if (totalWidth > areaWidth) {
-                    int extraSpace = totalWidth - areaWidth;
-                    for (TreeColumn tc : columns) {
-                        double ratio = (double) tc.getWidth() / totalWidth;
-                        int newWidth = (int) (tc.getWidth() - extraSpace * ratio);
-                        int minWidth = getColumnHeaderWidth(gc, tc, sortColumn == tc);
-                        if (newWidth < minWidth) {
-                            newWidth = minWidth;
-                        }
-                        tc.setWidth(newWidth);
-                    }
-                } else if (totalWidth < areaWidth) {
-                    float extraSpace = areaWidth - totalWidth;
-                    if (columns.length > 0) {
-                        if (ratios == null || ratios.length < columns.length) {
-                            extraSpace /= columns.length;
-                            extraSpace--;
-                            for (TreeColumn tc : columns) {
-                                tc.setWidth(Math.max(
-                                    (int) (tc.getWidth() + extraSpace),
-                                    getColumnHeaderWidth(gc, tc, sortColumn == tc)
-                                ));
-                            }
-                        } else {
-                            for (int i = 0; i < columns.length; i++) {
-                                TreeColumn tc = columns[i];
-                                tc.setWidth((int) (tc.getWidth() + extraSpace * ratios[i]));
-                            }
-                        }
-                    }
-                }
+            fitPackedColumns(widths, minimums, getColumnPackingWidth(tree), fit, ratios);
+            for (int i = 0; i < columns.length; i++) {
+                columns[i].setWidth(widths[i]);
             }
         } finally {
             gc.dispose();
             tree.setRedraw(true);
+        }
+    }
+
+    private static int getColumnPackingWidth(@NotNull Scrollable control) {
+        Rectangle clientArea = control.getClientArea();
+        if (clientArea.isEmpty()) {
+            return 0;
+        }
+        ScrollBar verticalBar = control.getVerticalBar();
+        return RuntimeUtils.isMacOS() && verticalBar != null
+            ? clientArea.width - verticalBar.getSize().x
+            : clientArea.width;
+    }
+
+    private static void fitPackedColumns(
+        @NotNull int[] widths,
+        @NotNull int[] minimums,
+        int areaWidth,
+        boolean fit,
+        @Nullable float[] ratios
+    ) {
+        if (areaWidth <= 0 || widths.length == 0) {
+            return;
+        }
+        int totalWidth = 0;
+        for (int i = 0; i < widths.length; i++) {
+            widths[i] = Math.max(minimums[i], Math.min(widths[i], areaWidth));
+            totalWidth += widths[i];
+        }
+        if (!fit || totalWidth == areaWidth) {
+            return;
+        }
+        if (totalWidth > areaWidth) {
+            int excess = totalWidth - areaWidth;
+            for (int i = 0; i < widths.length; i++) {
+                double share = (double) widths[i] / totalWidth;
+                widths[i] = Math.max(minimums[i], (int) (widths[i] - excess * share));
+            }
+        } else {
+            float spare = areaWidth - totalWidth;
+            boolean useRatios = ratios != null && ratios.length >= widths.length;
+            for (int i = 0; i < widths.length; i++) {
+                float extra = useRatios ? spare * ratios[i] : spare / widths.length - 1;
+                widths[i] = Math.max(minimums[i], (int) (widths[i] + extra));
+            }
         }
     }
 

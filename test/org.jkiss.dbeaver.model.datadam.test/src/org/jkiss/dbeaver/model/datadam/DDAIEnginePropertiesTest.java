@@ -14,30 +14,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.virtual;
+package org.jkiss.dbeaver.model.datadam;
 
-import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
-import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIProperties;
+import org.jkiss.dbeaver.model.datadam.ai.DDAIEngineProperties;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import static org.mockito.Mockito.mock;
-
-public class DBVUtilsTest extends DBeaverUnitTest {
+class DDAIEnginePropertiesTest extends DBeaverUnitTest {
     @Test
-    void evaluatesExtensionNamespaceFunction() {
-        var expression = DBVUtils.parseExpression("geo.wktPoint(1, 2)");
-        var context = new DBVDataContext(
-            mock(DBSObject.class),
-            new DBDAttributeBinding[0],
-            new Object[0],
-            null
-        );
-
-        Object result = expression.evaluate(context);
-
-        Assertions.assertNotNull(result);
-        Assertions.assertEquals("POINT(1 2)", result.toString());
+    void doesNotInheritOpenAIProfileCatalog() {
+        Assertions.assertNull(new DDAIEngineProperties().getProfileModelCatalogProviderId());
+        Assertions.assertEquals("openai", new OpenAIProperties().getProfileModelCatalogProviderId());
     }
 }
