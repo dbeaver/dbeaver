@@ -53,6 +53,16 @@ public abstract class DBVUtils {
 
     private static final Log log = Log.getLog(DBVUtils.class);
 
+    // JEXL resolves table and row properties through get(String).
+    private static final JexlPermissions EXPRESSION_PERMISSIONS = JexlPermissions.SECURE.compose("""
+        org.jkiss.dbeaver.model.virtual -{
+            DBVDataContext {
+                +TableInfo { get(); }
+                +RowInfo { get(); }
+            }
+        }
+        """);
+
     // Entities for unmapped attributes (custom queries, pseudo attributes, etc)
     private static final Map<String, DBVEntity> orphanVirtualEntities = new HashMap<>();
 
@@ -487,7 +497,7 @@ public abstract class DBVUtils {
     public static JexlExpression parseExpression(@NotNull String expression) {
         var namespaces = getExpressionNamespaces();
         var classes = namespaces.values().toArray(Class<?>[]::new);
-        var permissions = new JexlPermissions.ClassPermissions(JexlPermissions.SECURE, classes);
+        var permissions = new JexlPermissions.ClassPermissions(EXPRESSION_PERMISSIONS, classes);
 
         @SuppressWarnings("unchecked")
         var engine = new JexlBuilder()
