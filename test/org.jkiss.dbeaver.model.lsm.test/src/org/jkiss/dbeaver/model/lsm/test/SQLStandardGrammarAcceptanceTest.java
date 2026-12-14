@@ -523,18 +523,18 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
                 + "FROM film f", 4,
             "SELECT IF(EXISTS(SELECT 1 FROM film_actor), 'y', 'n') FROM film f", 2
         );
-        derivedColumnCounts.forEach((sql, derivedColumnCount) -> {
-            SQLStandardParser parser = makeParser(sql);
+        for (var testCase : derivedColumnCounts.entrySet()) {
+            SQLStandardParser parser = makeParser(testCase.getKey());
             var tree = parser.sqlQuery();
             String treeText = tree.toStringTree(parser);
             Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), treeText);
             Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), treeText);
             Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), treeText);
-            Assertions.assertEquals(derivedColumnCount,
+            Assertions.assertEquals(testCase.getValue(),
                 Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_derivedColumn).size(), treeText);
             Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_existsPredicate).size(), treeText);
             Assertions.assertEquals(2, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_fromClause).size(), treeText);
-        });
+        }
     }
 
     @Test
