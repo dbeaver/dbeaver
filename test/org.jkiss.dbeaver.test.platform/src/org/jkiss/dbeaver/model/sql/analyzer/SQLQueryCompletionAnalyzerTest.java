@@ -37,6 +37,8 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.util.Collection;
@@ -1240,6 +1242,129 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
             "SELECT * FROM clients.tabl_clients WHERE client_|"
         );
         assertContains(proposals, "client_id", "client_name");
+    }
+
+    @Test
+    public void testDbeaver39812CompletionInsideDistinctAggregateCase() throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> {
+            tables.table("street", table -> {
+                table.attribute("street_id");
+                table.attribute("street_name");
+            });
+            tables.table("taxi_shift", table -> {
+                table.attribute("shift_id");
+                table.attribute("street_id");
+            });
+        }).prepare();
+
+        assertContains(request.requestNewStrings("""
+            SELECT COUNT(DISTINCT sh.shift_id) AS active_taxi_count,
+                   STRING_AGG(DISTINCT CASE WHEN sh.shift_id IS NOT NULL THEN s.| END, ',') AS street_list
+            FROM street s
+            LEFT JOIN taxi_shift sh ON sh.street_id = s.street_id
+            GROUP BY s.street_id
+            """), "street_name", "street_id");
+    }
+
+    @Test
+    public void testColumnCompletionInsideAggregateFilterAndWindowPartition() throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("items", table -> {
+            table.attribute("x");
+            table.attribute("category");
+        })).prepare();
+
+        assertContains(request.requestNewStrings("SELECT SUM(t.x) FILTER (WHERE t.|) FROM items t"), "x", "category");
+        assertContains(request.requestNewStrings("SELECT SUM(t.x) OVER (PARTITION BY t.|) FROM items t"), "x", "category");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "SELECT STRING_AGG(t.x, ',') WITHIN GROUP (ORDER BY t.|) FROM items t",
+        "SELECT LISTAGG(t.x, ',') WITHIN GROUP (ORDER BY t.|) FROM items t",
+        "SELECT GROUP_CONCAT(DISTINCT t.x ORDER BY t.| SEPARATOR ',') FROM items t"
+    })
+    public void testColumnCompletionInsideAggregateOrdering(@NotNull String sql) throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("items", table -> {
+            table.attribute("x");
+            table.attribute("category");
+        })).prepare();
+
+        assertContains(request.requestNewStrings(sql), "x", "category");
+    }
+
+    @Test
+    public void testColumnCompletionAfterCteWithQualify() throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("items", table -> {
+            table.attribute("x");
+            table.attribute("category");
+        })).prepare();
+
+        assertContains(request.requestNewStrings("""
+            WITH ranked AS (
+                SELECT x, category FROM items
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY category ORDER BY x) = 1
+            )
+            SELECT r.| FROM ranked r
+            """), "x", "category");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "SELECT SUM(t.x) OVER w FROM items t WINDOW w AS (PARTITION BY t.|) QUALIFY SUM(t.x) OVER w > 0",
+        "SELECT SUM(t.x) OVER w FROM items t QUALIFY SUM(t.x) OVER w > 0 WINDOW w AS (ORDER BY t.|)",
+        "SELECT SUM(t.x) OVER (w ORDER BY t.|) FROM items t WINDOW w AS (PARTITION BY t.category)",
+        "SELECT SUM(t.x) FROM items t GROUP BY GROUPING SETS ((t.|), ()) HAVING SUM(t.x) > 0"
+    })
+    public void testColumnCompletionInsideWindowDefinitionsAndGroupingSets(@NotNull String sql) throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("items", table -> {
+            table.attribute("x");
+            table.attribute("category");
+        })).prepare();
+
+        assertContains(request.requestNewStrings(sql), "x", "category");
+    }
+
+    @Test
+    public void testDbeaver42776CompletionInsideParenthesizedBooleanConditions() throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("orders", table -> {
+            table.attribute("status");
+            table.attribute("is_paid");
+            table.attribute("is_shipped");
+            table.attribute("region");
+        })).prepare();
+
+        for (String condition : List.of("(o.is_paid OR o.|)", "(o.is_paid = TRUE AND o.| = TRUE)")) {
+            assertContains(request.requestNewStrings(
+                "SELECT * FROM orders o WHERE o.status = 'OPEN' AND " + condition + " AND o.region = 'EU'"
+            ), "is_paid", "is_shipped");
+        }
+    }
+
+    @Test
+    public void testDbeaver23431CompletionAfterDistinctFrom() throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("test_tab", table -> {
+            table.attribute("id");
+            table.attribute("code");
+            table.attribute("name");
+        })).prepare();
+
+        for (String sql : List.of(
+            "SELECT tt.id, tt.code IS DISTINCT FROM 2, tt.| FROM test_tab tt",
+            "SELECT tt.id, tt.code IS DISTINCT FROM 2 FROM test_tab tt WHERE tt.|",
+            "SELECT tt.id FROM test_tab tt WHERE tt.code IS NOT DISTINCT FROM tt.|"
+        )) {
+            assertContains(request.requestNewStrings(sql), "id", "code", "name");
+        }
+    }
+
+    @Test
+    public void testColumnCompletionInsideComputedArraySubscript() throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("test_tab", table -> {
+            table.attribute("items");
+            table.attribute("item_index");
+        })).prepare();
+
+        assertContains(request.requestNewStrings("SELECT t.items[t.| + 1] FROM test_tab t"), "item_index");
     }
 
     private static void assertContains(@NotNull Set<String> actual, @NotNull String... expected) {

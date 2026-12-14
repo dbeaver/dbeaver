@@ -791,6 +791,14 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
         @Nullable
         @Override
         public Object visitValueFlatExpr(@NotNull SQLQueryValueFlattenedExpression flattenedExpr, @NotNull OutlineQueryNode node) {
+            if (flattenedExpr instanceof SQLQueryWindowSpecification
+                || flattenedExpr instanceof SQLQueryValueNullTreatmentExpression
+                || flattenedExpr instanceof SQLQueryValueListaggOverflowExpression
+                || flattenedExpr instanceof SQLQueryGroupingModel grouping && grouping.getKind() != SQLQueryGroupingModel.Kind.CLAUSE) {
+                this.makeNode(node, flattenedExpr, prepareQueryPreview(flattenedExpr.getExprContent()), DBIcon.TREE_FUNCTION,
+                    flattenedExpr.getOperands().toArray(SQLQueryNodeModel[]::new));
+                return null;
+            }
             switch (flattenedExpr.getOperands().size()) {
                 case 0 -> {
                 } /* do nothing */
@@ -811,14 +819,36 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
         @Override
         public Object visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, OutlineQueryNode node) {
             String nameString = funcExpr.getProcName() == null ? "?" : funcExpr.getProcName().getNameString();
-            String argsString = funcExpr.getOperands().isEmpty() ? "()" : "(...)";
+            String argsString;
+            if (funcExpr instanceof SQLQueryValueAggregateCallExpression aggregate && aggregate.isStar()) {
+                argsString = "(*)";
+            } else if (funcExpr instanceof SQLQueryValueAggregateCallExpression aggregate
+                && aggregate.getQuantifier() != SQLQueryValueAggregateCallExpression.Quantifier.NONE) {
+                argsString = "(" + aggregate.getQuantifier().name() + " ...)";
+            } else {
+                argsString = funcExpr.getOperands().isEmpty() ? "()" : "(...)";
+            }
             this.makeNode(
                 node,
                 funcExpr,
                 nameString + argsString,
                 this.obtainExprTypeNameString(funcExpr),
                 DBIcon.TREE_PROCEDURE,
-                funcExpr.getOperands().toArray(SQLQueryNodeModel[]::new)
+                Stream.concat(funcExpr.getOperands().stream(), funcExpr.getModifiers().stream()).toArray(SQLQueryNodeModel[]::new)
+            );
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueWindowExpr(@NotNull SQLQueryValueWindowExpression windowExpr, @NotNull OutlineQueryNode node) {
+            this.makeNode(
+                node,
+                windowExpr,
+                prepareQueryPreview(windowExpr.getExprContent()),
+                this.obtainExprTypeNameString(windowExpr),
+                DBIcon.TREE_PROCEDURE,
+                Stream.concat(Stream.of(windowExpr.getCall()), windowExpr.getModifiers().stream()).toArray(SQLQueryNodeModel[]::new)
             );
             return null;
         }
@@ -916,7 +946,7 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
             String extraText = this.obtainExprTypeNameString(indexingExpr);
             DBPImage icon = this.obtainExprTypeIcon(indexingExpr);
             
-            this.makeNode(node, indexingExpr, text, extraText, icon, indexingExpr.getMemberOwner());
+            this.makeNode(node, indexingExpr, text, extraText, icon, indexingExpr.getOperands().toArray(SQLQueryNodeModel[]::new));
             return null;
         }
 
@@ -1182,6 +1212,14 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                         UIIcon.FILTER,
                         projection.getHavingClause()
                     );
+                }
+                var windowClause = projection.getWindowClause();
+                if (windowClause != null) {
+                    this.makeNode(node, windowClause, "WINDOW", UIIcon.FILTER,
+                        windowClause.getOperands().toArray(SQLQueryNodeModel[]::new));
+                }
+                if (projection.getQualifyClause() != null) {
+                    this.makeNode(node, projection.getQualifyClause(), "QUALIFY", UIIcon.FILTER, projection.getQualifyClause());
                 }
                 if (projection.getOrderByClause() != null) {
                     this.makeNode(

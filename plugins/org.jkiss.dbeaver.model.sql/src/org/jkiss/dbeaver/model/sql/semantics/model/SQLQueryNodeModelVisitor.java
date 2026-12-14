@@ -48,6 +48,9 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     @Nullable
     R visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, T arg);
 
+    @Nullable
+    R visitValueWindowExpr(@NotNull SQLQueryValueWindowExpression windowExpr, T arg);
+
     /**
      * Visit script variable
      */

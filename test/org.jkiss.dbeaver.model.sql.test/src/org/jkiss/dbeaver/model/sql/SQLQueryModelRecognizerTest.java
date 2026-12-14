@@ -46,7 +46,9 @@ import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryColumnConstraintS
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableAlterModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.ddl.SQLQueryTableCreateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueAggregateCallExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueConstantExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFunctionExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTargetReferenceExpression;
@@ -562,6 +564,55 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     private static final String STMT_SELECT =
         "SELECT t.id, t.amount FROM test_table t JOIN parent_table p ON p.id = t.parent_id " +
             "WHERE t.amount > 0 GROUP BY t.id, t.amount HAVING COUNT(*) > 0 ORDER BY t.id";
+
+    @Test
+    void recognizesDistinctAggregatesWithCaseArgumentsAndFilters() {
+        String sql = """
+            SELECT STRING_AGG(DISTINCT CASE WHEN t.item_id IS NOT NULL THEN t.item_name END, ',')
+                       FILTER (WHERE t.is_listed) AS names,
+                   COUNT(DISTINCT t.item_id) AS item_count
+            FROM items t
+            """;
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+
+        var aggregate = Assertions.assertInstanceOf(SQLQueryValueAggregateCallExpression.class,
+            model.findNodeContaining(sql.indexOf("STRING_AGG") + 1));
+        Assertions.assertEquals(List.of("WHEN t.item_id IS NOT NULL THEN t.item_name", "','"),
+            aggregate.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList());
+        Assertions.assertEquals(List.of("FILTER (WHERE t.is_listed)"),
+            aggregate.getModifiers().stream().map(SQLQueryValueExpression::getExprContent).toList());
+        Assertions.assertFalse(aggregate.isStar());
+
+        var count = Assertions.assertInstanceOf(SQLQueryValueAggregateCallExpression.class,
+            model.findNodeContaining(sql.indexOf("COUNT") + 1));
+        Assertions.assertEquals(List.of("t.item_id"),
+            count.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList());
+    }
+
+    @Test
+    void distinguishesKnownAggregateSignaturesFromOrdinaryFunctionCalls() {
+        String sql = "SELECT SUM(t.amount), f(t.amount), app.sum(t.amount), MIN(t.amount, t.discount) FROM items t";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+
+        var sum = Assertions.assertInstanceOf(SQLQueryValueAggregateCallExpression.class,
+            model.findNodeContaining(sql.indexOf("SUM(") + 1));
+        Assertions.assertEquals(List.of("t.amount"),
+            sum.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList());
+
+        Map<String, List<String>> scalarCalls = Map.of(
+            "f(", List.of("t.amount"),
+            "app.sum(", List.of("t.amount"),
+            "MIN(", List.of("t.amount", "t.discount")
+        );
+        scalarCalls.forEach((start, operands) -> {
+            var call = Assertions.assertInstanceOf(SQLQueryValueFunctionExpression.class,
+                model.findNodeContaining(sql.indexOf(start)), start);
+            Assertions.assertEquals(SQLQueryValueFunctionExpression.class, call.getClass(), start);
+            Assertions.assertEquals(operands, call.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList(), start);
+        });
+    }
 
     @Test
     public void recognizesExplainedSelectAndItsTableReference() {
