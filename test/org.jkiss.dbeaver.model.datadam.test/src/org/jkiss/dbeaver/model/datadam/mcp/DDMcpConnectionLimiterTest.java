@@ -20,6 +20,7 @@ import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.model.DDMcpRequestContext;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -39,11 +40,12 @@ class DDMcpConnectionLimiterTest {
         var limited = DDMcpRequestContext.forAccount(account, user, 1);
         var noLimits = DDMcpRequestContext.forAccount(account, user, null);
         var noValue = new DDMcpRequestContext(null, user, null, account, new DDMcpRequestContext.Limits(null));
+        use(noLimits, "untracked");
         use(limited, "a");
         for (String id : new String[] {"b", "c", "d"}) {
-            Assertions.assertNull(limiter.reserve(null, "project", id));
-            Assertions.assertNull(limiter.reserve(noLimits, "project", id));
-            Assertions.assertNull(limiter.reserve(noValue, "project", id));
+            use(null, id);
+            use(noLimits, id);
+            use(noValue, id);
         }
         Assertions.assertThrows(DDMcpFunctionException.class, () -> use(limited, "b"));
     }
@@ -137,6 +139,23 @@ class DDMcpConnectionLimiterTest {
     }
 
     @Test
+    void lateSuccessExpiresFromCompletionWithoutDisplacingRetainedConnection() throws Exception {
+        var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 2);
+        var reduced = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 1);
+        use(paid, "a");
+        try (var pending = limiter.reserve(paid, "project", "b")) {
+            use(reduced, "a");
+            now = TimeUnit.MINUTES.toNanos(30);
+            pending.connected();
+        }
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(reduced, "b"));
+        now = TimeUnit.HOURS.toNanos(1);
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(reduced, "c"));
+        now = TimeUnit.MINUTES.toNanos(90);
+        use(reduced, "c");
+    }
+
+    @Test
     void downgradeRetainsOnlyTheMostRecentlyUsedConnections() throws Exception {
         var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 10);
         final var free = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 2);
@@ -191,7 +210,7 @@ class DDMcpConnectionLimiterTest {
         use(caller, "b");
     }
 
-    private void use(@NotNull DDMcpRequestContext context, @NotNull String id) throws DDMcpFunctionException {
+    private void use(@Nullable DDMcpRequestContext context, @NotNull String id) throws DDMcpFunctionException {
         try (var reservation = limiter.reserve(context, "project", id)) {
             Assertions.assertNotNull(reservation);
             reservation.connected();
