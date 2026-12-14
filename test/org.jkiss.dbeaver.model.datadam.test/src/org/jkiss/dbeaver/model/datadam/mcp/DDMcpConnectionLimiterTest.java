@@ -20,7 +20,6 @@ import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.model.DDMcpRequestContext;
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -34,25 +33,43 @@ class DDMcpConnectionLimiterTest {
     private final DDMcpConnectionLimiter limiter = new DDMcpConnectionLimiter(() -> now);
 
     @Test
-    void legacyCallsUseRollingFreeLimit() throws Exception {
-        use(null, "a");
-        use(null, "b");
-        now = TimeUnit.MINUTES.toNanos(30);
-        use(null, "a");
-        var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> use(null, "c"));
-        Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, error.getCode());
-        Assertions.assertTrue(error.getMessage().contains("2 distinct database connections per hour"));
-        now = TimeUnit.HOURS.toNanos(1);
-        use(null, "c");
-        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(null, "b"));
+    void missingAllowanceDoesNotReserveConnectionsOrResetExistingUsage() throws Exception {
+        var account = UUID.randomUUID();
+        var user = UUID.randomUUID();
+        var limited = DDMcpRequestContext.forAccount(account, user, 1);
+        var noLimits = DDMcpRequestContext.forAccount(account, user, null);
+        var noValue = new DDMcpRequestContext(null, user, null, account, new DDMcpRequestContext.Limits(null));
+        use(limited, "a");
+        for (String id : new String[] {"b", "c", "d"}) {
+            Assertions.assertNull(limiter.reserve(null, "project", id));
+            Assertions.assertNull(limiter.reserve(noLimits, "project", id));
+            Assertions.assertNull(limiter.reserve(noValue, "project", id));
+        }
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(limited, "b"));
     }
 
     @Test
-    void clientAndSourceChangesDoNotResetTheFreeAllowance() throws Exception {
+    void appliesConfiguredLimitOverRollingHour() throws Exception {
+        var context = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 2);
+        use(context, "a");
+        use(context, "b");
+        now = TimeUnit.MINUTES.toNanos(30);
+        use(context, "a");
+        var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> use(context, "c"));
+        Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, error.getCode());
+        Assertions.assertTrue(error.getMessage().contains("2 distinct database connections per hour"));
+        now = TimeUnit.HOURS.toNanos(1);
+        use(context, "c");
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(context, "b"));
+    }
+
+    @Test
+    void clientAndSourceChangesDoNotResetTheAllowance() throws Exception {
         var userId = UUID.randomUUID();
         var accountId = UUID.randomUUID();
-        var first = new DDMcpRequestContext("client-a", userId, "127.0.0.1", accountId, null);
-        var second = new DDMcpRequestContext("client-b", userId, "127.0.0.2", accountId, null);
+        var limits = new DDMcpRequestContext.Limits(2);
+        var first = new DDMcpRequestContext("client-a", userId, "127.0.0.1", accountId, limits);
+        var second = new DDMcpRequestContext("client-b", userId, "127.0.0.2", accountId, limits);
         use(first, "a");
         use(first, "b");
         Assertions.assertThrows(DDMcpFunctionException.class, () -> use(second, "c"));
@@ -174,8 +191,9 @@ class DDMcpConnectionLimiterTest {
         use(caller, "b");
     }
 
-    private void use(@Nullable DDMcpRequestContext context, @NotNull String id) throws DDMcpFunctionException {
+    private void use(@NotNull DDMcpRequestContext context, @NotNull String id) throws DDMcpFunctionException {
         try (var reservation = limiter.reserve(context, "project", id)) {
+            Assertions.assertNotNull(reservation);
             reservation.connected();
         }
     }

@@ -121,7 +121,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
                     CommonUtils.isEmpty(connectionError) ? "Database connection is unavailable" : connectionError);
             }
-            reservation.connected();
+            if (reservation != null) {
+                reservation.connected();
+            }
             DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
             AIContextSettingsDataSource settings = new AIContextSettingsDataSource(connection);
             AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, connection, executionContext);

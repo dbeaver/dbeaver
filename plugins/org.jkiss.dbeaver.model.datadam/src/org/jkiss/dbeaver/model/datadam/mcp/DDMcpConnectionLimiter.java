@@ -30,7 +30,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 final class DDMcpConnectionLimiter {
-    private static final int FREE_LIMIT = 2;
     private static final long WINDOW = TimeUnit.HOURS.toNanos(1);
 
     private final Map<Caller, Window> callers = new HashMap<>();
@@ -43,25 +42,27 @@ final class DDMcpConnectionLimiter {
     }
 
     // Reserve before connecting, without holding the lock during database I/O.
-    @NotNull
+    @Nullable
     synchronized Reservation reserve(
         @Nullable DDMcpRequestContext context,
         @NotNull String projectId,
         @NotNull String datasourceId
     ) throws DDMcpFunctionException {
+        if (context == null || context.limits() == null || context.limits().connectionsPerHour() == null) {
+            return null;
+        }
+        int limit = context.limits().connectionsPerHour();
+        if (limit <= 0) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
+                "Your subscription does not allow MCP database connections.");
+        }
+
         long now = clock.getAsLong();
         if (now - lastCleanup >= WINDOW) {
             callers.values().removeIf(window -> window.entries.values().stream().allMatch(usage -> usage.expired(now)));
             lastCleanup = now;
         }
-        Integer configured = context == null || context.limits() == null ? null : context.limits().connectionsPerHour();
-        int limit = configured == null || configured < 0 ? FREE_LIMIT : configured;
-        if (limit == 0) {
-            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
-                "Your subscription does not allow MCP database connections.");
-        }
-
-        var caller = context == null ? new Caller(null, null) : new Caller(context.accountId(), context.userId());
+        var caller = new Caller(context.accountId(), context.userId());
         var window = callers.computeIfAbsent(caller, ignored -> new Window());
         window.entries.values().removeIf(usage -> usage.expired(now));
         window.limit = limit;
@@ -141,7 +142,7 @@ final class DDMcpConnectionLimiter {
         }
     }
 
-    private record Caller(@Nullable UUID accountId, @Nullable UUID userId) {
+    private record Caller(@Nullable UUID accountId, @NotNull UUID userId) {
     }
 
     private record Connection(@NotNull String projectId, @NotNull String datasourceId) {
