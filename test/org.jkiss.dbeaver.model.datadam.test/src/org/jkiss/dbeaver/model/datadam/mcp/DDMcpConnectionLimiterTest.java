@@ -87,7 +87,7 @@ class DDMcpConnectionLimiterTest {
     @Test
     void downgradeRetainsOnlyTheMostRecentlyUsedConnections() throws Exception {
         var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 10);
-        var free = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 2);
+        final var free = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 2);
         use(paid, "a");
         use(paid, "b");
         use(paid, "c");
