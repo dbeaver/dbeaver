@@ -174,6 +174,19 @@ class DDMcpConnectionLimiterTest {
     }
 
     @Test
+    void downgradeKeepsEarlierPendingConnectionUntilItFails() throws Exception {
+        var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 2);
+        var reduced = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 1);
+        try (var first = limiter.reserve(paid, "project", "a");
+             var second = limiter.reserve(paid, "project", "b")) {
+            Assertions.assertThrows(DDMcpFunctionException.class, () -> use(reduced, "b"));
+            second.connected();
+        }
+        use(reduced, "b");
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(reduced, "a"));
+    }
+
+    @Test
     void concurrentRequestsCannotTakeTheSameLastSlotTwice() throws Exception {
         var caller = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 1);
         var started = new CountDownLatch(1);

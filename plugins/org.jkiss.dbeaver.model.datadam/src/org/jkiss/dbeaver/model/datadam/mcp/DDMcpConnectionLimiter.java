@@ -22,7 +22,9 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpRequestContext;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -63,64 +65,58 @@ final class DDMcpConnectionLimiter {
         }
         var caller = new Caller(context.accountId(), context.userId());
         var window = callers.computeIfAbsent(caller, ignored -> new ConnectionWindow());
-        var key = new Connection(projectId, datasourceId);
-        window.reserve(key, limit, now);
-        return new Reservation(connected -> finish(window, key, connected));
+        var usage = window.reserve(new Connection(projectId, datasourceId), limit, now);
+        return new Reservation(connected -> finish(window, usage, connected));
     }
 
     // Only accounting uses the limiter lock. Database I/O runs between reserve and close.
-    private synchronized void finish(@NotNull ConnectionWindow window, @NotNull Connection key, boolean connected) {
-        window.finish(key, connected, clock.getAsLong());
+    private synchronized void finish(@NotNull ConnectionWindow window, @NotNull Usage usage, boolean connected) {
+        window.finish(usage, connected, clock.getAsLong());
     }
 
     private static final class ConnectionWindow {
-        private final Map<Connection, Usage> entries = new HashMap<>();
+        // Most recently used first. After a downgrade only the first limit entries can be reused.
+        private final List<Usage> entries = new ArrayList<>();
         private int limit;
-        private long lowestPriority;
-        private long highestPriority;
 
         boolean isExpired(long now) {
-            return entries.values().stream().allMatch(usage -> usage.expired(now));
+            return entries.stream().allMatch(usage -> usage.expired(now));
         }
 
-        void reserve(@NotNull Connection key, int limit, long now) throws DDMcpFunctionException {
-            entries.values().removeIf(usage -> usage.expired(now));
+        @NotNull
+        Usage reserve(@NotNull Connection key, int limit, long now) throws DDMcpFunctionException {
+            entries.removeIf(usage -> usage.expired(now));
             this.limit = limit;
-            Usage usage = entries.get(key);
-            if (!allows(usage)) {
+            int index = 0;
+            while (index < entries.size() && !entries.get(index).key.equals(key)) {
+                index++;
+            }
+            if (index >= limit) {
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
                     "MCP limit reached (" + limit + " distinct database connections per hour). "
                         + "Reuse a recently used connection or try again later.");
             }
-            if (usage == null) {
-                // Pending connections rank below previous reservations until they succeed.
-                usage = new Usage(--lowestPriority);
-                entries.put(key, usage);
+            if (index == entries.size()) {
+                entries.add(new Usage(key));
             }
+            Usage usage = entries.get(index);
             usage.pending++;
+            return usage;
         }
 
-        void finish(@NotNull Connection key, boolean connected, long now) {
-            Usage usage = entries.get(key);
+        void finish(@NotNull Usage usage, boolean connected, long now) {
             usage.pending--;
             if (connected) {
                 usage.lastUsed = now;
                 // A late success still counts for an hour, but cannot undo a downgrade.
-                if (allows(usage)) {
-                    usage.priority = ++highestPriority;
+                int index = entries.indexOf(usage);
+                if (index > 0 && index < limit) {
+                    entries.remove(index);
+                    entries.addFirst(usage);
                 }
             } else if (usage.pending == 0 && usage.lastUsed == null) {
-                entries.remove(key);
+                entries.remove(usage);
             }
-        }
-
-        // After a downgrade keep the full history, but allow only the highest-priority entries.
-        private boolean allows(@Nullable Usage usage) {
-            if (usage == null) {
-                return entries.size() < limit;
-            }
-            return entries.size() <= limit
-                || entries.values().stream().filter(other -> other.priority > usage.priority).count() < limit;
         }
     }
 
@@ -151,13 +147,14 @@ final class DDMcpConnectionLimiter {
     }
 
     private static final class Usage {
+        @NotNull
+        final Connection key;
         int pending;
-        long priority;
         @Nullable
         Long lastUsed;
 
-        Usage(long priority) {
-            this.priority = priority;
+        Usage(@NotNull Connection key) {
+            this.key = key;
         }
 
         boolean expired(long now) {
