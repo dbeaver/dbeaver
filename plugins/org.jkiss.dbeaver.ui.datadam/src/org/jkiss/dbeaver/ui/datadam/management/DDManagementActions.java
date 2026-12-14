@@ -47,7 +47,7 @@ import java.lang.reflect.InvocationTargetException;
 
 public final class DDManagementActions {
     public static final String PREFERENCE_PAGE = "org.jkiss.dbeaver.preferences.synchronization";
-    private static final String MCP_CONNECTIONS_PAGE = PREFERENCE_PAGE + ".mcpConnections";
+    public static final String MCP_CONNECTIONS_PAGE = PREFERENCE_PAGE + ".mcpConnections";
 
     private DDManagementActions() {
     }
