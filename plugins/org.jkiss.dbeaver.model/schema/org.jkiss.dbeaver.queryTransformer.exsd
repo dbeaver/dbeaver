@@ -1,0 +1,58 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<schema targetNamespace="org.jkiss.dbeaver.model" xmlns="http://www.w3.org/2001/XMLSchema">
+   <annotation>
+      <appInfo>
+         <meta.schema plugin="org.jkiss.dbeaver.model" id="org.jkiss.dbeaver.queryTransformer" name="Query transformers"/>
+      </appInfo>
+      <documentation>Registers query transformers that can be discovered without connecting to a data source.</documentation>
+   </annotation>
+
+   <element name="extension">
+      <annotation><appInfo><meta.element/></appInfo></annotation>
+      <complexType>
+         <sequence>
+            <element ref="transformer" minOccurs="1" maxOccurs="unbounded"/>
+         </sequence>
+         <attribute name="point" type="string" use="required"/>
+      </complexType>
+   </element>
+
+   <element name="transformer">
+      <annotation>
+         <documentation>Specify exactly one target. A driver registration takes precedence over a data source class registration, which takes precedence over a generic meta-model class registration. Class registrations also apply to subclasses, with the most specific class winning.</documentation>
+      </annotation>
+      <complexType>
+         <attribute name="type" use="required">
+            <simpleType>
+               <restriction base="string">
+                  <enumeration value="RESULT_SET_LIMIT"/>
+                  <enumeration value="FETCH_ALL_TABLE"/>
+                  <enumeration value="ORDER_BY"/>
+                  <enumeration value="FILTER"/>
+               </restriction>
+            </simpleType>
+         </attribute>
+         <attribute name="driver" type="string">
+            <annotation><documentation>Qualified driver identifier (provider-id:driver-id).</documentation></annotation>
+         </attribute>
+         <attribute name="dataSource" type="string">
+            <annotation><documentation>Data source implementation class or one of its superclasses. Offline lookup uses the class advertised by the driver provider; execution uses the open data source's class.</documentation></annotation>
+         </attribute>
+         <attribute name="metaModel" type="string">
+            <annotation><documentation>Generic JDBC meta-model class or one of its superclasses. Offline lookup uses the model selected for the driver; execution uses the model of the open data source.</documentation></annotation>
+         </attribute>
+         <attribute name="class" type="string" use="required">
+            <annotation>
+               <appInfo><meta.attribute kind="java" basedOn=":org.jkiss.dbeaver.model.exec.DBCQueryTransformer"/></appInfo>
+               <documentation>A new instance is created for each query.</documentation>
+            </annotation>
+         </attribute>
+         <attribute name="extendedLimit" type="boolean">
+            <annotation><documentation>For QueryTransformerLimit: enables LIMIT offset, count syntax. Defaults to true.</documentation></annotation>
+         </attribute>
+         <attribute name="offsetKeyword" type="boolean">
+            <annotation><documentation>For QueryTransformerLimit: enables LIMIT count OFFSET offset syntax when extendedLimit is false. Defaults to false.</documentation></annotation>
+         </attribute>
+      </complexType>
+   </element>
+</schema>

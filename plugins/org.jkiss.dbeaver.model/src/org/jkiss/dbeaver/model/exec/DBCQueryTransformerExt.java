@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 
 package org.jkiss.dbeaver.model.exec;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 
 /**
@@ -25,5 +26,19 @@ import org.jkiss.dbeaver.model.sql.SQLQuery;
 public interface DBCQueryTransformerExt {
 
     boolean isApplicableTo(SQLQuery query);
+
+    /**
+     * Whether to try rewriting the query even when SQL row limiting is disabled in preferences.
+     */
+    default boolean isForceTransform(@NotNull DBCSession session, @NotNull SQLQuery query) {
+        return false;
+    }
+
+    /**
+     * Whether a statement-level limit is safe when this transformer is not applied.
+     */
+    default boolean isStatementLimitApplicable(@NotNull DBCSession session, @NotNull SQLQuery query) {
+        return true;
+    }
 
 }

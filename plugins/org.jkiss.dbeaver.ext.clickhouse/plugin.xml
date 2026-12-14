@@ -184,4 +184,11 @@
         </provider>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.clickhouse.model.ClickhouseMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     offsetKeyword="true"/>
+    </extension>
+
 </plugin>

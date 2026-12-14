@@ -159,4 +159,12 @@
             <replace model="native"/>
         </authModel>
     </extension>
+
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.sqlite.model.SQLiteMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"/>
+    </extension>
+
 </plugin>

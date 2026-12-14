@@ -101,4 +101,11 @@
         </dialect>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.athena.model.AthenaMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"/>
+    </extension>
+
 </plugin>

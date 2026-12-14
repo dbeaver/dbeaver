@@ -635,16 +635,10 @@ public class GenericDataSource extends JDBCDataSource implements DBPTermProvider
         return this;
     }
 
-    @Nullable
+    @NotNull
     @Override
-    public DBCQueryTransformer createQueryTransformer(@NotNull DBCQueryTransformType type) {
-        if (metaModel instanceof DBCQueryTransformProvider qtp) {
-            DBCQueryTransformer transformer = qtp.createQueryTransformer(type);
-            if (transformer != null) {
-                return transformer;
-            }
-        }
-        return super.createQueryTransformer(type);
+    public Class<? extends GenericMetaModel> getQueryTransformerMetaModelClass() {
+        return metaModel.getClass();
     }
 
     /**

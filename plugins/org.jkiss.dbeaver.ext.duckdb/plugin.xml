@@ -117,4 +117,12 @@
     </extension>
 
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.duckdb.model.DuckMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"
+                     offsetKeyword="true"/>
+    </extension>
+
 </plugin>

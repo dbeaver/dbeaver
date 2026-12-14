@@ -15,6 +15,7 @@
     <extension-point id="org.jkiss.dbeaver.syncUnit" name="Synchronization unit" schema="schema/org.jkiss.dbeaver.syncUnit.exsd"/>
     <extension-point id="org.jkiss.dbeaver.fileSystem" name="Virtual file systems" schema="schema/org.jkiss.dbeaver.fileSystem.exsd"/>
     <extension-point id="org.jkiss.dbeaver.fileTypeHandler" name="File type handlers" schema="schema/org.jkiss.dbeaver.fileTypeHandlers.exsd"/>
+    <extension-point id="org.jkiss.dbeaver.queryTransformer" name="Query transformers" schema="schema/org.jkiss.dbeaver.queryTransformer.exsd"/>
 
 
     <extension point="org.jkiss.dbeaver.expressions">

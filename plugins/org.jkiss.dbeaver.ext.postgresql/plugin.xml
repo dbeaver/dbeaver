@@ -973,4 +973,20 @@ SELECT
         </backup>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     dataSource="org.jkiss.dbeaver.ext.postgresql.model.PostgreDataSource"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"
+                     offsetKeyword="true"/>
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.postgresql.model.generic.PostgreMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"
+                     offsetKeyword="true"/>
+        <transformer type="FETCH_ALL_TABLE"
+                     dataSource="org.jkiss.dbeaver.ext.postgresql.model.PostgreDataSource"
+                     class="org.jkiss.dbeaver.ext.postgresql.model.QueryTransformerFetchAll"/>
+    </extension>
+
 </plugin>

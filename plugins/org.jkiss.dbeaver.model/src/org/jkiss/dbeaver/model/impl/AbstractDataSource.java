@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,16 +33,24 @@ public abstract class AbstractDataSource implements DBPDataSource, DBSObject, DB
 
     @NotNull
     protected final DBPDataSourceContainer container;
+    private final String queryTransformerDriverId;
     private final Map<String, Object> contextAttributes = new LinkedHashMap<>();
 
     public AbstractDataSource(@NotNull DBPDataSourceContainer container) {
         this.container = container;
+        this.queryTransformerDriverId = container.getDriver().getFullId();
     }
 
     @NotNull
     @Override
     public DBPDataSourceContainer getContainer() {
         return container;
+    }
+
+    @NotNull
+    @Override
+    public String getQueryTransformerDriverId() {
+        return queryTransformerDriverId;
     }
 
     @NotNull
