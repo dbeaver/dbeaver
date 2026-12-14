@@ -18,10 +18,12 @@ package org.jkiss.dbeaver.model.datadam.mcp.function;
 
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionIds;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionParameter;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.ai.*;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.registry.AIAssistantRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 
@@ -45,6 +47,11 @@ public class DDMcpAiFunctionCatalog {
             .getToolboxManager()
             .getToolbox(AIConstants.INTERNAL_TOOLBOX_ID);
         if (toolbox != null) {
+            // Keep the DataDam wire contract separate from the chat tool's name and parameters.
+            AIFunctionDescriptor discovery = toolbox.getFunctionById(ListConnectionsFunction.ID);
+            if (discovery != null) {
+                functions.put(DDMcpFunctionIds.LIST_DATASOURCES, discovery);
+            }
             for (AIFunctionDescriptor function : toolbox.getSupportedFunctions(AIFunctionPurpose.DAM)) {
                 String id = getFunctionId(function);
                 if (functions.putIfAbsent(id, function) != null) {
@@ -56,8 +63,8 @@ public class DDMcpAiFunctionCatalog {
 
     @NotNull
     public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
-        return functions.values().stream()
-            .map(function -> describe(function, function.getPurpose().isDataDamOnly() ? List.of() : CONNECTION_PARAMETERS))
+        return functions.entrySet().stream()
+            .map(entry -> describe(entry.getKey(), entry.getValue()))
             .toList();
     }
 
@@ -68,13 +75,26 @@ public class DDMcpAiFunctionCatalog {
 
     @NotNull
     private DDMcpFunctionDescriptor describe(
-        @NotNull AIFunctionDescriptor function,
-        @NotNull List<DDMcpFunctionParameter> connectionParameters
+        @NotNull String id,
+        @NotNull AIFunctionDescriptor function
     ) {
-        List<DDMcpFunctionParameter> parameters = new ArrayList<>(connectionParameters);
+        if (DDMcpFunctionIds.LIST_DATASOURCES.equals(id)) {
+            return new DDMcpFunctionDescriptor(
+                id, "List datasources",
+                "Lists database connections allowed for DataDam MCP calls. requires_manual_connection means the connection " +
+                    "is currently disconnected. Its tools can still try to connect; if they fail, connect in DBeaver and retry.",
+                List.of(new DDMcpFunctionParameter("projectId", DDMcpFunctionParameter.Type.STRING,
+                    "Project ID returned by listProjects", false, null, null)),
+                function.isReadOnlyHint(), function.isDestructiveHint(), function.isIdempotentHint()
+            );
+        }
+        List<DDMcpFunctionParameter> parameters = new ArrayList<>();
+        if (!function.getPurpose().isDataDamOnly()) {
+            parameters.addAll(CONNECTION_PARAMETERS);
+        }
         Arrays.stream(function.getParameters()).map(this::describeParameter).forEach(parameters::add);
         return new DDMcpFunctionDescriptor(
-            getFunctionId(function), function.getName(), function.getAiDescription(), parameters,
+            id, function.getName(), function.getAiDescription(), parameters,
             function.isReadOnlyHint(), function.isDestructiveHint(), function.isIdempotentHint()
         );
     }

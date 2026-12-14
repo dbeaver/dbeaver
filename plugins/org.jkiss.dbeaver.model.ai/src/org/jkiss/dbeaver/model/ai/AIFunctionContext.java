@@ -46,6 +46,8 @@ public class AIFunctionContext {
     private AIChatConversation conversation;
     @Nullable
     private ConnectionContextResolver databaseContextProvider;
+    @Nullable
+    private List<DBPDataSourceContainer> allowedConnections;
 
     private Predicate<DBPDataSourceContainer> metadataConfirmed = container -> true;
 
@@ -64,6 +66,23 @@ public class AIFunctionContext {
         this.monitor = monitor;
         this.context = context;
         this.prompt = prompt;
+    }
+
+    @NotNull
+    public static AIFunctionContext forConnectionDiscovery(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIPromptGenerator prompt,
+        @NotNull List<DBPDataSourceContainer> allowedConnections
+    ) {
+        var context = new AIFunctionContext(monitor, null, prompt);
+        context.allowedConnections = List.copyOf(allowedConnections);
+        return context;
+    }
+
+    /** Explicit discovery scope supplied by the caller, including an empty scope when access is denied. */
+    @Nullable
+    public List<DBPDataSourceContainer> getAllowedConnections() {
+        return allowedConnections;
     }
 
     public AIFunctionContext(
@@ -194,6 +213,7 @@ public class AIFunctionContext {
         AIFunctionContext selected = new AIFunctionContext(monitor, selectedContext, prompt);
         selected.conversation = conversation;
         selected.databaseContextProvider = databaseContextProvider;
+        selected.allowedConnections = allowedConnections;
         selected.metadataConfirmed = metadataConfirmed;
         selected.functionCalls = functionCalls;
         return selected;
