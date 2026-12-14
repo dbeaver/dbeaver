@@ -26,7 +26,9 @@ import java.net.URI;
  * Remote DataDam endpoints used for login, project synchronization and tracking.
  */
 public final class DDEndpoints {
-    private static final String BASE_DD_HOST = /*<DD-PROD-URL*/"datadam.cloud"/*/>*/;
+    public static final String BASE_DD_HOST = /*<DD-PROD-URL*/"datadam.cloud"/*/>*/;
+    public static final String DATADAM_DOCS_URL = "https://docs." + BASE_DD_HOST + "/";
+    public static final String SHARED_PROJECTS_PATH = "/shared-projects";
     private static final String ACCOUNT_URL = System.getProperty(
         "dbeaver.datadam.account.url", "https://account." + BASE_DD_HOST);
     private static final String SSO_URL = System.getProperty(

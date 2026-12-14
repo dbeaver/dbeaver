@@ -19,26 +19,34 @@ package org.jkiss.dbeaver.model.datadam.rpc;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.service.desktop.DDSharedProjectEventsService;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import com.dbeaver.messaging.rpc.MessagingRpcException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 
 public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistration {
     private static final Log log = Log.getLog(DDSharedProjectDesktopRpcRegistration.class);
     private final DDSharedProjectEventsServiceDesktop service = DDSharedProjectEventsServiceDesktop.getInstance();
-    private final DBDamAccessService access = DBDamAccessService.getInstance();
+    private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @Nullable
     private MessagingRpcEndpoint registeredEndpoint;
     @Nullable
     private MessagingSubscription subscription;
+    @Nullable
+    private DDRemoteDamChannel channel;
+    @Nullable
+    private DDRemoteDamSubscription observation;
     private boolean streamSyncEnabled;
 
     public DDSharedProjectDesktopRpcRegistration() {
-        access.addKeyBundleListener(this::keyBundleChanged);
+        keys.addListener(ignored -> keyBundleChanged());
     }
 
     private void keyBundleChanged() {
@@ -56,25 +64,63 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
     }
 
     @Override
-    public synchronized void register(@NotNull MessagingRpcEndpoint endpoint, @NotNull DDRemoteDamSettings settings) {
+    public synchronized void register(@NotNull MessagingRpcEndpoint endpoint, @NotNull DDRemoteDamSettings settings) throws DBException {
         if (endpoint.isClosed()) {
             throw new MessagingRpcException(MessagingRpcException.Reason.CLOSED);
         }
+        streamSyncEnabled = settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
         if (registeredEndpoint != endpoint) {
             unregister();
+            if (observation != null) {
+                observation.close();
+                observation = null;
+            }
             registeredEndpoint = endpoint;
+            channel = DBDamSessionService.getInstance().getChannel();
+            observation = channel.observeState(this::sessionChanged);
         }
-        streamSyncEnabled = settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
         updateRegistration();
+    }
+
+    @Override
+    public synchronized void unregister(@NotNull MessagingRpcEndpoint endpoint) {
+        if (registeredEndpoint != endpoint) {
+            return;
+        }
+        if (observation != null) {
+            observation.close();
+            observation = null;
+        }
+        unregister();
+        registeredEndpoint = null;
+        channel = null;
+    }
+
+    private synchronized void sessionChanged(@NotNull DDRemoteDamChannelStatus status) {
+        if (status.isReady()) {
+            streamSyncEnabled = status.session().settings().isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
+            updateRegistration();
+            if (subscription != null) {
+                service.start();
+            }
+        } else {
+            service.stop();
+        }
     }
 
     private synchronized void updateRegistration() {
         MessagingRpcEndpoint endpoint = registeredEndpoint;
-        if (endpoint == null || endpoint.isClosed() || !streamSyncEnabled || !access.hasKeyBundle()) {
+        if (endpoint == null || endpoint.isClosed() || !streamSyncEnabled) {
+            unregister();
+            return;
+        }
+        if (keys.getStatus() != DBDamKeyBundleService.Status.MATCHES_SESSION) {
             unregister();
         } else if (subscription == null) {
             subscription = endpoint.register(DDSharedProjectEventsService.SERVICE_ID, DDSharedProjectEventsService.class, service);
-            service.start();
+            if (channel != null && channel.getStatus().isReady()) {
+                service.start();
+            }
         }
     }
 

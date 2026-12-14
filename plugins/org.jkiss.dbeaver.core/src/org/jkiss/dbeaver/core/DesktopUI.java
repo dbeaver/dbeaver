@@ -16,10 +16,7 @@
  */
 package org.jkiss.dbeaver.core;
 
-import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.NullProgressMonitor;
-import org.eclipse.core.runtime.Status;
+import org.eclipse.core.runtime.*;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.ProgressMonitorDialog;
@@ -74,12 +71,7 @@ import org.jkiss.dbeaver.ui.views.process.ShellProcessView;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.function.Function;
@@ -710,7 +702,8 @@ public class DesktopUI extends ConsoleUserInterface {
         if (result.isOK()) {
             return runnable.getResult();
         }
-        return CompletableFuture.failedFuture(result.getException());
+        Throwable failure = result.getException();
+        return CompletableFuture.failedFuture(failure != null ? failure : new CoreException(result));
     }
 
     @Override

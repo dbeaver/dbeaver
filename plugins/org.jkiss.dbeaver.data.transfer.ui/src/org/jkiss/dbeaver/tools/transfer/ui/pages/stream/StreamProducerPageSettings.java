@@ -75,8 +75,8 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
 
     private boolean showRemoteFS;
     private Table filesTable;
-    private Button tiOpenLocal;
-    private Button tiOpenRemote;
+    private ToolItem tiOpenLocal;
+    private ToolItem tiOpenRemote;
     private Button openFSBrowserCheckbox;
 
     private String noneItemSelectedText = DTUIMessages.stream_consumer_page_settings_item_text_none;
@@ -274,11 +274,12 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
     @NotNull
     private Composite createFileSelectionToolBar(@NotNull Composite inputFilesTableGroup) {
         final Composite toolbar = new Composite(inputFilesTableGroup, SWT.NONE);
-        toolbar.setLayout(new GridLayout(4, false));
+        toolbar.setLayout(new GridLayout(3, false));
         UIUtils.createControlLabel(toolbar, DTUIMessages.data_transfer_wizard_settings_group_input_files);
 
-        tiOpenLocal = UIUtils.createPushButton(
-            toolbar,
+        ToolBar browseToolBar = new ToolBar(toolbar, SWT.FLAT | SWT.HORIZONTAL | SWT.RIGHT);
+        tiOpenLocal = UIUtils.createToolItem(
+            browseToolBar,
             UIMessages.text_with_open_dialog_browse,
             UIMessages.text_with_open_dialog_browse,
             UIIcon.OPEN,
@@ -286,8 +287,8 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
         );
 
         if (showRemoteFS) {
-            tiOpenRemote = UIUtils.createPushButton(
-                toolbar,
+            tiOpenRemote = UIUtils.createToolItem(
+                browseToolBar,
                 UIMessages.text_with_open_dialog_browse_remote,
                 UIMessages.text_with_open_dialog_browse_remote,
                 UIIcon.OPEN_EXTERNAL,

@@ -159,7 +159,7 @@ public class AIChatSession {
         }
         AIContextSettingsDataSource dataSourceSettings = new AIContextSettingsDataSource(dataSource);
         AIContextSettingsChatConversation customSettings = conversation.getCustomSettings();
-        if (customSettings != null && !dataSourceSettings.equalsSettings(customSettings)) {
+        if (!AISettingsPolicy.isLocked() && customSettings != null && !dataSourceSettings.equalsSettings(customSettings)) {
             return customSettings;
         }
         return dataSourceSettings;
@@ -421,7 +421,7 @@ public class AIChatSession {
         @NotNull AIChatConversation conversation,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
-        if (!AIUtils.hasValidConfiguration()) {
+        if (!AIUtils.hasValidConfiguration(conversation.getProfile())) {
             throw new DBException("Invalid AI engine configuration");
         }
         final AIChatResponseConsumer subscriber = new AIChatSessionResponseConsumer(
@@ -458,6 +458,13 @@ public class AIChatSession {
     ) throws DBException {
         if (conversation.isRemoved() || conversation.getState() == AIChatConversation.State.CANCELED) {
             return CompletableFuture.completedFuture(conversation);
+        }
+        if (AISettingsPolicy.isLocked()) {
+            settings = getConversationSettings(conversation);
+            if (settings != null && !settings.isMetaTransferConfirmed()) {
+                chatListener.complete(List.of(), true, false);
+                return CompletableFuture.completedFuture(conversation);
+            }
         }
         try {
             loadConversationImages(monitor, conversation);
@@ -797,7 +804,7 @@ public class AIChatSession {
                     conversation.getProfile() == null ? null : conversation.getProfile().getEngineId()
                 );
             } catch (DBException e) {
-                log.error("Error renaming conversation", e);
+                log.error("Error changing conversation profile", e);
             }
         }
     }

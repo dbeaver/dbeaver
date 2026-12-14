@@ -192,7 +192,7 @@ public abstract class PostgreTable extends PostgreTableReal
     @Override
     protected void fetchStatistics(JDBCResultSet dbResult) throws DBException, SQLException {
         super.fetchStatistics(dbResult);
-        if (diskSpace != null && diskSpace == 0 && hasSubClasses) {
+        if (diskSpace != null && diskSpace == 0 && hasSubClasses && !hasPartitions) {
             // Prefetch partitions (shouldn't be too expensive, we already have all tables in cache)
             getPartitions(dbResult.getSession().getProgressMonitor());
         }
@@ -200,6 +200,10 @@ public abstract class PostgreTable extends PostgreTableReal
 
     @Override
     public long getStatObjectSize() {
+        if (hasPartitions) {
+            // The size of a partitioned table already includes all its partitions
+            return super.getStatObjectSize();
+        }
         if (diskSpace != null && subTables != null) {
             long partSizeSum = diskSpace;
             for (PostgreTableInheritance ti : subTables) {
@@ -368,6 +372,21 @@ public abstract class PostgreTable extends PostgreTableReal
         superTables = null;
     }
 
+    void refreshInheritanceReferences(@NotNull PostgreTableBase previous, @Nullable PostgreTableBase replacement) {
+        List<PostgreTableInheritance> parents = superTables;
+        if (parents != null && parents.stream().anyMatch(link -> link.getAssociatedEntity() == previous)) {
+            superTables = replacement == null ? null : parents.stream()
+                .map(link -> link.getAssociatedEntity() == previous
+                    ? new PostgreTableInheritance(this, replacement, link.getSequenceNum(), link.isPersisted())
+                    : link)
+                .collect(Collectors.toCollection(ArrayList::new));
+        }
+        List<PostgreTableInheritance> children = subTables;
+        if (children != null && children.stream().anyMatch(link -> link.getParentObject() == previous)) {
+            subTables = null;
+        }
+    }
+
     private List<PostgreTableInheritance> initSuperTables(DBRProgressMonitor monitor) throws DBException {
         List<PostgreTableInheritance> inheritanceList = new ArrayList<>();
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load table inheritance info")) {
@@ -432,29 +451,36 @@ public abstract class PostgreTable extends PostgreTableReal
 
     @Nullable
     public List<PostgreTableInheritance> getSubInheritance(@NotNull DBRProgressMonitor monitor) throws DBException {
-        if (isPersisted() && subTables == null && hasSubClasses && getDataSource().getServerType().supportsInheritance()) {
+        if (isPersisted() && subTables == null && !monitor.isForceCacheUsage() && !monitor.isCanceled()
+            && getDataSource().getServerType().supportsInheritance()
+        ) {
             List<PostgreTableInheritance> tables = new ArrayList<>();
+            boolean readPartitionFlag = getDataSource().isServerVersionAtLeast(10, 0)
+                && getDataSource().getServerType().supportsPartitions();
             try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load table inheritance info")) {
-                String sql = "SELECT i.*,c.relnamespace " +
-                    "FROM pg_catalog.pg_inherits i,pg_catalog.pg_class c " +
+                String sql = "SELECT i.*,c.relnamespace,c.relname" +
+                    (readPartitionFlag ? ",c.relispartition" : "") +
+                    " FROM pg_catalog.pg_inherits i,pg_catalog.pg_class c " +
                     "WHERE i.inhparent=? AND c.oid=i.inhrelid";
-//                if (getDataSource().isServerVersionAtLeast(10, 0)) {
-//                    sql += " AND c.relispartition=false";
-//                }
                 try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
                     dbStat.setLong(1, getObjectId());
                     try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                        while (dbResult.next()) {
+                        while (!monitor.isCanceled() && dbResult.next()) {
                             final long subSchemaId = JDBCUtils.safeGetLong(dbResult, "relnamespace"); //$NON-NLS-1$
                             final long subTableId = JDBCUtils.safeGetLong(dbResult, "inhrelid"); //$NON-NLS-1$
+                            final String subTableName = JDBCUtils.safeGetString(dbResult, "relname"); //$NON-NLS-1$
+                            final Boolean subTableIsPartition = readPartitionFlag
+                                ? JDBCUtils.safeGetBoolean(dbResult, "relispartition") : null; //$NON-NLS-1$
                             PostgreSchema schema = getDatabase().getSchema(monitor, subSchemaId);
                             if (schema == null) {
                                 log.warn("Can't find sub-table's schema '" + subSchemaId + "'");
                                 continue;
                             }
-                            PostgreTableBase subTable = schema.getTable(monitor, subTableId);
+                            PostgreTableBase subTable = subTableName == null
+                                ? null
+                                : schema.getTableCache().getInheritanceTable(monitor, subTableName, subTableId, subTableIsPartition);
                             if (subTable == null) {
-                                log.warn("Can't find sub-table '" + subTableId + "' in '" + schema.getName() + "'");
+                                log.warn("Can't find sub-table '" + subTableId + "' (" + subTableName + ") in '" + schema.getName() + "'");
                                 continue;
                             }
                             tables.add(
@@ -469,7 +495,13 @@ public abstract class PostgreTable extends PostgreTableReal
                     throw new DBCException(e, session.getExecutionContext());
                 }
             }
+            if (monitor.isCanceled()) {
+                return null;
+            }
             DBUtils.orderObjects(tables);
+            if (!tables.isEmpty()) {
+                this.hasSubClasses = true;
+            }
             this.subTables = tables;
         }
         return subTables == null || subTables.isEmpty() ? null : subTables;

@@ -22,6 +22,8 @@ import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.fieldassist.IContentProposalProvider;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
@@ -31,6 +33,7 @@ import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDAttributeBindingMeta;
 import org.jkiss.dbeaver.model.sql.SQLGroupingAttribute;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
+import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.contentassist.StringContentProposalProvider;
 import org.jkiss.dbeaver.ui.controls.StringEditorTableFactory;
@@ -163,7 +166,66 @@ public class GroupingConfigDialog extends BaseDialog {
         }
     }
 
-    private class ColumnsTableFactory extends StringEditorTableFactory<SQLGroupingAttribute> {
+    private abstract class GroupingTableFactory<T> extends StringEditorTableFactory<T> {
+        private ToolItem removeItem;
+        private ToolItem upItem;
+        private ToolItem downItem;
+
+        GroupingTableFactory(
+            @NotNull Composite parent,
+            @NotNull List<T> values,
+            @NotNull StringEditorTableUtils.TableValuesManager<T> valuesManager,
+            @Nullable IContentProposalProvider proposalProvider
+        ) {
+            super(parent, values, valuesManager, proposalProvider, true);
+        }
+
+        @NotNull
+        @Override
+        protected Composite createRightArea() {
+            ToolBar toolbar = new ToolBar(valueTable.getParent(), SWT.FLAT | SWT.VERTICAL);
+            toolbar.setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, false));
+            ToolItem addItem = UIUtils.createToolItem(toolbar, UIMessages.button_add, UIIcon.ADD, null);
+            Menu items = createAddMenu(toolbar);
+            addItem.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+                Rectangle bounds = addItem.getBounds();
+                Point location = toolbar.toDisplay(bounds.x + bounds.width, bounds.y);
+                items.setLocation(location);
+                items.setVisible(true);
+            }));
+            removeItem = UIUtils.createToolItem(
+                toolbar, UIMessages.button_remove, UIIcon.REMOVE,
+                SelectionListener.widgetSelectedAdapter(e -> removeSelectedItem()));
+            UIUtils.createToolItem(
+                toolbar, UIMessages.button_clear, UIIcon.ERASE,
+                SelectionListener.widgetSelectedAdapter(e -> clearItems()));
+            new ToolItem(toolbar, SWT.SEPARATOR);
+            upItem = UIUtils.createToolItem(
+                toolbar, ResultSetMessages.dialog_toolbar_move_up, UIIcon.ARROW_UP,
+                SelectionListener.widgetSelectedAdapter(e -> moveSelectedItem(-1)));
+            downItem = UIUtils.createToolItem(
+                toolbar, ResultSetMessages.dialog_toolbar_move_down, UIIcon.ARROW_DOWN,
+                SelectionListener.widgetSelectedAdapter(e -> moveSelectedItem(1)));
+            buttonsRefresher.run();
+            return toolbar;
+        }
+
+        @NotNull
+        @Override
+        protected Runnable buttonsRefresher() {
+            return () -> {
+                int selectionIndex = valueTable.getSelectionIndex();
+                removeItem.setEnabled(selectionIndex >= 0);
+                upItem.setEnabled(selectionIndex > 0);
+                downItem.setEnabled(selectionIndex >= 0 && selectionIndex < valueTable.getItemCount() - 1);
+            };
+        }
+
+        @NotNull
+        protected abstract Menu createAddMenu(@NotNull ToolBar toolbar);
+    }
+
+    private class ColumnsTableFactory extends GroupingTableFactory<SQLGroupingAttribute> {
 
         private final List<String> columnNames;
 
@@ -177,41 +239,29 @@ public class GroupingConfigDialog extends BaseDialog {
                 UIUtils.createTitledComposite(parent, ResultSetMessages.grouping_panel_column_panel_title, 2, GridData.FILL_BOTH),
                 values,
                 new GroupingAttributeValueManager(),
-                proposalProvider,
-                true
+                proposalProvider
             );
             this.columnNames = allColumnNames;
         }
 
         @NotNull
         @Override
-        protected Control addButton(@NotNull Composite buttonsGroup) {
-            Button addButton = new Button(buttonsGroup, SWT.PUSH | SWT.ARROW | SWT.DOWN);
-            addButton.setText(UIMessages.button_add);
-            addButton.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-            Menu items = createAddMenu(addButton);
-            addButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> items.setVisible(true)));
-            return addButton;
-        }
-
-        @NotNull
-        private Menu createAddMenu(@NotNull Button addButton) {
+        protected Menu createAddMenu(@NotNull ToolBar toolbar) {
             MenuManager rootManager = new MenuManager();
-            addButton.addDisposeListener(e -> rootManager.dispose());
+            toolbar.addDisposeListener(e -> rootManager.dispose());
             addCustomColumn(rootManager);
             for (String columnName : columnNames) {
                 rootManager.add(new Action(columnName) {
-                                    @Override
-                                    public void run() {
-                                        addTableItem(SQLGroupingAttribute.makeCustom(
-                                            resultsContainer.getDataContainer().getDataSource(),
-                                            columnName
-                                        ));
-                                    }
-                                }
-                );
+                    @Override
+                    public void run() {
+                        addTableItem(SQLGroupingAttribute.makeCustom(
+                            resultsContainer.getDataContainer().getDataSource(),
+                            columnName
+                        ));
+                    }
+                });
             }
-            return rootManager.createContextMenu(addButton);
+            return rootManager.createContextMenu(toolbar);
         }
 
         private void addCustomColumn(@NotNull MenuManager addMenu) {
@@ -224,7 +274,7 @@ public class GroupingConfigDialog extends BaseDialog {
         }
     }
 
-    private class FunctionsTableFactory extends StringEditorTableFactory<String> {
+    private class FunctionsTableFactory extends GroupingTableFactory<String> {
 
         private final List<String> defaultFunctions;
 
@@ -242,8 +292,7 @@ public class GroupingConfigDialog extends BaseDialog {
                 UIUtils.createTitledComposite(parent, ResultSetMessages.grouping_panel_function_panel_title, 2, GridData.FILL_BOTH),
                 values,
                 new StringEditorTableFactory.StringValuesManager(DBIcon.TREE_FUNCTION),
-                proposalProvider,
-                true
+                proposalProvider
             );
             this.defaultFunctions = defaultFunctions;
             this.columns = new ArrayList<>(columns);
@@ -252,19 +301,9 @@ public class GroupingConfigDialog extends BaseDialog {
 
         @NotNull
         @Override
-        protected Control addButton(@NotNull Composite buttonsGroup) {
-            Button addButton = new Button(buttonsGroup, SWT.PUSH | SWT.ARROW | SWT.DOWN);
-            addButton.setText(UIMessages.button_add);
-            addButton.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-            Menu items = createAddMenu(addButton);
-            addButton.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> items.setVisible(true)));
-            return addButton;
-        }
-
-        @NotNull
-        private Menu createAddMenu(@NotNull Button addButton) {
+        protected Menu createAddMenu(@NotNull ToolBar toolbar) {
             MenuManager rootManager = new MenuManager();
-            addButton.addDisposeListener(e -> rootManager.dispose());
+            toolbar.addDisposeListener(e -> rootManager.dispose());
             addCustomFunction(rootManager);
             for (String function : defaultFunctions) {
                 MenuManager functionMenu = new MenuManager(function);
@@ -273,8 +312,7 @@ public class GroupingConfigDialog extends BaseDialog {
                 }
                 rootManager.add(functionMenu);
             }
-            Menu addMenu = rootManager.createContextMenu(addButton);
-            return addMenu;
+            return rootManager.createContextMenu(toolbar);
         }
 
         private void addCustomFunction(@NotNull MenuManager addMenu) {

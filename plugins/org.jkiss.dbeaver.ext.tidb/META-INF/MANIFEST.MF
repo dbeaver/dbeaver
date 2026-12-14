@@ -11,6 +11,6 @@ Require-Bundle: org.jkiss.dbeaver.model,
 Export-Package: org.jkiss.dbeaver.ext.tidb,
  org.jkiss.dbeaver.ext.tidb.mysql.model
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Automatic-Module-Name: org.jkiss.dbeaver.ext.tidb

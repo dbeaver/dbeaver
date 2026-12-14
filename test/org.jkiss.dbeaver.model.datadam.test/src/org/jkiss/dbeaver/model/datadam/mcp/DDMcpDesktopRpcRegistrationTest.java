@@ -18,16 +18,22 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
+import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import org.jkiss.dbeaver.model.ai.AIBaseFeatures;
+import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.runtime.features.DBRFeatureRegistry;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -37,9 +43,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 class DDMcpDesktopRpcRegistrationTest {
     @Test
-    void usesSettingsWithoutRemoteReadsAndClosesSubscriptionsOnDisableOrReconnect() {
+    void keepsTheCatalogWhenDisabledAndClosesSubscriptionsOnReconnect() throws DDMcpFunctionException {
+        var descriptors = List.of(new DDMcpFunctionDescriptor("tool", "Tool", null, List.of()));
         try (var statistics = Mockito.mockStatic(DBRFeatureRegistry.class);
-            var functions = Mockito.mockConstruction(DDMcpDesktopFunctionService.class)) {
+            var functions = Mockito.mockConstruction(DDMcpDesktopFunctionService.class);
+            var catalogs = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class,
+                (catalog, context) -> Mockito.when(catalog.getFunctions()).thenReturn(descriptors))) {
             var registration = new DDMcpDesktopRpcRegistration();
             var first = Mockito.mock(MessagingRpcEndpoint.class);
             var second = Mockito.mock(MessagingRpcEndpoint.class);
@@ -52,23 +61,32 @@ class DDMcpDesktopRpcRegistrationTest {
                     });
             }
             registration.register(first, DDRemoteDamSettings.EMPTY);
-            Assertions.assertEquals(0, active.get());
+            Assertions.assertEquals(1, active.get());
+            var catalog = ArgumentCaptor.forClass(DDMcpFunctionService.class);
+            Mockito.verify(first).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID), Mockito.eq(DDMcpFunctionService.class),
+                catalog.capture(), Mockito.any());
+            Assertions.assertEquals(descriptors, catalog.getValue().getFunctions());
+            var refused = Assertions.assertThrows(DDMcpFunctionException.class,
+                () -> catalog.getValue().callFunction(new DDMcpFunctionCall("tool", Map.of())));
+            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refused.getCode());
             statistics.verifyNoInteractions();
             var enabled = new DDRemoteDamSettings(Map.of(), Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "true"));
             registration.register(first, enabled);
             var service = ArgumentCaptor.forClass(DDMcpFunctionService.class);
-            Mockito.verify(first).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID), Mockito.eq(DDMcpFunctionService.class),
-                service.capture(), Mockito.any());
+            Mockito.verify(first, Mockito.times(2)).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID),
+                Mockito.eq(DDMcpFunctionService.class), service.capture(), Mockito.any());
             Assertions.assertInstanceOf(DDMcpTrackingFunctionService.class, service.getValue());
             registration.register(first, enabled);
             Assertions.assertEquals(1, active.get());
             registration.register(first, new DDRemoteDamSettings(Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "false"), enabled.dam()));
-            Assertions.assertEquals(0, active.get());
+            Assertions.assertEquals(1, active.get());
             registration.register(first, enabled);
             registration.register(second, enabled);
             registration.unregister(first);
             Assertions.assertEquals(1, active.get());
             registration.register(second, DDRemoteDamSettings.EMPTY);
+            Assertions.assertEquals(1, active.get());
+            registration.unregister(second);
             Assertions.assertEquals(0, active.get());
             Mockito.verify(first, Mockito.never()).proxy(Mockito.anyString(), Mockito.any());
             statistics.verify(() -> DBRFeatureRegistry.useFeature(AIBaseFeatures.MCP_SERVER,

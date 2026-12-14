@@ -21,6 +21,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.utils.CommonUtils;
 import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.wiring.BundleRevision;
 import org.osgi.framework.wiring.BundleWire;
@@ -40,6 +41,32 @@ public final class OsgiUtils {
 
     private OsgiUtils() {
         // no instance
+    }
+
+    /**
+     * Finds the highest resolved version of a bundle without depending on Eclipse platform initialization.
+     * The lowest bundle ID breaks ties between equal versions. This lookup is not cached.
+     *
+     * @param context framework context used to enumerate installed bundles
+     * @param symbolicName bundle symbolic name
+     * @return the selected bundle, or null if no resolved bundle matches
+     */
+    @Nullable
+    public static Bundle findBundle(@NotNull BundleContext context, @NotNull String symbolicName) {
+        Bundle result = null;
+        for (Bundle bundle : context.getBundles()) {
+            if ((bundle.getState() & (Bundle.INSTALLED | Bundle.UNINSTALLED)) != 0
+                || !symbolicName.equals(bundle.getSymbolicName())
+            ) {
+                continue;
+            }
+            if (result == null || bundle.getVersion().compareTo(result.getVersion()) > 0
+                || bundle.getVersion().equals(result.getVersion()) && bundle.getBundleId() < result.getBundleId()
+            ) {
+                result = bundle;
+            }
+        }
+        return result;
     }
 
     /**

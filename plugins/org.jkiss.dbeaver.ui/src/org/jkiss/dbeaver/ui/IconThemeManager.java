@@ -16,14 +16,22 @@
  */
 package org.jkiss.dbeaver.ui;
 
+import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.core.services.events.IEventBroker;
 import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
+import org.eclipse.e4.ui.model.application.ui.MUILabel;
 import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
-import org.eclipse.e4.ui.model.application.ui.menu.MItem;
 import org.eclipse.e4.ui.workbench.IPresentationEngine;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
+import org.eclipse.jface.action.ActionContributionItem;
+import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.action.SubContributionItem;
+import org.eclipse.jface.preference.IPreferenceStore;
+import org.eclipse.jface.preference.PreferenceConverter;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
@@ -33,11 +41,18 @@ import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.internal.WorkbenchPlugin;
+import org.eclipse.ui.internal.themes.WorkbenchThemeManager;
+import org.eclipse.ui.internal.util.PrefUtil;
+import org.eclipse.ui.menus.CommandContributionItem;
+import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.ui.controls.VerticalButton;
 import org.osgi.service.event.EventHandler;
 
+import java.net.URL;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,7 +64,7 @@ import java.util.function.Function;
 /**
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
-final class IconThemeManager {
+public final class IconThemeManager {
     private static final String E4_MODEL_ELEMENT = "modelElement";
     private static final List<String> ICON_COLOR_IDS = List.of(
         BaseThemeSettings.ICON_DEFAULT,
@@ -89,14 +104,21 @@ final class IconThemeManager {
             return;
         }
         initialized = true;
+        updateColorDefaults();
         updatePalette();
         IEventBroker broker = PlatformUI.getWorkbench().getService(IEventBroker.class);
         EventHandler themeListener = event -> scheduleRefresh(display);
+        EventHandler registryListener = event -> {
+            updateColorDefaults();
+            scheduleRefresh(display);
+        };
         if (broker != null) {
             broker.subscribe(IThemeEngine.Events.THEME_CHANGED, themeListener);
+            broker.subscribe(WorkbenchThemeManager.Events.THEME_REGISTRY_RESTYLED, registryListener);
         }
         IPropertyChangeListener colorListener = event -> {
-            if (event.getProperty().startsWith("org.jkiss.dbeaver.ui.icons.")) {
+            if (event.getProperty().startsWith("org.jkiss.dbeaver.ui.icons.")
+                || IThemeManager.CHANGE_CURRENT_THEME.equals(event.getProperty())) {
                 scheduleRefresh(display);
             }
         };
@@ -136,6 +158,7 @@ final class IconThemeManager {
         display.disposeExec(() -> {
             if (broker != null) {
                 broker.unsubscribe(themeListener);
+                broker.unsubscribe(registryListener);
             }
             themeManager.removePropertyChangeListener(colorListener);
             display.removeFilter(SWT.Show, showListener);
@@ -159,6 +182,28 @@ final class IconThemeManager {
 
     private static void updatePalette() {
         palette = readPalette(UIUtils.getColorRegistry()::getRGB);
+    }
+
+    private static void updateColorDefaults() {
+        var registry = WorkbenchPlugin.getDefault().getThemeRegistry();
+        updateColorDefaults(PrefUtil.getInternalPreferenceStore(), colorId -> {
+            var definition = registry.findColor(colorId);
+            return definition == null ? null : definition.getValue();
+        });
+    }
+
+    private static void updateColorDefaults(
+        @NotNull IPreferenceStore store,
+        @NotNull Function<String, RGB> defaultLookup
+    ) {
+        // Colors and Fonts resets use the unqualified preference default, not the CSS theme's registry value.
+        // Use the styled definition rather than the live color, which may contain a user's override.
+        for (String colorId : ICON_COLOR_IDS) {
+            RGB color = defaultLookup.apply(colorId);
+            if (color != null) {
+                PreferenceConverter.setDefault(store, colorId, color);
+            }
+        }
     }
 
     @NotNull
@@ -228,6 +273,10 @@ final class IconThemeManager {
             return refreshed;
         }
         Object model = widget.getData(E4_MODEL_ELEMENT);
+        if (model == null && widget instanceof ToolItem) {
+            // Eclipse TrimStack stores minimized view models as the item's unnamed data.
+            model = widget.getData();
+        }
         if (model instanceof MPlaceholder placeholder) {
             model = placeholder.getRef();
         }
@@ -255,14 +304,56 @@ final class IconThemeManager {
                 }
                 return refreshed == null ? image : refreshed;
             }
-        } else if (model instanceof MItem item) {
-            location = item.getIconURI();
+        } else if (model instanceof MUILabel label) {
+            location = label.getIconURI();
+        }
+        Object contributionData = widget.getData();
+        while (contributionData instanceof SubContributionItem contribution) {
+            contributionData = contribution.getInnerItem();
+        }
+        if (location == null && contributionData instanceof ActionContributionItem contribution) {
+            var action = contribution.getAction();
+            // JFace prefers the hover descriptor for menu items, but the regular descriptor for toolbars.
+            ImageDescriptor descriptor = widget instanceof MenuItem ? action.getHoverImageDescriptor() : null;
+            location = getIconLocation(descriptor == null ? action.getImageDescriptor() : descriptor);
+        }
+        if (location == null && contributionData instanceof CommandContributionItem contribution) {
+            ImageDescriptor descriptor = contribution.getData().icon;
+            location = getIconLocation(descriptor);
+            // getData() exposes the contributed icon, not a handler's later override. Prefer
+            // checking JFace's shared image before comparing pixels across SWT render paths.
+            if (refreshed == image && SVGUtils.isThemeableSvg(location)
+                && JFaceResources.getResources(widget.getDisplay()).find(descriptor) != image
+                && !matchesOriginalIcon(image, location)) {
+                return image;
+            }
+        }
+        if (location == null && widget instanceof MenuItem item) {
+            // JFace stores the manager on the submenu, even when its header has no contribution data.
+            Menu submenu = item.getMenu();
+            if (submenu != null && !submenu.isDisposed()
+                && submenu.getData(MenuManager.MANAGER_KEY) instanceof MenuManager manager) {
+                location = getIconLocation(manager.getImageDescriptor());
+            }
         }
         if (refreshed != image || !SVGUtils.isThemeableSvg(location)) {
             return refreshed;
         }
         Image themed = DBeaverIcons.getImageByLocation(location);
         return themed == null ? image : themed;
+    }
+
+    @Nullable
+    private static String getIconLocation(@Nullable ImageDescriptor descriptor) {
+        // URL descriptors expose the source without rasterizing or allocating an SWT image.
+        // Leave opaque/custom descriptors alone so their artwork and overlays are preserved.
+        if (descriptor instanceof IAdaptable adaptable) {
+            URL url = adaptable.getAdapter(URL.class);
+            if (url != null) {
+                return url.toExternalForm();
+            }
+        }
+        return null;
     }
 
     private static void refreshControl(@NotNull Control control) {
@@ -288,6 +379,11 @@ final class IconThemeManager {
                 label.setImage(image);
             }
         } else if (control instanceof Button button) {
+            Image image = refreshedImage(button.getImage());
+            if (image != button.getImage()) {
+                button.setImage(image);
+            }
+        } else if (control instanceof VerticalButton button) {
             Image image = refreshedImage(button.getImage());
             if (image != button.getImage()) {
                 button.setImage(image);
@@ -348,14 +444,21 @@ final class IconThemeManager {
     private static void refreshToolbarIcons(@NotNull ToolBar toolbar) {
         for (ToolItem item : toolbar.getItems()) {
             Image image = refreshedModelImage(item, item.getImage());
-            if (image != item.getImage()) {
+            boolean imageChanged = image != item.getImage();
+            if (imageChanged) {
                 item.setImage(image);
             }
             image = refreshedImage(item.getHotImage());
             if (image != item.getHotImage()) {
                 item.setHotImage(image);
             }
-            image = refreshedImage(item.getDisabledImage());
+            image = item.getDisabledImage();
+            if (imageChanged && image != null && !trackedImages.containsKey(image)) {
+                // Eclipse-generated disabled images are untracked. Let SWT derive them from the themed image.
+                image = null;
+            } else {
+                image = refreshedImage(image);
+            }
             if (image != item.getDisabledImage()) {
                 item.setDisabledImage(image);
             }
@@ -427,11 +530,16 @@ final class IconThemeManager {
             return;
         }
         for (MenuItem item : menu.getItems()) {
-            Image image = refreshedModelImage(item, item.getImage());
-            if (image != item.getImage()) {
-                item.setImage(image);
-            }
+            refreshMenuItemIcon(item);
             refreshMenu(item.getMenu());
+        }
+    }
+
+    public static void refreshMenuItemIcon(@NotNull MenuItem item) {
+        Image original = item.getImage();
+        Image image = refreshedModelImage(item, original);
+        if (image != original) {
+            item.setImage(image);
         }
     }
 }

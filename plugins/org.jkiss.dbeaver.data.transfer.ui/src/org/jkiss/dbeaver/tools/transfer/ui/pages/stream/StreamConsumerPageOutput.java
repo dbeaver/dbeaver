@@ -163,6 +163,8 @@ public class StreamConsumerPageOutput extends DataTransferPageNodeSettings {
 
     private static final Log log = Log.getLog(StreamConsumerPageOutput.class);
     private static final String HELP_DT_EXTERNAL_LINK = "Data-transfer-external-storage";
+    private static final String ADVANCED_SETTINGS_STATE_KEY = StreamConsumerPageOutput.class.getName() + ".advancedSettings";
+    private static final String RESULTS_STATE_KEY = StreamConsumerPageOutput.class.getName() + ".results";
     
     private Combo encodingCombo;
     private Button encodingBOMCheckbox;
@@ -201,9 +203,10 @@ public class StreamConsumerPageOutput extends DataTransferPageNodeSettings {
             {
                 final ExpandableCompositeEx expander = new ExpandableCompositeEx(
                     composite,
-                    ExpandableComposite.CLIENT_INDENT | SWT.SEPARATOR,
+                    ExpandableComposite.CLIENT_INDENT,
                     ExpandableComposite.TWISTIE
                 );
+                expander.setPersistenceKey(ADVANCED_SETTINGS_STATE_KEY);
                 expander.setLayoutData(new GridData(GridData.FILL, GridData.BEGINNING, false, false, 1, 1));
                 expander.addExpansionListener(new ExpansionAdapter() {
                     @Override
@@ -280,14 +283,28 @@ public class StreamConsumerPageOutput extends DataTransferPageNodeSettings {
         }
 
         {
-            Composite resultsSettings = UIUtils.createTitledComposite(
+            final ExpandableCompositeEx expander = new ExpandableCompositeEx(
                 composite,
-                DTUIMessages.stream_consumer_page_output_label_results,
-                2,
-                GridData.FILL_HORIZONTAL
+                ExpandableComposite.CLIENT_INDENT,
+                ExpandableComposite.TWISTIE
             );
+            expander.setPersistenceKey(RESULTS_STATE_KEY);
+            expander.setLayoutData(new GridData(GridData.FILL, GridData.BEGINNING, false, false, 1, 1));
+            expander.addExpansionListener(new ExpansionAdapter() {
+                @Override
+                public void expansionStateChanged(@NotNull ExpansionEvent e) {
+                    UIUtils.resizeShell(parent.getShell());
+                }
+            });
+            expander.setText(DTUIMessages.stream_consumer_page_output_label_results);
+            expander.setFont(BaseThemeSettings.instance.baseFontBold);
+            Composite resultsSettings = UIUtils.createComposite(expander, 2);
+            expander.setClient(resultsSettings);
 
-            showFinalMessageCheckbox = UIUtils.createCheckbox(resultsSettings, DTUIMessages.stream_consumer_page_output_label_show_finish_message, getWizard().getSettings().isShowFinalMessage());
+            showFinalMessageCheckbox = UIUtils.createCheckbox(
+                resultsSettings,
+                DTUIMessages.stream_consumer_page_output_label_show_finish_message,
+                getWizard().getSettings().isShowFinalMessage());
             showFinalMessageCheckbox.addSelectionListener(SelectionListener.widgetSelectedAdapter(e ->
                 getWizard().getSettings().setShowFinalMessage(showFinalMessageCheckbox.getSelection())));
 
@@ -345,17 +362,18 @@ public class StreamConsumerPageOutput extends DataTransferPageNodeSettings {
             1
         );
         clipboardCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                settings.setOutputClipboard(clipboardCheck.getSelection());
-                updateControlsEnablement();
-                updatePageCompletion();
-            }));
-        UIUtils.createPushButton(
-            generalSettings,
-            null,
+            settings.setOutputClipboard(clipboardCheck.getSelection());
+            updateControlsEnablement();
+            updatePageCompletion();
+        }));
+        ToolBar settingsToolBar = new ToolBar(generalSettings, SWT.FLAT | SWT.HORIZONTAL);
+        settingsToolBar.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_END));
+        UIUtils.createToolItem(
+            settingsToolBar,
             DTUIMessages.data_transfer_wizard_output_label_global_settings,
             UIIcon.CONFIGURATION,
             SelectionListener.widgetSelectedAdapter(e -> UIUtils.showPreferencesFor(getShell(), null, PrefPageDataTransfer.PAGE_ID))
-        ).setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_END));
+        );
 
         // Output path/pattern
 
