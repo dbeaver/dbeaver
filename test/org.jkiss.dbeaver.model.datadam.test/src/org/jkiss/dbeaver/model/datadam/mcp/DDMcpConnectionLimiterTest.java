@@ -85,6 +85,41 @@ class DDMcpConnectionLimiterTest {
     }
 
     @Test
+    void temporaryDowngradeDoesNotResetHourlyHistory() throws Exception {
+        var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 10);
+        for (int i = 0; i < 10; i++) {
+            use(paid, Integer.toString(i));
+        }
+
+        now = TimeUnit.MINUTES.toNanos(30);
+        var free = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 2);
+        use(free, "9");
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(free, "0"));
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(paid, "10"));
+        use(paid, "0");
+
+        now = TimeUnit.HOURS.toNanos(1);
+        for (int i = 10; i < 18; i++) {
+            use(paid, Integer.toString(i));
+        }
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(paid, "18"));
+    }
+
+    @Test
+    void pendingSuccessDuringDowngradeStillCountsAfterUpgrade() throws Exception {
+        var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 2);
+        var reduced = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 1);
+        use(paid, "a");
+        try (var pending = limiter.reserve(paid, "project", "b")) {
+            use(reduced, "a");
+            pending.connected();
+        }
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(reduced, "b"));
+        Assertions.assertThrows(DDMcpFunctionException.class, () -> use(paid, "c"));
+        use(paid, "b");
+    }
+
+    @Test
     void downgradeRetainsOnlyTheMostRecentlyUsedConnections() throws Exception {
         var paid = DDMcpRequestContext.forAccount(UUID.randomUUID(), UUID.randomUUID(), 10);
         final var free = DDMcpRequestContext.forAccount(paid.accountId(), paid.userId(), 2);

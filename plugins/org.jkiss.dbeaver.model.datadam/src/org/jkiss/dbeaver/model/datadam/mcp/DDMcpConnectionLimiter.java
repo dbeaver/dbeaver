@@ -33,7 +33,7 @@ final class DDMcpConnectionLimiter {
     private static final int FREE_LIMIT = 2;
     private static final long WINDOW = TimeUnit.HOURS.toNanos(1);
 
-    private final Map<Caller, LinkedHashMap<Connection, Usage>> callers = new HashMap<>();
+    private final Map<Caller, Window> callers = new HashMap<>();
     private final LongSupplier clock;
     private long lastCleanup;
 
@@ -51,7 +51,7 @@ final class DDMcpConnectionLimiter {
     ) throws DDMcpFunctionException {
         long now = clock.getAsLong();
         if (now - lastCleanup >= WINDOW) {
-            callers.values().removeIf(entries -> entries.values().stream().allMatch(usage -> usage.expired(now)));
+            callers.values().removeIf(window -> window.entries.values().stream().allMatch(usage -> usage.expired(now)));
             lastCleanup = now;
         }
         Integer configured = context == null || context.limits() == null ? null : context.limits().connectionsPerHour();
@@ -62,36 +62,46 @@ final class DDMcpConnectionLimiter {
         }
 
         var caller = context == null ? new Caller(null, null) : new Caller(context.accountId(), context.userId());
-        var entries = callers.computeIfAbsent(caller, ignored -> new LinkedHashMap<>());
-        entries.values().removeIf(usage -> usage.expired(now));
-        // On downgrade keep the most recently successful connections. Pending attempts have lowest priority.
-        while (entries.size() > limit) {
-            entries.pollFirstEntry();
-        }
+        var window = callers.computeIfAbsent(caller, ignored -> new Window());
+        window.entries.values().removeIf(usage -> usage.expired(now));
+        window.limit = limit;
         var key = new Connection(projectId, datasourceId);
-        Usage usage = entries.get(key);
+        if (!window.allows(key)) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
+                "MCP limit reached (" + limit + " distinct database connections per hour). "
+                    + "Reuse a recently used connection or try again later.");
+        }
+        Usage usage = window.entries.get(key);
         if (usage == null) {
-            if (entries.size() >= limit) {
-                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
-                    "MCP limit reached (" + limit + " distinct database connections per hour). "
-                        + "Reuse a recently used connection or try again later.");
-            }
             usage = new Usage();
-            entries.putFirst(key, usage);
+            window.entries.putFirst(key, usage);
         }
         usage.pending++;
-        return new Reservation(entries, key, usage);
+        return new Reservation(window, key, usage);
+    }
+
+    private static final class Window {
+        private final LinkedHashMap<Connection, Usage> entries = new LinkedHashMap<>();
+        private int limit;
+
+        // A lower limit restricts reuse to the most recent entries without erasing hourly history.
+        boolean allows(@NotNull Connection key) {
+            if (entries.size() <= limit) {
+                return entries.size() < limit || entries.containsKey(key);
+            }
+            return entries.reversed().keySet().stream().limit(limit).anyMatch(key::equals);
+        }
     }
 
     final class Reservation implements AutoCloseable {
-        private final LinkedHashMap<Connection, Usage> entries;
+        private final Window window;
         private final Connection key;
         private final Usage usage;
         private boolean connected;
         private boolean closed;
 
-        private Reservation(@NotNull LinkedHashMap<Connection, Usage> entries, @NotNull Connection key, @NotNull Usage usage) {
-            this.entries = entries;
+        private Reservation(@NotNull Window window, @NotNull Connection key, @NotNull Usage usage) {
+            this.window = window;
             this.key = key;
             this.usage = usage;
         }
@@ -108,15 +118,14 @@ final class DDMcpConnectionLimiter {
                 }
                 closed = true;
                 usage.pending--;
-                // A downgrade can evict this attempt while the database connection is opening.
-                if (entries.get(key) != usage) {
-                    return;
-                }
                 if (connected) {
                     usage.lastUsed = clock.getAsLong();
-                    entries.putLast(key, usage);
+                    // A late completion must not displace a connection retained by a downgrade.
+                    if (window.allows(key)) {
+                        window.entries.putLast(key, usage);
+                    }
                 } else if (usage.pending == 0 && usage.lastUsed == null) {
-                    entries.remove(key);
+                    window.entries.remove(key);
                 }
             }
         }
