@@ -455,6 +455,22 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void preservesTruthTestsAfterPredicates() {
+        SQLStandardParser parser = makeParser("""
+            SELECT * FROM items
+            WHERE a = b IS TRUE AND a IN (1, 2) IS NOT TRUE AND c = 1 AND d IS UNKNOWN
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("a=bISTRUE", "aIN(1,2)ISNOTTRUE", "1", "2", "c=1", "dISUNKNOWN"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_rowValuePredicate).stream()
+                .map(ParseTree::getText).toList(), context);
+    }
+
+    @Test
     void parsesDistinctFromInSelectListAndWhere() {
         SQLStandardParser parser = makeParser("""
             SELECT t.id, t.code IS DISTINCT FROM t.other_code AS changed, t.name

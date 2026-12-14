@@ -377,8 +377,9 @@ booleanTest: booleanPrimary;
 booleanPrimary: rowValuePredicate;
 
 rowValuePredicate: characterValueExpression
-    (isPredicate|comparisonPredicate|betweenPredicate|inPredicate|likePredicate|matchPredicate|overlapsPredicate)?;
-isPredicate: IS (NOT? (distinctPredicate|nullPredicate|truthValue) | NOTNULL);
+    (isPredicate|comparisonPredicate|betweenPredicate|inPredicate|likePredicate|matchPredicate|overlapsPredicate)?
+    (IS NOT? truthValue)?;
+isPredicate: IS (NOT? (distinctPredicate|nullPredicate) | NOTNULL);
 distinctPredicate: DISTINCT FROM characterValueExpression?;
 comparisonPredicate: compOp (quantifiedComparisonPredicate|characterValueExpression|defaultSpecification)?;
 betweenPredicate: NOT? BETWEEN (characterValueExpression (AND characterValueExpression?)?)?;

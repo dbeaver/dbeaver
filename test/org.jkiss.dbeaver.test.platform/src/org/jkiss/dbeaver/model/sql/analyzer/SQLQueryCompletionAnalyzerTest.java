@@ -1358,6 +1358,20 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void testColumnCompletionAfterPredicateTruthTests() throws DBException {
+        RequestResult request = RequestBuilder.tables(tables -> tables.table("items", table -> {
+            table.attribute("a");
+            table.attribute("b");
+            table.attribute("category");
+        })).prepare();
+
+        assertContains(request.requestNewStrings("""
+            SELECT * FROM items t
+            WHERE t.a = t.b IS TRUE AND t.a IN (1, 2) IS NOT TRUE AND t.| = 1
+            """), "category");
+    }
+
+    @Test
     public void testColumnCompletionInsideComputedArraySubscript() throws DBException {
         RequestResult request = RequestBuilder.tables(tables -> tables.table("test_tab", table -> {
             table.attribute("items");
