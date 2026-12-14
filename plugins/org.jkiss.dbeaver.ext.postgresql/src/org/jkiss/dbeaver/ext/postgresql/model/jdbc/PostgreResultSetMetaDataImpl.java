@@ -51,6 +51,18 @@ public class PostgreResultSetMetaDataImpl extends JDBCResultSetMetaDataImpl
         super(session, statement, original);
     }
 
+    // PostgreSQL preserves whitespace in quoted column names and aliases.
+    // Trimming a name like " " would leave an empty identifier in exported SQL.
+    @Override
+    public String getColumnName(int column) throws SQLException {
+        return original.getColumnName(column);
+    }
+
+    @Override
+    public String getColumnLabel(int column) throws SQLException {
+        return original.getColumnLabel(column);
+    }
+
     /**
      * Always return current instance as catalog name
      */
