@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,13 +19,41 @@ package org.jkiss.dbeaver.ext.sqlite.model;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
+import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 
 public class SQLiteView extends GenericView implements DBPNamedObject2 {
 
+    // Name used in the CREATE VIEW template generated for a new view
+    @Nullable
+    private String definitionViewName;
+
     public SQLiteView(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
+    }
+
+    @Override
+    public void setObjectDefinitionText(String source) {
+        if (!isPersisted() && definitionViewName == null) {
+            definitionViewName = getFullyQualifiedName(DBPEvaluationContext.DDL);
+        }
+        super.setObjectDefinitionText(source);
+    }
+
+    @Nullable
+    @Override
+    public String getDDL() {
+        String ddl = super.getDDL();
+        if (ddl == null || definitionViewName == null) {
+            return ddl;
+        }
+        String viewName = getFullyQualifiedName(DBPEvaluationContext.DDL);
+        String initialPrefix = "CREATE VIEW " + definitionViewName;
+        if (viewName.equals(definitionViewName) || !ddl.startsWith(initialPrefix)) {
+            return ddl;
+        }
+        return "CREATE VIEW " + viewName + ddl.substring(initialPrefix.length());
     }
 
     @Override
