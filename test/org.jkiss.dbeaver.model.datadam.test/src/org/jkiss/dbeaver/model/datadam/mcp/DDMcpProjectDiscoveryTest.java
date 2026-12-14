@@ -20,11 +20,14 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpListDatasourcesResult;
 import com.dbeaver.datadam.mcp.api.model.DDMcpListProjectsResult;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
+import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListDatasourcesFunction;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction;
+import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -32,7 +35,50 @@ import org.mockito.Mockito;
 import java.util.List;
 import java.util.Map;
 
-class DDMcpProjectDiscoveryTest {
+public class DDMcpProjectDiscoveryTest extends DBeaverUnitTest {
+    @Test
+    void discoversAllowedConnectionsAndCountsOnlyOpenLockedProjects() {
+        var allowed = connection("unlocked");
+        var unlocked = allowed.project();
+        Mockito.when(unlocked.isOpen()).thenReturn(true);
+        Mockito.when(unlocked.isPasswordProtected()).thenReturn(true);
+        Mockito.when(unlocked.isRegistryLoaded()).thenReturn(true);
+        var registry = Mockito.mock(DBPDataSourceRegistry.class);
+        Mockito.when(unlocked.getDataSourceRegistry()).thenReturn(registry);
+        Mockito.when(allowed.connection().getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION))
+            .thenReturn("{\"confirmed\":true,\"datadamMcpEnabled\":true}");
+        var unconfirmed = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(unconfirmed.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION))
+            .thenReturn("{\"datadamMcpEnabled\":true}");
+        Mockito.doReturn(List.of(allowed.connection(), unconfirmed)).when(registry).getDataSources();
+        var locked = lockedProject();
+        var closed = Mockito.mock(DBPProject.class);
+        Mockito.when(closed.isPasswordProtected()).thenReturn(true);
+
+        var result = DDMcpConnectionCatalog.discoverConnections(List.of(locked, unlocked, closed), null);
+
+        Assertions.assertEquals(List.of(allowed), result.connections());
+        Assertions.assertEquals(1, result.lockedProjects());
+        Mockito.verify(locked, Mockito.never()).getDataSourceRegistry();
+        Mockito.verify(closed, Mockito.never()).getDataSourceRegistry();
+    }
+
+    @Test
+    void doesNotDistinguishLockedAndUnknownProjectIds() {
+        var locked = lockedProject();
+        var other = Mockito.mock(DBPProject.class);
+        Mockito.when(other.isOpen()).thenReturn(true);
+        Mockito.when(other.getId()).thenReturn("other");
+        var projects = List.of(locked, other);
+
+        var result = DDMcpConnectionCatalog.discoverConnections(projects, "locked");
+
+        Assertions.assertEquals(new DDMcpConnectionCatalog.DiscoveryResult(List.of(), 0), result);
+        Assertions.assertEquals(result, DDMcpConnectionCatalog.discoverConnections(projects, "unknown"));
+        Mockito.verify(locked, Mockito.never()).getDataSourceRegistry();
+        Mockito.verify(other, Mockito.never()).getDataSourceRegistry();
+    }
+
     @Test
     void listsOnlyProjectsFromAllowedConnectionsWithoutDuplicates() throws Exception {
         var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
@@ -82,6 +128,15 @@ class DDMcpProjectDiscoveryTest {
             Mockito.verify(catalog).getAllowedConnections("second");
             Mockito.verify(catalog).getAllowedConnections("unknown");
         }
+    }
+
+    @NotNull
+    private DBPProject lockedProject() {
+        var project = Mockito.mock(DBPProject.class);
+        Mockito.when(project.getId()).thenReturn("locked");
+        Mockito.when(project.isOpen()).thenReturn(true);
+        Mockito.when(project.isPasswordProtected()).thenReturn(true);
+        return project;
     }
 
     @NotNull

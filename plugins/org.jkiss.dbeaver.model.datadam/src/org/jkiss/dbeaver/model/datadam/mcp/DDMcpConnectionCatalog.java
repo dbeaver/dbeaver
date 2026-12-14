@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class DDMcpConnectionCatalog {
@@ -54,26 +55,43 @@ public class DDMcpConnectionCatalog {
 
     @NotNull
     public List<AvailableConnection> getAllowedConnections(@Nullable String projectId) throws DDMcpFunctionException {
-        if (tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
-            return List.of();
-        }
-        return workspace.getVisibleProjects().stream()
-            .filter(project -> projectId == null || projectId.equals(project.getId()))
-            .filter(this::canReadProjectConnections)
-            .flatMap(project -> project.getDataSourceRegistry().getDataSources().stream()
-                .filter(this::isAllowedConnection)
-                .map(connection -> new AvailableConnection(project, connection,
-                    !connection.isConnected())))
-            .toList();
+        return discoverConnections(projectId).connections();
     }
 
-    private boolean isAllowedConnection(@NotNull DBPDataSourceContainer connection) {
+    @NotNull
+    public DiscoveryResult discoverConnections(@Nullable String projectId) {
+        if (tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
+            return new DiscoveryResult(List.of(), 0);
+        }
+        return discoverConnections(workspace.getVisibleProjects(), projectId);
+    }
+
+    @NotNull
+    static DiscoveryResult discoverConnections(@NotNull List<? extends DBPProject> projects, @Nullable String projectId) {
+        List<AvailableConnection> connections = new ArrayList<>();
+        int lockedProjects = 0;
+        for (DBPProject project : projects) {
+            if (!project.isOpen() || (projectId != null && !projectId.equals(project.getId()))) {
+                continue;
+            }
+            if (!project.isRegistryLoaded() && project.isPasswordProtected()) {
+                if (projectId == null) {
+                    lockedProjects++;
+                }
+                continue;
+            }
+            for (DBPDataSourceContainer connection : project.getDataSourceRegistry().getDataSources()) {
+                if (isAllowedConnection(connection)) {
+                    connections.add(new AvailableConnection(project, connection, !connection.isConnected()));
+                }
+            }
+        }
+        return new DiscoveryResult(List.copyOf(connections), lockedProjects);
+    }
+
+    private static boolean isAllowedConnection(@NotNull DBPDataSourceContainer connection) {
         AIContextSettingsDataSource settings = new AIContextSettingsDataSource(connection);
         return settings.isMetaTransferConfirmed() && settings.isDatadamMcpEnabled();
-    }
-
-    private boolean canReadProjectConnections(@NotNull DBPProject project) {
-        return project.isOpen() && (project.isRegistryLoaded() || !project.isPasswordProtected());
     }
 
     @NotNull
@@ -85,6 +103,9 @@ public class DDMcpConnectionCatalog {
             }
         }
         throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "Datasource is unavailable");
+    }
+
+    public record DiscoveryResult(@NotNull List<AvailableConnection> connections, int lockedProjects) {
     }
 
     public record AvailableConnection(
