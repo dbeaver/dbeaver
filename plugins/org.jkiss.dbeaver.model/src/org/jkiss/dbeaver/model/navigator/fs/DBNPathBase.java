@@ -120,7 +120,7 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
         return children;
     }
 
-    private boolean supportsExactPathUris() {
+    final boolean supportsExactPathUris() {
         DBNFileSystemRoot rootNode = getFileSystemRoot();
         return rootNode != null && rootNode.getRoot().getFileSystem().supportsExactPathUris();
     }

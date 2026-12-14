@@ -24,7 +24,6 @@ import org.jkiss.dbeaver.model.fs.DBFUtils;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.navigator.DBNStreamData;
-import org.jkiss.dbeaver.model.navigator.DBNUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 import java.io.IOException;
@@ -69,8 +68,7 @@ public class DBNPath extends DBNPathBase implements DBNStreamData {
     @NotNull
     @Override
     public String getNodeId() {
-        DBNFileSystem fsNode = DBNUtils.getParentOfType(DBNFileSystem.class, this);
-        if (fsNode != null && fsNode.getFileSystem().supportsExactPathUris()) {
+        if (supportsExactPathUris()) {
             return getPath().toUri().toASCIIString();
         }
         return super.getNodeId();
