@@ -368,15 +368,10 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         @NotNull String fileExt
     ) throws IOException, DBException {
         checkStagedOutputCanceled(monitor);
-        Path target = resolveExistingOutputFile(lobFile);
-        StandardOpenOption option = StandardOpenOption.CREATE_NEW;
-        if (target == null) {
-            target = lobFile;
-        } else if (resolveOverwriteBlobFileConflict(lobFile.getFileName().toString())) {
-            option = StandardOpenOption.TRUNCATE_EXISTING;
-        } else {
-            target = makeLobFileName("-" + System.currentTimeMillis(), fileExt);
-        }
+        // A previous export may still reference this sidecar if the new main file fails to commit.
+        Path target = resolveExistingOutputFile(lobFile) == null
+            ? lobFile
+            : makeLobFileName("-" + UUID.randomUUID(), fileExt);
 
         // Keep only the temporary paths open across rows, not one provider stream per LOB.
         Path temp = Files.createTempFile("dbeaver-export-lob-", ".tmp");
@@ -384,7 +379,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             try (InputStream input = contents.getContentStream(); OutputStream output = Files.newOutputStream(temp)) {
                 copyStagedLob(monitor, input, output);
             }
-            stagedLobs.add(new StagedLob(temp, target, option));
+            stagedLobs.add(new StagedLob(temp, target));
             return target;
         } catch (IOException | DBException | RuntimeException e) {
             deleteStagedLob(temp);
@@ -413,7 +408,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         // Publish the sidecars first, so a committed main output never refers to an unpublished LOB.
         for (StagedLob lob : stagedLobs) {
             checkStagedOutputCanceled(monitor);
-            OutputStream output = Files.newOutputStream(lob.target(), StandardOpenOption.WRITE, lob.option());
+            OutputStream output = Files.newOutputStream(lob.target(), StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW);
             try {
                 try (InputStream input = Files.newInputStream(lob.temp())) {
                     copyStagedLob(monitor, input, output);
@@ -439,7 +434,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         }
     }
 
-    private record StagedLob(@NotNull Path temp, @NotNull Path target, @NotNull StandardOpenOption option) {
+    private record StagedLob(@NotNull Path temp, @NotNull Path target) {
     }
 
     private Path makeLobFileName(String suffix, String fileExt) {

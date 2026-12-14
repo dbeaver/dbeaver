@@ -335,21 +335,43 @@ class StreamTransferConsumerTest {
     }
 
     @Test
-    void stagesLobReplacementUntilTheMainExportIsReady() throws Exception {
+    void stagesLobUnderANewNameWhenTheOriginalNameExists() throws Exception {
         var target = new LobDestination();
 
         target.fetchRow();
         Mockito.verify(target.export.provider, Mockito.never())
-            .newOutputStream(Mockito.eq(target.exactLob), Mockito.any(), Mockito.any());
+            .newOutputStream(Mockito.eq(target.newLob), Mockito.any(), Mockito.any());
+        Mockito.verify(target.exporter).exportRow(
+            Mockito.eq(session), Mockito.eq(resultSet), Mockito.argThat(row -> row.length == 1 && row[0] == target.newLob)
+        );
         target.export.consumer.finishTransfer(monitor, false);
 
         assertArrayEquals(new byte[]{1, 2, 3}, target.sidecar.published);
         assertNotNull(target.main.published);
+        assertArrayEquals(new byte[]{4, 5, 6}, target.previousSidecar.published);
         Mockito.verify(target.export.provider, Mockito.never()).deleteIfExists(Mockito.any());
     }
 
     @Test
-    void abortsTheLobReplacementAndMainOutputIfTheLobWriteFails() throws Exception {
+    void preservesThePreviousExportAndLobIfTheMainCommitFails() throws Exception {
+        var target = new LobDestination();
+        byte[] previousExport = {7, 8, 9};
+        target.main.published = previousExport;
+        target.main.closeFailure = new IOException("Main upload failed");
+
+        target.fetchRow();
+        assertThrows(DBException.class, () -> target.export.consumer.finishTransfer(monitor, false));
+
+        assertArrayEquals(new byte[]{1, 2, 3}, target.sidecar.published);
+        assertEquals(1, target.main.closeCalls);
+        assertEquals(1, target.main.abortCalls);
+        assertArrayEquals(previousExport, target.main.published);
+        assertArrayEquals(new byte[]{4, 5, 6}, target.previousSidecar.published);
+        Mockito.verify(target.export.provider, Mockito.never()).deleteIfExists(target.exactLob);
+    }
+
+    @Test
+    void abortsTheNewLobAndMainOutputIfTheLobWriteFails() throws Exception {
         var target = new LobDestination();
 
         target.fetchRow();
@@ -362,7 +384,7 @@ class StreamTransferConsumerTest {
     }
 
     @Test
-    void doesNotOpenLobReplacementOnCancellation() throws Exception {
+    void doesNotOpenStagedLobOnCancellation() throws Exception {
         var target = new LobDestination();
 
         target.fetchRow();
@@ -371,7 +393,7 @@ class StreamTransferConsumerTest {
 
         assertAborted(target.main);
         Mockito.verify(target.export.provider, Mockito.never())
-            .newOutputStream(Mockito.eq(target.exactLob), Mockito.any(), Mockito.any());
+            .newOutputStream(Mockito.eq(target.newLob), Mockito.any(), Mockito.any());
     }
 
     @NotNull
@@ -436,26 +458,40 @@ class StreamTransferConsumerTest {
     }
 
     private class LobDestination {
+        private final IStreamDataExporter exporter = Mockito.mock(IStreamDataExporter.class);
         private final StagedDestination export;
         private final StagedStream main = new StagedStream();
         private final StagedStream sidecar = new StagedStream();
+        private final StagedStream previousSidecar = new StagedStream();
         private final Path exactLob;
+        private final Path newLob;
 
         LobDestination() throws Exception {
             settings.setLobExtractType(StreamConsumerSettings.LobExtractType.FILES);
             settings.setBlobFileConflictBehavior(StreamConsumerSettings.BlobFileConflictBehavior.OVERWRITE);
-            export = new StagedDestination();
-            Mockito.when(export.namedFile.toRealPath()).thenThrow(new NoSuchFileException("export.txt"));
-            Mockito.when(export.provider.newOutputStream(export.namedFile, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW))
+            settings.setDataFileConflictBehavior(StreamConsumerSettings.DataFileConflictBehavior.OVERWRITE);
+            export = new StagedDestination(exporter);
+            Path exactMain = mockPath(export.provider);
+            Mockito.when(export.namedFile.toRealPath()).thenReturn(exactMain);
+            Mockito.when(exactMain.getFileName()).thenReturn(Path.of("export.txt"));
+            Mockito.when(export.provider.readAttributes(exactMain, BasicFileAttributes.class))
+                .thenReturn(Mockito.mock(BasicFileAttributes.class));
+            Mockito.when(export.provider.newOutputStream(exactMain, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING))
                 .thenReturn(main);
             Path lobDirectory = mockPath(export.provider);
             Path namedLob = mockPath(export.provider);
             exactLob = mockPath(export.provider);
+            newLob = mockPath(export.provider);
+            previousSidecar.published = new byte[]{4, 5, 6};
             Mockito.when(export.directory.resolve("files")).thenReturn(lobDirectory);
             Mockito.when(lobDirectory.resolve("export.txt-1.data")).thenReturn(namedLob);
             Mockito.when(namedLob.getFileName()).thenReturn(Path.of("export.txt-1.data"));
             Mockito.when(namedLob.toRealPath()).thenReturn(exactLob);
             Mockito.when(export.provider.newOutputStream(exactLob, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING))
+                .thenReturn(previousSidecar);
+            Mockito.when(lobDirectory.resolve(Mockito.argThat((String name) -> name != null
+                && name.startsWith("export.txt-1-") && name.endsWith(".data")))).thenReturn(newLob);
+            Mockito.when(export.provider.newOutputStream(newLob, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW))
                 .thenReturn(sidecar);
 
             var attribute = Mockito.mock(DBCAttributeMetaData.class);
