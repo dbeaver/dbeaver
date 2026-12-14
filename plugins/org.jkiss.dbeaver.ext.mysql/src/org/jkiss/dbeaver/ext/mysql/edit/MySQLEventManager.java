@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.edit.DBECommandContext;
+import org.jkiss.dbeaver.model.edit.DBEObjectRenamer;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.edit.SQLDatabasePersistAction;
@@ -38,7 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public class MySQLEventManager extends SQLObjectEditor<MySQLEvent, MySQLCatalog> {
+public class MySQLEventManager extends SQLObjectEditor<MySQLEvent, MySQLCatalog> implements DBEObjectRenamer<MySQLEvent> {
 
     public DBSObjectCache<MySQLCatalog, MySQLEvent> getObjectsCache(MySQLEvent object) {
         return object.getCatalog().getEventCache();
@@ -107,6 +108,34 @@ public class MySQLEventManager extends SQLObjectEditor<MySQLEvent, MySQLCatalog>
     @Override
     protected void addObjectDeleteActions(@NotNull DBRProgressMonitor monitor, @NotNull DBCExecutionContext executionContext, @NotNull List<DBEPersistAction> actions, @NotNull ObjectDeleteCommand command, @NotNull Map<String, Object> options) {
         actions.add(new SQLDatabasePersistAction("Drop event", "DROP EVENT " + command.getObject().getFullyQualifiedName(DBPEvaluationContext.DDL)));
+    }
+
+    @Override
+    public void renameObject(
+        @NotNull DBECommandContext commandContext,
+        @NotNull MySQLEvent object,
+        @NotNull Map<String, Object> options,
+        @NotNull String newName
+    ) throws DBException {
+        processObjectRename(commandContext, object, options, newName);
+    }
+
+    @Override
+    protected void addObjectRenameActions(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull List<DBEPersistAction> actions,
+        @NotNull ObjectRenameCommand command,
+        @NotNull Map<String, Object> options
+    ) {
+        // There is no RENAME EVENT statement: ALTER EVENT ... RENAME TO keeps the event in its database
+        MySQLEvent event = command.getObject();
+        String catalogName = DBUtils.getQuotedIdentifier(event.getCatalog());
+        actions.add(new SQLDatabasePersistAction(
+            "Rename event",
+            "ALTER EVENT " + catalogName + "." + DBUtils.getQuotedIdentifier(event.getDataSource(), command.getOldName()) +
+                " RENAME TO " + catalogName + "." + DBUtils.getQuotedIdentifier(event.getDataSource(), command.getNewName())
+        ));
     }
 
 }

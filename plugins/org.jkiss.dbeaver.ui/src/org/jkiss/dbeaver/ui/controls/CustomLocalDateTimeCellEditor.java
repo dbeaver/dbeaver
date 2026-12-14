@@ -40,10 +40,16 @@ import java.sql.JDBCType;
 import java.text.MessageFormat;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 public class CustomLocalDateTimeCellEditor extends DialogCellEditor {
+    // Display and input format of a date and time; ISO-8601 input (2026-12-31T23:30) is accepted as well
+    private static final DateTimeFormatter DISPLAY_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter INPUT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd[ ]['T']HH:mm[:ss]");
+
     private Text textEditor;
     private FocusListener textFocusListener;
 
@@ -118,7 +124,7 @@ public class CustomLocalDateTimeCellEditor extends DialogCellEditor {
         }
 
         try {
-            LocalDateTime timestamp = LocalDateTime.parse(text);
+            LocalDateTime timestamp = parseDateTime(text);
             setValue(timestamp);
         } catch (Exception ex) {
             ErrorDialog.openError(
@@ -165,7 +171,7 @@ public class CustomLocalDateTimeCellEditor extends DialogCellEditor {
             return;
         }
 
-        textEditor.setText(value.toString());
+        textEditor.setText(formatDateTime((LocalDateTime) value));
         textEditor.selectAll();
     }
 
@@ -185,6 +191,37 @@ public class CustomLocalDateTimeCellEditor extends DialogCellEditor {
         }
 
         return value.truncatedTo(ChronoUnit.SECONDS);
+    }
+
+    /**
+     * Formats a date and time for display and editing, e.g. {@code 2026-12-31 23:30:00}.
+     */
+    @NotNull
+    public static String formatDateTime(@Nullable LocalDateTime value) {
+        return value == null ? "" : DISPLAY_FORMAT.format(value);
+    }
+
+    /**
+     * Parses a date and time typed by the user: {@code 2026-12-31 23:30[:00]} or ISO-8601 {@code 2026-12-31T23:30[:00]}.
+     *
+     * @throws DateTimeParseException if the text is not a date and time
+     */
+    @NotNull
+    public static LocalDateTime parseDateTime(@NotNull String text) throws DateTimeParseException {
+        return LocalDateTime.parse(text.trim(), INPUT_FORMAT);
+    }
+
+    /**
+     * Opens a dialog with a calendar and time fields.
+     *
+     * @return the selected date and time, or {@code null} if the dialog was cancelled
+     */
+    @Nullable
+    public static LocalDateTime selectDateTime(@NotNull Shell shell, @Nullable LocalDateTime value) {
+        CustomTimeEditorDialog dialog = new CustomTimeEditorDialog(
+            shell,
+            value != null ? value : LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES));
+        return dialog.open() == Window.OK ? dialog.result() : null;
     }
 
     private static class CustomTimeEditorDialog extends BaseDialog {
