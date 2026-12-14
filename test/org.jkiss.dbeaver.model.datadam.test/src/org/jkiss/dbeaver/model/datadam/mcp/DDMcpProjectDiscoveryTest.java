@@ -65,6 +65,25 @@ public class DDMcpProjectDiscoveryTest extends DBeaverUnitTest {
     }
 
     @Test
+    void readsUnloadedRegistryOfUnprotectedProjectWithoutMcpEnabledConnections() {
+        var project = Mockito.mock(DBPProject.class);
+        Mockito.when(project.isOpen()).thenReturn(true);
+        Mockito.when(project.isPasswordProtected()).thenReturn(false);
+        Mockito.when(project.isRegistryLoaded()).thenReturn(false);
+        var registry = Mockito.mock(DBPDataSourceRegistry.class);
+        Mockito.when(project.getDataSourceRegistry()).thenReturn(registry);
+        var disabled = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(disabled.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION))
+            .thenReturn("{\"confirmed\":true,\"datadamMcpEnabled\":false}");
+        Mockito.doReturn(List.of(disabled)).when(registry).getDataSources();
+
+        var result = DDMcpConnectionCatalog.discoverConnections(List.of(project), null);
+
+        Mockito.verify(registry).getDataSources();
+        Assertions.assertEquals(new DiscoveryResult(List.of(), 0), result);
+    }
+
+    @Test
     void doesNotDistinguishLockedAndUnknownProjectIds() {
         var locked = lockedProject();
         var other = Mockito.mock(DBPProject.class);
