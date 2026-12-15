@@ -21,7 +21,9 @@ import com.dbeaver.datadam.mcp.api.model.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
+import org.jkiss.dbeaver.model.ai.AIFunctionPurpose;
 import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
+import org.jkiss.dbeaver.model.ai.registry.AIToolboxInternalDescriptor;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPDataSourceType;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -57,6 +59,19 @@ class DDMcpProjectDiscoveryTest {
             Assertions.assertTrue(Assertions.assertInstanceOf(DDMcpListProjectsResult.class,
                 new DDMcpListProjectsFunction().callFunction(context, Map.of()).getValue()).projects().isEmpty());
         }
+    }
+
+    @Test
+    void chatAndDataDamRegisterTheSameImplementationForTheirOwnPurposes() {
+        var toolbox = new AIToolboxInternalDescriptor();
+        var chat = toolbox.getFunctionById(ListConnectionsFunction.ID);
+        var dataDam = toolbox.getFunctionById(DDMcpFunctionIds.LIST_DATASOURCES);
+        Assertions.assertNotNull(chat);
+        Assertions.assertNotNull(dataDam);
+        Assertions.assertEquals(AIFunctionPurpose.TOOL, chat.getPurpose());
+        Assertions.assertEquals(AIFunctionPurpose.DAM, dataDam.getPurpose());
+        Assertions.assertInstanceOf(ListConnectionsFunction.class, chat.getInstance());
+        Assertions.assertInstanceOf(ListConnectionsFunction.class, dataDam.getInstance());
     }
 
     @Test
