@@ -59,6 +59,7 @@ public class ResultSetModel implements DBDResultSetModel {
     private DBCExecutionSource executionSource;
     @Nullable
     private DBDFormatSettings formatSettings;
+    private Map<String, Object> resultProperties = Map.of();
 
     private final ResultSetHintContext hintContext;
 
@@ -404,6 +405,15 @@ public class ResultSetModel implements DBDResultSetModel {
         return formatSettings;
     }
 
+    @NotNull
+    public Map<String, Object> getResultProperties() {
+        return resultProperties;
+    }
+
+    void setResultProperties(@NotNull Map<String, Object> resultProperties) {
+        this.resultProperties = resultProperties;
+    }
+
     @Nullable
     private DBVEntity resolveVirtualEntity() {
         DBSDataContainer dataContainer = getDataContainer();
@@ -742,6 +752,7 @@ public class ResultSetModel implements DBDResultSetModel {
             this.trace = null;
         }
         this.formatSettings = resultSet.getSession();
+        this.resultProperties = Map.of();
 
         this.clearData();
         this.updateMetaData(newAttributes);
@@ -839,6 +850,7 @@ public class ResultSetModel implements DBDResultSetModel {
     }
 
     void resetMetaData() {
+        this.resultProperties = Map.of();
         this.attributes = new DBDAttributeBinding[0];
         this.visibleAttributes.clear();
         this.documentAttribute = null;

@@ -111,6 +111,7 @@ class ResultSetDataReceiver implements DBDDataReceiver, DBDDataReceiverInteracti
             metaColumns = DBUtils.getAttributeBindings(session, getDataContainer(resultSet), metaData);
 
             resultSetViewer.setMetaData(resultSet, metaColumns);
+            resultSetViewer.getModel().setResultProperties(metaData.getResultProperties());
         }
     }
 

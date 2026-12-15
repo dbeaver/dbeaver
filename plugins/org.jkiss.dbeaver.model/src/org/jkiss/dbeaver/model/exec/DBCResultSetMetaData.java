@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,10 @@
 
 package org.jkiss.dbeaver.model.exec;
 
+import org.jkiss.code.NotNull;
+
 import java.util.List;
+import java.util.Map;
 
 /**
  * DBCResultSetMetaData
@@ -26,4 +29,8 @@ public interface DBCResultSetMetaData {
 
     List<? extends DBCAttributeMetaData> getAttributes();
 
+    @NotNull
+    default Map<String, Object> getResultProperties() {
+        return Map.of();
+    }
 }
