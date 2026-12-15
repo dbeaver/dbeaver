@@ -234,10 +234,13 @@ public class SQLEditor extends SQLEditorBase implements
     private ToolBarManager topBarMan;
     private ToolBarManager bottomBarMan;
     private VerticalFolder presentationSwitchFolder;
+    @Nullable
+    private SashFormLayoutSwitch resultPositionSwitch;
     private VerticalButton switchPresentationSQLButton;
     private VerticalButton[] switchPresentationExtraButtons;
 
     private ExtraPresentationManager extraPresentationManager;
+    private final DynamicSelectionProvider dynamicSelectionProvider = new DynamicSelectionProvider();
     private final List<SQLEditorListener> listeners = new ArrayList<>();
     private final List<ServerOutputInfo> serverOutputs = new ArrayList<>();
     private ScriptAutoSaveJob scriptAutoSavejob;
@@ -1248,7 +1251,7 @@ public class SQLEditor extends SQLEditorBase implements
             presentationStackLayout.topControl = presentationStack.getChildren()[0];
         }
 
-        getSite().setSelectionProvider(new DynamicSelectionProvider());
+        getSite().setSelectionProvider(dynamicSelectionProvider);
 
         DBPProject project = getProject();
         if (project != null && project.isRegistryLoaded()) {
@@ -1314,6 +1317,9 @@ public class SQLEditor extends SQLEditorBase implements
                 for (VerticalButton button : presentationSwitchFolder.getItems()) {
                     button.setFont(font);
                 }
+            }
+            if (resultPositionSwitch != null) {
+                resultPositionSwitch.setFont(font);
             }
         };
         BaseThemeSettings.instance.addPropertyListener(
@@ -2075,8 +2081,10 @@ public class SQLEditor extends SQLEditorBase implements
             if (tabFolder.getItemCount() == 0) {
                 sqlExtraPanelSash.setMaximizedControl(sqlExtraPanelSash.getChildren()[0]);
             }
+            updateResultPositionButtons();
         });
         tabFolder.setSelection(item);
+        updateResultPositionButtons();
 
         if (isTabsToTheRight) {
             updateExtraViewToolbar(actionContributor);
@@ -2232,12 +2240,13 @@ public class SQLEditor extends SQLEditorBase implements
         return false;
     }
 
-    private void setResultTabSelection(CTabItem item) {
+    private void setResultTabSelection(@Nullable CTabItem item) {
         if (item != null) {
             if (isResultSetAutoFocusEnabled || !(item.getData() instanceof QueryProcessingComponent) || resultTabs.getItemCount() == 1) {
                 resultTabs.setSelection(item);
             }
         }
+        updateResultPositionButtons();
     }
 
     @Nullable
@@ -2308,11 +2317,12 @@ public class SQLEditor extends SQLEditorBase implements
         try {
             if (extraPresentationManager.activePresentation == null) {
                 stackLayout.topControl = presentationStack.getChildren()[0];
-                getSite().setSelectionProvider(new DynamicSelectionProvider());
             } else {
                 stackLayout.topControl = extraPresentationManager.getActivePresentationControl();
-                getSite().setSelectionProvider(extraPresentationManager.activePresentation.getSelectionProvider());
             }
+            // Eclipse keeps its listeners on the provider registered when the editor was created.
+            getSite().setSelectionProvider(dynamicSelectionProvider);
+            dynamicSelectionProvider.setProvider(dynamicSelectionProvider.getProvider());
 
             // Show presentation panels
             boolean sideBarChanged = false;
@@ -2389,40 +2399,24 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void createResultPositionButtons() {
-        VerticalButton.create(
-            presentationSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, getSite(), SQLEditorCommands.CMD_RESULTS_BELOW, false);
-        VerticalButton.create(
-            presentationSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, getSite(), SQLEditorCommands.CMD_RESULTS_RIGHT, false);
-        updateResultPositionButtons();
+        resultPositionSwitch = new SashFormLayoutSwitch(
+            presentationSwitchFolder,
+            SWT.RIGHT,
+            resultsSash,
+            () -> resultTabs != null && !resultTabs.isDisposed() && resultTabs.getItemCount() > 0
+        );
+        resultPositionSwitch.setCommand(getSite(), SQLEditorCommands.CMD_TOGGLE_RESULTS_LAYOUT);
+        CSSUtils.markConnectionTypeColor(resultPositionSwitch);
     }
 
     private void removeResultPositionButtons() {
-        for (VerticalButton vButton : presentationSwitchFolder.getItems()) {
-            if (SQLEditorCommands.CMD_RESULTS_BELOW.equals(vButton.getCommandId())
-                || SQLEditorCommands.CMD_RESULTS_RIGHT.equals(vButton.getCommandId())) {
-                vButton.dispose();
-            }
-        }
+        UIUtils.dispose(resultPositionSwitch);
+        resultPositionSwitch = null;
     }
 
     private void updateResultPositionButtons() {
-        if (presentationSwitchFolder == null || presentationSwitchFolder.isDisposed()) {
-            return;
-        }
-        for (VerticalButton button : presentationSwitchFolder.getItems()) {
-            if (SQLEditorCommands.CMD_RESULTS_BELOW.equals(button.getCommandId())
-                || SQLEditorCommands.CMD_RESULTS_RIGHT.equals(button.getCommandId())) {
-                button.setChecked(
-                    (
-                        resultSetOrientation == ResultSetOrientation.HORIZONTAL
-                            && SQLEditorCommands.CMD_RESULTS_BELOW.equals(button.getCommandId())
-                    ) || (
-                        resultSetOrientation == ResultSetOrientation.VERTICAL
-                            && SQLEditorCommands.CMD_RESULTS_RIGHT.equals(button.getCommandId())
-                    )
-                );
-                button.redraw();
-            }
+        if (resultPositionSwitch != null) {
+            resultPositionSwitch.refresh();
         }
     }
 
@@ -3319,7 +3313,7 @@ public class SQLEditor extends SQLEditorBase implements
                     ) {
                         curQueryProcessor.getFirstResults().dispose();
                     }
-                    createQueryProcessor(true, isSingleQuery, false);
+                    createQueryProcessor(true, isSingleQueryNotScript, false);
                 }
             }
 
@@ -3342,7 +3336,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         if (curQueryProcessor == null || (newTab
             && useTabPerQuery(isSingleQueryNotScript) == (curQueryProcessor instanceof SingleTabQueryProcessor))) {
-            createQueryProcessor(true, isSingleQuery, true);
+            createQueryProcessor(true, isSingleQueryNotScript, true);
         }
 
         return curQueryProcessor.processQueries(
@@ -4734,7 +4728,10 @@ public class SQLEditor extends SQLEditorBase implements
                             if (CommonUtils.isEmpty(resultSetName)) {
                                 resultSetName = owner.getResultsTabName(results.resultSetNumber, queryIndex, executeResult.getResultSetName());
                                 results.updateResultsName(resultSetName, null);
-                                owner.setResultTabSelection(results.getResultsTab());
+                                // Selecting every script result activates its deferred filters and toolbars.
+                                if (!scriptMode) {
+                                    owner.setResultTabSelection(results.getResultsTab());
+                                }
                             }
                             ResultSetViewer resultSetViewer = results.getResultSetController();
                             if (resultSetViewer != null) {
@@ -4871,14 +4868,13 @@ public class SQLEditor extends SQLEditorBase implements
     private class DynamicSelectionProvider extends CompositeSelectionProvider {
         private boolean lastFocusInEditor = true;
 
+        @Nullable
         @Override
         public ISelectionProvider getProvider() {
             if (extraPresentationManager.activePresentation != null) {
-                if (extraPresentationManager.getActivePresentationControl().isFocusControl()) {
-                    ISelectionProvider selectionProvider = extraPresentationManager.activePresentation.getSelectionProvider();
-                    if (selectionProvider != null) {
-                        return selectionProvider;
-                    }
+                ISelectionProvider selectionProvider = extraPresentationManager.activePresentation.getSelectionProvider();
+                if (selectionProvider != null) {
+                    return selectionProvider;
                 }
             }
             ResultSetViewer rsv = getActiveResultSetViewer();

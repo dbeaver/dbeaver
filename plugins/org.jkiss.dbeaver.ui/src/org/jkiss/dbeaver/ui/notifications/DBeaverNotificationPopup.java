@@ -1,5 +1,6 @@
 /*******************************************************************************
  * Copyright (c) 2004, 2011 Tasktop Technologies and others.
+ * Copyright (c) 2026 DBeaver Corp and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
@@ -19,6 +20,8 @@ import org.eclipse.swt.accessibility.AccessibleEvent;
 import org.eclipse.swt.events.ControlAdapter;
 import org.eclipse.swt.events.ControlEvent;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
@@ -26,6 +29,9 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.forms.events.HyperlinkAdapter;
 import org.eclipse.ui.forms.events.HyperlinkEvent;
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ui.BaseThemeSettings;
+import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.utils.CommonUtils;
 
@@ -39,6 +45,7 @@ import java.util.List;
 public class DBeaverNotificationPopup extends AbstractWorkbenchNotificationPopup {
 
     private static final int NUM_NOTIFICATIONS_TO_DISPLAY = 4;
+    private static final int POPUP_EDGE_PADDING = 5;
 
     public static final Color HYPERLINK_WIDGET_COLOR = new Color(Display.getDefault(), 12, 81, 172);
 
@@ -46,8 +53,86 @@ public class DBeaverNotificationPopup extends AbstractWorkbenchNotificationPopup
 
     private Composite parent;
 
-    DBeaverNotificationPopup(Shell parent) {
-        super(parent.getDisplay());
+    DBeaverNotificationPopup(@NotNull Display display) {
+        super(display);
+        IWorkbenchWindow window = UIUtils.findActiveWorkbenchWindow();
+        Shell shell = window == null ? null : window.getShell();
+        if (shell != null && !shell.isDisposed() && shell.isVisible() && !shell.getMinimized()) {
+            setParentShell(shell);
+        }
+    }
+
+    @Override
+    protected void configureShell(@NotNull Shell shell) {
+        super.configureShell(shell);
+        // Paint only the border so the accent doesn't show through the title during fade-out.
+        shell.addPaintListener(event -> {
+            Rectangle area = shell.getClientArea();
+            event.gc.setForeground(BaseThemeSettings.instance.colorAccent);
+            event.gc.drawRectangle(area.x, area.y, area.width - 1, area.height - 1);
+        });
+
+        Shell workbenchShell = getParentShell();
+        if (workbenchShell != null) {
+            followWorkbench(workbenchShell, shell);
+        }
+    }
+
+    @Override
+    protected void initializeBounds() {
+        super.initializeBounds();
+        Shell workbenchShell = getParentShell();
+        if (workbenchShell != null) {
+            positionAtWorkbenchCorner(workbenchShell, getShell());
+        }
+    }
+
+    private void followWorkbench(@NotNull Shell workbenchShell, @NotNull Shell popupShell) {
+        Listener listener = event -> {
+            if (!popupShell.isDisposed() && popupShell.isVisible() && workbenchShell.isVisible() && !workbenchShell.getMinimized()) {
+                positionAtWorkbenchCorner(workbenchShell, popupShell);
+            }
+        };
+        workbenchShell.addListener(SWT.Move, listener);
+        workbenchShell.addListener(SWT.Resize, listener);
+        popupShell.addDisposeListener(event -> {
+            if (!workbenchShell.isDisposed()) {
+                workbenchShell.removeListener(SWT.Move, listener);
+                workbenchShell.removeListener(SWT.Resize, listener);
+            }
+        });
+    }
+
+    private void positionAtWorkbenchCorner(@NotNull Shell workbenchShell, @NotNull Shell popupShell) {
+        Monitor monitor = popupShell.getMonitor();
+        anchorToWorkbench(workbenchShell, popupShell);
+        if (!monitor.equals(popupShell.getMonitor())) {
+            // Moving across monitors may change the popup's scale and physical size.
+            anchorToWorkbench(workbenchShell, popupShell);
+        }
+    }
+
+    private void anchorToWorkbench(@NotNull Shell workbenchShell, @NotNull Shell popupShell) {
+        // Compute the position in popup-local coordinates before converting to display coordinates.
+        // Adding a size to a display origin can cross a monitor boundary in the wrong coordinate system.
+        Rectangle area = popupShell.getDisplay().map(workbenchShell, popupShell, workbenchShell.getClientArea());
+        Point size = popupShell.getSize();
+        Point location = popupShell.toDisplay(
+            area.x + area.width - size.x - POPUP_EDGE_PADDING,
+            area.y + area.height - size.y - POPUP_EDGE_PADDING
+        );
+        if (popupShell.isVisible()) {
+            // Clamp before moving so the visible popup doesn't flash at the unconstrained location.
+            Rectangle preferredBounds = new Rectangle(location.x, location.y, size.x, size.y);
+            Rectangle constrainedBounds = getConstrainedShellBounds(preferredBounds);
+            if (!constrainedBounds.equals(preferredBounds)) {
+                if (!constrainedBounds.equals(popupShell.getBounds())) {
+                    popupShell.setBounds(constrainedBounds);
+                }
+                return;
+            }
+        }
+        popupShell.setLocation(location);
     }
 
     @Override

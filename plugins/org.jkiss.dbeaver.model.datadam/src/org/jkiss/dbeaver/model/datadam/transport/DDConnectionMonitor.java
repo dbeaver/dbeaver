@@ -50,6 +50,11 @@ public final class DDConnectionMonitor {
         MCP_REQUEST, MCP_RESPONSE, NAME_CHANGED
     }
 
+    enum RegistrationRejection {
+        GENERAL,
+        UNSUPPORTED_PROTOCOL_VERSION
+    }
+
     public record Event(
         @NotNull Instant time, @NotNull EventType type, @NotNull String details, @Nullable McpRequest request,
         long requestId, @Nullable McpResponse response, long startedNanos
@@ -135,6 +140,8 @@ public final class DDConnectionMonitor {
     @Nullable
     private String registrationRejection;
     @Nullable
+    private RegistrationRejection registrationRejectionKind;
+    @Nullable
     private String damName;
     private long startedNanos;
     private long durationNanos;
@@ -207,8 +214,9 @@ public final class DDConnectionMonitor {
         record(EventType.ERROR, error);
     }
 
-    synchronized void registrationRejected(@NotNull String reason) {
+    synchronized void registrationRejected(@NotNull String reason, @NotNull RegistrationRejection kind) {
         registrationRejection = reason;
+        registrationRejectionKind = kind;
         failed(reason);
     }
 
@@ -217,10 +225,16 @@ public final class DDConnectionMonitor {
         return registrationRejection;
     }
 
+    @Nullable
+    public synchronized String getProtocolVersionRejection() {
+        return registrationRejectionKind == RegistrationRejection.UNSUPPORTED_PROTOCOL_VERSION ? registrationRejection : null;
+    }
+
     synchronized void clearRegistrationRejection() {
         if (registrationRejection != null) {
             clearError(registrationRejection);
             registrationRejection = null;
+            registrationRejectionKind = null;
         }
     }
 

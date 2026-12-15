@@ -101,13 +101,17 @@ public class RequestResult {
     }
 
     /** An unchanged query model can serve completion at multiple offsets without being parsed again. */
-    public record PreparedQuery(@NotNull String text, @NotNull SQLQueryModel model) {
+    public record PreparedQuery(
+        @NotNull String text,
+        @NotNull SQLQueryModel model,
+        @NotNull List<SQLQueryRecognitionProblemInfo> problems
+    ) {
     }
 
     @NotNull
     public PreparedQuery prepareQuery(@NotNull String text) {
         SQLCompletionRequest request = this.prepareCompletionRequest(text + "|", true);
-        return new PreparedQuery(text, this.recognizeQuery(request, new VoidProgressMonitor()));
+        return this.recognizeQuery(request, new VoidProgressMonitor());
     }
 
     @NotNull
@@ -240,7 +244,7 @@ public class RequestResult {
         final String queryText = request.getActiveQuery().getText();
         final DBRProgressMonitor monitor = new VoidProgressMonitor();
 
-        SQLQueryModel queryModel = this.recognizeQuery(request, monitor);
+        SQLQueryModel queryModel = this.recognizeQuery(request, monitor).model();
         SQLDialect dialect = request.getContext().getDataSource().getSQLDialect();
         final SQLQueryCompletionAnalyzer analyzer = getSqlQueryCompletionAnalyzer(queryText, queryModel, request, dialect);
         try {
@@ -252,7 +256,7 @@ public class RequestResult {
     }
 
     @NotNull
-    private SQLQueryModel recognizeQuery(@NotNull SQLCompletionRequest request, @NotNull DBRProgressMonitor monitor) {
+    private PreparedQuery recognizeQuery(@NotNull SQLCompletionRequest request, @NotNull DBRProgressMonitor monitor) {
         String queryText = request.getActiveQuery().getText();
         SQLQueryRecognitionContext recognitionContext = new SQLQueryRecognitionContext(
             monitor,
@@ -271,7 +275,7 @@ public class RequestResult {
         recognitionContext.reset();
         SQLQueryModel queryModel = SQLQueryModelRecognizer.recognizeQuery(recognitionContext, queryText, visibleVariables);
         Assertions.assertNotNull(queryModel);
-        return queryModel;
+        return new PreparedQuery(queryText, queryModel, List.copyOf(recognitionContext.getProblems()));
     }
 
     @NotNull

@@ -104,6 +104,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.colors.ResetRowColorAction;
 import org.jkiss.dbeaver.ui.controls.resultset.handler.*;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelDescriptor;
+import org.jkiss.dbeaver.ui.controls.resultset.panel.valueviewer.ValueViewerPanel;
 import org.jkiss.dbeaver.ui.controls.resultset.valuefilter.FilterValueEditPopup;
 import org.jkiss.dbeaver.ui.controls.resultset.view.EmptyPresentation;
 import org.jkiss.dbeaver.ui.controls.resultset.view.ErrorPresentation;
@@ -187,6 +188,8 @@ public class ResultSetViewer extends Viewer
     private final SashForm viewerSash;
 
     private final VerticalFolder panelSwitchFolder;
+    @Nullable
+    private SashFormLayoutSwitch panelLayoutSwitch;
     private CTabFolder panelFolder;
 
     private final VerticalFolder presentationSwitchFolder;
@@ -1068,6 +1071,7 @@ public class ResultSetViewer extends Viewer
         if (panelSwitchFolder != null) {
             UIUtils.disposeChildControls(panelSwitchFolder);
         }
+        panelLayoutSwitch = null;
 
         // Activate panels
         if (supportsPanels()) {
@@ -1135,8 +1139,13 @@ public class ResultSetViewer extends Viewer
                 }
 
                 UIUtils.createEmptyLabel(panelSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
-                createPanelLayoutButton(true);
-                createPanelLayoutButton(false);
+                panelLayoutSwitch = new SashFormLayoutSwitch(
+                    panelSwitchFolder, SWT.RIGHT, viewerSash, () -> !activePanels.isEmpty());
+                panelLayoutSwitch.setCommand(site, IResultSetCommands.CMD_TOGGLE_LAYOUT);
+                // Keep commands scoped to this viewer when several result sets are displayed together.
+                panelLayoutSwitch.addSelectionListener(
+                    SelectionListener.widgetSelectedAdapter(event -> activePresentation.getControl().setFocus()));
+                CSSUtils.markConnectionTypeColor(panelLayoutSwitch);
             }
         } else {
             if (viewerSash != null && viewerSash.getWeights().length > 1) {
@@ -1186,28 +1195,6 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private void createPanelLayoutButton(boolean verticalLayout) {
-        String toolTip = verticalLayout
-            ? ResultSetMessages.controls_resultset_viewer_panels_below
-            : ResultSetMessages.controls_resultset_viewer_panels_right;
-        Action action = new Action(toolTip, IAction.AS_CHECK_BOX) {
-            @Override
-            public boolean isChecked() {
-                return (viewerSash.getOrientation() == SWT.VERTICAL) == verticalLayout;
-            }
-
-            @Override
-            public void run() {
-                if (!isChecked()) {
-                    setPanelsVerticalLayout(verticalLayout);
-                }
-            }
-        };
-        action.setToolTipText(toolTip);
-        action.setImageDescriptor(DBeaverIcons.getImageDescriptor(verticalLayout ? UIIcon.LAYOUT_BELOW : UIIcon.LAYOUT_RIGHT));
-        VerticalButton.create(panelSwitchFolder, SWT.RIGHT | SWT.CHECK | SWT.FLAT, action, false);
-    }
-
     private void trackPresentationStatistics() {
         DBPDataSource dataSource = getDataSource();
         if (activePresentationDescriptor != null && dataSource != null) {
@@ -1220,6 +1207,9 @@ public class ResultSetViewer extends Viewer
 
     private void updatePanelsButtons() {
         boolean panelsVisible = isPanelsVisible();
+        if (panelLayoutSwitch != null) {
+            panelLayoutSwitch.refresh();
+        }
         for (Control child : panelSwitchFolder.getChildren()) {
             if (child instanceof VerticalButton && child.getData() instanceof ResultSetPanelDescriptor) {
                 boolean newChecked = panelsVisible &&
@@ -1625,11 +1615,14 @@ public class ResultSetViewer extends Viewer
     }
 
     private void setPanelsVerticalLayout(boolean verticalLayout) {
+        if (!supportsPanels() || getPresentationSettings().verticalLayout == verticalLayout) {
+            return;
+        }
         getPresentationSettings().verticalLayout = verticalLayout;
         viewerSash.setOrientation(verticalLayout ? SWT.VERTICAL : SWT.HORIZONTAL);
         savePresentationSettings();
-        if (panelSwitchFolder != null) {
-            panelSwitchFolder.redraw();
+        if (panelLayoutSwitch != null) {
+            panelLayoutSwitch.refresh();
         }
     }
 
@@ -4166,6 +4159,15 @@ public class ResultSetViewer extends Viewer
 //                panel.refresh(forceRefresh);
 //            }
 //        }
+    }
+
+    void updatePanelsContentAfterSave() {
+        if (getVisiblePanel() instanceof ValueViewerPanel valuePanel) {
+            updateEditControls();
+            valuePanel.refreshAfterSave();
+        } else {
+            updatePanelsContent(true);
+        }
     }
 
     @Override
