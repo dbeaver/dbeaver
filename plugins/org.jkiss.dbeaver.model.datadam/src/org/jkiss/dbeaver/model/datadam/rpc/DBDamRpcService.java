@@ -20,13 +20,21 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamRpcTransport;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
+import com.dbeaver.messaging.requestreply.MessagingRequestReplyException;
+import com.dbeaver.messaging.requestreply.MessagingRequestReplyMessage;
+import com.dbeaver.messaging.requestreply.MessagingRequestReplyTransport;
+import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import com.dbeaver.messaging.rpc.MessagingRpcMessage;
 import com.google.gson.Gson;
 import org.eclipse.core.runtime.jobs.Job;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+
+import java.util.UUID;
+import java.util.concurrent.CompletionStage;
 
 final class DBDamRpcService implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamRpcService.class);
@@ -103,7 +111,7 @@ final class DBDamRpcService implements AutoCloseable {
                     throw new DBException("DataDam RPC requires a ready message channel");
                 }
                 opened = MessagingRpcEndpoint.open(
-                    topic -> DDRemoteDamRpcTransport.forChannel(channel, topic, DBDamRpcService::executeRequest),
+                    this::tracedTransport,
                     new DDRemoteDamGsonRpcCodec(new Gson()));
                 log.debug("Opening DataDam RPC endpoint");
                 endpoint = opened;
@@ -126,6 +134,35 @@ final class DBDamRpcService implements AutoCloseable {
                 throw new DBException("Cannot open DataDam RPC endpoint", e);
             }
         }
+    }
+
+    @NotNull
+    private MessagingRequestReplyTransport<MessagingRpcMessage<Object>> tracedTransport(@NotNull String topic) {
+        var delegate = DDRemoteDamRpcTransport.forChannel(channel, topic, DBDamRpcService::executeRequest);
+        return new MessagingRequestReplyTransport<>() {
+            @Override
+            @NotNull
+            public MessagingSubscription subscribe(
+                @NotNull UUID endpointId, @NotNull Listener<MessagingRpcMessage<Object>> listener
+            ) throws MessagingRequestReplyException {
+                return delegate.subscribe(endpointId, listener);
+            }
+
+            @Override
+            @NotNull
+            public CompletionStage<Void> send(@NotNull MessagingRequestReplyMessage<MessagingRpcMessage<Object>> message) {
+                if (message.type() == MessagingRequestReplyMessage.Type.REQUEST
+                    && message.payload() != null && message.payload().type() == MessagingRpcMessage.Type.REQUEST) {
+                    log.debug("DataDam RPC call service=" + topic + " operation=" + message.payload().operation());
+                }
+                return delegate.send(message);
+            }
+
+            @Override
+            public void executeRequest(@NotNull Runnable request) {
+                delegate.executeRequest(request);
+            }
+        };
     }
 
     private static void executeRequest(@NotNull Runnable request) {

@@ -24,6 +24,8 @@ import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDDamService;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.datadam.sso.api.DDPermissionIds;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.jface.dialogs.ControlEnableState;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
@@ -61,6 +63,7 @@ import org.jkiss.dbeaver.ui.preferences.AbstractPrefPage;
 
 import java.lang.reflect.InvocationTargetException;
 import java.net.URI;
+import java.util.Objects;
 
 public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbenchPreferencePage {
 
@@ -104,26 +107,37 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private boolean damReady;
 
     private Composite content;
+    private DDIntegrationPreferenceState integrationState;
+    private Button integrationCheck;
+    private Control settingsForm;
+    @Nullable
+    private ControlEnableState settingsEnableState;
     @Nullable
     private DDServerUnavailableControl serverStatus;
     private Button mcpCheck;
     private Text userText;
     private Button accountActionButton;
+    private Link accountLink;
     private Composite damRegistrationWarning;
     private Label damRegistrationWarningText;
     private Text damIdText;
     private Text damNameText;
+    private Text damDescriptionText;
+    private Label damDescriptionWarningSpacer;
+    private CInfoLabel damDescriptionWarning;
     private Label damNameWarningSpacer;
     private CInfoLabel damNameWarning;
     private Composite damNameRow;
     private boolean canRenameDam;
     private boolean settingDamName;
     private boolean damNameEdited;
+    private boolean settingDamDescription;
+    private boolean damDescriptionEdited;
     @Nullable
     private DDConnectedRemoteDam dam;
 
     public DDSyncPreferencePage() {
-        noDefaultAndApplyButton();
+        noDefaultButton();
     }
 
     private void settingsChanged(@Nullable DDRemoteDamSettings settings) {
@@ -156,12 +170,21 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         content = UIUtils.createPlaceholder(parent, 1);
         content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
         ((GridLayout) content.getLayout()).verticalSpacing = 8;
-        Button integrationCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.integration_enabled,
-            DDProductConfig.isIntegrationEnabled());
+        integrationState = DDIntegrationPreferenceState.get(parent.getShell());
+        integrationCheck = UIUtils.createCheckbox(content, DDTrackingUIMessages.integration_enabled,
+            integrationState.isEnabled());
         integrationCheck.setEnabled(DDProductConfig.isIntegrationAvailable());
         integrationCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> {
-            DDManagementActions.setIntegrationEnabled(integrationCheck.getSelection());
-            refresh();
+            integrationState.setEnabled(integrationCheck.getSelection());
+            if (integrationCheck.getSelection()) {
+                if (settingsEnableState != null) {
+                    settingsEnableState.restore();
+                    settingsEnableState = null;
+                }
+                refresh();
+            } else {
+                settingsEnableState = ControlEnableState.disable(settingsForm);
+            }
         }));
         Label description = DDUIUtils.create(
             content, DDTrackingUIMessages.sync_preference_page_description,
@@ -177,7 +200,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         descriptionData.widthHint = 660;
         descriptionData.horizontalAlignment = SWT.BEGINNING;
         descriptionData.grabExcessHorizontalSpace = false;
-        Control form = UIPanelBuilder.build(content, pb -> pb
+        settingsForm = UIPanelBuilder.build(content, pb -> pb
             .margins(0, 0)
             .spacing(0, 8)
             .row(rb -> rb.control(this::createAuthenticationGroup, cb -> cb.align(UIAlignX.FILL).grow(UIGrowX.ALWAYS)))
@@ -196,7 +219,10 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         );
         GridData formLayout = new GridData(SWT.FILL, SWT.BEGINNING, true, false);
         formLayout.verticalIndent = 16;
-        form.setLayoutData(formLayout);
+        settingsForm.setLayoutData(formLayout);
+        if (!integrationCheck.getSelection()) {
+            settingsEnableState = ControlEnableState.disable(settingsForm);
+        }
 
         tokens.addAccessListener(accessListener);
         settingsStore.addListener(settingsListener);
@@ -268,10 +294,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             id -> UIUtils.asyncExec(this::updateAccountActionBackground),
             accountActionButton
         );
-        Link accountLink = UIUtils.createLink(accountActions,
+        accountLink = UIUtils.createLink(accountActions,
             "<a>" + DDTrackingUIMessages.sync_preference_page_open_account + "</a>",
             SelectionListener.widgetSelectedAdapter(e -> UIUtils.openWebBrowser(
-                URI.create(DDEndpoints.getAccountBaseUrl()).resolve("/account").toString())));
+                tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
+                    ? URI.create(DDEndpoints.getAccountBaseUrl()).resolve("/account").toString()
+                    : DDEndpoints.getAccountBaseUrl())));
         accountLink.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
         return authenticationGroup.getParent();
     }
@@ -318,8 +346,53 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                 content.layout(true, true);
             }
         });
-        damNameText.addListener(SWT.FocusOut, event -> saveDamName());
-        damNameText.addListener(SWT.DefaultSelection, event -> saveDamName());
+        createDamDescription(damNameRow);
+    }
+
+    private void createDamDescription(@NotNull Composite parent) {
+        damDescriptionText = UIUtils.createLabelText(
+            parent,
+            DDTrackingUIMessages.sync_preference_page_dam_description_label,
+            "");
+        GridData descriptionLayout = new GridData(SWT.FILL, SWT.CENTER, true, false);
+        damDescriptionText.setLayoutData(descriptionLayout);
+        damDescriptionText.setToolTipText(NLS.bind(DDTrackingUIMessages.sync_preference_page_dam_description_max_length,
+            DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH));
+        damDescriptionText.addVerifyListener(e -> {
+            String text = damDescriptionText.getText();
+            String description = text.substring(0, e.start) + e.text + text.substring(e.end);
+            e.doit = description.codePointCount(0, description.length()) <= DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH;
+            if (!e.doit) {
+                showDamDescriptionWarning(true);
+            }
+        });
+        damDescriptionText.addModifyListener(e -> {
+            if (!settingDamDescription) {
+                damDescriptionEdited = true;
+            }
+            showDamDescriptionWarning(false);
+        });
+        damDescriptionWarningSpacer = UIUtils.createLabel(parent, "");
+        GridData spacerLayout = new GridData();
+        spacerLayout.exclude = true;
+        damDescriptionWarningSpacer.setLayoutData(spacerLayout);
+        damDescriptionWarningSpacer.setVisible(false);
+        damDescriptionWarning = new CInfoLabel(parent,
+            NLS.bind(DDTrackingUIMessages.sync_preference_page_dam_description_max_length, DDRemoteDam.MAX_DAM_DESCRIPTION_LENGTH),
+            DBIcon.SMALL_WARNING, 480);
+        GridData warningLayout = (GridData) damDescriptionWarning.getLayoutData();
+        warningLayout.exclude = true;
+        damDescriptionWarning.setVisible(false);
+    }
+
+    private void showDamDescriptionWarning(boolean visible) {
+        if (damDescriptionWarning.getVisible() != visible) {
+            damDescriptionWarningSpacer.setVisible(visible);
+            ((GridData) damDescriptionWarningSpacer.getLayoutData()).exclude = !visible;
+            damDescriptionWarning.setVisible(visible);
+            ((GridData) damDescriptionWarning.getLayoutData()).exclude = !visible;
+            content.layout(true, true);
+        }
     }
 
     @Override
@@ -392,6 +465,9 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         accountActionButton.setText(signedIn
             ? DDTrackingUIMessages.sync_preference_page_desktop_sign_out
             : DDTrackingUIMessages.sync_preference_page_desktop_sign_in);
+        accountLink.setText("<a>" + (signedIn
+            ? DDTrackingUIMessages.sync_preference_page_open_account
+            : DDTrackingUIMessages.sync_preference_page_open_datadam) + "</a>");
         // Apply after the dialog's initial CSS pass, which otherwise resets the background.
         UIUtils.asyncExec(this::updateAccountActionBackground);
         accountActionButton.setEnabled(enabled);
@@ -405,6 +481,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             loadMcpStatus();
         } else {
             pendingMcpEnabled = null;
+            damNameEdited = false;
+            damDescriptionEdited = false;
             stopObservingDamConnection();
             showDamRegistrationWarning(null);
             cancelDamNameJob();
@@ -416,7 +494,14 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             canManageMcp = null;
             showMcpStatus();
         }
+        keepSettingsDisabled();
         content.layout(true, true);
+    }
+
+    private void keepSettingsDisabled() {
+        if (settingsEnableState != null) {
+            ControlEnableState.disable(settingsForm);
+        }
     }
 
     @Nullable
@@ -444,6 +529,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                     if (damReady && !ready) {
                         cancelDamNameJob();
                         canRenameDam = false;
+                        damDescriptionText.setEnabled(false);
                         if (!rejected) {
                             showDam(null, DDTrackingUIMessages.sync_preference_page_dam_name_connecting);
                         }
@@ -527,9 +613,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private void loadDamName() {
         cancelDamNameJob();
         canRenameDam = false;
-        setDamNameText(DDTrackingUIMessages.sync_preference_page_dam_name_connecting);
+        if (!damNameEdited) {
+            setDamNameText(DDTrackingUIMessages.sync_preference_page_dam_name_connecting);
+        }
         damNameText.setEnabled(false);
-        damNameJob = DDUIUtils.createRpcJob("Read DataDam desktop name",
+        damDescriptionText.setEnabled(false);
+        damNameJob = DDUIUtils.createRpcJob("Read DataDam desktop details",
             DDDamService.SERVICE_ID, DDDamService.class,
             service -> service.getDam(DBDamSessionService.getInstance().getClientDamId()),
             result -> {
@@ -539,25 +628,28 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             },
             error -> {
                 if (!damNameText.isDisposed()) {
-                    log.debug("Cannot read DataDam desktop name", error);
+                    log.debug("Cannot read DataDam desktop details", error);
                     showDam(null);
                 }
             });
         damNameJob.setSystem(true);
         damNameJob.schedule();
-        damPermissionJob = DDUIUtils.createRpcJob("Check DataDam desktop rename permission",
+        damPermissionJob = DDUIUtils.createRpcJob("Check DataDam desktop management permission",
             DDAccountService.SERVICE_ID, DDAccountService.class,
             DDAccountService::getPermissions,
             permissions -> {
                 if (!damNameText.isDisposed()) {
                     canRenameDam = permissions.contains(DDPermissionIds.REMOTE_DAM_MANAGE);
                     damNameText.setEnabled(dam != null && canRenameDam);
+                    damDescriptionText.setEnabled(dam != null && canRenameDam);
+                    keepSettingsDisabled();
                 }
             },
             error -> {
                 if (!damNameText.isDisposed()) {
-                    log.debug("Cannot read DataDam rename permissions", error);
+                    log.debug("Cannot read DataDam management permissions", error);
                     damNameText.setEnabled(false);
+                    damDescriptionText.setEnabled(false);
                 }
             });
         damPermissionJob.setSystem(true);
@@ -570,8 +662,15 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     private void showDam(@Nullable DDConnectedRemoteDam result, @NotNull String unavailableMessage) {
         dam = result;
-        setDamNameText(result == null ? unavailableMessage : result.damName() == null ? "" : result.damName());
+        if (!damNameEdited) {
+            setDamNameText(result == null ? unavailableMessage : result.damName() == null ? "" : result.damName());
+        }
+        if (!damDescriptionEdited) {
+            setDamDescriptionText(result == null || result.damDescription() == null ? "" : result.damDescription());
+        }
         damNameText.setEnabled(result != null && canRenameDam);
+        damDescriptionText.setEnabled(result != null && canRenameDam);
+        keepSettingsDisabled();
     }
 
     private void setDamNameText(@NotNull String name) {
@@ -585,47 +684,70 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         damNameRow.getParent().layout(true, true);
     }
 
-    private void saveDamName() {
-        if (!damNameEdited || !damNameText.isEnabled()) {
-            return;
-        }
-        damNameEdited = false;
-        String name;
+    private void setDamDescriptionText(@NotNull String description) {
+        settingDamDescription = true;
         try {
-            name = DDRemoteDam.normalizeName(damNameText.getText());
-        } catch (IllegalArgumentException e) {
-            showDam(dam);
-            DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed, e);
-            return;
+            damDescriptionText.setText(description);
+        } finally {
+            settingDamDescription = false;
+            damDescriptionEdited = false;
         }
-        if (dam != null && name.equals(dam.damName())) {
-            setDamNameText(name);
-            return;
-        }
-        updateDamName(name);
+        damNameRow.getParent().layout(true, true);
     }
 
-    private void updateDamName(@NotNull String name) {
+    private boolean updateDamName(@NotNull String name) {
         cancelDamNameJob();
-        damNameText.setEnabled(false);
-        setDamNameText(DDTrackingUIMessages.sync_preference_page_dam_name_connecting);
-        damNameJob = DDUIUtils.createRpcJob("Update DataDam desktop name",
+        AbstractJob renameJob = DDUIUtils.createRpcJob("Update DataDam desktop name",
             DDDamService.SERVICE_ID, DDDamService.class,
             service -> service.renameDam(DBDamSessionService.getInstance().getClientDamId(), name),
             updated -> {
                 if (!damNameText.isDisposed()) {
                     showDam(updated);
                 }
-            },
-            error -> {
+            }, error -> {
                 if (!damNameText.isDisposed()) {
-                    showDam(dam);
-                    DDUIUtils.showError(
-                        SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed, error);
+                    DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed, error);
                 }
             });
-        damNameJob.setSystem(true);
-        damNameJob.schedule();
+        try {
+            IStatus status = DDUIUtils.runRpcJobWithProgress(renameJob);
+            if (!status.isOK()) {
+                return false;
+            }
+        } catch (InvocationTargetException e) {
+            DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed,
+                e.getTargetException());
+            return false;
+        }
+        setDamNameText(name);
+        return true;
+    }
+
+    private boolean updateDamDescription(@NotNull String description) {
+        cancelDamNameJob();
+        AbstractJob updateJob = DDUIUtils.createRpcJob("Update DataDam desktop description",
+            DDDamService.SERVICE_ID, DDDamService.class,
+            service -> service.updateDamDescription(DBDamSessionService.getInstance().getClientDamId(), description),
+            updated -> {
+                if (!damDescriptionText.isDisposed()) {
+                    showDam(updated);
+                }
+            }, error -> {
+                if (!damDescriptionText.isDisposed()) {
+                    DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_description_update_failed, error);
+                }
+            });
+        try {
+            if (!DDUIUtils.runRpcJobWithProgress(updateJob).isOK()) {
+                return false;
+            }
+        } catch (InvocationTargetException e) {
+            DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_description_update_failed,
+                e.getTargetException());
+            return false;
+        }
+        setDamDescriptionText(description);
+        return true;
     }
 
     private void loadMcpStatus() {
@@ -660,25 +782,66 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
 
     @Override
     public boolean performOk() {
-        if (pendingMcpEnabled != null) {
-            boolean enabled = pendingMcpEnabled;
+        boolean enabled = integrationCheck.getSelection();
+        String name = null;
+        boolean updateDescription = enabled && damDescriptionEdited && damDescriptionText.isEnabled();
+        String description = null;
+        if (enabled && damNameEdited && damNameText.isEnabled()) {
             try {
-                DDUIUtils.runWithProgressBlocking(DDTrackingUIMessages.sync_preference_page_mcp_enabled, monitor -> {
-                    try {
-                        var session = DBDamSessionService.getInstance();
-                        var settings = session.getRpc().proxy(DDDamService.SERVICE_ID, DDDamService.class).setDamSetting(
-                            session.getClientDamId(), DDRemoteDamSettingKeys.MCP_ENABLED, Boolean.toString(enabled));
-                        settingsStore.updateSettings(settings);
-                    } catch (Exception e) {
-                        throw new InvocationTargetException(e);
-                    }
-                });
+                name = DDRemoteDam.normalizeName(damNameText.getText());
+            } catch (IllegalArgumentException e) {
+                DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_name_update_failed, e);
+                return false;
+            }
+        }
+        if (updateDescription) {
+            try {
+                description = DDRemoteDam.normalizeDescription(damDescriptionText.getText());
+            } catch (DBException e) {
+                DDUIUtils.showError(SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_dam_description_update_failed, e);
+                return false;
+            }
+        }
+        if (enabled && pendingMcpEnabled != null) {
+            boolean mcpEnabled = pendingMcpEnabled;
+            AbstractJob updateJob = DDUIUtils.createRpcJob(DDTrackingUIMessages.sync_preference_page_mcp_enabled,
+                DDDamService.SERVICE_ID, DDDamService.class,
+                service -> {
+                    var session = DBDamSessionService.getInstance();
+                    var settings = service.setDamSetting(session.getClientDamId(), DDRemoteDamSettingKeys.MCP_ENABLED,
+                        Boolean.toString(mcpEnabled));
+                    settingsStore.updateSettings(settings);
+                    return settings;
+                }, ignored -> {}, error -> DDUIUtils.showError(
+                    SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_mcp_update_failed, error));
+            try {
+                if (!DDUIUtils.runRpcJobWithProgress(updateJob).isOK()) {
+                    return false;
+                }
             } catch (InvocationTargetException e) {
                 DDUIUtils.showError(
                     SYNC_TITLE, DDTrackingUIMessages.sync_preference_page_mcp_update_failed, e.getTargetException());
                 return false;
             }
             pendingMcpEnabled = null;
+        }
+        if (enabled && name != null) {
+            if (dam != null && name.equals(dam.damName())) {
+                setDamNameText(name);
+            } else if (!updateDamName(name)) {
+                return false;
+            }
+        }
+        if (updateDescription) {
+            if (dam != null && Objects.equals(description, dam.damDescription())) {
+                setDamDescriptionText(description == null ? "" : description);
+            } else if (!updateDamDescription(description == null ? "" : description)) {
+                return false;
+            }
+        }
+        if (enabled != DDProductConfig.isIntegrationEnabled()) {
+            DDManagementActions.setIntegrationEnabled(enabled);
+            refresh();
         }
         return super.performOk();
     }
@@ -700,6 +863,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         mcpLoading.set(false);
         mcpUnavailable.set(settings == null || canManageMcp == null);
         mcpGloballyDisabled.set(settings != null && !accountEnabled);
+        keepSettingsDisabled();
         content.layout(true, true);
     }
 }

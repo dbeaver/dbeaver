@@ -50,6 +50,7 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.PrintWriter;
+import java.io.Reader;
 import java.io.StringWriter;
 import java.util.*;
 
@@ -117,9 +118,10 @@ public class SQLScriptParser {
         boolean forceExtractComments,
         boolean includeBatchDelimiterElements
     ) {
-        int length = endPos - startPos;
         IDocument document = context.getDocument();
-        if (length <= 0 || length > document.getLength()) {
+        boolean openEnded = endPos == SQLScriptStreamingScanner.OPEN_END && document instanceof SQLScriptReaderDocument;
+        int length = endPos - startPos;
+        if (!openEnded && (length <= 0 || length > document.getLength())) {
             return null;
         }
         SQLDialect dialect = context.getDialect();
@@ -135,7 +137,7 @@ public class SQLScriptParser {
             ? context.getSyntaxManager().getStatementDelimiterMode().useSmart // respect blank lines in script mode if smart mode is on
             : context.getSyntaxManager().getStatementDelimiterMode().useBlankLine; // respect blank lines always in single query exec if set
         boolean lineFeedIsDelimiter = ArrayUtils.contains(context.getSyntaxManager().getStatementDelimiters(), "\n");
-        ruleScanner.setRange(document, startPos, endPos - startPos);
+        ruleScanner.setRange(document, startPos, length);
         int statementStart = startPos;
         boolean hasValuableTokens = false;
         ScriptBlockInfo curBlock = null;
@@ -1003,10 +1005,7 @@ public class SQLScriptParser {
                 SQLQuery prevElement = queryStart;
                 SQLScriptElement currElement = it.next();
                 boolean captureCurrElement;
-                while ((captureCurrElement = (
-                    currElement instanceof SQLQuery queryElement && !continuationDetector.elementStartsProperly(queryElement) &&
-                        !Boolean.TRUE.equals(prevElement.isEndsWithDelimiter())
-                )) && it.hasNext()) {
+                while ((captureCurrElement = continuationDetector.isContinuation(prevElement, currElement)) && it.hasNext()) {
                     it.remove(); // remove currElement while it is a continuation of the query started at the firstElement
                     prevElement = (SQLQuery) currElement;
                     currElement = it.next();
@@ -1037,15 +1036,151 @@ public class SQLScriptParser {
 
     @NotNull
     public static List<SQLScriptElement> parseScript(@NotNull DBPDataSource dataSource, @NotNull String sqlScriptContent) {
+        SQLParserContext parserContext = createTaskParserContext(
+            dataSource, dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore(), new Document(sqlScriptContent)
+        );
+        return SQLScriptParser.extractScriptQueries(parserContext, 0, sqlScriptContent.length(), true, false, true);
+    }
+
+    /** Parses a script on demand. The caller owns the reader and must close both resources. */
+    @NotNull
+    public static ScriptIterator parseScriptLazily(@NotNull DBPDataSource dataSource, @NotNull Reader reader) {
+        return parseScriptLazily(dataSource, dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore(), reader);
+    }
+
+    @NotNull
+    private static ScriptIterator parseScriptLazily(
+        @Nullable DBPDataSource dataSource,
+        @NotNull SQLDialect dialect,
+        @NotNull DBPPreferenceStore preferenceStore,
+        @NotNull Reader reader
+    ) {
+        SQLScriptReaderDocument document = new SQLScriptReaderDocument(reader);
+        SQLParserContext splitting = createTaskParserContext(dataSource, dialect, preferenceStore, document);
+        // The eager path resets the delimiter rules before scanning for parameters.
+        SQLParserContext parameters = createTaskParserContext(dataSource, dialect, preferenceStore, document);
+        splitting.setScanner(new SQLScriptStreamingScanner());
+        parameters.setScanner(new SQLScriptStreamingScanner());
+        return new ScriptIterator(document, splitting, parameters);
+    }
+
+    @NotNull
+    private static SQLParserContext createTaskParserContext(
+        @Nullable DBPDataSource dataSource,
+        @NotNull SQLDialect dialect,
+        @NotNull DBPPreferenceStore preferenceStore,
+        @NotNull IDocument document
+    ) {
         SQLSyntaxManager syntaxManager = new SQLSyntaxManager();
-        syntaxManager.init(dataSource.getSQLDialect(), dataSource.getContainer().getPreferenceStore());
+        syntaxManager.init(dialect, preferenceStore);
         SQLRuleManager ruleManager = new SQLRuleManager(syntaxManager);
         ruleManager.loadRules(dataSource, false);
+        SQLParserContext context = new SQLParserContext(dataSource, syntaxManager, ruleManager, document);
+        context.setPreferenceStore(preferenceStore);
+        return context;
+    }
 
-        Document sqlDocument = new Document(sqlScriptContent);
+    public static final class ScriptIterator implements Iterator<SQLScriptElement>, AutoCloseable {
+        private final SQLScriptReaderDocument document;
+        private final SQLParserContext splitting;
+        private final SQLParserContext parameters;
+        @Nullable
+        private final ScriptElementContinuationDetector continuationDetector;
+        @Nullable
+        private SQLScriptElement candidate;
+        @Nullable
+        private SQLScriptElement next;
+        private int offset;
+        private boolean exhausted;
+        private boolean closed;
 
-        SQLParserContext parserContext = new SQLParserContext(dataSource, syntaxManager, ruleManager, sqlDocument);
-        return SQLScriptParser.extractScriptQueries(parserContext, 0, sqlScriptContent.length(), true, false, true);
+        private ScriptIterator(
+            @NotNull SQLScriptReaderDocument document,
+            @NotNull SQLParserContext splitting,
+            @NotNull SQLParserContext parameters
+        ) {
+            this.document = document;
+            this.splitting = splitting;
+            this.parameters = parameters;
+            this.continuationDetector = splitting.getSyntaxManager().getStatementDelimiterMode().useSmart
+                ? new ScriptElementContinuationDetector(splitting)
+                : null;
+            splitting.startScriptEvaluation();
+        }
+
+        @Nullable
+        private SQLScriptElement readCandidate() {
+            if (this.exhausted) {
+                return null;
+            }
+            SQLScriptElement element = parseQueryImpl(
+                this.splitting, this.offset, SQLScriptStreamingScanner.OPEN_END, this.offset, true, false, false, false
+            );
+            if (element == null) {
+                this.exhausted = true;
+            } else {
+                this.offset = element.getOffset() + element.getLength();
+            }
+            return element;
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (this.closed) {
+                return false;
+            }
+            if (this.next != null) {
+                return true;
+            }
+            SQLScriptElement element = this.candidate == null ? this.readCandidate() : this.candidate;
+            this.candidate = null;
+            if (element == null) {
+                this.close();
+                return false;
+            }
+            if (this.continuationDetector != null && element instanceof SQLQuery head) {
+                SQLQuery tail = head;
+                while (!Boolean.TRUE.equals(tail.isEndsWithDelimiter())) {
+                    this.candidate = this.readCandidate();
+                    if (this.candidate == null || !this.continuationDetector.isContinuation(tail, this.candidate)) {
+                        break;
+                    }
+                    tail = (SQLQuery) this.candidate;
+                    this.candidate = null;
+                }
+                if (head != tail) {
+                    element = this.continuationDetector.prepareExtendedSQLScriptElement(head, tail);
+                }
+            }
+            if (element instanceof SQLQuery query) {
+                query.setParameters(parseParametersAndVariables(this.parameters, query.getOffset(), query.getLength()));
+            }
+            this.document.discardBefore(this.candidate == null ? this.offset : this.candidate.getOffset());
+            this.next = element;
+            return true;
+        }
+
+        @NotNull
+        @Override
+        public SQLScriptElement next() {
+            if (!this.hasNext()) {
+                throw new NoSuchElementException();
+            }
+            SQLScriptElement element = this.next;
+            this.next = null;
+            return element;
+        }
+
+        @Override
+        public void close() {
+            if (!this.closed) {
+                this.closed = true;
+                this.splitting.endScriptEvaluation();
+                this.document.clear();
+                this.candidate = null;
+                this.next = null;
+            }
+        }
     }
 
     @NotNull
@@ -1215,6 +1350,11 @@ public class SQLScriptParser {
             return token != null && (
                 statementStartTokenIds.contains(token.getType()) || statementStartKeywords.contains(token.getText().toUpperCase())
             );
+        }
+
+        private boolean isContinuation(@NotNull SQLQuery previous, @NotNull SQLScriptElement next) {
+            return !Boolean.TRUE.equals(previous.isEndsWithDelimiter()) &&
+                next instanceof SQLQuery query && !this.elementStartsProperly(query);
         }
 
         @NotNull

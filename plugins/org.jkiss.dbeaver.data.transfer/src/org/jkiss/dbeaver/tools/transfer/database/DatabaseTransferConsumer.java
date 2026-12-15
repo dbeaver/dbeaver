@@ -191,6 +191,7 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
             throw new DBCException("Internal error: consumer mappings not set");
         }
 
+        containerMapping.validateColumnRules(session.getProgressMonitor());
         AbstractExecutionSource executionSource = new AbstractExecutionSource(containerMapping.getSource(), targetContext, this);
 
         DBSDataManipulator targetObject = getTargetObject();
@@ -733,6 +734,9 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
         monitor.beginTask("Create necessary database objects", 1);
         try {
             DBSObject dbObject = checkTargetContainer(monitor);
+            if (containerMapping != null) {
+                containerMapping.validateColumnRules(monitor);
+            }
 
             if (!isPreview && containerMapping != null) {
                 DBSObjectContainer container = settings.getContainer();
