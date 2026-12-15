@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreUtils;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCException;
@@ -357,6 +358,24 @@ public class PostgreSchema implements
     @Association
     public List<PostgreView> getViews(DBRProgressMonitor monitor) throws DBException {
         return getTableCache().getTypedObjects(monitor, this, PostgreView.class);
+    }
+
+    @NotNull
+    @Override
+    public Set<String> getNonInsertableViewNames(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (!(getDataSource().getServerType() instanceof PostgreServerPostgreSQL) || !getDataSource().isServerVersionAtLeast(9, 3)) {
+            return Set.of();
+        }
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read view insert support")) {
+            // PostgreSQL uses bit 1 << CMD_INSERT (8). Include INSTEAD OF INSERT triggers.
+            return Set.copyOf(JDBCUtils.queryStrings(session, """
+                SELECT relname FROM pg_catalog.pg_class
+                WHERE relnamespace = ? AND relkind IN ('v', 'm')
+                  AND (pg_catalog.pg_relation_is_updatable(oid, true) & 8) = 0
+                """, getObjectId()));
+        } catch (SQLException e) {
+            throw new DBCException("Error reading view insert support", e);
+        }
     }
 
     @Association

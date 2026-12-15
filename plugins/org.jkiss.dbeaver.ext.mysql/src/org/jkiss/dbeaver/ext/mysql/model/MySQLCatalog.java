@@ -360,6 +360,21 @@ public class MySQLCatalog implements
         return getTableCache().getTypedObjects(monitor, this, MySQLView.class);
     }
 
+    @NotNull
+    @Override
+    public Set<String> getNonInsertableViewNames(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (!getDataSource().supportsInformationSchema()) {
+            return Set.of();
+        }
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read view insert support")) {
+            return Set.copyOf(JDBCUtils.queryStrings(session,
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.VIEWS WHERE TABLE_SCHEMA = ? AND IS_UPDATABLE = 'NO'",
+                getName()));
+        } catch (SQLException e) {
+            throw new DBDatabaseException(e, getDataSource());
+        }
+    }
+
     @Override
     @Association
     public Collection<MySQLProcedure> getProcedures(DBRProgressMonitor monitor) throws DBException {

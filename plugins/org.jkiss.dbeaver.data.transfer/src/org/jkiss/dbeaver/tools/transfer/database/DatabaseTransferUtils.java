@@ -47,6 +47,7 @@ import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.Pair;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
 * DatabaseTransferUtils
@@ -66,15 +67,38 @@ public class DatabaseTransferUtils {
     private static final Pair<DBPDataKind, String> DATA_TYPE_NATIONAL_STRING = new Pair<>(DBPDataKind.STRING, "NVARCHAR");
 
     /**
-     * Filters table suggestions only. Explicit and saved mappings may target updatable views.
+     * Load view metadata once per container, outside the UI filters. Explicit and saved mappings
+     * use the normal name lookup independently of these suggestions.
      */
-    public static boolean isSuggestedTargetTable(@NotNull DBSObject object) {
-        if (!(object instanceof DBSDataManipulator) || object instanceof DBSSequence) {
+    @NotNull
+    public static Predicate<DBSObject> createTargetTableFilter(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable DBSObjectContainer container
+    ) {
+        if (container instanceof DBSStructContainer schema) {
+            try {
+                Set<String> excluded = schema.getNonInsertableViewNames(monitor);
+                return object -> isSuggestedTargetTable(object, object.getParentObject() == schema ? excluded : Set.of());
+            } catch (DBException e) {
+                log.debug("Could not read view insert support", e);
+            }
+        }
+        return object -> isSuggestedTargetTable(object, Set.of());
+    }
+
+    private static boolean isSuggestedTargetTable(@NotNull DBSObject object, @NotNull Set<String> nonInsertableViews) {
+        if (!(object instanceof DBSDataManipulator target) || object instanceof DBSSequence) {
             return false;
         }
         if (object instanceof DBSEntity entity) {
             DBSEntityType type = entity.getEntityType();
-            return type != DBSEntityType.VIEW && type != DBSEntityType.SEQUENCE && !DBUtils.isView(entity);
+            if (type == DBSEntityType.SEQUENCE) {
+                return false;
+            }
+            if (type == DBSEntityType.VIEW || DBUtils.isView(entity)) {
+                return target.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)
+                    && !nonInsertableViews.contains(object.getName());
+            }
         }
         return true;
     }
