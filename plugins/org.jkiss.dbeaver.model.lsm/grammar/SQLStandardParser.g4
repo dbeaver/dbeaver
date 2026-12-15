@@ -319,7 +319,9 @@ onUpdateClause: ON UPDATE valueExpression;
 columnConstraintDefinition: (constraintNameDefinition)? columnConstraint (constraintAttributes)?;
 constraintNameDefinition: CONSTRAINT constraintName;
 constraintName: qualifiedName;
-columnConstraint: columnConstraintNotNull|columnConstraintUnique|columnConstraintPrimaryKey|referencesSpecification|checkConstraintDefinition;
+columnConstraint: columnConstraintNullable|columnConstraintNotNull|columnConstraintUnique|columnConstraintPrimaryKey|
+    referencesSpecification|checkConstraintDefinition;
+columnConstraintNullable: NULL;
 columnConstraintNotNull: NOT NULL;
 columnConstraintUnique: UNIQUE;
 columnConstraintPrimaryKey: PRIMARY KEY;

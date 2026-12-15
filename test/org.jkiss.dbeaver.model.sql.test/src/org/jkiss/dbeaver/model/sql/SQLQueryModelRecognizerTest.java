@@ -835,6 +835,61 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void recognizesNullableTimestampAttributesInEitherOrder() {
+        for (String attributes : List.of(
+            "NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP",
+            "ON UPDATE CURRENT_TIMESTAMP DEFAULT NULL NULL"
+        )) {
+            String sql = """
+                CREATE TABLE audit_log (
+                    id INT NOT NULL PRIMARY KEY,
+                    precise_at DATETIME(6) ON UPDATE CURRENT_TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6),
+                    updated_at DATETIME %s COMMENT 'Updated',
+                    trailing_value INT NOT NULL DEFAULT 7 UNIQUE,
+                    parent_id INT NULL,
+                    CONSTRAINT fk_parent FOREIGN KEY (parent_id)
+                        REFERENCES audit_log (id) ON UPDATE SET NULL
+                ) ENGINE=InnoDB
+                """.formatted(attributes);
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+            Assertions.assertNotNull(model, attributes);
+            var table = Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, model.getQueryModel(), attributes);
+            var columns = table.getColumns();
+            Assertions.assertEquals(List.of("id", "precise_at", "updated_at", "trailing_value", "parent_id"),
+                columns.stream().map(column -> column.getColumnName().getRawName()).toList(), attributes);
+
+            var updated = columns.get(2);
+            Assertions.assertNotNull(updated.getDefaultValueExpression(), attributes);
+            Assertions.assertNotNull(updated.getUpdateValueExpression(), attributes);
+            Assertions.assertEquals("NULL", updated.getDefaultValueExpression().getExprContent(), attributes);
+            Assertions.assertEquals("CURRENT_TIMESTAMP", updated.getUpdateValueExpression().getExprContent(), attributes);
+            Assertions.assertEquals(List.of(SQLQueryColumnConstraintKind.NULLABLE),
+                updated.getConstraints().stream().map(SQLQueryColumnConstraintSpec::getKind).toList(), attributes);
+            Assertions.assertTrue(updated.getSyntaxNode().getTextContent().endsWith("COMMENT 'Updated'"), attributes);
+            Assertions.assertEquals(List.of(SQLQueryColumnConstraintKind.NOT_NULL, SQLQueryColumnConstraintKind.UNIQUE),
+                columns.get(3).getConstraints().stream().map(SQLQueryColumnConstraintSpec::getKind).toList(), attributes);
+            Assertions.assertEquals(1, table.getConstraints().size(), attributes);
+            Assertions.assertTrue(table.getConstraints().getFirst().getSyntaxNode()
+                .getTextContent().endsWith("ON UPDATE SET NULL"), attributes);
+        }
+    }
+
+    @Test
+    public void recognizesNamedNullableColumnConstraint() {
+        String sql = "CREATE TABLE t (value_col INT CONSTRAINT nullable_value NULL, id INT)";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
+        Assertions.assertNotNull(model);
+        var table = Assertions.assertInstanceOf(SQLQueryTableCreateModel.class, model.getQueryModel());
+        Assertions.assertEquals(2, table.getColumns().size());
+        var constraints = table.getColumns().getFirst().getConstraints();
+        Assertions.assertEquals(1, constraints.size());
+        var nullable = constraints.getFirst();
+        Assertions.assertEquals(SQLQueryColumnConstraintKind.NULLABLE, nullable.getKind());
+        Assertions.assertNotNull(nullable.getConstraintName());
+        Assertions.assertEquals("nullable_value", nullable.getConstraintName().parts.getFirst().getRawName());
+    }
+
+    @Test
     public void keepsForeignKeyUpdateActionSeparateFromColumnAttributes() {
         String sql = "CREATE TABLE child_table (parent_id int REFERENCES parent_table (id) ON UPDATE CASCADE, id int)";
         SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()), sql);
