@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.ai;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
@@ -34,6 +35,7 @@ import java.util.function.Predicate;
  * AI function call context
  */
 public class AIFunctionContext {
+    private static final Log log = Log.getLog(AIFunctionContext.class);
 
     @NotNull
     private final DBRProgressMonitor monitor;
@@ -124,6 +126,36 @@ public class AIFunctionContext {
     @Nullable
     public AIChatConversation getConversation() {
         return conversation;
+    }
+
+    @NotNull
+    public AIFunctionVerifier.FunctionState getRequestFunctionState(@NotNull AIFunctionDescriptor function) {
+        AIFunctionVerifier.FunctionState state = function.getFunctionState(this);
+        if (state != AIFunctionVerifier.FunctionState.NOT_APPLICABLE || conversation == null
+            || !function.supportsConnectionRouting()) {
+            return state;
+        }
+        if (conversation.getAllConnectionsProjectId() != null) {
+            // Capabilities are checked against the requested connection when the function runs.
+            return AIFunctionVerifier.FunctionState.APPLICABLE;
+        }
+        for (var container : conversation.getDataSources()) {
+            if (!isMetadataConfirmed(container)) {
+                return AIFunctionVerifier.FunctionState.APPLICABLE;
+            }
+            if (container == conversation.getDataSource() || !container.isConnected()) {
+                continue;
+            }
+            try {
+                var selected = inspectConnection(container.getId());
+                if (function.getFunctionState(selected) == AIFunctionVerifier.FunctionState.APPLICABLE) {
+                    return AIFunctionVerifier.FunctionState.APPLICABLE;
+                }
+            } catch (DBException exception) {
+                log.debug("Cannot check function for conversation connection", exception);
+            }
+        }
+        return state;
     }
 
     @NotNull

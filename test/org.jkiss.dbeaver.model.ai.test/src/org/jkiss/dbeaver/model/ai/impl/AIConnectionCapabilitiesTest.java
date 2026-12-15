@@ -26,9 +26,12 @@ import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseCapabilities;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.ai.functions.ListSchemaNamesFunction;
+import org.jkiss.dbeaver.model.ai.prompt.AIPromptGenerateSql;
 import org.jkiss.dbeaver.model.ai.registry.AIFunctionInternalRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
@@ -53,10 +56,36 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
     private final Fixture postgres = fixture("postgres", true);
 
     @Test
+    public void projectPromptOnlyMentionsDiscoveryWhenTheBuiltInToolIsAvailable() {
+        var assistant = new AIAssistantImpl(Mockito.mock(DBPWorkspace.class));
+        var toolbox = assistant.getToolboxManager().getToolbox(AIConstants.INTERNAL_TOOLBOX_ID);
+        Assertions.assertNotNull(toolbox);
+        var discovery = toolbox.getFunctionById(ListConnectionsFunction.ID);
+        Assertions.assertNotNull(discovery);
+        var prompt = new AIPromptGenerateSql();
+        var conversation = new AIChatConversation(UUID.randomUUID(), "Chat", prompt, List.of(), null, 0, null);
+        var context = new AIFunctionContext(new VoidProgressMonitor(), null, prompt, conversation, id -> {
+            throw new AssertionError("Building a prompt must not open project connections");
+        });
+        Assertions.assertFalse(prompt.build(assistant, context, List.of(discovery)).contains(discovery.getFullId()));
+
+        conversation.setAllConnectionsProjectId("project");
+        Assertions.assertTrue(prompt.build(assistant, context, List.of(discovery)).contains(discovery.getFullId()));
+        Assertions.assertFalse(prompt.build(assistant, context, List.of()).contains(discovery.getFullId()));
+
+        var external = Mockito.mock(AIFunctionDescriptor.class);
+        Mockito.when(external.getId()).thenReturn(discovery.getId());
+        Mockito.when(external.getFullId()).thenReturn(AIFunctionDescriptor.getFullFunctionId("external", discovery.getId()));
+        Assertions.assertFalse(prompt.build(assistant, context, List.of(external)).contains(discovery.getId()));
+    }
+
+    @Test
     public void reportsNamespacesForEachConnectionInBothPrimaryOrders() throws DBException {
+        var assistant = new AIAssistantImpl(Mockito.mock(DBPWorkspace.class));
         for (Fixture primary : List.of(sqlite, postgres)) {
             AIFunctionContext context = context(primary, primary == sqlite ? postgres : sqlite);
-            String prompt = AIEngineRequestFactory.describeConnections(context);
+            String prompt = context.getPrompt().build(assistant, context, List.of(schemaFunction()));
+            Assertions.assertTrue(prompt.contains("sourceConnectionId"));
             JsonObject sqliteInfo = connection(prompt, "sqlite");
             JsonObject postgresInfo = connection(prompt, "postgres");
             Assertions.assertFalse(sqliteInfo.get("supportsSchemas").getAsBoolean());
@@ -80,7 +109,7 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
         AIFunctionDescriptor function = schemaFunction();
         Assertions.assertEquals(AIFunctionVerifier.FunctionState.NOT_APPLICABLE, function.getFunctionState(context));
         Assertions.assertEquals(AIFunctionVerifier.FunctionState.APPLICABLE,
-            AIEngineRequestFactory.getRequestFunctionState(function, context));
+            context.getRequestFunctionState(function));
         Assertions.assertEquals(AIFunctionVerifier.FunctionState.NOT_APPLICABLE,
             function.getFunctionState(context.withConnection("sqlite")));
         Assertions.assertEquals(AIFunctionVerifier.FunctionState.APPLICABLE,
@@ -91,7 +120,7 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
     public void schemaToolIsOmittedWhenNoAttachedDatabaseSupportsSchemas() throws DBException {
         AIFunctionContext context = context(sqlite, fixture("second-sqlite", false));
         Assertions.assertEquals(AIFunctionVerifier.FunctionState.NOT_APPLICABLE,
-            AIEngineRequestFactory.getRequestFunctionState(schemaFunction(), context));
+            context.getRequestFunctionState(schemaFunction()));
     }
 
     @Test
@@ -105,10 +134,10 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
                 ((AIFunctionContext) invocation.getArgument(0)).getContext() == postgres.database()
                     ? AIFunctionVerifier.FunctionState.APPLICABLE : AIFunctionVerifier.FunctionState.NOT_APPLICABLE);
             Assertions.assertEquals(AIFunctionVerifier.FunctionState.APPLICABLE,
-                AIEngineRequestFactory.getRequestFunctionState(function, context));
+                context.getRequestFunctionState(function));
             Mockito.when(postgres.container().isConnected()).thenReturn(false);
             Assertions.assertEquals(AIFunctionVerifier.FunctionState.NOT_APPLICABLE,
-                AIEngineRequestFactory.getRequestFunctionState(function, context));
+                context.getRequestFunctionState(function));
             Mockito.when(postgres.container().isConnected()).thenReturn(true);
         }
     }
@@ -120,7 +149,7 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
         Mockito.when(function.getFunctionState(Mockito.any())).thenReturn(AIFunctionVerifier.FunctionState.NOT_APPLICABLE);
         AIFunctionContext context = context(sqlite, postgres);
         Assertions.assertEquals(AIFunctionVerifier.FunctionState.NOT_APPLICABLE,
-            AIEngineRequestFactory.getRequestFunctionState(function, context));
+            context.getRequestFunctionState(function));
         Mockito.verify(function).getFunctionState(context);
         Mockito.verify(function).supportsConnectionRouting();
         Mockito.verifyNoMoreInteractions(function);
@@ -140,7 +169,7 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
     @Test
     public void disconnectedConnectionRemainsUnknownWithoutOpeningIt() throws DBException {
         Mockito.when(postgres.container().isConnected()).thenReturn(false);
-        JsonObject info = connection(AIEngineRequestFactory.describeConnections(context(sqlite, postgres)), "postgres");
+        JsonObject info = connection(AIPromptUtils.describeConnections(context(sqlite, postgres)), "postgres");
         Assertions.assertEquals("unknown", info.get("supportsSchemas").getAsString());
         Assertions.assertFalse(info.get("metadataAvailable").getAsBoolean());
         Mockito.verifyNoInteractions(postgres.execution());
@@ -156,13 +185,13 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
                 }
                 return sqlite.database();
             });
-        JsonObject info = connection(AIEngineRequestFactory.describeConnections(denied), "postgres");
+        JsonObject info = connection(AIPromptUtils.describeConnections(denied), "postgres");
         Assertions.assertFalse(info.get("metadataAvailable").getAsBoolean());
         Assertions.assertFalse(info.has("dialect"));
         Assertions.assertFalse(info.has("defaultCatalog"));
         Assertions.assertFalse(info.has("defaultSchema"));
         Assertions.assertEquals(AIFunctionVerifier.FunctionState.NOT_APPLICABLE,
-            AIEngineRequestFactory.getRequestFunctionState(schemaFunction(), denied));
+            denied.getRequestFunctionState(schemaFunction()));
     }
 
     @Test
@@ -194,7 +223,7 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
     @Test
     public void defaultsOutsideTheAllowedScopeAreOmitted() throws DBException {
         Mockito.when(postgres.database().isObjectAllowed(Mockito.any())).thenReturn(false);
-        JsonObject info = connection(AIEngineRequestFactory.describeConnections(context(sqlite, postgres)), "postgres");
+        JsonObject info = connection(AIPromptUtils.describeConnections(context(sqlite, postgres)), "postgres");
         Assertions.assertFalse(info.has("defaultCatalog"));
         Assertions.assertFalse(info.has("defaultSchema"));
     }
@@ -202,7 +231,7 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
     @NotNull
     private AIFunctionContext context(@NotNull Fixture primary, @NotNull Fixture additional) throws DBException {
         Mockito.when(project.getId()).thenReturn("project");
-        AIPromptGenerator prompt = Mockito.mock(AIPromptGenerator.class);
+        AIPromptGenerator prompt = new AIPromptGenerateSql();
         AIChatConversation conversation = new AIChatConversation(UUID.randomUUID(), "Chat", prompt,
             List.of(), primary.container(), 0, null);
         conversation.addDataSource(additional.container());
@@ -230,6 +259,7 @@ public class AIConnectionCapabilitiesTest extends DBeaverUnitTest {
         DBPDataSource source = Mockito.mock(DBPDataSource.class, Mockito.withSettings().extraInterfaces(DBSObjectContainer.class));
         SQLDialect dialect = Mockito.mock(SQLDialect.class);
         Mockito.when(dialect.getDialectName()).thenReturn(id);
+        Mockito.when(dialect.getStringQuoteStrings()).thenReturn(new String[][] {{"'", "'"}});
         Mockito.when(source.getSQLDialect()).thenReturn(dialect);
         Mockito.when(container.getDataSource()).thenReturn(source);
         DBCExecutionContext execution = Mockito.mock(DBCExecutionContext.class);
