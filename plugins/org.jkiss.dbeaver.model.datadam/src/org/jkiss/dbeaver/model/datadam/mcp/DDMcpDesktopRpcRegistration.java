@@ -88,7 +88,8 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         DDMcpFunctionService service = enableExecution
             ? new DDMcpTrackingFunctionService(new DDMcpDesktopFunctionService(limiter))
             : new CatalogOnly();
-        var registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
+        var registered = endpoint.register(
+            DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, DDMcpFunctionService.forRpc(service), codec);
         synchronized (subscriptionLock) {
             if (this.endpoint != endpoint || endpoint.isClosed()) {
                 registered.close();

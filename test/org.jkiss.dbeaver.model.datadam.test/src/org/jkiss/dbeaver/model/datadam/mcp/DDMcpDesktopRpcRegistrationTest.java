@@ -27,6 +27,8 @@ import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import org.jkiss.dbeaver.model.ai.AIBaseFeatures;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
+import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.model.runtime.features.DBRFeatureRegistry;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -69,16 +71,26 @@ class DDMcpDesktopRpcRegistrationTest {
             Mockito.verify(first).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID), Mockito.eq(DDMcpFunctionService.class),
                 catalog.capture(), Mockito.any());
             Assertions.assertEquals(descriptors, catalog.getValue().getFunctions());
-            var refused = Assertions.assertThrows(DDMcpFunctionException.class,
-                () -> catalog.getValue().callFunction(new DDMcpFunctionCall("tool", Map.of())));
-            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refused.getCode());
+            var call = new DDMcpFunctionCall("tool", Map.of());
+            Assertions.assertEquals("MCP is disabled", catalog.getValue().callFunction(call).accessDeniedMessage());
             statistics.verifyNoInteractions();
             var enabled = new DDRemoteDamSettings(Map.of(), Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "true"));
             registration.register(first, enabled);
             var service = ArgumentCaptor.forClass(DDMcpFunctionService.class);
             Mockito.verify(first, Mockito.times(2)).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID),
                 Mockito.eq(DDMcpFunctionService.class), service.capture(), Mockito.any());
-            Assertions.assertInstanceOf(DDMcpTrackingFunctionService.class, service.getValue());
+            try (var sessions = Mockito.mockStatic(DBDamSessionService.class)) {
+                var session = Mockito.mock(DBDamSessionService.class);
+                var monitor = new DDConnectionMonitor();
+                sessions.when(DBDamSessionService::getInstance).thenReturn(session);
+                Mockito.when(session.getMonitor()).thenReturn(monitor);
+                Mockito.when(functions.constructed().getFirst().callFunction(call))
+                    .thenThrow(new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP limit reached"));
+                var denied = service.getValue().callFunction(call);
+                Assertions.assertTrue(denied.error());
+                Assertions.assertEquals("MCP limit reached", denied.accessDeniedMessage());
+                Assertions.assertEquals("ACCESS_DENIED", monitor.getEvents().getLast().response().code());
+            }
             registration.register(first, enabled);
             Assertions.assertEquals(1, active.get());
             registration.register(first, new DDRemoteDamSettings(Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "false"), enabled.dam()));
