@@ -50,6 +50,7 @@ import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -79,6 +80,7 @@ public final class RuntimeUtils {
     private static final Pattern WINDOWS_VIRTUAL_INTERFACE = Pattern.compile(
         "\\b(?:virtual|vmware|hyper-v|vethernet|virtualbox)\\b", Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern COMMAND_VARIABLE = Pattern.compile("\\$\\{(\\w+)}");
 
     static {
         String arch = Platform.getOSArch();
@@ -686,15 +688,15 @@ public final class RuntimeUtils {
     /**
      * Splits a command template into arguments and then replaces {@code ${name}} variables in each argument.
      * Variable values are inserted after splitting, so they are never parsed as command line syntax.
+     * All variables are replaced in a single pass, so {@code ${name}} inside an inserted value stays as is.
      */
     @NotNull
     public static List<String> splitCommandTemplate(@NotNull String template, @NotNull Map<String, String> variables) {
         List<String> arguments = new ArrayList<>();
         for (String argument : splitCommandLine(template, true)) {
-            for (Map.Entry<String, String> variable : variables.entrySet()) {
-                argument = argument.replace("${" + variable.getKey() + "}", variable.getValue());
-            }
-            arguments.add(argument);
+            arguments.add(COMMAND_VARIABLE.matcher(argument).replaceAll(
+                match -> Matcher.quoteReplacement(variables.getOrDefault(match.group(1), match.group()))
+            ));
         }
         return arguments;
     }

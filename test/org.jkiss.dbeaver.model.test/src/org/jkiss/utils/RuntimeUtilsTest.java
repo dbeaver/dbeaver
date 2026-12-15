@@ -143,4 +143,18 @@ public class RuntimeUtilsTest extends DBeaverUnitTest {
             )
         );
     }
+
+    @Test
+    public void testSplitCommandTemplateKeepsVariableNamesInsideValues() {
+        // Each value mentions the other variable, so the result must not depend on the order of replacement
+        String file = "/tmp/${selected_resource_parent_loc}";
+        String parent = "/tmp/${selected_resource_loc}";
+        Assertions.assertEquals(
+            List.of(file, parent),
+            RuntimeUtils.splitCommandTemplate(
+                "${selected_resource_loc} ${selected_resource_parent_loc}",
+                Map.of("selected_resource_loc", file, "selected_resource_parent_loc", parent)
+            )
+        );
+    }
 }
