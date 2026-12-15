@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.ai.AIConstants;
 import org.jkiss.dbeaver.model.ai.AIQueryConfirmationRule;
 import org.jkiss.dbeaver.model.ai.AISchemaGenerator;
 import org.jkiss.dbeaver.model.ai.AISettings;
+import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
@@ -217,6 +218,7 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
         sendTypeInfoCheck.setSelection(store.getBoolean(AIConstants.AI_SEND_TYPE_INFO));
         sendDescriptionCheck.setSelection(store.getBoolean(AIConstants.AI_SEND_DESCRIPTION));
         allowDataReadingCheck.setSelection(store.getBoolean(AIConstants.AI_ALLOW_DATA_READING));
+        allowDataReadingCheck.setEnabled(!AISettingsPolicy.isLocked());
 
         AIQueryConfirmationRule confirmSqlRule = CommonUtils.valueOf(
             AIQueryConfirmationRule.class,
@@ -253,7 +255,9 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
         store.setValue(AIConstants.AI_RESPONSE_LANGUAGE, languageText.getText());
         store.setValue(AIConstants.AI_SEND_TYPE_INFO, sendTypeInfoCheck.getSelection());
         store.setValue(AIConstants.AI_SEND_DESCRIPTION, sendDescriptionCheck.getSelection());
-        store.setValue(AIConstants.AI_ALLOW_DATA_READING, allowDataReadingCheck.getSelection());
+        if (!AISettingsPolicy.isLocked()) {
+            store.setValue(AIConstants.AI_ALLOW_DATA_READING, allowDataReadingCheck.getSelection());
+        }
         store.setValue(
             AIConstants.AI_CONFIRM_SQL,
             CommonUtils.fromOrdinal(AIQueryConfirmationRule.class, confirmSQLCombo.getSelectionIndex()).name()
@@ -279,7 +283,9 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
         languageText.setText(CommonUtils.notEmpty(store.getDefaultString(AIConstants.AI_RESPONSE_LANGUAGE)));
         sendTypeInfoCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_SEND_TYPE_INFO));
         sendDescriptionCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_SEND_DESCRIPTION));
-        allowDataReadingCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_ALLOW_DATA_READING));
+        if (!AISettingsPolicy.isLocked()) {
+            allowDataReadingCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_ALLOW_DATA_READING));
+        }
         confirmSQLCombo.select(CommonUtils.valueOf(
             AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_SQL), AIQueryConfirmationRule.EXECUTE
         ).ordinal());

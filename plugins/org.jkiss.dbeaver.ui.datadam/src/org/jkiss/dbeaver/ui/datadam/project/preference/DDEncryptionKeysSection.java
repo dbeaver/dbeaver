@@ -66,6 +66,7 @@ final class DDEncryptionKeysSection {
     private final DBDamTokenManager tokens = DBDamTokenManager.getInstance();
     private final DDProjectKeyUIManager keyManager = DDProjectKeyUIManager.getInstance();
     private final Runnable onKeysChanged;
+    private final Runnable onControlsUpdated;
     private final BiConsumer<String, Throwable> onError;
     private final Composite accountRow;
     private final Text accountText;
@@ -127,10 +128,12 @@ final class DDEncryptionKeysSection {
         @NotNull Composite parent,
         @NotNull Runnable onKeysChanged,
         @NotNull Runnable onServerConnected,
+        @NotNull Runnable onControlsUpdated,
         @NotNull BiConsumer<String, Throwable> onError
     ) {
         this.content = parent;
         this.onKeysChanged = onKeysChanged;
+        this.onControlsUpdated = onControlsUpdated;
         this.onError = onError;
 
         Composite keysGroup = UIUtils.createTitledComposite(
@@ -138,7 +141,7 @@ final class DDEncryptionKeysSection {
             2, GridData.FILL_HORIZONTAL, SWT.DEFAULT
         );
         GridData keysGroupLayout = (GridData) keysGroup.getParent().getLayoutData();
-        keysGroupLayout.verticalIndent = 5;
+        keysGroupLayout.verticalIndent = 12;
         registrationWarning = new CInfoLabel(keysGroup, "", DBIcon.SMALL_WARNING, 480);
         GridData registrationLayout = (GridData) registrationWarning.getLayoutData();
         registrationLayout.horizontalSpan = 2;
@@ -224,6 +227,14 @@ final class DDEncryptionKeysSection {
         noManagePermission = UIUtils.createWarningLabel(keysGroup,
             DDTrackingUIMessages.sync_preference_page_key_manage_unavailable, GridData.HORIZONTAL_ALIGN_BEGINNING, 2);
 
+        for (Control control : new Control[] {
+            accountRow, accountLoading, accountUnavailable, accountRetryButton,
+            importKeysButton, generateKeysButton, forgetKeysButton, lostKeysButton,
+            projectsHelp, statusLoading, statusUnavailable, statusRetryButton, noManagePermission
+        }) {
+            setVisible(control, false);
+        }
+
         keyBundles.addListener(bundleListener);
         tokens.addAccessListener(accessListener);
     }
@@ -245,6 +256,13 @@ final class DDEncryptionKeysSection {
         if (DDProductConfig.isIntegrationEnabled() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
             loadAccountInfo();
             loadKeyStatus();
+        }
+    }
+
+    void suspend() {
+        cancelJobs();
+        if (serverStatus != null) {
+            serverStatus.setActive(false);
         }
     }
 
@@ -377,6 +395,7 @@ final class DDEncryptionKeysSection {
             && (statusUnavailableFlag || !localKeysLoaded));
         setVisible(statusRetryButton, signedIn && serverAvailable && DDProductConfig.isIntegrationEnabled()
             && (statusUnavailableFlag || !localKeysLoaded));
+        onControlsUpdated.run();
         content.layout(true, true);
     }
 

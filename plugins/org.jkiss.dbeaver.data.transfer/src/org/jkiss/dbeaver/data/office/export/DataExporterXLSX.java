@@ -23,8 +23,10 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBConstants;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.data.*;
+import org.jkiss.dbeaver.model.data.storage.BytesContentStorage;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
@@ -34,14 +36,20 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.DTUtils;
 import org.jkiss.dbeaver.tools.transfer.stream.IAppendableDataExporter;
 import org.jkiss.dbeaver.tools.transfer.stream.IStreamDataExporterSite;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamConsumerSettings.LobEncoding;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferUtils;
 import org.jkiss.dbeaver.tools.transfer.stream.exporter.StreamExporterAbstract;
 import org.jkiss.dbeaver.utils.ContentUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.Reader;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
@@ -69,12 +77,12 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
     private static final String PROP_USE_DEFAULT_SPREADSHEET_NAMES = "useDefaultSpreadsheetNames";
     private static final String PROP_SHEET_NAME_PATTERN = "sheetNamePattern";
     private static final String VARIABLE_SHEET_NUMBER = "n";
-    private static final String BINARY_FIXED = "[BINARY]";
     private static final int EXCEL_MAX_ROWS = Worksheet.MAX_ROWS;
     private static final int EXCEL_MAX_CELL_CHARACTERS = 32_767;
     private static final String DEFAULT_DATE_FORMAT = "MM/dd/yy";
     private static final Date EXCEL_MIN_DATE = new GregorianCalendar(1900, Calendar.JANUARY, 1).getTime();
 
+    private LobEncoding lobEncoding = LobEncoding.BINARY;
     private final List<XlsxWorksheet> sheets = new ArrayList<>();
     private final Map<Object, XlsxWorksheet> worksheets = new HashMap<>();
     private DBDAttributeBinding[] columns;
@@ -125,6 +133,11 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
     @Override
     public void init(@NotNull IStreamDataExporterSite site) throws DBException {
         Map<String, Object> properties = site.getProperties();
+        lobEncoding = CommonUtils.valueOf(
+            LobEncoding.class,
+            CommonUtils.toString(properties.get(StreamConsumerSettings.PROP_LOB_ENCODING)),
+            LobEncoding.BINARY
+        );
         nullString = CommonUtils.toString(properties.get(PROP_NULL_STRING), null);
         dateFormat = CommonUtils.toString(properties.get(PROP_DATE_FORMAT), DEFAULT_DATE_FORMAT);
         if (dateFormat.isEmpty()) {
@@ -262,7 +275,7 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
                             value = prepareString(text.toString());
                         }
                     } else {
-                        value = BINARY_FIXED;
+                        value = getBinaryCellValue(session.getProgressMonitor(), storage, session.getDataSource());
                     }
                 } finally {
                     content.release();
@@ -294,6 +307,95 @@ public class DataExporterXLSX extends StreamExporterAbstract implements IAppenda
         }
         sheet.addRow(sheet.getCurrentRow(), values, formats, backgrounds, false);
         rowCount++;
+    }
+
+    @Nullable
+    private String getBinaryCellValue(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBDContentStorage contentStorage,
+        @NotNull DBPDataSource dataSource
+    ) throws IOException {
+        if (monitor.isCanceled()) {
+            return null;
+        }
+        String value;
+        // Read one extra character to distinguish a full cell from a truncated value.
+        int limit = EXCEL_MAX_CELL_CHARACTERS + 1;
+        if (lobEncoding == LobEncoding.BINARY) {
+            // XLSX cells need decoded text without the JSON escaping used by stream exporters.
+            try (InputStream stream = contentStorage.getContentStream();
+                 Reader reader = new InputStreamReader(stream, contentStorage.getCharset())) {
+                char[] buffer = new char[limit];
+                int length = 0;
+                while (length < buffer.length && !monitor.isCanceled()) {
+                    int count = reader.read(buffer, length, buffer.length - length);
+                    if (count < 0) {
+                        break;
+                    }
+                    length += count;
+                }
+                value = new String(buffer, 0, length);
+            }
+        } else {
+            // This prefix is sufficient for hex, Base64 and native hex literals, including their prefixes/suffixes.
+            // Bound the input before encoding: NATIVE buffers and formats all supplied bytes.
+            byte[] buffer = new byte[limit];
+            int length = 0;
+            try (InputStream stream = contentStorage.getContentStream()) {
+                while (length < buffer.length && !monitor.isCanceled()) {
+                    int count = stream.read(buffer, length, buffer.length - length);
+                    if (count < 0) {
+                        break;
+                    }
+                    length += count;
+                }
+            }
+            if (monitor.isCanceled()) {
+                return null;
+            }
+            value = encodeBinaryData(buffer, length, contentStorage.getCharset(), dataSource);
+            if (value.length() > EXCEL_MAX_CELL_CHARACTERS) {
+                if (monitor.isCanceled()) {
+                    return null;
+                }
+                // Search whole-byte prefixes rather than cutting encoding groups or native formatter wrappers.
+                int low = 0;
+                int high = length - 1;
+                value = encodeBinaryData(buffer, 0, contentStorage.getCharset(), dataSource);
+                if (value.length() > EXCEL_MAX_CELL_CHARACTERS) {
+                    throw new IOException("Binary format exceeds the maximum XLSX cell length");
+                }
+                while (low < high) {
+                    if (monitor.isCanceled()) {
+                        return null;
+                    }
+                    int count = low + (high - low + 1) / 2;
+                    String candidate = encodeBinaryData(buffer, count, contentStorage.getCharset(), dataSource);
+                    if (candidate.length() <= EXCEL_MAX_CELL_CHARACTERS) {
+                        low = count;
+                        value = candidate;
+                    } else {
+                        high = count - 1;
+                    }
+                }
+                log.warn("The binary value of the row " + (rowCount + 1) + " exceeded the maximum cell length, so it was cropped.");
+            }
+        }
+        return monitor.isCanceled() ? null : prepareString(value);
+    }
+
+    @NotNull
+    private String encodeBinaryData(
+        @NotNull byte[] buffer,
+        int length,
+        @NotNull String charset,
+        @NotNull DBPDataSource dataSource
+    ) throws IOException {
+        StringWriter writer = new StringWriter();
+        StreamTransferUtils.writeBinaryData(
+            new BytesContentStorage(Arrays.copyOf(buffer, length), charset), lobEncoding, dataSource, writer
+        );
+        return writer.toString();
     }
 
     @Nullable

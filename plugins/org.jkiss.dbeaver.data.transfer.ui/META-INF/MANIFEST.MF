@@ -5,7 +5,7 @@ Bundle-Name: Data Transfer UI
 Bundle-SymbolicName: org.jkiss.dbeaver.data.transfer.ui;singleton:=true
 Bundle-Version: 1.0.177.qualifier
 Bundle-Release-Date: 20261221
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ActivationPolicy: lazy
 Export-Package: org.jkiss.dbeaver.tools.transfer.ui,
  org.jkiss.dbeaver.tools.transfer.ui.internal,
