@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.preferences.UIPreferences;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
@@ -28,8 +29,6 @@ import java.util.Objects;
 
 
 public class SWTBrowserRegistry {
-
-    private static final String INTERNAL_BROWSER_PROPERTY = "org.eclipse.swt.browser.DefaultType";
 
     // Windows versions which don't have Edge as an available browser, or need to install it manually
 
@@ -103,7 +102,7 @@ public class SWTBrowserRegistry {
      * if the user didn't specify otherwise
      */
     public static void overrideBrowser() {
-        System.setProperty(INTERNAL_BROWSER_PROPERTY, getActiveBrowser().name());
+        System.setProperty(UIPreferences.SWT_BROWSER_DEFAULT_TYPE_PROPERTY, getActiveBrowser().name());
     }
 
     /**
@@ -114,7 +113,7 @@ public class SWTBrowserRegistry {
     public static void setActiveBrowser(@NotNull BrowserSelection browser) {
         DBPPreferenceStore preferences = DBWorkbench.getPlatform().getPreferenceStore();
         preferences.setValue(ModelPreferences.CLIENT_BROWSER, browser.name());
-        System.setProperty(INTERNAL_BROWSER_PROPERTY, preferences.getString(ModelPreferences.CLIENT_BROWSER));
+        System.setProperty(UIPreferences.SWT_BROWSER_DEFAULT_TYPE_PROPERTY, preferences.getString(ModelPreferences.CLIENT_BROWSER));
     }
 
 }
