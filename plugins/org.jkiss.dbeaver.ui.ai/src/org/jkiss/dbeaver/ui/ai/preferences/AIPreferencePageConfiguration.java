@@ -83,7 +83,7 @@ public class AIPreferencePageConfiguration extends AbstractPrefPage implements I
         if (!hasAccessToPage()) {
             return;
         }
-        formatterConfigurator.loadSettings(this.settings);
+        formatterConfigurator.resetSettings(this.settings);
     }
 
     @Override
@@ -117,7 +117,9 @@ public class AIPreferencePageConfiguration extends AbstractPrefPage implements I
         Composite serviceComposite = UIUtils.createComposite(composite, 2);
         serviceComposite.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
 
-        performDefaults();
+        if (hasAccessToPage()) {
+            formatterConfigurator.loadSettings(this.settings);
+        }
 
         return composite;
     }

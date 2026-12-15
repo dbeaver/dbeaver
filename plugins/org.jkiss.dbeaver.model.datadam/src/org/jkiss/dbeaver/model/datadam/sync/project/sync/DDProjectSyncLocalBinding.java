@@ -18,7 +18,9 @@ package org.jkiss.dbeaver.model.datadam.sync.project.sync;
 
 import com.dbeaver.datadam.share.api.model.DDSharedProjectRevision;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 
+import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.UUID;
 
@@ -29,8 +31,16 @@ public record DDProjectSyncLocalBinding(
     @NotNull UUID remoteProjectId,
     @NotNull UUID accountId,
     @NotNull DDSharedProjectRevision lastSyncedRevision,
-    @NotNull Set<String> unitIds
+    @NotNull Set<String> unitIds,
+    @Nullable LocalDateTime lastSyncTime
 ) {
+    public DDProjectSyncLocalBinding(
+        @NotNull UUID remoteProjectId, @NotNull UUID accountId,
+        @NotNull DDSharedProjectRevision lastSyncedRevision, @NotNull Set<String> unitIds
+    ) {
+        this(remoteProjectId, accountId, lastSyncedRevision, unitIds, null);
+    }
+
     public DDProjectSyncLocalBinding {
         unitIds = Set.copyOf(unitIds);
     }

@@ -48,6 +48,15 @@ public final class SVGUtils {
     private SVGUtils() {
     }
 
+    /**
+     * Applies the current icon palette to SVG content served outside SWT, preserving non-themeable artwork.
+     */
+    @NotNull
+    public static String themeSvg(@NotNull String location, @NotNull String svg) {
+        IconThemeManager.initialize();
+        return isThemeableSvg(location) ? recolorSvg(svg, IconThemeManager.getPalette()) : svg;
+    }
+
     static boolean isThemeableSvg(@Nullable String location) {
         if (location == null || !location.startsWith(PLUGIN_ICON_PREFIX) || !location.endsWith(".svg")) {
             return false;
@@ -60,9 +69,10 @@ public final class SVGUtils {
         if (!bundleName.startsWith("org.jkiss.dbeaver.") && !bundleName.startsWith("com.dbeaver.")) {
             return false;
         }
-        // Brand artwork is not part of the semantic icon palette.
+        // Exclude brand artwork only when it is directly under icons/.
         String name = location.substring(location.lastIndexOf('/') + 1);
-        return !name.contains("_icon") && !name.contains("logo");
+        return location.indexOf('/', bundleEnd + "/icons/".length()) >= 0
+            || !name.contains("logo") && !name.contains("icon");
     }
 
     @NotNull

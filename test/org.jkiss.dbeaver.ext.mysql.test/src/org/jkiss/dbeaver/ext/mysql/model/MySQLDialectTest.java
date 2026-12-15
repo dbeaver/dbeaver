@@ -16,11 +16,17 @@
  */
 package org.jkiss.dbeaver.ext.mysql.model;
 
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public class MySQLDialectTest extends DBeaverUnitTest {
 
@@ -32,6 +38,15 @@ public class MySQLDialectTest extends DBeaverUnitTest {
 
         Assertions.assertTrue(dialect.getFunctions().contains("IF"));
         Assertions.assertTrue(dialect.getFunctions().contains("GREATEST"));
+    }
+
+    @Test
+    public void automaticTimestampNamesAreRegisteredAsDatetimeGlobals() {
+        var datetimeGlobals = Arrays.stream(dialect.getDialectFeatures().getGlobalVariables())
+            .filter(variable -> variable.type() == DBPDataKind.DATETIME)
+            .map(SQLDialectFeatures.GlobalVariableInfo::name)
+            .collect(Collectors.toSet());
+        Assertions.assertTrue(datetimeGlobals.containsAll(Set.of("CURRENT_TIMESTAMP", "LOCALTIME", "LOCALTIMESTAMP")));
     }
 
     @Test

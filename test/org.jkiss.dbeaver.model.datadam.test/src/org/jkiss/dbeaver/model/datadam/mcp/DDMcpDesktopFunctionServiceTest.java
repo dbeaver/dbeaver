@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.net.UnknownHostException;
 import java.sql.SQLException;
 import java.util.Map;
 
@@ -61,27 +62,48 @@ class DDMcpDesktopFunctionServiceTest {
 
     @Test
     void reportsFunctionErrorsWithAllCauseMessagesButNoStackTrace() throws Exception {
-        var connections = Mockito.mock(DDMcpConnectionCatalog.class);
-        var connection = Mockito.mock(DBPDataSourceContainer.class);
-        Mockito.when(connections.getAllowedConnection("project", "connection")).thenReturn(
-            new DDMcpConnectionCatalog.AvailableConnection(Mockito.mock(DBPProject.class), connection, true));
         var function = Mockito.mock(AIFunction.class);
         var failure = new DBException("Function failed", new SQLException("SQL failed", new IllegalStateException("Permission denied")));
         Mockito.when(function.callFunction(Mockito.any(), Mockito.anyMap())).thenThrow(failure);
         var descriptor = Mockito.mock(AIFunctionDescriptor.class);
+        Mockito.when(descriptor.getPurpose()).thenReturn(AIFunctionPurpose.DAM);
         Mockito.when(descriptor.getInstance()).thenReturn(function);
+        try (var connections = Mockito.mockStatic(DDMcpConnectionCatalog.class);
+             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
+                 Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor))) {
+            var service = new DDMcpDesktopFunctionService();
+
+            var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(
+                new DDMcpFunctionCall("listProjects", Map.of())));
+
+            Assertions.assertEquals(DDMcpFunctionErrorCode.FUNCTION_ERROR, error.getCode());
+            Assertions.assertEquals("Function failed:\nSQL failed:\nPermission denied", error.getMessage());
+        }
+    }
+
+    @Test
+    void reportsConnectionFailureBeforeCallingDatabaseFunction() throws Exception {
+        var connections = Mockito.mock(DDMcpConnectionCatalog.class);
+        var connection = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(connections.getAllowedConnection("project", "connection")).thenReturn(
+            new DDMcpConnectionCatalog.AvailableConnection(Mockito.mock(DBPProject.class), connection, true));
+        Mockito.when(connection.connect(Mockito.any(), Mockito.eq(true), Mockito.eq(false)))
+            .thenThrow(new DBException("Error initializing tunnel",
+                new DBException("Failed to open SSH tunnel", new UnknownHostException("db.example.invalid"))));
+        var descriptor = Mockito.mock(AIFunctionDescriptor.class);
+        Mockito.when(descriptor.getPurpose()).thenReturn(AIFunctionPurpose.ALL);
         try (var catalogs = Mockito.mockStatic(DDMcpConnectionCatalog.class);
              var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("db_executeDQL")).thenReturn(descriptor))) {
+                 Mockito.when(catalog.getFunction("db_listTableNames")).thenReturn(descriptor))) {
             catalogs.when(DDMcpConnectionCatalog::getInstance).thenReturn(connections);
             var service = new DDMcpDesktopFunctionService();
 
             var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(
-                new DDMcpFunctionCall("db_executeDQL", Map.of("project_id", "project", "datasource_id", "connection"))));
+                new DDMcpFunctionCall("db_listTableNames", Map.of("project_id", "project", "datasource_id", "connection"))));
 
             Assertions.assertEquals(DDMcpFunctionErrorCode.FUNCTION_ERROR, error.getCode());
-            Assertions.assertEquals("Function failed:\nSQL failed:\nPermission denied", error.getMessage());
-            Mockito.verify(function).callFunction(Mockito.any(), Mockito.anyMap());
+            Assertions.assertEquals("Error initializing tunnel:\nFailed to open SSH tunnel:\ndb.example.invalid", error.getMessage());
+            Mockito.verify(descriptor, Mockito.never()).getInstance();
         }
     }
 }

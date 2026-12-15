@@ -27,6 +27,7 @@
     <plugin id="com.sun.jna.platform" version="0.0.0"/>
     <plugin id="com.jcraft.jsch" version="0.0.0" />
     <plugin id="org.apache.commons.commons-logging" version="0.0.0" />
+    <plugin id="org.jkiss.bundle.fastexcel" version="0.0.0" />
 
     <!-- Explicit deps because they are required by OSGI services -->
     <plugin id="org.objectweb.asm" version="0.0.0" />

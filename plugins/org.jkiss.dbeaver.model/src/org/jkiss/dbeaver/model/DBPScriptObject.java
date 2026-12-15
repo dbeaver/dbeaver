@@ -86,6 +86,13 @@ public interface DBPScriptObject extends DBPObject {
         return true;
     }
 
+    /**
+     * Whether schema summaries need the native definition instead of a column-based table description.
+     */
+    default boolean requiresNativeDefinition() {
+        return false;
+    }
+
     @NotNull
     String getObjectDefinitionText(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options)
         throws DBException;

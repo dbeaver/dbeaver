@@ -60,7 +60,7 @@ public class DDProjectSyncPropertyTester extends PropertyTester {
             }
             if (PROP_CAN_IMPORT.equals(property)) {
                 DDRemoteDamSettings settings = DBDamSettingsStore.getInstance().getSettings();
-                return settings == null || !settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
+                return settings != null && !settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
             }
             return PROP_ENABLED.equals(property);
         }
