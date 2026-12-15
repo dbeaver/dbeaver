@@ -147,12 +147,7 @@ public class SQLQueryCallModel extends SQLQueryModelContent {
             exprs = Collections.emptyList();
         } else {
             tailScope = null;
-            exprs = paramsNode.findChildrenOfName(STMKnownRuleNames.anyValue)
-                .stream()
-                // anyValue is only a grammar wrapper, not a supported expression root.
-                .flatMap(value -> value.findNonErrorChildren().stream())
-                .filter(value -> value.getNodeName().equals(STMKnownRuleNames.rowValueConstructor)
-                    || value.getNodeName().equals(STMKnownRuleNames.searchCondition))
+            exprs = paramsNode.findChildrenOfName(STMKnownRuleNames.rowValueConstructorElement).stream()
                 .map(cn -> recognizer.collectValueExpression(cn, null))
                 .toList();
         }

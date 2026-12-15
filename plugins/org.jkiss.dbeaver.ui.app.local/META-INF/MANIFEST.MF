@@ -1,0 +1,21 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: DBeaver Local Application UI
+Bundle-SymbolicName: org.jkiss.dbeaver.ui.app.local;singleton:=true
+Bundle-Version: 26.3.1.qualifier
+Bundle-Release-Date: 20261221
+Bundle-Vendor: DBeaver Corp
+Bundle-RequiredExecutionEnvironment: JavaSE-25
+Bundle-Localization: OSGI-INF/l10n/bundle
+Export-Package: org.jkiss.dbeaver.ui.app.standalone.update
+Require-Bundle: org.eclipse.equinox.p2.ui.sdk,
+ org.eclipse.e4.core.services,
+ org.eclipse.e4.ui.model.workbench,
+ org.eclipse.e4.ui.workbench,
+ org.jkiss.dbeaver.core,
+ org.jkiss.dbeaver.ui,
+ org.jkiss.dbeaver.ui.forms,
+ org.jkiss.dbeaver.ui.app.standalone,
+ org.jkiss.dbeaver.ui.datadam,
+ org.osgi.service.event
+Automatic-Module-Name: org.jkiss.dbeaver.ui.app.local

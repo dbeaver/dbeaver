@@ -29,38 +29,70 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tasks.nativetool.AbstractNativeToolHandler;
 import org.jkiss.dbeaver.tasks.nativetool.AbstractNativeToolSettings;
 import org.jkiss.dbeaver.tasks.nativetool.NativeToolUtils;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeToolSettings<BASE_OBJECT>, BASE_OBJECT extends DBSObject, PROCESS_ARG>
+public abstract class MySQLNativeToolHandler<
+    SETTINGS extends AbstractNativeToolSettings<BASE_OBJECT>,
+    BASE_OBJECT extends DBSObject,
+    PROCESS_ARG>
     extends AbstractNativeToolHandler<SETTINGS, BASE_OBJECT, PROCESS_ARG> {
 
-    private Path config;
+    private static final String DEFAULTS_FILE_OPTION = "--defaults-file=";
+    private static final String DEFAULTS_EXTRA_FILE_OPTION = "--defaults-extra-file=";
+    private static final String NO_DEFAULTS_OPTION = "--no-defaults";
+    private static final String WINDOWS_APP_DATA_ENV = "APPDATA";
+    private static final String LOGIN_FILE_DIRECTORY = "MySQL";
+    private static final String LOGIN_FILE_NAME = ".mylogin.cnf";
+
+    private final List<Path> configFiles = new ArrayList<>();
 
     @Override
-    protected boolean doExecute(DBRProgressMonitor monitor, DBTTask task, SETTINGS settings, Log log) throws DBException, InterruptedException {
+    protected boolean doExecute(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBTTask task,
+        @NotNull SETTINGS settings,
+        @NotNull Log log
+    ) throws DBException, InterruptedException {
         try {
             return super.doExecute(monitor, task, settings, log);
         } finally {
-            if (config != null) {
+            deleteConfigurationFiles(configFiles, log);
+        }
+    }
+
+    // A task can execute multiple native clients, each with its own option file.
+    // Always attempt to delete every file, even if one deletion fails.
+    static void deleteConfigurationFiles(@NotNull List<Path> configFiles, @NotNull Log log) {
+        try {
+            for (Path configFile : configFiles) {
                 try {
-                    Files.delete(config);
+                    Files.deleteIfExists(configFile);
                 } catch (IOException e) {
                     log.debug("Failed to delete configuration file", e);
                 }
             }
+        } finally {
+            configFiles.clear();
         }
     }
 
     @Override
-    protected void setupProcessParameters(DBRProgressMonitor monitor, SETTINGS settings, PROCESS_ARG arg, ProcessBuilder process) {
+    protected void setupProcessParameters(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull SETTINGS settings,
+        @NotNull PROCESS_ARG arg,
+        @NotNull ProcessBuilder process
+    ) {
         if (!isOverrideCredentials(settings)) {
             String toolUserPassword = settings.getToolUserPassword();
             if (CommonUtils.isEmpty(toolUserPassword)) {
@@ -74,7 +106,8 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
     }
 
     @Override
-    protected List<String> getCommandLine(SETTINGS settings, PROCESS_ARG arg) throws IOException {
+    @NotNull
+    protected List<String> getCommandLine(@NotNull SETTINGS settings, @NotNull PROCESS_ARG arg) throws IOException {
         List<String> cmd = new ArrayList<>();
         fillProcessParameters(settings, arg, cmd);
 
@@ -92,8 +125,18 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
         }
 
         if (isOverrideCredentials(settings)) {
-            config = createCredentialsFile(toolUserName, toolUserPassword);
-            cmd.add(1, "--defaults-file=" + config.toAbsolutePath());
+            Path config = createCredentialsFile(toolUserName, toolUserPassword);
+            configFiles.add(config);
+            cmd.add(1, DEFAULTS_FILE_OPTION + config.toAbsolutePath());
+        } else if (RuntimeUtils.isWindows()
+            && requiresUnicodeUsernameOptionFile(toolUserName)
+            && canAddUsernameOptionFile(
+                cmd, System.getenv(MySQLConstants.ENV_VAR_MYSQL_TEST_LOGIN_FILE), System.getenv(WINDOWS_APP_DATA_ENV)
+            )
+        ) {
+            Path config = createUsernameOptionFile(toolUserName);
+            configFiles.add(config);
+            cmd.add(1, DEFAULTS_EXTRA_FILE_OPTION + config.toAbsolutePath());
         } else {
             cmd.add("-u");
             cmd.add(toolUserName);
@@ -104,24 +147,78 @@ public abstract class MySQLNativeToolHandler<SETTINGS extends AbstractNativeTool
         return cmd;
     }
 
+    static boolean requiresUnicodeUsernameOptionFile(@Nullable String username) {
+        return username != null && !StandardCharsets.US_ASCII.newEncoder().canEncode(username);
+    }
+
+    static boolean canAddUsernameOptionFile(
+        @NotNull List<String> command,
+        @Nullable String loginFileOverride,
+        @Nullable String appData
+    ) {
+        // Keep explicit defaults-file options in their original position.
+        if (command.stream().skip(1).anyMatch(argument -> argument.equals(NO_DEFAULTS_OPTION)
+            || argument.startsWith(DEFAULTS_FILE_OPTION)
+            || argument.startsWith(DEFAULTS_EXTRA_FILE_OPTION))) {
+            return false;
+        }
+
+        // Login paths take precedence over the extra option file. Keep -u in this case
+        // so the selected username wins and the client still reads the login path's other options.
+        try {
+            if (CommonUtils.isNotEmpty(loginFileOverride)) {
+                Path executableDirectory = Path.of(command.getFirst()).toAbsolutePath().getParent();
+                return Files.notExists(executableDirectory.resolve(loginFileOverride));
+            }
+            return CommonUtils.isEmpty(appData) || Files.notExists(Path.of(appData, LOGIN_FILE_DIRECTORY, LOGIN_FILE_NAME));
+        } catch (InvalidPathException e) {
+            return false;
+        }
+    }
+
+    @NotNull
+    static Path createUsernameOptionFile(@NotNull String username) throws IOException {
+        return createCredentialsFile(username, null, false);
+    }
+
     @NotNull
     static Path createCredentialsFile(@Nullable String username, @Nullable String password) throws IOException {
+        return createCredentialsFile(username, password, true);
+    }
+
+    @NotNull
+    private static Path createCredentialsFile(@Nullable String username, @Nullable String password,
+            boolean includePassword) throws IOException {
         Path dir = DBWorkbench.getPlatform().getTempFolder(new VoidProgressMonitor(), "mysql-native-handler"); //$NON-NLS-1$
-        Path cnf = dir.resolve(".my.cnf"); //$NON-NLS-1$
-        cnf.toFile().deleteOnExit();
+        // Separate files avoid clobbering the credentials of another running export.
+        Path cnf = Files.createTempFile(dir, "mysql-native-", ".cnf"); //$NON-NLS-1$
+        // doExecute() removes each option file in its finally block; registering every
+        // temporary path with deleteOnExit() would retain it for the JVM lifetime.
 
         try (Writer writer = Files.newBufferedWriter(cnf, StandardCharsets.UTF_8)) {
             writer.write("[client]"); //$NON-NLS-1$
-            writer.write("\nuser=" + CommonUtils.notEmpty(username)); //$NON-NLS-1$
-            writer.write("\npassword=\"" + CommonUtils.notEmpty(password)
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"") + "\""); //$NON-NLS-1$
+            writer.write("\nuser=\"" + escapeOptionFileValue(CommonUtils.notEmpty(username)) + "\""); //$NON-NLS-1$
+            if (includePassword) {
+                writer.write("\npassword=\"" + escapeOptionFileValue(CommonUtils.notEmpty(password)) + "\""); //$NON-NLS-1$
+            }
+        } catch (IOException e) {
+            Files.deleteIfExists(cnf);
+            throw e;
         }
 
         return cnf;
     }
 
-    private boolean isOverrideCredentials(SETTINGS settings) {
+    @NotNull
+    private static String escapeOptionFileValue(@NotNull String value) {
+        return value.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\t", "\\t");
+    }
+
+    private boolean isOverrideCredentials(@NotNull SETTINGS settings) {
         if (settings instanceof MySQLNativeCredentialsSettings) {
             return ((MySQLNativeCredentialsSettings) settings).isOverrideCredentials();
         }

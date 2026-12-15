@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,7 +32,9 @@ import org.jkiss.dbeaver.utils.DurationFormat;
 import org.jkiss.dbeaver.utils.DurationFormatter;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 
+import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -42,7 +44,8 @@ public class SQLScriptProcessor {
     private static final String STAT_LOG_PREFIX = "-----------------> ";
 
     private final DBCExecutionContext executionContext;
-    private final List<SQLScriptElement> queries;
+    private final Iterable<SQLScriptElement> queries;
+    private final int queryCount;
     private final SQLScriptContext scriptContext;
     private final DBDDataReceiver dataReceiver;
     private final Log log;
@@ -65,8 +68,31 @@ public class SQLScriptProcessor {
         @NotNull SQLScriptContext scriptContext,
         @NotNull DBDDataReceiver dataReceiver,
         @NotNull Log log) {
+        this(executionContext, queries, queries.size(), scriptContext, dataReceiver, log);
+    }
+
+    /** Creates a single-use processor. The caller owns the iterator and its resources. */
+    public SQLScriptProcessor(
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull Iterator<SQLScriptElement> queries,
+        @NotNull SQLScriptContext scriptContext,
+        @NotNull DBDDataReceiver dataReceiver,
+        @NotNull Log log
+    ) {
+        this(executionContext, () -> queries, -1, scriptContext, dataReceiver, log);
+    }
+
+    private SQLScriptProcessor(
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull Iterable<SQLScriptElement> queries,
+        int queryCount,
+        @NotNull SQLScriptContext scriptContext,
+        @NotNull DBDDataReceiver dataReceiver,
+        @NotNull Log log
+    ) {
         this.executionContext = executionContext;
         this.queries = queries;
+        this.queryCount = queryCount;
         this.scriptContext = scriptContext;
         this.dataReceiver = dataReceiver;
         this.log = log;
@@ -104,65 +130,89 @@ public class SQLScriptProcessor {
         this.errorHandling = errorHandling;
     }
 
-    public void runScript(DBRProgressMonitor monitor) throws DBCException {
+    public void runScript(@NotNull DBRProgressMonitor monitor) throws DBCException {
         RuntimeUtils.setThreadName("SQL script execution");
-        statistics = new DBCStatistics();
+        this.statistics = new DBCStatistics();
         try {
-            DBCTransactionManager txnManager = DBUtils.getTransactionManager(executionContext);
-            try (DBCSession session = executionContext.openSession(monitor, DBCExecutionPurpose.USER_SCRIPT, "SQL Query")) {
+            DBCTransactionManager txnManager = DBUtils.getTransactionManager(this.executionContext);
+            try (DBCSession session = this.executionContext.openSession(monitor, DBCExecutionPurpose.USER_SCRIPT, "SQL Query")) {
                 // Set transaction settings (only if autocommit is off)
                 if (session.isLoggingEnabled()) {
                     QMUtils.getDefaultHandler().handleScriptBegin(session);
                 }
 
                 boolean oldAutoCommit = txnManager == null || txnManager.isAutoCommit();
-                boolean newAutoCommit = (commitType == SQLScriptCommitType.AUTOCOMMIT);
+                boolean newAutoCommit = (this.commitType == SQLScriptCommitType.AUTOCOMMIT);
                 if (txnManager != null && txnManager.isSupportsTransactions() && oldAutoCommit != newAutoCommit) {
                     txnManager.setAutoCommit(monitor, newAutoCommit);
                 }
 
-                monitor.beginTask("Execute queries (" + queries.size() + ")", queries.size());
-                executeScript(session, queries, true);
-                monitor.done();
-
-                // Commit data
-                if (txnManager != null && txnManager.isSupportsTransactions() && !oldAutoCommit && commitType != SQLScriptCommitType.AUTOCOMMIT) {
-                    monitor.beginTask("Finish transaction", 1);
-                    if (lastError == null || errorHandling == SQLScriptErrorHandling.STOP_COMMIT) {
-                        if (commitType != SQLScriptCommitType.NO_COMMIT) {
-                            monitor.subTask("Commit");
-                            txnManager.commit(session);
+                boolean restoreAutoCommit = oldAutoCommit != newAutoCommit;
+                try {
+                    monitor.beginTask(
+                        this.queryCount >= 0 ? "Execute queries (" + this.queryCount + ")" : "Execute queries", this.queryCount
+                    );
+                    try {
+                        this.executeScript(session, this.queries, true);
+                    } catch (UncheckedIOException e) {
+                        // Failing to read the next statement's text partway through the script file
+                        // is not an ignorable statement error. Restoring autocommit must not implicitly
+                        // commit a partially read script. Leave a preexisting manual transaction open.
+                        if (txnManager != null && txnManager.isSupportsTransactions() && oldAutoCommit && !newAutoCommit) {
+                            try {
+                                txnManager.rollback(session, null);
+                            } catch (DBCException rollbackError) {
+                                restoreAutoCommit = false;
+                                e.addSuppressed(rollbackError);
+                            }
                         }
-                    } else if (errorHandling == SQLScriptErrorHandling.STOP_ROLLBACK) {
-                        monitor.subTask("Rollback");
-                        txnManager.rollback(session, null);
-                    } else {
-                        // Just ignore error
-                        monitor.subTask("Script executed with errors. Changes were not committed.");
+                        throw e;
+                    } finally {
+                        monitor.done();
                     }
-                    monitor.done();
-                }
 
-                // Restore transactions settings
-                if (txnManager != null && txnManager.isSupportsTransactions() && oldAutoCommit != newAutoCommit) {
-                    txnManager.setAutoCommit(monitor, oldAutoCommit);
-                }
-                if (session.isLoggingEnabled()) {
-                    QMUtils.getDefaultHandler().handleScriptEnd(session);
+                    // Commit data
+                    if (txnManager != null && txnManager.isSupportsTransactions() && !oldAutoCommit
+                        && this.commitType != SQLScriptCommitType.AUTOCOMMIT) {
+                        monitor.beginTask("Finish transaction", 1);
+                        if (this.lastError == null || this.errorHandling == SQLScriptErrorHandling.STOP_COMMIT) {
+                            if (this.commitType != SQLScriptCommitType.NO_COMMIT) {
+                                monitor.subTask("Commit");
+                                txnManager.commit(session);
+                            }
+                        } else if (this.errorHandling == SQLScriptErrorHandling.STOP_ROLLBACK) {
+                            monitor.subTask("Rollback");
+                            txnManager.rollback(session, null);
+                        } else {
+                            // Just ignore error
+                            monitor.subTask("Script executed with errors. Changes were not committed.");
+                        }
+                        monitor.done();
+                    }
+                } finally {
+                    try {
+                        if (txnManager != null && txnManager.isSupportsTransactions() && restoreAutoCommit) {
+                            txnManager.setAutoCommit(monitor, oldAutoCommit);
+                        }
+                    } finally {
+                        if (session.isLoggingEnabled()) {
+                            QMUtils.getDefaultHandler().handleScriptEnd(session);
+                        }
+                    }
                 }
             }
         } catch (Throwable ex) {
             throw new DBCException("Error during SQL script execution", ex);
         }
 
-        if (lastError != null && errorHandling != SQLScriptErrorHandling.IGNORE) {
-            throw new DBCException("Script execute failed", lastError);
+        if (this.lastError != null && this.errorHandling != SQLScriptErrorHandling.IGNORE) {
+            throw new DBCException("Script execute failed", this.lastError);
         }
     }
 
     private void executeScript(
         @NotNull DBCSession session,
-        @NotNull List<SQLScriptElement> script,
+        @NotNull Iterable<SQLScriptElement> script,
         boolean trackMonitor
     ) {
         for (SQLScriptElement query : script) {
@@ -191,7 +241,9 @@ public class SQLScriptProcessor {
 
     private boolean executeSingleQuery(@NotNull DBCSession session, @NotNull SQLScriptElement element) {
         if (element instanceof SQLControlCommand controlCommand) {
-            log.debug(STAT_LOG_PREFIX + "Execute command\n" + element.getText());
+            if (this.log.isDebugOutputEnabled()) {
+                this.log.debug(STAT_LOG_PREFIX + "Execute command\n" + element.getText());
+            }
             try {
                 SQLControlResult controlResult = scriptContext.executeControlCommand(session.getProgressMonitor(), controlCommand);
                 if (controlResult.getTransformed() != null) {
@@ -252,7 +304,9 @@ public class SQLScriptProcessor {
 
         // Execute statement
         try {
-            log.debug(STAT_LOG_PREFIX + "Execute query\n" + sqlQuery.getText());
+            if (this.log.isDebugOutputEnabled()) {
+                this.log.debug(STAT_LOG_PREFIX + "Execute query\n" + sqlQuery.getText());
+            }
             boolean hasResultSet = statement.executeStatement();
 
             statistics.addExecuteTime(System.currentTimeMillis() - startTime);
@@ -324,10 +378,12 @@ public class SQLScriptProcessor {
             } catch (Throwable e) {
                 log.error("Error closing statement", e);
             }
-            String duration = DurationFormatter.format(Duration.ofMillis(statistics.getExecuteTime()), DurationFormat.MEDIUM);
-            log.debug(STAT_LOG_PREFIX + "Time: " + duration +
-                (statistics.getRowsFetched() >= 0 ? ", fetched " + statistics.getRowsFetched() + " row(s)" : "") +
-                (statistics.getRowsUpdated() >= 0 ? ", updated " + statistics.getRowsUpdated() + " row(s)" : ""));
+            if (this.log.isDebugOutputEnabled()) {
+                String duration = DurationFormatter.format(Duration.ofMillis(this.statistics.getExecuteTime()), DurationFormat.MEDIUM);
+                this.log.debug(STAT_LOG_PREFIX + "Time: " + duration +
+                    (this.statistics.getRowsFetched() >= 0 ? ", fetched " + this.statistics.getRowsFetched() + " row(s)" : "") +
+                    (this.statistics.getRowsUpdated() >= 0 ? ", updated " + this.statistics.getRowsUpdated() + " row(s)" : ""));
+            }
 
             totalStatistics.accumulate(statistics);
         }

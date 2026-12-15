@@ -4,7 +4,7 @@ Bundle-Name: DBeaver PolarDB-X Tests
 Bundle-SymbolicName: org.jkiss.dbeaver.ext.polardbx.test
 Bundle-Version: 1.0.0.qualifier
 Bundle-Release-Date: 20261102
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Fragment-Host: org.jkiss.dbeaver.ext.polardbx
 Bundle-ActivationPolicy: lazy

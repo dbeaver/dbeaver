@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreUtils;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPHiddenObject;
@@ -63,6 +64,7 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
     private long indexRelSize;
     private long indexNumScans;
 
+    // Set for indexes created by unique key (including PK) and exclusion constraints
     private transient boolean isPrimaryKeyIndex;
     private transient String indexDDL;
 
@@ -95,10 +97,11 @@ public class PostgreIndex extends JDBCTableIndex<PostgreSchema, PostgreTableBase
             this.indexNumScans = JDBCUtils.safeGetLong(dbResult, "index_num_scans");
         }
 
-        // Unique key indexes (including PK) are implicit. We don't want to show them separately
-        if (this.isUnique) {
+        // Unique key (including PK) and exclusion constraint indexes are implicit. We don't want to show them separately
+        if (this.isUnique || this.isExclusion) {
             PostgreTableConstraintBase ownerConstraint = parent.getConstraint(monitor, getName());
-            if (ownerConstraint != null && ownerConstraint.getConstraintType().isUnique()) {
+            if (ownerConstraint != null && (ownerConstraint.getConstraintType().isUnique()
+                || ownerConstraint.getConstraintType() == PostgreConstants.CONSTRAINT_EXCLUSIVE)) {
                 this.isPrimaryKeyIndex = true;
             }
         }
