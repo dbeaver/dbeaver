@@ -8,5 +8,6 @@ Bundle-RequiredExecutionEnvironment: JavaSE-25
 Fragment-Host: org.jkiss.dbeaver.model
 Require-Bundle: org.jkiss.dbeaver.test.platform,
  org.jkiss.dbeaver.model.jdbc,
+ org.jkiss.dbeaver.model.rcp,
  org.jkiss.dbeaver.registry,
  org.jkiss.dbeaver.ext.oracle

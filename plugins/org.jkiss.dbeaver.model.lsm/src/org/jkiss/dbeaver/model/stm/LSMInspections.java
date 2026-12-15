@@ -133,7 +133,6 @@ public class LSMInspections {
 
         SQLStandardParser.RULE_nonReserved,
         SQLStandardParser.RULE_anyUnexpected,
-        SQLStandardParser.RULE_aggregateExprParam,
         SQLStandardParser.RULE_anyWord,
         SQLStandardParser.RULE_correlationName,
         SQLStandardParser.RULE_tableHintKeywords

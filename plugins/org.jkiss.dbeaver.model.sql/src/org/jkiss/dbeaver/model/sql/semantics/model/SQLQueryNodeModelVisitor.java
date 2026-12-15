@@ -48,6 +48,30 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     @Nullable
     R visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, T arg);
 
+    @Nullable
+    R visitValueAggregateCallExpr(@NotNull SQLQueryValueAggregateCallExpression aggregate, T arg);
+
+    @Nullable
+    R visitValueArrayConstructorExpr(@NotNull SQLQueryValueArrayConstructorExpression array, T arg);
+
+    @Nullable
+    R visitValueListaggOverflowExpr(@NotNull SQLQueryValueListaggOverflowExpression overflow, T arg);
+
+    @Nullable
+    R visitValueNullTreatmentExpr(@NotNull SQLQueryValueNullTreatmentExpression nullTreatment, T arg);
+
+    @Nullable
+    R visitValueOperatorExpr(@NotNull SQLQueryValueOperatorExpression operator, T arg);
+
+    @Nullable
+    R visitValueWindowExpr(@NotNull SQLQueryValueWindowExpression windowExpr, T arg);
+
+    @Nullable
+    R visitValueWindowSpecification(@NotNull SQLQueryWindowSpecification specification, T arg);
+
+    @Nullable
+    R visitValueGroupingExpr(@NotNull SQLQueryGroupingModel grouping, T arg);
+
     /**
      * Visit script variable
      */
