@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.sqlite.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -293,19 +294,26 @@ public class SQLiteBaseTableDDLTest extends DBeaverUnitTest {
         Assertions.assertEquals(script, expectedDDL);
     }
 
-    @Test
-    public void renameNewViewInGeneratedDefinition() {
-        SQLiteView view = new SQLiteView(container, "NewView", "VIEW", null);
-        view.setObjectDefinitionText("CREATE VIEW NewView AS SELECT 1");
-        view.setName("NewView2");
-
-        Assertions.assertEquals("CREATE VIEW NewView2 AS SELECT 1", view.getDDL());
+    @NotNull
+    private SQLiteView createNewView() throws DBException {
+        TestCommandContext commandContext = new TestCommandContext(executionContext, false);
+        return Assertions.assertInstanceOf(
+            SQLiteView.class,
+            getManagerForClass(SQLiteView.class).createNewObject(monitor, commandContext, container, null, Collections.emptyMap())
+        );
     }
 
     @Test
-    public void preserveManuallyRenamedViewWithSamePrefix() {
-        SQLiteView view = new SQLiteView(container, "NewView", "VIEW", null);
-        view.setObjectDefinitionText("CREATE VIEW NewView AS SELECT 1");
+    public void renameNewViewInGeneratedDefinition() throws DBException {
+        SQLiteView view = createNewView();
+        view.setName("NewView2");
+
+        Assertions.assertEquals("CREATE VIEW NewView2 AS SELECT 1 as A\n", view.getDDL());
+    }
+
+    @Test
+    public void preserveManuallyRenamedViewWithSamePrefix() throws DBException {
+        SQLiteView view = createNewView();
         view.setName("NewView2");
         String definition = "CREATE VIEW NewView2 AS SELECT 1";
         view.setObjectDefinitionText(definition);

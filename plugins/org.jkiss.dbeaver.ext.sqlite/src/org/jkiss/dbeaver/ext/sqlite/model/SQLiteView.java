@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.sqlite.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.ext.generic.GenericConstants;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
@@ -51,12 +52,12 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
             return ddl;
         }
         String viewName = getFullyQualifiedName(DBPEvaluationContext.DDL);
-        String initialPrefix = "CREATE VIEW " + definitionViewName;
+        String initialPrefix = GenericConstants.CREATE_VIEW_PREFIX + definitionViewName;
         int nameEnd = initialPrefix.length();
         if (viewName.equals(definitionViewName) || !ddl.startsWith(initialPrefix) || !isViewNameBoundary(ddl, nameEnd)) {
             return ddl;
         }
-        return "CREATE VIEW " + viewName + ddl.substring(nameEnd);
+        return GenericConstants.CREATE_VIEW_PREFIX + viewName + ddl.substring(nameEnd);
     }
 
     private static boolean isViewNameBoundary(@NotNull String ddl, int offset) {
