@@ -270,6 +270,13 @@
             icon="icons/nuodb_icon.png"
             iconBig="icons/nuodb_icon_big.png"/>
         <dataSourceType
+            id="nusadb"
+            label="NusaDB"
+            description="NusaDB database"
+            dataSourceInformation="Relational database management system"
+            icon="icons/nusadb_icon.svg"
+            iconBig="icons/nusadb_icon_big.svg"/>
+        <dataSourceType
             id="netezza"
             label="Netezza"
             description="Netezza database"
@@ -1401,6 +1408,22 @@
                     <property name="useEncryption" value="true"/>
                     <property name="disableCertificateVerification" value="false"/>
                     <property name="catalog" value=""/>
+                </driver>
+
+                <!-- NusaDB -->
+                <driver
+                    id="nusadb"
+                    dataSourceType="nusadb"
+                    label="NusaDB"
+                    class="com.nusadb.jdbc.NusaDriver"
+                    sampleURL="jdbc:nusadb://{host}[:{port}]/[{database}]"
+                    defaultPort="5678"
+                    description="%driver.nusadb.description"
+                    supportedConfigurationTypes="MANUAL,URL"
+                    webURL="https://github.com/nusadb/java"
+                    categories="sql">
+                    <file type="jar" path="maven:/com.nusadb:nusadb-jdbc:RELEASE[0.3.2]"/>
+                    <file type="license" path="licenses/external/asl-2.0.txt"/>
                 </driver>
 
                 <!-- FoundationDB
