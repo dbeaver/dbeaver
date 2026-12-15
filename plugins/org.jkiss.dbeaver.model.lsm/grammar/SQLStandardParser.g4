@@ -44,6 +44,7 @@ options {
     import java.util.*;
 
     import org.jkiss.dbeaver.model.lsm.*;
+    import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 }
 
 @parser::members {
@@ -66,6 +67,40 @@ options {
     private Set<String> signatureModifierKeywords = Collections.emptySet();
     private Set<String> knownTypeNames = Collections.emptySet();
     private int maxKnownTypeWords = 1;
+    private SQLDialectFeatures.KnownValues knownValues;
+
+    private record KnownValueMatch(SQLDialectFeatures.GlobalVariableInfo value, int endTokenIndex) {}
+
+    // Prediction can look ahead repeatedly or from another position; never store an unkeyed last match.
+    private final Map<Integer, Optional<KnownValueMatch>> knownValueMatches = new HashMap<>();
+
+    private KnownValueMatch dialectKnownValueMatch() {
+        if (this.knownValues == null || this.knownValues.isEmpty()) {
+            return null;
+        }
+        return this.knownValueMatches.computeIfAbsent(this.getInputStream().index(), position -> {
+            SQLDialectFeatures.KnownValues.Match match = this.knownValues.findLongest(i -> {
+                Token token = this.getInputStream().LT(i + 1);
+                int type = token.getType();
+                return type == SQLStandardLexer.Identifier || type >= SQLStandardLexer.ACTION && type <= SQLStandardLexer.TIES
+                    ? token.getText() : null;
+            });
+            if (match == null) {
+                return Optional.empty();
+            }
+            Token next = this.getInputStream().LT(match.wordCount() + 1);
+            // A qualified reference is not a special value. Leave bare one-word names on the normal lookup path.
+            if (next.getType() == SQLStandardLexer.Period || match.wordCount() == 1
+                && (match.value().precision() == null || next.getType() != SQLStandardLexer.LeftParen)) {
+                return Optional.empty();
+            }
+            return Optional.of(new KnownValueMatch(match.value(), next.getTokenIndex()));
+        }).orElse(null);
+    }
+
+    private boolean dialectKnownValueAhead() {
+        return this.dialectKnownValueMatch() != null;
+    }
     private org.jkiss.dbeaver.model.sql.SQLDialectFeatures.TrailingSelectIntoSupport trailingSelectIntoSupport =
         org.jkiss.dbeaver.model.sql.SQLDialectFeatures.TrailingSelectIntoSupport.NONE;
     private boolean trailingSelectIntoAllowed() {
@@ -136,6 +171,12 @@ options {
     private boolean modifierAhead(boolean signature) {
         return signature ? signatureModifierAt(1) : typeModifierAt(1);
     }
+    private boolean nullTreatmentAhead() {
+        // The permissive word separator must not consume IGNORE/RESPECT and NULLS as separate arguments.
+        TokenStream tokens = this.getInputStream();
+        return (tokens.LA(1) == SQLStandardLexer.IGNORE || tokens.LA(1) == SQLStandardLexer.RESPECT) &&
+            tokens.LA(2) == SQLStandardLexer.NULLS;
+    }
     private boolean returnClauseAhead() {
         int token = this.getInputStream().LA(1);
         return token == SQLStandardLexer.RETURN || token == SQLStandardLexer.RETURNS;
@@ -153,6 +194,7 @@ options {
         this.signatureModifierKeywords = parameters.signatureModifierKeywords();
         this.knownTypeNames = parameters.knownTypeNames();
         this.maxKnownTypeWords = this.knownTypeNames.stream().mapToInt(name -> name.split(" ").length).max().orElse(1);
+        this.knownValues = parameters.knownValues();
     }
 
     private boolean isGenericProceduralSyntax() {
@@ -169,8 +211,34 @@ options {
 
     private boolean validCorrelationNameFollows() {
         int nextToken = this.getInputStream().LA(1);
-        return nextToken == SQLStandardLexer.AS || !this.nonCorrelationNameTokens.contains(nextToken);
+        return nextToken == SQLStandardLexer.AS ||
+            (!this.nonCorrelationNameTokens.contains(nextToken) && !qualifyClauseAhead() && !windowClauseAhead());
     };
+
+    private boolean windowClauseAhead() {
+        TokenStream tokens = this.getInputStream();
+        return tokens.LA(1) == SQLStandardLexer.WINDOW && (tokens.LA(3) == SQLStandardLexer.AS
+            || tokens.LA(2) == SQLStandardLexer.Identifier || tokens.LA(2) == SQLStandardLexer.DelimitedIdentifier
+            || tokens.LA(2) == SQLStandardLexer.Quotted);
+    }
+
+    private boolean qualifyClauseAhead() {
+        TokenStream tokens = this.getInputStream();
+        if (tokens.LA(1) != SQLStandardLexer.QUALIFY) {
+            return false;
+        }
+        return switch (tokens.LA(2)) {
+            // These tokens can follow an implicit alias, but cannot start the QUALIFY condition.
+            case Token.EOF, SQLStandardLexer.Semicolon, SQLStandardLexer.RightParen, SQLStandardLexer.Comma,
+                SQLStandardLexer.FROM, SQLStandardLexer.INTO, SQLStandardLexer.WHERE, SQLStandardLexer.GROUP,
+                SQLStandardLexer.HAVING, SQLStandardLexer.ORDER,
+                SQLStandardLexer.LIMIT, SQLStandardLexer.UNION, SQLStandardLexer.EXCEPT, SQLStandardLexer.INTERSECT,
+                SQLStandardLexer.JOIN, SQLStandardLexer.CROSS, SQLStandardLexer.INNER, SQLStandardLexer.OUTER,
+                SQLStandardLexer.LEFT, SQLStandardLexer.RIGHT, SQLStandardLexer.FULL, SQLStandardLexer.NATURAL,
+                SQLStandardLexer.STRAIGHT_JOIN, SQLStandardLexer.ON, SQLStandardLexer.USING -> false;
+            default -> true;
+        };
+    }
 
     // The opening delimiter is kept by the parser, so nested SQL retains its original source positions.
     private boolean atDollarQuoteDelimiter(String opening) {
@@ -283,7 +351,9 @@ onUpdateClause: ON UPDATE valueExpression;
 columnConstraintDefinition: (constraintNameDefinition)? columnConstraint (constraintAttributes)?;
 constraintNameDefinition: CONSTRAINT constraintName;
 constraintName: qualifiedName;
-columnConstraint: columnConstraintNotNull|columnConstraintUnique|columnConstraintPrimaryKey|referencesSpecification|checkConstraintDefinition;
+columnConstraint: columnConstraintNullable|columnConstraintNotNull|columnConstraintUnique|columnConstraintPrimaryKey|
+    referencesSpecification|checkConstraintDefinition;
+columnConstraintNullable: NULL;
 columnConstraintNotNull: NOT NULL;
 columnConstraintUnique: UNIQUE;
 columnConstraintPrimaryKey: PRIMARY KEY;
@@ -302,51 +372,56 @@ referentialAction: CASCADE|SET NULL|SET DEFAULT|NO ACTION;
 deleteRule: ON DELETE referentialAction;
 
 // search conditions
-searchCondition: booleanTerm (OR booleanTerm)* anyUnexpected??;
+searchCondition: valueExpression anyUnexpected??;
 booleanTerm: booleanFactor (AND booleanFactor)*;
-booleanFactor: (NOT)? booleanTest;
-booleanTest: booleanPrimary (IS (NOT)? truthValue)?;
-booleanPrimary: (predicate|LeftParen searchCondition RightParen|truthValue);
-predicate: (existsPredicate|likePredicate|rowValuePredicate);
+booleanFactor: NOT* booleanTest;
+booleanTest: booleanPrimary;
+booleanPrimary: rowValuePredicate;
 
-rowValuePredicate: rowValueConstructor (comparisonPredicate|betweenPredicate|inPredicate|nullPredicate|quantifiedComparisonPredicate|matchPredicate|overlapsPredicate)?;
-comparisonPredicate: compOp rowValueConstructor?;
-betweenPredicate: (NOT)? BETWEEN (rowValueConstructor (AND rowValueConstructor?)?)?;
+rowValuePredicate: characterValueExpression
+    (isPredicate|comparisonPredicate|betweenPredicate|inPredicate|likePredicate|matchPredicate|overlapsPredicate)?
+    (IS NOT? truthValue)?;
+isPredicate: IS (NOT? (distinctPredicate|nullPredicate) | NOTNULL);
+distinctPredicate: DISTINCT FROM characterValueExpression?;
+comparisonPredicate: compOp (quantifiedComparisonPredicate|characterValueExpression|defaultSpecification)?;
+betweenPredicate: NOT? BETWEEN (characterValueExpression (AND characterValueExpression?)?)?;
 inPredicate: (NOT)? IN inPredicateValue?;
-nullPredicate: IS (NOT? NULL | NOTNULL)?;
-quantifiedComparisonPredicate: compOp quantifier tableSubquery?;
+nullPredicate: NULL;
+quantifiedComparisonPredicate: quantifier (tableSubquery|LeftParen valueExpression RightParen)?;
 matchPredicate: MATCH (UNIQUE)? (matchType)? tableSubquery?;
-overlapsPredicate: OVERLAPS rowValueConstructor?;
+overlapsPredicate: OVERLAPS characterValueExpression?;
 
 compOp: (EqualsOperator|NotEqualsOperator|LessThanOperator|GreaterThanOperator|LessThanOrEqualsOperator|GreaterThanOrEqualsOperator|Tilda|REGEXP|Ampersand Ampersand);
 quantifier: (ALL|SOME|ANY);
 truthValue: (TRUE|FALSE|UNKNOWN);
 existsPredicate: EXISTS tableSubquery;
-likePredicate: matchValue (NOT)? (LIKE|ILIKE) pattern? (ESCAPE escapeCharacter)?;
-matchValue: characterValueExpression;
+likePredicate: NOT? (LIKE|ILIKE) pattern? (ESCAPE escapeCharacter)?;
 pattern: characterValueExpression;
 escapeCharacter: characterValueExpression;
-inPredicateValue: (tableSubquery|(LeftParen (valueExpression (Comma valueExpression)*) RightParen));
+inPredicateValue: tableSubquery | LeftParen valueExpression (Comma valueExpression)* RightParen;
 
-rowValueConstructor: (rowValueConstructorElement|LeftParen rowValueConstructorList anyUnexpected?? RightParen|rowSubquery);
+rowValueConstructor: LeftParen rowValueConstructorList anyUnexpected?? RightParen|rowSubquery|rowValueConstructorElement;
 rowValueConstructorElement: (valueExpression|defaultSpecification);
 nullSpecification: NULL;
 defaultSpecification: DEFAULT;
 rowValueConstructorList: rowValueConstructorElement (Comma rowValueConstructorElement)*;
 rowSubquery: subquery;
-generalValueSpecification: (parameterSpecification|dynamicParameterSpecification|USER|CURRENT_USER|SESSION_USER|SYSTEM_USER|VALUE);
+// User keywords use the nonReserved identifier path in expressions.
+generalValueSpecification: parameterSpecification|dynamicParameterSpecification
+    | {_input.LA(2) != Period}? VALUE;
 parameterSpecification: parameterName (indicatorParameter)?;
 parameterName: Colon identifier;
 indicatorParameter: (INDICATOR)? parameterName;
 dynamicParameterSpecification: QuestionMark;
 columnReference: qualifiedName tupleRefSuffix?;
 tupleRefSuffix: Period Asterisk;
-valueReference: valueRefNestedExpr valueRefIndexingStep* (valueRefMemberStep valueRefIndexingStep*)*
-              | columnReference (valueRefIndexingStep+ (valueRefMemberStep valueRefIndexingStep*)*)?;
-valueRefNestedExpr: LeftParen valueReference RightParen;
-valueRefIndexingStep: LeftBracket (valueRefIndexingStepDirect|valueRefIndexingStepSlice) RightBracket;
-valueRefIndexingStepDirect: signedNumericLiteral;
-valueRefIndexingStepSlice: signedNumericLiteral? Colon signedNumericLiteral?;
+valueReference: columnReference (valueRefIndexingStep+ (valueRefMemberStep valueRefIndexingStep*)*)?;
+// The first expression is shared by a grouped value and a tuple.
+valueRefNestedExpr: LeftParen (valueExpression|defaultSpecification) parenthesizedRowTail? anyUnexpected?? RightParen;
+parenthesizedRowTail: (Comma rowValueConstructorElement)+;
+valueRefIndexingStep: LeftBracket (valueRefIndexingStepSlice|valueRefIndexingStepDirect) RightBracket;
+valueRefIndexingStepDirect: valueExpression;
+valueRefIndexingStepSlice: valueExpression? Colon valueExpression?;
 valueRefMemberStep: Period identifier?;
 correlationName: identifier;
 
@@ -366,23 +441,29 @@ nonJoinQueryTerm: queryPrimary intersectTerm*;
 intersectTerm: (INTERSECT (ALL)? (correspondingSpec)? queryPrimary);
 nonJoinQueryPrimary: (simpleTable|LeftParen nonJoinQueryExpression RightParen);
 simpleTable: (querySpecification|tableValueConstructor|explicitTable);
-querySpecification: SELECT (setQuantifier)? (topExpression)? selectList tableExpression?;
-setQuantifier: DISTINCT | ALL | UNIQUE;
+// Try FETCH before a plain select list, where the nonreserved FETCH token could become an alias.
+querySpecification: SELECT (setQuantifier)? (topExpression)? (selectList fetchClause | selectList tableExpression?);
+setQuantifier: distinctOnClause | ALL | UNIQUE;
+distinctOnClause: DISTINCT (ON (LeftParen (distinctOnExpression (Comma distinctOnExpression)*)? RightParen?)?)?;
+distinctOnExpression: valueExpression | searchCondition;
 selectList: selectSublist (Comma selectSublist)*; // (Comma selectSublist)* contains any quantifier for error recovery;
 selectSublist: (Asterisk|derivedColumn)? anyUnexpected??;
 derivedColumn: valueExpression (asClause)?;
-asClause: (AS)? columnName;
-tableExpression: fromClause whereClause? groupByClause? havingClause? orderByClause? limitClause?;
+asClause: {!qualifyClauseAhead() && !windowClauseAhead()}? AS? columnName;
+tableExpression: (fromClause whereClause? groupByClause? havingClause? (qualifyClause windowClause?|windowClause qualifyClause?)?
+                 |qualifyClause windowClause?|windowClause qualifyClause?) orderByClause? (limitClause | fetchClause)?;
 queryPrimary: (nonJoinQueryPrimary|joinedTable);
 queryTerm: (nonJoinQueryTerm|joinedTable);
 queryExpression: (joinedTable|nonJoinQueryTerm) (unionTerm|exceptTerm)*;
+fetchClause: FETCH (FIRST | NEXT) fetchCount?? ((ROW | ROWS) (ONLY | WITH TIES?)?)?;
+fetchCount: valueExpressionPrimary | signedNumericLiteral;
 
 // from
 fromClause: FROM tableReference (Comma fromClauseTerm)*;
 fromClauseTerm:  LATERAL? tableReference;
 nonjoinedTableReference: (functionCallExpression|(tableName (PARTITION anyProperty)?)|derivedTable) correlationSpecification? tableReferenceHints??;
 tableReference: (nonjoinedTableReference|joinedTable)|anyUnexpected??;
-tableReferenceHints: (tableHintKeywords|anyWord)+ anyProperty; // dialect-specific options, should be described and moved to dialects in future
+tableReferenceHints: {!qualifyClauseAhead() && !windowClauseAhead()}? (tableHintKeywords|anyWord)+ anyProperty; // dialect-specific options, should be described and moved to dialects in future
 joinedTable: (nonjoinedTableReference|(LeftParen joinedTable RightParen)) (naturalJoinTerm|crossJoinTerm)+;
 correlationSpecification: { validCorrelationNameFollows() }? (AS)? correlationName (LeftParen derivedColumnList RightParen)?;
 derivedColumnList: columnNameList;
@@ -401,78 +482,102 @@ joinColumnList: columnNameList;
 
 // conditions
 whereClause: WHERE searchCondition?;
-groupByClause: GROUP BY groupingColumnReferenceList?;
-groupingColumnReferenceList: groupingColumnReference (Comma groupingColumnReference)*;
-groupingColumnReference: columnIndex | valueReference | anyWordsWithProperty;
+groupByClause: GROUP BY (groupByAll | groupingElementList)?;
+groupByAll: ALL;
+groupingElementList: groupingElement (Comma groupingElement)*;
+groupingElement: groupingSets | rollup | cube | groupingSet | groupingColumnReference;
+groupingSets: GROUPING SETS LeftParen groupingElementList RightParen;
+rollup: ROLLUP LeftParen groupingElementList RightParen;
+cube: CUBE LeftParen groupingElementList RightParen;
+groupingSet: LeftParen RightParen;
+groupingColumnReference: columnIndex | valueExpression;
 havingClause: HAVING searchCondition?;
+qualifyClause: QUALIFY searchCondition;
 tableValueConstructor: VALUES (rowValueConstructor (Comma rowValueConstructor)*);
 explicitTable: TABLE tableName?;
 correspondingSpec: CORRESPONDING (BY LeftParen correspondingColumnList RightParen)?;
 correspondingColumnList: columnNameList;
-caseExpression: (caseAbbreviation|simpleCase|searchedCase);
+caseExpression: (caseAbbreviation|searchedCase|simpleCase);
 caseAbbreviation: (NULLIF LeftParen valueExpression Comma valueExpression RightParen|COALESCE LeftParen valueExpression (Comma valueExpression)+ RightParen);
-simpleCase: CASE (valueExpression|searchCondition)? simpleWhenClause+ (elseClause)? END;
-simpleWhenClause: WHEN (valueExpression|searchCondition)? THEN result?;
-result: valueExpression|searchCondition;
+simpleCase: CASE valueExpression simpleWhenClause+ (elseClause)? END;
+simpleWhenClause: WHEN valueExpression? THEN result?;
+result: valueExpression;
 elseClause: ELSE result?;
 searchedCase: CASE (searchedWhenClause)* (elseClause)? END;
 searchedWhenClause: WHEN searchCondition? THEN result?;
 castSpecification: CAST LeftParen castOperand AS dataType typeModifier* RightParen;
 castOperand: valueExpression;
 
-overClause: OVER LeftParen (PARTITION BY valueExpression (Comma valueExpression)*)? orderByClause? ((ROWS|RANGE) anyUnexpected)? RightParen;
+windowClause: WINDOW (windowDefinition (Comma windowDefinition?)*)?;
+windowDefinition: identifier (AS (LeftParen windowSpecification RightParen?)?)?;
+overClause: OVER (identifier|LeftParen windowSpecification RightParen);
+windowSpecification: identifier? (PARTITION BY valueExpression (Comma valueExpression)*)? aggregateOrderByClause? windowFrame?;
+windowFrame: (ROWS|RANGE|GROUPS) (BETWEEN windowFrameBound AND windowFrameBound|windowFrameBound)? windowFrameExclusion?;
+windowFrameBound: CURRENT ROW|(UNBOUNDED|characterValueExpression) (PRECEDING|FOLLOWING);
+windowFrameExclusion: EXCLUDE (CURRENT ROW|GROUP|TIES|NO OTHERS);
 
 // functions and operators
-//valueExpression: (numericValueExpression|characterValueExpression|datetimeValueExpression|intervalValueExpression);
+valueExpression: booleanTerm (OR booleanTerm)*;
+// Keep the signed, EXTRACT and vendor-word branches distinct before entering the operator tails.
+characterValueExpression: extractExpressionBased | anyWordsWithPropertyBased | valueExpressionPrimaryBased
+                        | extractExpressionSignedBased | anyWordsWithPropertySignedBased | valueExpressionPrimarySignedBased;
+valueExpressionPrimarySignedBased: sign+ valueExpressionPrimary scalarOperationTail?;
+valueExpressionPrimaryBased: valueExpressionPrimary scalarOperationTail?;
+extractExpressionSignedBased: sign+ extractPrimary scalarOperationTail?;
+extractExpressionBased: extractPrimary scalarOperationTail?;
+anyWordsWithPropertySignedBased: sign+ multiwordPrimary scalarOperationTail?;
+anyWordsWithPropertyBased: multiwordPrimary scalarOperationTail?;
 
-valueExpression: valueExpressionPrimaryBased|extractExpressionBased|anyWordsWithPropertyBased
-                  |valueExpressionPrimarySignedBased|extractExpressionSignedBased|anyWordsWithPropertySignedBased
-                  |intervalExpressionBased|(sign? valueExpressionPrimary);
+// The initial primary has already been consumed. Right operands still use the
+// appropriate precedence level, without restarting the expression decision.
+scalarOperationTail:
+    (multiplicativeOperation* intervalOperation2 | multiplicativeOperation+ (intervalOperation | (sign term)*)
+    | intervalOperation | (sign term)+)
+    (ConcatenationOperator numericValueExpression)*
+    | (ConcatenationOperator numericValueExpression)+;
+numericValueExpression: term (sign term)*;
+term: factor multiplicativeOperation*;
+multiplicativeOperation: (Asterisk|Solidus|Percent) factor;
+factor: sign* (extractPrimary|multiwordPrimary|valueExpressionPrimary);
+extractPrimary: extractExpression valueExpressionSuffix*;
+multiwordPrimary: multiwordValue valueExpressionSuffix*;
+// Let dialect-defined values win over the generic vendor syntax.
+// Outside the CURRENT forms, require a second word and an operand list to avoid stealing aliases.
+multiwordValue: {!dialectKnownValueAhead()}?
+    (anyWord (Identifier|DelimitedIdentifier|Quotted)+ anyProperty | CURRENT (DATE|TIME|TIMESTAMP));
 
-valueExpressionPrimarySignedBased: sign valueExpressionPrimary (                       numericOperation|intervalOperation|intervalOperation2);
-      valueExpressionPrimaryBased:      valueExpressionPrimary (concatenationOperation|numericOperation|intervalOperation|intervalOperation2);
-     extractExpressionSignedBased: sign extractExpression      (                       numericOperation|                  intervalOperation2);
-           extractExpressionBased:      extractExpression      (                       numericOperation|                  intervalOperation2);
-  anyWordsWithPropertySignedBased: sign anyWordsWithProperty   (                       numericOperation|                  intervalOperation2);
-        anyWordsWithPropertyBased:      anyWordsWithProperty   (concatenationOperation|numericOperation|                  intervalOperation2);
-          intervalExpressionBased: (LeftParen datetimeValueExpression MinusSign anyWordsWithProperty RightParen intervalQualifier) (sign intervalTerm)*;
-
-concatenationOperation: (ConcatenationOperator characterPrimary)+;
-numericOperation:                           (((Asterisk|Solidus) factor)+ (sign term)*)|((sign term)+);
-
-intervalOperation:       intervalQualifier?((((Asterisk|Solidus) factor)+ (sign intervalTerm)*)|((sign intervalTerm)+));
-intervalOperation2: Asterisk intervalFactor((((Asterisk|Solidus) factor)+ (sign intervalTerm)*)|((sign intervalTerm)+));
-
-valueExpressionPrimary: valueExpressionAtom valueExpressionAttributeSpec? valueExpressionCastSpec?;
+valueExpressionPrimary: valueExpressionAtom valueExpressionSuffix*;
+valueExpressionSuffix: valueRefIndexingStep|valueRefMemberStep|valueExpressionCastSpec|valueExpressionAttributeSpec;
 valueExpressionAttributeSpec: Colon Identifier; // https://docs.snowflake.com/en/user-guide/tutorials/json-basics-tutorial
 valueExpressionCastSpec: TypeCast dataType typeModifier*;
-valueExpressionAtom: unsignedNumericLiteral|generalLiteral|countAllExpression
-    |scalarSubquery|caseExpression|LeftParen valueExpression anyUnexpected?? RightParen|castSpecification
-    |nullSpecification|truthValue|variableExpression|generalValueSpecification|functionCallExpression|aggregateExpression|valueReference|anyWordsWithProperty;
+valueExpressionAtom: unsignedNumericLiteral|generalLiteral
+    |scalarSubquery|existsPredicate|caseExpression|intervalExpressionBased|valueRefNestedExpr
+    |castSpecification|nullSpecification|truthValue|variableExpression|generalValueSpecification
+    |dialectKnownValue
+    |arrayValueConstructor|functionCallExpression|columnReference;
+
+arrayValueConstructor: ARRAY arrayElementList;
+// Recover after a comma while keeping ARRAY[lower:upper] on the subscript path.
+arrayElementList: LeftBracket (
+    RightBracket
+    | (valueExpression|arrayElementList) (RightBracket | (Comma (valueExpression|arrayElementList)?)+ RightBracket?)
+);
 
 variableExpression: BatchVariableName|ClientVariableName|namedParameter|anonymouseParameter;
 namedParameter: {isNamedParametersEnabled}? (Colon|CustomNamedParameterPrefix) Identifier;
 anonymouseParameter: {isAnonymousParametersEnabled}? (QuestionMark|CustomAnonymousParameterMark);
 
-numericPrimary: (valueExpressionPrimary|extractExpression);
-factor: sign? numericPrimary;
-term: factor ((Asterisk|Solidus) factor)*;
-// numericValueExpression: term (sign term)*;
+intervalExpressionBased: LeftParen term (PlusSign term)* MinusSign characterValueExpression RightParen intervalQualifier;
+intervalOperation: intervalQualifier (multiplicativeOperation+ (sign intervalTerm)* | (sign intervalTerm)+);
+intervalOperation2: Asterisk signedNumericLiteral intervalQualifier
+    (multiplicativeOperation+ (sign intervalTerm)* | (sign intervalTerm)+);
+intervalValueExpression: intervalTerm (sign intervalTerm)*;
+intervalTerm: intervalFactor ((Asterisk|Solidus|Percent) intervalFactor)*;
+intervalFactor: factor intervalQualifier?;
+extractSource: valueExpression;
 
-characterPrimary: (valueExpressionPrimary);
-characterValueExpression: characterPrimary (ConcatenationOperator characterPrimary)*;
-
-intervalPrimary: valueExpressionPrimary (intervalQualifier)?;
-intervalFactor: sign? intervalPrimary;
-intervalTerm: ((intervalFactor)|(term Asterisk intervalFactor)) ((Asterisk|Solidus) factor)*;
-intervalValueExpression: ((intervalTerm)|(LeftParen datetimeValueExpression MinusSign anyWordsWithProperty RightParen intervalQualifier)) (sign intervalTerm)*;
-
-datetimeValueExpression: (anyWordsWithProperty|(intervalValueExpression PlusSign anyWordsWithProperty)) (sign intervalTerm)*;
-extractSource: (datetimeValueExpression|intervalValueExpression); // L
-
-countAllExpression: COUNT LeftParen Asterisk RightParen;
 extractExpression: EXTRACT LeftParen extractField FROM extractSource RightParen;
-extractField: (datetimeField|timeZoneField);
+extractField: datetimeField|timeZoneField|Identifier|DelimitedIdentifier|Quotted|StringLiteralContent;
 datetimeField: (nonSecondDatetimeField|SECOND);
 timeZoneField: (TIMEZONE_HOUR|TIMEZONE_MINUTE);
 
@@ -490,10 +595,11 @@ referencingColumns: referenceColumnList;
 orderByClause: ORDER BY sortSpecificationList;
 limitClause: LIMIT valueExpression (OFFSET valueExpression)? (Comma valueExpression)?;
 sortSpecificationList: sortSpecification (Comma sortSpecification)* anyWordsWithProperty??;
-sortSpecification: sortKey (orderingSpecification)?;
-sortKey: valueReference | columnIndex | anyWordsWithProperty;
+sortSpecification: sortKey orderingSpecification? nullOrdering?;
+sortKey: columnIndex | valueExpression;
 columnIndex: UnsignedInteger;
 orderingSpecification: (ASC|DESC);
+nullOrdering: NULLS (FIRST|LAST);
 
 // schema definition
 sqlSchemaStatement: schemaDefinition|
@@ -596,7 +702,7 @@ setClause: ((setTarget | setTargetList) (EqualsOperator updateSource?)?)|anyUnex
 // Keep columnName for bare-target completion predictions alongside qualified value references.
 setTarget: valueReference|columnName|variableExpression;
 setTargetList: LeftParen (setTarget (Comma setTarget?)*)? RightParen?;
-updateSource: updateValue | (LeftParen updateValue (Comma updateValue)* RightParen?);
+updateSource: (LeftParen updateValue (Comma updateValue)+ RightParen?) | updateValue;
 updateValue: valueExpression|DEFAULT;
 
 // transactions
@@ -614,7 +720,7 @@ rollbackStatement: ROLLBACK (WORK)?;
 // session
 sqlSessionStatement: (setCatalogStatement|setSchemaStatement|setNamesStatement|setSessionAuthorizationIdentifierStatement|setLocalTimeZoneStatement);
 setCatalogStatement: SET CATALOG (identifier|valueSpecification);
-valueSpecification: (literal|generalValueSpecification);
+valueSpecification: (literal|generalValueSpecification|USER|CURRENT_USER|SESSION_USER|SYSTEM_USER);
 setSchemaStatement: SET SCHEMA (identifier|valueSpecification);
 setNamesStatement: SET NAMES (identifier|valueSpecification);
 setSessionAuthorizationIdentifierStatement: SET SESSION AUTHORIZATION valueSpecification;
@@ -622,21 +728,34 @@ setLocalTimeZoneStatement: SET TIME ZONE setTimeZoneValue;
 setTimeZoneValue: (intervalValueExpression|LOCAL);
 
 callStatement: (CALL|(EXEC|EXECUTE) (FUNCTION|PROCEDURE)?) qualifiedName? callStatementParams?;
-callStatementParams: LeftParen (anyValue (Comma anyValue)*)? RightParen?;
+callStatementParams: LeftParen (rowValueConstructorElement (Comma rowValueConstructorElement)*)? RightParen?;
 
 // unknown keyword, data type or function name
 anyWord: actualIdentifier;
-anyValue: rowValueConstructor|searchCondition;
+anyValue: rowValueConstructorElement;
 anyWordWithAnyValue: anyWord anyValue;
 anyProperty: LeftParen (anyValue (Comma anyValue)*) RightParen;
 anyWordsWithProperty: anyWord+ anyProperty?;
-functionCallExpression: functionCallTargetName LeftParen (functionCallOperand ((Comma|anyWord) functionCallOperand)*)? RightParen overClause?;
+functionCallExpression: functionCallCore overClause?;
+functionCallCore: functionCallTargetName LeftParen
+    (Asterisk|functionSetQuantifier? functionCallOperand ((Comma|{!nullTreatmentAhead()}? anyWord) functionCallOperand)*
+        (nullTreatment aggregateOrderByClause?|aggregateOrderByClause nullTreatment?)?
+        separatorClause? limitClause? listaggOverflowClause?)?
+    RightParen ({nullTreatmentAhead() || this.getInputStream().LA(2) == SQLStandardLexer.OVER}? nullTreatment)?
+    keepClause? withinGroupClause? filterClause?;
 functionCallTargetName: qualifiedName|IF;
-functionCallOperand: anyValue|directSubqueryExpression;
+functionSetQuantifier: DISTINCT|ALL|UNIQUE;
+functionCallOperand: rowValueConstructorElement|directSubqueryExpression;
 
-aggregateExpression: actualIdentifier LeftParen aggregateExprParam+ orderByClause? separatorClause? RightParen (WITHIN GROUP LeftParen orderByClause RightParen)? (FILTER LeftParen WHERE searchCondition RightParen)?;
-aggregateExprParam: DISTINCT|ALL|LIMIT|SEPARATOR|OFFSET|Comma|rowValueConstructor;
+// Keep unfinished modifiers in the call so syntax inspection can propose the next keyword.
+nullTreatment: (IGNORE|RESPECT) NULLS?;
+listaggOverflowClause: ON OVERFLOW (ERROR|TRUNCATE characterStringLiteral? ((WITH|WITHOUT) COUNT?)?)?;
+aggregateOrderByClause: ORDER BY aggregateSortSpecification (Comma aggregateSortSpecification)*;
+aggregateSortSpecification: valueExpression orderingSpecification? nullOrdering?;
 separatorClause: SEPARATOR valueExpression;
+withinGroupClause: WITHIN GROUP LeftParen aggregateOrderByClause RightParen;
+keepClause: KEEP LeftParen DENSE_RANK (FIRST|LAST) aggregateOrderByClause RightParen;
+filterClause: FILTER LeftParen WHERE searchCondition RightParen;
 
 /*
 All the logical boundary terms between query construct levels should be explicitly mentioned here for the anyUnexpected to NOT cross them
@@ -644,7 +763,7 @@ MATCH path = (a:RuleEnd)-[r:BeginAlternative|EndAlternativeBranch|EnterRule|Exit
 WHERE f.payload in ['naturalJoinTerm','searchCondition','selectSublist','tableReference'] return distinct t.payload
 */
 anyUnexpected: ((~(LeftParen|RightParen|Period|Semicolon|Comma|
-THEN|GROUP|HAVING|UNION|EXCEPT|WITH|INTERSECT|ORDER|ON|USING|WHERE|INTO|FROM
+ THEN|GROUP|HAVING|QUALIFY|WINDOW|UNION|EXCEPT|WITH|INTERSECT|ORDER|ON|USING|WHERE|INTO|FROM
 ))|(identifier Period)|(LeftParen anyUnexpected* RightParen))+;
 
 tableHintKeywords: WITH | UPDATE | IN | KEY | JOIN | ORDER BY | GROUP BY;
@@ -652,16 +771,18 @@ tableHintKeywords: WITH | UPDATE | IN | KEY | JOIN | ORDER BY | GROUP BY;
 nonReserved: COMMITTED | REPEATABLE | SERIALIZABLE | TYPE | UNCOMMITTED |
     CURRENT_USER | SESSION_USER | SYSTEM_USER | USER | VALUE | RIGHT | LEFT |
     DATE | DATABASE | YEAR | MONTH | DAY | HOUR | MINUTE | SECOND | ZONE |
-    ACTION | ADD | AUTHORIZATION | BY | CASCADE | CASCADED | CATALOG | COALESCE | COMMIT | CONCURRENTLY |
+    ACTION | ADD | AUTHORIZATION | BY | CASCADE | CASCADED | CATALOG | COALESCE | COMMIT | CONCURRENTLY | CUBE |
     CONSTRAINTS | CORRESPONDING | COUNT | DEFERRABLE | DEFERRED | IMMEDIATE |
-    EXTRACT | FULL | GLOBAL | LOCAL | INDICATOR | INITIALLY | INTERVAL | ISOLATION | KEY | LEVEL |
-    NAMES | NO | NULLIF| ONLY | OVERLAPS| PARTIAL | PRESERVE | READ | RESTRICT | ROLLBACK | SCHEMA |
-    SESSION | TEMPORARY | TIME | TIMESTAMP | TIMEZONE_HOUR | TIMEZONE_MINUTE | TRANSACTION |
+    EXTRACT | FULL | GLOBAL | GROUPING | LOCAL | INDICATOR | INITIALLY | INTERVAL | ISOLATION | KEY | LEVEL |
+    NAMES | NO | NULLIF| ONLY | OVERLAPS| PARTIAL | PRESERVE | READ | RESTRICT | ROLLBACK | ROLLUP | SCHEMA |
+    SESSION | SETS | TEMPORARY | TIME | TIMESTAMP | TIMEZONE_HOUR | TIMEZONE_MINUTE | TRANSACTION |
     VIEW | WORK | WRITE | WITHOUT | ARRAY | DECLARE | REPLACE | TOP | PERCENT | TIES | IN | VAR | VARIABLE |
     INDEX | MATERIALIZED | ROLE | SEQUENCE | SYNONYM | AFTER | BEFORE | ATOMIC | BLOCK |
     CATCH | CLOSE | CURSOR | DEALLOCATE | DEFINER | EACH | ELSIF | FETCH | FIRST | FOR | HANDLER |
     INSTEAD | LANGUAGE | LAST | NEXT | OPEN | PRIOR | PROC | RECREATE | RELATIVE |
-    NEW | OLD | REFERENCING | RETURN | RETURNS | ROW | SIGNAL | TRIGGER | TRY | EXPLAIN | QUERY | PLAN
+    NEW | OLD | REFERENCING | RETURN | RETURNS | ROW | SIGNAL | TRIGGER | TRY | EXPLAIN | QUALIFY | WINDOW | QUERY | PLAN |
+    CURRENT | DENSE_RANK | EXCLUDE | FOLLOWING | GROUPS | KEEP | NULLS | OTHERS | PRECEDING | UNBOUNDED
+    | ERROR | IGNORE | OVERFLOW | RESPECT | TRUNCATE
 ;
 
 // Keep the procedural rules below in their existing relative order.
@@ -755,7 +876,7 @@ localVariableDeclaration: DECLARE? VARIABLE? (
     | identifier (DEFAULT valueExpression)?
 );
 // Native conditions have no permissive anyUnexpected tail: otherwise BEGIN/SELECT can become part of the condition.
-nativeProceduralCondition: booleanTerm (OR booleanTerm)*;
+nativeProceduralCondition: valueExpression;
 firebirdBlock: {isFirebirdProceduralSyntax()}?
     ({this.getInputStream().LA(1) == SQLStandardLexer.DECLARE}? localVariableDeclaration Semicolon)* proceduralBlock;
 // Occupy the former Firebird declaration slot to preserve the ids of subsequent generated rules.
@@ -766,7 +887,8 @@ proceduralRepeatCondition: (~(END|Semicolon))+;
 // T-SQL's END TRY / BEGIN CATCH delimit separate arms, not successive BEGIN/END blocks.
 proceduralTryCatch: {isTsqlProceduralSyntax()}? BEGIN TRY proceduralStatements END TRY BEGIN CATCH proceduralStatements END CATCH;
 localVariableType: dataType typeModifier*;
-typeArguments: LeftParen (anyValue (Comma anyValue?)* )? RightParen?;
+typeArguments: LeftParen (typeArgument (Comma typeArgument?)*)? RightParen?;
+typeArgument: identifier dataType | anyValue;
 typeModifier: {modifierAhead(false)}? anyWord;
 signatureModifier: {modifierAhead(true)}? anyWord;
 routineParameterDefault: (DEFAULT|EqualsOperator|Colon EqualsOperator) valueExpression?;
@@ -791,6 +913,25 @@ explainOption: QUERY PLAN                        // SQLite
     | LeftParen explainOptionItem (Comma explainOptionItem)* RightParen // PostgreSQL, Trino, CockroachDB
     | explainOptionItem;                        // MySQL, MariaDB, Hive, Spark, ClickHouse, etc.
 explainOptionItem: anyWord (EqualsOperator? explainOptionValue)?;
+
+dialectKnownValue locals[
+    SQLDialectFeatures.GlobalVariableInfo value
+] @init {
+    KnownValueMatch match = dialectKnownValueMatch();
+} : {dialectKnownValueAhead()}? { $value = match.value(); } dialectKnownValueName[match.endTokenIndex()] dialectKnownValuePrecision?;
+
+// Keep clause keywords out of the start set and bound continuation tokens to the trie match.
+dialectKnownValueName[int endTokenIndex]:
+    dialectKnownValueNameStart
+    (
+        {_input.index() < $endTokenIndex}? (dialectKnownValueNameStart|DEFAULT|GROUP)
+    )* {_input.index() == $endTokenIndex}?;
+
+dialectKnownValueNameStart: Identifier|nonReserved|FUNCTION|OPTION|TABLE|WITH;
+
+// Keep unsupported suffixes and malformed arguments in the special-value node for semantic diagnostics.
+dialectKnownValuePrecision: LeftParen (UnsignedInteger | anyValue (Comma anyValue)*)? RightParen;
+
 explainOptionValue: anyWord|literal|TRUE|FALSE|ON;
 explainTarget: qualifiedName (identifier|StringLiteralContent|Asterisk)? // EXPLAIN table [column or wildcard]
     | FOR anyWord UnsignedInteger;              // MySQL/MariaDB/TiDB FOR CONNECTION

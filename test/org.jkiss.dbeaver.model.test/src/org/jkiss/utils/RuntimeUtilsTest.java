@@ -122,4 +122,53 @@ public class RuntimeUtilsTest extends DBeaverUnitTest {
         Assertions.assertEquals(Arrays.asList("ls", "-l", "/home/folder with spaces"), RuntimeUtils.splitCommandLine("ls -l /home/folder\\ with\\ spaces", true));
         Assertions.assertEquals(Arrays.asList("ls", "-l", "/home/\"folder with quotes\""), RuntimeUtils.splitCommandLine("ls -l /home/\\\"folder\\ with\\ quotes\\\"", true));
     }
+
+    @Test
+    public void testSplitCommandLineStrictWithLiteralBackslashes() {
+        Assertions.assertEquals(
+            List.of("--user-data-dir=C:\\Browser Profiles\\", "--profile-directory=Default Profile", "", "", "/tmp/browser\\profile\\"),
+            RuntimeUtils.splitCommandLine(
+                "  --user-data-dir=\"C:\\Browser Profiles\\\"\t'--profile-directory=Default Profile' \"\" '' /tmp/browser\\profile\\",
+                false,
+                true
+            )
+        );
+        Assertions.assertEquals(List.of(), RuntimeUtils.splitCommandLine(" \t ", false, true));
+    }
+
+    @Test
+    public void testSplitCommandLineStrictWithEscapes() {
+        Assertions.assertEquals(
+            List.of("a b", "a\"b", "a'b", "a\\b", "a\\b"),
+            RuntimeUtils.splitCommandLine("a\\ b \"a\\\"b\" 'a\\'b' \"a\\\\b\" 'a\\b'", true, true)
+        );
+    }
+
+    @Test
+    public void testSplitCommandLineStrictRejectsUnterminatedQuotes() {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("--arg='value", false, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("--arg=\"value", false, true));
+    }
+
+    @Test
+    public void testSplitCommandLineStrictRejectsNul() {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("'a\0b'", false, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("a\\\0b", true, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("\"a\\\0b\"", true, true));
+    }
+
+    @Test
+    public void testSplitCommandLineStrictRejectsDanglingEscapes() {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("value\\", true, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("\"value\\", true, true));
+    }
+
+    @Test
+    public void testSplitCommandLineLenientAcceptsMalformedInput() {
+        Assertions.assertEquals(List.of("a\0b"), RuntimeUtils.splitCommandLine("a\0b", false));
+        Assertions.assertEquals(List.of("value"), RuntimeUtils.splitCommandLine("'value", false));
+        Assertions.assertEquals(List.of("value\\"), RuntimeUtils.splitCommandLine("value\\", true));
+        Assertions.assertEquals(List.of("value\\"), RuntimeUtils.splitCommandLine("'value\\", true));
+        Assertions.assertEquals(List.of("value\\"), RuntimeUtils.splitCommandLine("\"value\\", true));
+    }
 }

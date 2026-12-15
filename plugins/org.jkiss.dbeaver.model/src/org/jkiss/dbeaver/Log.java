@@ -222,6 +222,19 @@ public class Log {
         return handler != null && handler.isDebugEnabled(name);
     }
 
+    /** Whether a debug message can reach the handler, a writer, or a listener. */
+    public boolean isDebugOutputEnabled() {
+        if (this.isDebugEnabled() || getLogWriter() != null) {
+            return true;
+        }
+        if (handler == null) {
+            return !quietMode;
+        }
+        synchronized (Log.class) {
+            return listeners.length > 0;
+        }
+    }
+
     public boolean isTraceEnabled() {
         return handler != null && handler.isTraceEnabled(name);
     }

@@ -16,21 +16,38 @@
  */
 package org.jkiss.dbeaver.model.datadam;
 
+import com.dbeaver.datadam.api.base.DDProtocolVersion;
 import org.eclipse.core.runtime.preferences.DefaultScope;
 import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.osgi.framework.Version;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 public class DDProductConfigTest extends DBeaverUnitTest {
+    @Test
+    void protocolVersionFallsBackToTheUnqualifiedProductVersionWithoutBuildResources() {
+        try (var protocol = Mockito.mockStatic(DDProtocolVersion.class);
+             var product = Mockito.mockStatic(GeneralUtils.class)) {
+            protocol.when(DDProtocolVersion::current).thenReturn(null);
+            product.when(GeneralUtils::getPlainVersion).thenCallRealMethod();
+            product.when(GeneralUtils::getProductVersion).thenReturn(new Version(26, 3, 2, "qualifier"));
+            Assertions.assertEquals("26.3.2", DDProductConfig.getProtocolVersion());
+
+            protocol.when(DDProtocolVersion::current).thenReturn("26.3.1");
+            Assertions.assertEquals("26.3.1", DDProductConfig.getProtocolVersion());
+        }
+    }
+
     @Test
     void firstDisablePersistsAndEveryToggleNotifiesListeners() throws Exception {
         String node = "org.jkiss.dbeaver.datadam.test." + UUID.randomUUID();

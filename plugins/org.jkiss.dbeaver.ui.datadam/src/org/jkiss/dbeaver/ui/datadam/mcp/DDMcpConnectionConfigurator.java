@@ -47,6 +47,8 @@ import org.jkiss.dbeaver.ui.forms.UIPanelBuilder;
 public class DDMcpConnectionConfigurator implements IObjectPropertyConfigurator<PrefPageDataSourceAI, PrefPageDataSourceAI> {
     private Button enableCheck;
     private Composite settingsControls;
+    private CInfoLabel globalHint;
+    private boolean globallyDisabled;
     private boolean resetPending;
 
     @Override
@@ -76,7 +78,7 @@ public class DDMcpConnectionConfigurator implements IObjectPropertyConfigurator<
         GridData settingsData = new GridData(GridData.FILL_HORIZONTAL);
         settingsData.horizontalIndent = UIUtils.getFontHeight(enableCheck);
         settingsControls.setLayoutData(settingsData);
-        new CInfoLabel(
+        globalHint = new CInfoLabel(
             settingsControls,
             DDMcpMessages.mcp_connection_settings_global_tip,
             DBIcon.SMALL_INFO,
@@ -118,16 +120,15 @@ public class DDMcpConnectionConfigurator implements IObjectPropertyConfigurator<
         if (parent.isDisposed()) {
             return;
         }
-        boolean enabled = status != null && status.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false);
-        enableCheck.setEnabled(enabled);
-        // With local MCP present, keep the DataDam option visible even when globally disabled.
-        UIUtils.setControlVisible(parent,
-            DDProductConfig.isIntegrationEnabled() && (enabled || page.getMcpSettingsGroup().getChildren().length > 1));
+        globallyDisabled = status != null && !status.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false);
+        updatePreferencesVisibility();
+        UIUtils.setControlVisible(parent, DDProductConfig.isIntegrationEnabled());
         page.updateMcpSettingsLayout();
     }
 
     private void updatePreferencesVisibility() {
-        UIUtils.setControlVisible(settingsControls, enableCheck.getSelection());
+        UIUtils.setControlVisible(globalHint, globallyDisabled);
+        UIUtils.setControlVisible(settingsControls, globallyDisabled || enableCheck.getSelection());
         settingsControls.getShell().layout(new Control[] {settingsControls});
     }
 
