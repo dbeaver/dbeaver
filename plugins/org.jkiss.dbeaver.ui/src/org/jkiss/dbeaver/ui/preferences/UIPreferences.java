@@ -23,6 +23,8 @@ public abstract class UIPreferences {
 
     public static final String DRIVER_SELECTOR_SHOW_COMMERCIAL_DRIVERS = "driver.selector.showCommercialDrivers";
 
+    // Kept to migrate the embedded auth checkbox to a browser profile.
     public static final String UI_USE_EMBEDDED_AUTH = "ui.use.redirect.auth"; //$NON-NLS-1$
+    public static final String SWT_BROWSER_DEFAULT_TYPE_PROPERTY = "org.eclipse.swt.browser.DefaultType"; //$NON-NLS-1$
 
 }
