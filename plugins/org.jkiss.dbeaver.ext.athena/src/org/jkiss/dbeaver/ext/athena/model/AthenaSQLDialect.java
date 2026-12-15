@@ -28,6 +28,12 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
  * Athena SQL dialect
  */
 public class AthenaSQLDialect extends GenericSQLDialect {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return isInformationSchemaTableOrColumn(namespace, name);
+    }
+
     private static final String[] ATHENA_NONKEYWORDS = {
         "DEFAULT"
     };

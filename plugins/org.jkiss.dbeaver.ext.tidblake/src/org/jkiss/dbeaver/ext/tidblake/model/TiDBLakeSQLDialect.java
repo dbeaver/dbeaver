@@ -16,12 +16,18 @@
  */
 package org.jkiss.dbeaver.ext.tidblake.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 
 /**
  * TiDBLake SQL dialect
  */
 public class TiDBLakeSQLDialect extends JDBCSQLDialect {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "system".equals(namespace) && ("tables".equals(name) || "columns".equals(name));
+    }
 
     public TiDBLakeSQLDialect() {
         super("TiDBLake SQL", "tidblake");

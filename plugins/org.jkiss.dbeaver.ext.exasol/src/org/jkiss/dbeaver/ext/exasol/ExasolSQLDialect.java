@@ -34,8 +34,19 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.Set;
 
 public class ExasolSQLDialect extends JDBCSQLDialect {
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "EXA_SCHEMAS", "EXA_SYSCAT", "EXA_ALL_TABLES", "EXA_ALL_COLUMNS", "EXA_ALL_VIEWS",
+        "EXA_ALL_CONSTRAINTS", "EXA_ALL_CONSTRAINT_COLUMNS", "EXA_SQL_TYPES", "EXA_SQL_KEYWORDS"
+    );
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "SYS".equals(namespace) && SYSTEM_RELATIONS.contains(name);
+    }
 
     private static final Log LOG = Log.getLog(ExasolDataSource.class);
     

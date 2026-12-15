@@ -527,6 +527,13 @@ public interface SQLDialect {
     }
 
     /**
+     * Whether the driver relies on JDBC metadata instead of catalog naming rules.
+     */
+    default boolean requiresSystemCatalogMetadata() {
+        return false;
+    }
+
+    /**
      * Returns true if the comments need to be removed from the statement if
      * they are right before the block declaration
      */

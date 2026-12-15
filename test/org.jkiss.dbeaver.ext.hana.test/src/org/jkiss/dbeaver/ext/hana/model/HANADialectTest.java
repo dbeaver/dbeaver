@@ -22,6 +22,17 @@ import org.junit.jupiter.api.Test;
 
 public class HANADialectTest extends DBeaverUnitTest {
     @Test
+    public void recognizesSystemCatalogRelations() {
+        HANASQLDialect dialect = new HANASQLDialect();
+        Assertions.assertFalse(dialect.requiresSystemCatalogMetadata());
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "TABLES"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "TABLE_COLUMNS"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("SYS", "M_LICENSE"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("SYS", "EXPLAIN_PLAN_TABLE"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("PUBLIC", "TABLES"));
+    }
+
+    @Test
     public void quoteStatusStringTest() {
         final HANASQLDialect dialect = new HANASQLDialect();
 

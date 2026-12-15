@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -39,8 +39,21 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Set;
 
 public class HANASQLDialect extends GenericSQLDialect implements TPRuleProvider {
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "TABLES", "TABLE_COLUMNS", "VIEWS", "VIEW_COLUMNS", "OBJECTS", "OBJECT_DEPENDENCIES", "CONSTRAINTS",
+        "TRIGGERS", "SEQUENCES", "SYNONYMS", "PROCEDURES", "PROCEDURE_PARAMETERS",
+        "PROCEDURE_PARAMETER_COLUMNS", "FUNCTION_PARAMETERS", "FUNCTION_PARAMETER_COLUMNS",
+        "ST_GEOMETRY_COLUMNS", "M_TABLE_PERSISTENCE_STATISTICS"
+    );
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "SYS".equals(namespace) && SYSTEM_RELATIONS.contains(name);
+    }
 
     private static final Log log = Log.getLog(HANASQLDialect.class);
 

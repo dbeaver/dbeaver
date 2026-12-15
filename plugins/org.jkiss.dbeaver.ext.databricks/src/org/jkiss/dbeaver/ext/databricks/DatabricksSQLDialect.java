@@ -37,6 +37,11 @@ import java.util.Set;
 
 public class DatabricksSQLDialect extends GenericSQLDialect {
 
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return INFORMATION_SCHEMA.equalsIgnoreCase(namespace);
+    }
+
     private static final String[][] DEFAULT_QUOTE_STRINGS = {{"`", "`"}};
 
     public DatabricksSQLDialect() {

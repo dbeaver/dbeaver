@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,14 +16,26 @@
  */
 package org.jkiss.dbeaver.ext.teradata.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Set;
 
 public class TeradataSQLDialect extends GenericSQLDialect {
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "TABLESV", "COLUMNSV", "INDICESV", "TRIGGERSV", "UDTINFOV"
+    );
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "DBC".equalsIgnoreCase(namespace) && SYSTEM_RELATIONS.contains(name.toUpperCase(Locale.ROOT));
+    }
 
     public TeradataSQLDialect() {
         super("Teradata", "teradata");

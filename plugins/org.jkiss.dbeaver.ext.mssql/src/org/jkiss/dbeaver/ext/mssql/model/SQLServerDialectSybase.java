@@ -16,7 +16,25 @@
  */
 package org.jkiss.dbeaver.ext.mssql.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.mssql.SQLServerConstants;
+
+import java.util.Locale;
+import java.util.Set;
+
 public class SQLServerDialectSybase extends SQLServerDialectMssql {
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "systab", "sysremark", "syssequence", "sysprocedure", "syssource"
+    );
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equalsIgnoreCase(namespace)
+            && SYSTEM_RELATIONS.contains(name.toLowerCase(Locale.ROOT))
+            || SQLServerConstants.SYBASE_SYSTEM_SCHEMA.equals(namespace) && "sysobjects".equals(name);
+    }
+
     public SQLServerDialectSybase() {
         super();
     }

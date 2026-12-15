@@ -25,6 +25,11 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
  */
 public class DorisDialect extends GenericSQLDialect {
 
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return isInformationSchemaTableOrColumn(namespace, name);
+    }
+
     public DorisDialect() {
         super("Apache Doris", "doris");
     }

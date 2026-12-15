@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,6 +31,11 @@ import java.util.Arrays;
 import java.util.List;
 
 public class NetezzaSQLDialect extends GenericSQLDialect {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return INFORMATION_SCHEMA.equals(namespace) || "DEFINITION_SCHEMA".equals(namespace);
+    }
 
     NetezzaSQLDialect() {
         super("Netezza", "netezza");

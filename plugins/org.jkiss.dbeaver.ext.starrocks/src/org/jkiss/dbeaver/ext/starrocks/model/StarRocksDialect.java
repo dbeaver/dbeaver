@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,6 +29,12 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
  * StarRocks is always case-sensitive regardless of the lower_case_table_names setting.
  */
 public class StarRocksDialect extends GenericSQLDialect {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return isInformationSchemaTableOrColumn(namespace, name)
+            || INFORMATION_SCHEMA.equalsIgnoreCase(namespace) && "materialized_views".equalsIgnoreCase(name);
+    }
 
     public StarRocksDialect() {
         super("StarRocks", "starrocks");

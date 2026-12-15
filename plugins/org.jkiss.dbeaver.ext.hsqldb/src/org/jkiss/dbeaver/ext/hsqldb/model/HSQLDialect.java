@@ -27,6 +27,11 @@ import java.util.Arrays;
 
 public class HSQLDialect extends GenericSQLDialect {
 
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return INFORMATION_SCHEMA.equals(namespace);
+    }
+
     @NotNull
     @Override
     public SQLDialectFeatures getDialectFeatures() {
