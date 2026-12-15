@@ -16,12 +16,14 @@
  */
 package org.jkiss.dbeaver.ext.sqlite.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 
 public class SQLiteView extends GenericView implements DBPNamedObject2 {
 
@@ -34,7 +36,7 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
     }
 
     @Override
-    public void setObjectDefinitionText(String source) {
+    public void setObjectDefinitionText(@Nullable String source) {
         if (!isPersisted() && definitionViewName == null) {
             definitionViewName = getFullyQualifiedName(DBPEvaluationContext.DDL);
         }
@@ -50,10 +52,18 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
         }
         String viewName = getFullyQualifiedName(DBPEvaluationContext.DDL);
         String initialPrefix = "CREATE VIEW " + definitionViewName;
-        if (viewName.equals(definitionViewName) || !ddl.startsWith(initialPrefix)) {
+        int nameEnd = initialPrefix.length();
+        if (viewName.equals(definitionViewName) || !ddl.startsWith(initialPrefix) || !isViewNameBoundary(ddl, nameEnd)) {
             return ddl;
         }
-        return "CREATE VIEW " + viewName + ddl.substring(initialPrefix.length());
+        return "CREATE VIEW " + viewName + ddl.substring(nameEnd);
+    }
+
+    private static boolean isViewNameBoundary(@NotNull String ddl, int offset) {
+        return offset == ddl.length()
+            || " \t\r\n\f(".indexOf(ddl.charAt(offset)) >= 0
+            || ddl.startsWith(SQLConstants.SL_COMMENT, offset)
+            || ddl.startsWith(SQLConstants.ML_COMMENT_START, offset);
     }
 
     @Override

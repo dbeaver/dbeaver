@@ -294,6 +294,26 @@ public class SQLiteBaseTableDDLTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void renameNewViewInGeneratedDefinition() {
+        SQLiteView view = new SQLiteView(container, "NewView", "VIEW", null);
+        view.setObjectDefinitionText("CREATE VIEW NewView AS SELECT 1");
+        view.setName("NewView2");
+
+        Assertions.assertEquals("CREATE VIEW NewView2 AS SELECT 1", view.getDDL());
+    }
+
+    @Test
+    public void preserveManuallyRenamedViewWithSamePrefix() {
+        SQLiteView view = new SQLiteView(container, "NewView", "VIEW", null);
+        view.setObjectDefinitionText("CREATE VIEW NewView AS SELECT 1");
+        view.setName("NewView2");
+        String definition = "CREATE VIEW NewView2 AS SELECT 1";
+        view.setObjectDefinitionText(definition);
+
+        Assertions.assertEquals(definition, view.getDDL());
+    }
+
+    @Test
     public void generateDropTableStatement() throws Exception {
         TestCommandContext commandContext = new TestCommandContext(executionContext, false);
 
