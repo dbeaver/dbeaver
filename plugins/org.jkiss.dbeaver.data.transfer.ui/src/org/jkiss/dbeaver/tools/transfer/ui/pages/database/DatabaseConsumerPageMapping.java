@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.impl.DBObjectNameCaseTransformer;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
+import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNModel;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
@@ -48,6 +49,8 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.LoggingProgressMonitor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
+import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
+import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.DTConstants;
 import org.jkiss.dbeaver.tools.transfer.DataTransferPipe;
@@ -1134,7 +1137,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                 DBSObjectContainer container = settings.getContainer();
                 Collection<? extends DBSObject> children = container.getChildren(new LoggingProgressMonitor(log));
                 for (DBSObject child : CommonUtils.safeCollection(children)) {
-                    if (child instanceof DBSDataManipulator) {
+                    if (DatabaseTransferUtils.isSuggestedTargetTable(child)) {
                         items.add(transformTargetName(
                             DBUtils.getQuotedIdentifier(child),
                             dmc.getMappingType()));
@@ -1269,7 +1272,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                         false);
                 }
             } else if (name.equals(TARGET_NAME_BROWSE)) {
-                mapExistingTable((DatabaseMappingContainer) mapping);
+                UIUtils.syncExec(() -> mapExistingTable((DatabaseMappingContainer) mapping));
             } else {
                 boolean skipCaseChanging = mapping instanceof DatabaseMappingContainer container
                     && container.isSourceNameQuoted();
@@ -1485,14 +1488,16 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             if (mappings.length == 1 && mappings[0].getTarget() != null) {
                 selectedNode = navigatorModel.getNodeByObject(mappings[0].getTarget());
             }
-            DBNNode node = DBWorkbench.getPlatformUI().selectObject(
+            DBNNode node = ObjectBrowserDialog.selectObject(
                 getShell(),
                 DTUIMessages.database_consumer_page_mapping_node_title,
                 rootNode,
                 selectedNode,
                 new Class[] {DBSObjectContainer.class, DBSDataManipulator.class},
                 new Class[] {DBSDataManipulator.class},
-                null);
+                null,
+                null,
+                DatabaseConsumerPageMapping::isTargetTableNode);
             if (node instanceof DBSWrapper dbw) {
                 DBSObject object = dbw.getObject();
                 try {
@@ -1525,6 +1530,17 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                 updatePageCompletion();
             }
         }
+    }
+
+    private static boolean isTargetTableNode(@NotNull DBNNode node) {
+        if (node instanceof DBNDatabaseFolder folder) {
+            Class<?> type = folder.getChildrenClass();
+            return type == null || (!DBSView.class.isAssignableFrom(type) && !DBSSequence.class.isAssignableFrom(type));
+        }
+        if (node instanceof DBSWrapper wrapper && wrapper.getObject() instanceof DBSDataManipulator target) {
+            return DatabaseTransferUtils.isSuggestedTargetTable(target);
+        }
+        return true;
     }
 
     public void updateMappingsAndButtons() {
