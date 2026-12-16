@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.data.aggregate;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 
 public class AggregateFunctionsTest extends DBeaverUnitTest {
+    @NotNull
     private Number createFiniteFallbackNumber() {
         return new Number() {
             @Override
@@ -46,6 +48,7 @@ public class AggregateFunctionsTest extends DBeaverUnitTest {
                 return 2.0;
             }
 
+            @NotNull
             @Override
             public String toString() {
                 return "not-a-decimal";
