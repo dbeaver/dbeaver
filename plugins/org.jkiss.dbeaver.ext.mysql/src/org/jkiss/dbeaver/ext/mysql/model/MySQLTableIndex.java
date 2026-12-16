@@ -47,10 +47,10 @@ import java.util.regex.Pattern;
  */
 public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> implements DBPNamedObject2, DBPScriptObject//, DBPOverloadedObject
 {
-    private static final Pattern PRIMARY_KEY_LINE = Pattern.compile("PRIMARY\\s+KEY\\s*\\(", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PRIMARY_KEY = Pattern.compile("PRIMARY\\s+KEY\\s*\\(", Pattern.CASE_INSENSITIVE);
     // Group 1 is the index name: `quoted` (`` escapes a back-tick), "quoted" ("" escapes a quote) or bare
-    private static final Pattern KEY_LINE = Pattern.compile(
-        "(?:(?:UNIQUE|FULLTEXT|SPATIAL)\\s+)?(?:KEY|INDEX)\\s+(`(?:[^`]|``)*`|\"(?:[^\"]|\"\")*\"|[^\\s(]+)\\s*\\(",
+    private static final Pattern NAMED_KEY = Pattern.compile(
+        "(?:(?:UNIQUE|FULLTEXT|SPATIAL|VECTOR)\\s+)?(?:KEY|INDEX)\\s+(`(?:[^`]|``)*`|\"(?:[^\"]|\"\")*\"|[^\\s(]+)\\s*\\(",
         Pattern.CASE_INSENSITIVE);
 
     private boolean nonUnique;
@@ -218,36 +218,64 @@ public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> im
         if (definition == null) {
             throw new DBException("Definition of index '" + getName() + "' not found in DDL of table '" + table.getName() + "'");
         }
-        return "ALTER TABLE " + table.getFullyQualifiedName(DBPEvaluationContext.DDL) + " ADD " + definition;
+        return "ALTER TABLE " + DBUtils.getEntityScriptName(table, options) + " ADD " + definition;
     }
 
     /**
      * Finds the index clause in SHOW CREATE TABLE output, e.g. {@code KEY `idx` (`a`,`b`) USING BTREE}.
-     * The server prints one key per line: {@code PRIMARY KEY (...)} or
-     * {@code [UNIQUE|FULLTEXT|SPATIAL] KEY <name> (...)}, followed by a comma unless it is the last line.
-     * The name may be quoted with back-ticks, with double quotes (ANSI_QUOTES) or not at all
-     * (sql_quote_show_create=0).
+     * Only commas at the outer table level separate definitions. Quoted identifiers and strings
+     * may contain newlines, commas and parentheses, and key expressions can have nested arguments.
      */
     @Nullable
     static String findIndexDefinition(@NotNull String tableDDL, @NotNull String indexName) {
-        boolean primary = MySQLConstants.INDEX_PRIMARY.equals(indexName);
-        for (String rawLine : tableDDL.split("\\R")) {
-            String line = rawLine.trim();
-            if (line.endsWith(",")) {
-                line = line.substring(0, line.length() - 1).trim();
-            }
-            if (primary) {
-                if (PRIMARY_KEY_LINE.matcher(line).lookingAt()) {
-                    return line;
+        int depth = 0;
+        int start = 0;
+        char quote = 0;
+        for (int i = 0; i < tableDDL.length(); i++) {
+            char ch = tableDDL.charAt(i);
+            if (quote != 0) {
+                if (quote == '\'' && ch == '\\') {
+                    i++;
+                } else if (ch == quote && i + 1 < tableDDL.length() && tableDDL.charAt(i + 1) == quote) {
+                    i++;
+                } else if (ch == quote) {
+                    quote = 0;
                 }
-                continue;
-            }
-            Matcher matcher = KEY_LINE.matcher(line);
-            if (matcher.lookingAt() && indexName.equals(unquoteIdentifier(matcher.group(1)))) {
-                return line;
+            } else if (ch == '`' || ch == '"' || ch == '\'') {
+                quote = ch;
+            } else if (tableDDL.startsWith("/*", i)) {
+                int end = tableDDL.indexOf("*/", i + 2);
+                if (end < 0) {
+                    return null;
+                }
+                i = end + 1;
+            } else if (ch == '(') {
+                depth++;
+                if (depth == 1) {
+                    start = i + 1;
+                }
+            } else if (depth == 1 && (ch == ',' || ch == ')')) {
+                String clause = tableDDL.substring(start, i).trim();
+                if (matchesIndex(clause, indexName)) {
+                    return clause;
+                }
+                if (ch == ')') {
+                    return null;
+                }
+                start = i + 1;
+            } else if (ch == ')') {
+                depth--;
             }
         }
         return null;
+    }
+
+    private static boolean matchesIndex(@NotNull String clause, @NotNull String indexName) {
+        if (MySQLConstants.INDEX_PRIMARY.equals(indexName)) {
+            return PRIMARY_KEY.matcher(clause).lookingAt();
+        }
+        Matcher matcher = NAMED_KEY.matcher(clause);
+        return matcher.lookingAt() && indexName.equals(unquoteIdentifier(matcher.group(1)));
     }
 
     @NotNull

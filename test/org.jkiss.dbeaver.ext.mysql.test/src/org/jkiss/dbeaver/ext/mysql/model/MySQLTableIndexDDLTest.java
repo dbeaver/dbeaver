@@ -16,9 +16,16 @@
  */
 package org.jkiss.dbeaver.ext.mysql.model;
 
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPEvaluationContext;
+import org.jkiss.dbeaver.model.DBPScriptObject;
+import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.util.Map;
 
 public class MySQLTableIndexDDLTest extends DBeaverUnitTest {
 
@@ -48,6 +55,49 @@ public class MySQLTableIndexDDLTest extends DBeaverUnitTest {
           KEY `idx_ignored` (`created_at`) IGNORED,
           FULLTEXT KEY `ft_body` (`body`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci""";
+
+    @Test
+    public void alterTableRespectsQualifiedNamesOption() throws DBException {
+        MySQLTable table = Mockito.mock(MySQLTable.class);
+        MySQLDataSource dataSource = Mockito.mock(MySQLDataSource.class);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
+        Mockito.when(table.getDataSource()).thenReturn(dataSource);
+        Mockito.when(table.getName()).thenReturn("order items");
+        Mockito.when(table.getFullyQualifiedName(DBPEvaluationContext.DDL)).thenReturn("source.`order items`");
+        Mockito.when(table.getDDL(Mockito.eq(monitor), Mockito.anyMap())).thenReturn(MYSQL_DDL);
+        MySQLTableIndex index = new MySQLTableIndex(table, false, "PRIMARY", DBSIndexType.OTHER, null, true);
+
+        Assertions.assertEquals(
+            "ALTER TABLE source.`order items` ADD PRIMARY KEY (`id`)",
+            index.getObjectDefinitionText(monitor, Map.of()));
+        Assertions.assertEquals(
+            "ALTER TABLE `order items` ADD PRIMARY KEY (`id`)",
+            index.getObjectDefinitionText(monitor, Map.of(DBPScriptObject.OPTION_FULLY_QUALIFIED_NAMES, false)));
+    }
+
+    @Test
+    public void mariaDBVectorKeyKeepsOptions() {
+        String key = "VECTOR KEY `vec` (`embedding`) M=8 DISTANCE=cosine";
+        String ddl = "CREATE TABLE `t` (\n  `embedding` vector(3) NOT NULL,\n  " + key + "\n)";
+        Assertions.assertEquals(key, MySQLTableIndex.findIndexDefinition(ddl, "vec"));
+    }
+
+    @Test
+    public void quotedNewlinesDoNotSplitDefinitions() {
+        String key = "KEY `idx``\nname` (`a\nb`) COMMENT 'one,\n  KEY fake (a)\nthree'";
+        String ddl = "CREATE TABLE `t(` (\n  `a\nb` int,\n  " + key + ",\n  KEY `next` (`a\nb`)\n)";
+        Assertions.assertEquals(key, MySQLTableIndex.findIndexDefinition(ddl, "idx`\nname"));
+        Assertions.assertEquals("KEY `next` (`a\nb`)", MySQLTableIndex.findIndexDefinition(ddl, "next"));
+        Assertions.assertNull(MySQLTableIndex.findIndexDefinition(ddl, "fake"));
+    }
+
+    @Test
+    public void nestedExpressionsAndEscapedQuotesDoNotSplitDefinitions() {
+        String key = "KEY \"idx\nname\" ((concat(\"a\", 'it\\'s (,)', \"b\"))) /*!80000 INVISIBLE */";
+        String ddl = "CREATE TABLE \"t\" (\"a\" text, \"b\" text, " + key + ", KEY \"other\" (\"a\"(5)))";
+        Assertions.assertEquals(key, MySQLTableIndex.findIndexDefinition(ddl, "idx\nname"));
+        Assertions.assertEquals("KEY \"other\" (\"a\"(5))", MySQLTableIndex.findIndexDefinition(ddl, "other"));
+    }
 
     @Test
     public void primaryKey() {
