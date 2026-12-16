@@ -50,6 +50,7 @@ public final class DBDamKeyBundleService implements DBDamAccessListener {
     @Nullable
     private DDKeyBundle bundle;
     private boolean loaded;
+    private boolean recoveryInProgress;
 
     public DBDamKeyBundleService(@NotNull DDKeyStore store) {
         this(store, new DBDamAccountIdHolder(DDSecretStorage.getInstance()));
@@ -123,6 +124,7 @@ public final class DBDamKeyBundleService implements DBDamAccessListener {
     public void load() throws DBException {
         boolean changed;
         synchronized (storeLock) {
+            requireNoRecovery();
             DDKeyBundle saved = store.loadBundle();
             changed = !loaded || !Objects.equals(bundle, saved);
             bundle = saved;
@@ -148,6 +150,7 @@ public final class DBDamKeyBundleService implements DBDamAccessListener {
     public void save(@NotNull DDKeyBundle replacement) throws DBException {
         boolean changed;
         synchronized (storeLock) {
+            requireNoRecovery();
             store.saveBundle(replacement);
             changed = !loaded || !Objects.equals(bundle, replacement);
             bundle = replacement;
@@ -161,6 +164,7 @@ public final class DBDamKeyBundleService implements DBDamAccessListener {
     public void forget() throws DBException {
         boolean changed;
         synchronized (storeLock) {
+            requireNoRecovery();
             store.clearBundle();
             changed = !loaded || bundle != null;
             bundle = null;
@@ -213,6 +217,7 @@ public final class DBDamKeyBundleService implements DBDamAccessListener {
         DDKeyBundle prepared = prepareKeyImport(recoveryPhrase);
         boolean changed;
         synchronized (storeLock) {
+            requireNoRecovery();
             if (!prepared.accountId().equals(accountHolder.getAccountId())
                 || bundle != null && !sameKeys(bundle, prepared)) {
                 throw new DBException("DataDam account or encryption key changed during import");
@@ -237,20 +242,36 @@ public final class DBDamKeyBundleService implements DBDamAccessListener {
     ) throws DBException {
         boolean changed;
         synchronized (storeLock) {
+            requireNoRecovery();
             requireRecoveryKeys(expected, replacement);
+            recoveryInProgress = true;
+        }
+        try {
             cleanup.run();
-            requireRecoveryKeys(expected, replacement);
-            if (replacement == null) {
-                store.clearBundle();
-            } else {
-                store.saveBundle(replacement);
+            synchronized (storeLock) {
+                requireRecoveryKeys(expected, replacement);
+                if (replacement == null) {
+                    store.clearBundle();
+                } else {
+                    store.saveBundle(replacement);
+                }
+                changed = !loaded || !Objects.equals(bundle, replacement);
+                bundle = replacement;
+                loaded = true;
             }
-            changed = !loaded || !Objects.equals(bundle, replacement);
-            bundle = replacement;
-            loaded = true;
+        } finally {
+            synchronized (storeLock) {
+                recoveryInProgress = false;
+            }
         }
         if (changed) {
             notifyListeners();
+        }
+    }
+
+    private void requireNoRecovery() throws DBException {
+        if (recoveryInProgress) {
+            throw new DBException("DataDam project key recovery is in progress");
         }
     }
 

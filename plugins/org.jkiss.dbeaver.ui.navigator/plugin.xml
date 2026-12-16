@@ -1031,7 +1031,7 @@
                 title="%confirm.entity_revert.title"
                 description="%confirm.entity_revert.tip"
                 message="%confirm.entity_revert.message"
-                toggleMessage="%confirm.entity.toggleMessage"
+                toggleMessage="default"
                 group="%confirm.object.editor.group.name"/>
         <confirmation
                 id="close_editor_edit"
@@ -1048,7 +1048,7 @@
                 title="%confirm.entity_reject.title"
                 description="%confirm.entity_reject.tip"
                 message="%confirm.entity_reject.message"
-                toggleMessage="%confirm.entity.toggleMessage"
+                toggleMessage="default"
                 group="%confirm.object.editor.group.name"/>
     </extension>
 

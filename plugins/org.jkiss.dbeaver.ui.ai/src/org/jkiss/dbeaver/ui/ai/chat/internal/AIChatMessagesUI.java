@@ -87,6 +87,8 @@ public class AIChatMessagesUI extends NLS {
     public static String ai_chat_confirm_deny;
     public static String ai_chat_confirm_auto_approved;
     public static String ai_chat_confirm_failed;
+    public static String ai_chat_group_call_count;
+    public static String ai_chat_group_error_count;
     public static String ai_chat_confirm_approved;
     public static String ai_chat_confirm_declined;
     public static String ai_chat_confirm_params;

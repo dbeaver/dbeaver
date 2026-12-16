@@ -80,9 +80,6 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER),
                 requiredString(functionArguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER),
                 monitor);
-            if (databaseContext == null) {
-                log.debug("No database context available for DataDam MCP function " + function.getFullId());
-            }
             AIFunctionContext context = new AIFunctionContext(monitor, databaseContext, new EmptyPromptGenerator());
             AIFunctionResult result = function.getInstance().callFunction(context, functionArguments);
             return new DDMcpFunctionResult(result.getValue(), false);
@@ -95,22 +92,20 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
         }
     }
 
-    @Nullable
+    @NotNull
     private AIDatabaseContext createDatabaseContext(
         @NotNull String projectId,
         @NotNull String datasourceId,
         @NotNull DBRProgressMonitor monitor
-    ) throws DDMcpFunctionException {
+    ) throws DBException, DDMcpFunctionException {
         DBPDataSourceContainer connection = connections.getAllowedConnection(projectId, datasourceId).connection();
         try {
-            if (!connectOrWait(connection, monitor)) {
-                log.debug("Could not connect DataDam MCP datasource " + connection.getId());
-                return null;
-            }
-            DBPDataSource dataSource = connection.getDataSource();
+            connectOrWait(connection, monitor);
+            DBPDataSource dataSource = connection.isConnected() ? connection.getDataSource() : null;
             if (dataSource == null) {
-                log.debug("DataDam MCP datasource is unavailable after connection: " + connection.getId());
-                return null;
+                String connectionError = connection.getConnectionError();
+                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                    CommonUtils.isEmpty(connectionError) ? "Database connection is unavailable" : connectionError);
             }
             DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
             AIContextSettingsDataSource settings = new AIContextSettingsDataSource(connection);
@@ -134,8 +129,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
             if (isMasterPasswordRequired(e)) {
                 throw masterPasswordRequired();
             }
-            log.debug("Cannot create DataDam MCP database context", e);
-            return null;
+            throw e;
         }
     }
 
@@ -154,7 +148,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
             "Unlock the master password in DBeaver and retry the MCP request");
     }
 
-    private boolean connectOrWait(@NotNull DBPDataSourceContainer connection, @NotNull DBRProgressMonitor monitor)
+    private void connectOrWait(@NotNull DBPDataSourceContainer connection, @NotNull DBRProgressMonitor monitor)
         throws DBException, DDMcpFunctionException {
         if (!connection.isConnected() && !connection.isConnecting()) {
             connection.connect(monitor, true, false);
@@ -162,7 +156,6 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
         if (connection.isConnecting()) {
             waitForConnection(connection);
         }
-        return connection.isConnected();
     }
 
     private void waitForConnection(@NotNull DBPDataSourceContainer connection) throws DDMcpFunctionException {
@@ -176,9 +169,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
                     "Waiting for database connection was interrupted");
             }
         }
-        if (!connection.isConnected()) {
+        if (connection.isConnecting()) {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
-                connection.isConnecting() ? "Timed out waiting for database connection" : "Database connection is unavailable");
+                "Timed out waiting for database connection");
         }
     }
 
