@@ -82,6 +82,18 @@ You can find the list of all databases supported in commercial versions <a href=
   - Copilot
 - Pro versions provide additional AI tools + native support of Anthropic/Grok/Azure/Bedrock/Gemini/Ollama providers.
 
+## DataDam
+
+Connect your AI assistant to your databases through [DataDam](https://datadam.com) using the Model Context Protocol (MCP).
+Choose a client, review the connection, and sign in to DataDam.
+
+[Add to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=DataDam&connectorUrl=https%3A%2F%2Fmcp.datadam.com%2Fmcp) ·
+[Install in Cursor](https://cursor.com/en/install-mcp?name=DataDam&config=eyJ1cmwiOiJodHRwczovL21jcC5kYXRhZGFtLmNvbS9tY3AifQ%3D%3D) ·
+[Install in VS Code](https://insiders.vscode.dev/redirect/mcp/install?name=DataDam&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.datadam.com%2Fmcp%22%7D)
+
+In [ChatGPT Plugins](https://chatgpt.com/plugins), select **+** → **Add custom MCP server** and choose OAuth.
+For ChatGPT and other MCP clients, use this server URL: `https://mcp.datadam.com/mcp`.
+
 ## Feedback
 
 - For bug reports and feature requests - please <a href="https://github.com/dbeaver/dbeaver/issues">create a ticket</a>.
