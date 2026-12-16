@@ -34,7 +34,8 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
 
     @Override
     public boolean isValid() {
-        return Platform.OS_LINUX.equals(Platform.getOS()) && LinuxKeyring.isAvailable();
+        return Platform.OS_LINUX.equals(Platform.getOS()) &&
+            (LinuxKeyring.isAvailable() || KWallet.isAvailable());
     }
 
     @NotNull
@@ -44,8 +45,15 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
         if ((passwordType & PASSWORD_CHANGE) != 0) {
             throw new UnsupportedOperationException("Changing the Linux keyring encryption password is not supported");
         }
-        byte[] password = LinuxKeyring.getPassword();
-        if (password == null && (passwordType & CREATE_NEW_PASSWORD) == 0) {
+        boolean create = (passwordType & CREATE_NEW_PASSWORD) != 0;
+        // Never retry a failed Secret Service operation against a different store.
+        boolean kde = KWallet.isKdeSession();
+        boolean nativeWallet = kde && !LinuxKeyring.isAvailable() && KWallet.isAvailable();
+        byte[] password = nativeWallet ? KWallet.getPassword() : LinuxKeyring.getPassword();
+        if (password == null && !create && !nativeWallet && kde) {
+            password = KWallet.recoverPassword();
+        }
+        if (password == null && !create) {
             // Returning null can permit a clear-text write in a headless Equinox session.
             throw new ProviderException("Linux keyring encryption password is missing");
         }
@@ -58,7 +66,7 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
                 Arrays.fill(random, (byte) 0);
             }
             try {
-                password = LinuxKeyring.addPassword(password);
+                password = nativeWallet ? KWallet.addPassword(password) : LinuxKeyring.addPassword(password);
             } catch (RuntimeException e) {
                 Arrays.fill(password, (byte) 0);
                 throw e;
