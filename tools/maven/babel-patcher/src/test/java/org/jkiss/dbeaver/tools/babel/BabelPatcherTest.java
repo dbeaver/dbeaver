@@ -137,7 +137,7 @@ class BabelPatcherTest {
             public void info(@NotNull CharSequence content) {
                 started.countDown();
                 try {
-                    assertTrue(release.await(1, TimeUnit.SECONDS));
+                    assertTrue(release.await(10, TimeUnit.SECONDS));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new AssertionError(e);
@@ -155,6 +155,12 @@ class BabelPatcherTest {
                 }
             });
             assertTrue(started.await(1, TimeUnit.SECONDS));
+            // A completed Future can return normally even when the caller has been interrupted.
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (caller.get().getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+            assertEquals(Thread.State.WAITING, caller.get().getState());
             caller.get().interrupt();
             release.countDown();
 
