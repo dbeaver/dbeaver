@@ -166,10 +166,14 @@ public class SQLScriptProcessor {
                     try {
                         this.executeScript(session, this.queries, true);
                     } catch (RuntimeException e) {
-                        // Roll back our isolated transaction on failure. On a shared connection,
-                        // restoring autocommit must not implicitly commit a partially read script.
-                        if (txnManager != null && txnManager.isSupportsTransactions() && !newAutoCommit
-                            && (isolated || oldAutoCommit && e instanceof UncheckedIOException)) {
+                        // Reading the next statement can fail after earlier statements have executed.
+                        // In an isolated context, roll back the task's transaction on any failure.
+                        // On a shared connection, roll back on a read failure only if the task
+                        // disabled autocommit. Restoring it could otherwise commit the partial
+                        // script. Leave any preexisting manual transaction open.
+                        boolean canRollBack = txnManager != null && txnManager.isSupportsTransactions() && !newAutoCommit;
+                        boolean wouldRestoreAutoCommitAfterReadFailure = restoreAutoCommit && e instanceof UncheckedIOException;
+                        if (canRollBack && (isolated || wouldRestoreAutoCommitAfterReadFailure)) {
                             try {
                                 txnManager.rollback(session, null);
                             } catch (DBCException rollbackError) {
