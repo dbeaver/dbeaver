@@ -13,7 +13,7 @@ Require-Bundle: org.jkiss.dbeaver.model.sql,
  com.sun.jna,
  com.sun.jna.platform
 Bundle-ActivationPolicy: lazy
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Export-Package: org.jkiss.dbeaver.ext.postgresql,
  org.jkiss.dbeaver.ext.postgresql.edit,
