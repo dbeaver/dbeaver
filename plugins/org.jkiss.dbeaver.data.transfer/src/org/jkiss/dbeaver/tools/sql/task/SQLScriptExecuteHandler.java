@@ -56,6 +56,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -166,42 +167,90 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
     ) throws DBException {
         List<DBPDataSourceContainer> dataSources = settings.getDataSources();
 
-        for (String filePath : settings.getScriptFiles()) {
-            try {
-                for (DBPDataSourceContainer dataSourceContainer : dataSources) {
-                    if (monitor.isCanceled()) {
-                        return;
-                    }
-                    if (!dataSourceContainer.isConnected()) {
-                        DBUtils.connectDataSourceIfNeeded(monitor, dataSourceContainer);
-                    }
-                    DBPDataSource dataSource = dataSourceContainer.getDataSource();
-                    if (dataSource == null) {
-                        throw new DBException("Can't obtain data source connection");
-                    }
-                    DBSInstance instance = dataSource.getDefaultInstance();
-                    DBCExecutionContext defaultContext = instance.getDefaultContext(monitor, false);
-                    log.debug("> Execute script [" + filePath + "] in [" + dataSourceContainer.getName() + "]");
-                    try (Reader reader = openScriptReader(monitor, task.getProject(), filePath)) {
-                        if (settings.usesSeparateConnection(dataSourceContainer)) {
-                            if (dataSourceContainer.isForceUseSingleConnection()) {
-                                throw new DBException("The selected connection is configured to use a single connection");
+        try (var isolatedContexts = new TaskRunContexts()) {
+            for (String filePath : settings.getScriptFiles()) {
+                try {
+                    for (DBPDataSourceContainer dataSourceContainer : dataSources) {
+                        if (monitor.isCanceled()) {
+                            return;
+                        }
+                        if (!dataSourceContainer.isConnected()) {
+                            var attempt = DBUtils.connectDataSourceIfNeeded(monitor, dataSourceContainer);
+                            if (attempt.canceled() || monitor.isCanceled()) {
+                                return;
                             }
-                            DBCExecutionContext isolated = instance.openIsolatedContext(monitor, "SQL Script task", defaultContext);
-                            if (isolated == defaultContext) {
-                                throw new DBException("The selected data source does not support a separate connection");
+                            if (attempt.error() != null) {
+                                throw attempt.error();
                             }
-                            try (isolated) {
-                                this.processScript(monitor, task, settings, isolated, reader, true, log, logStream);
+                            if (!attempt.connected()) {
+                                throw new DBException("Can't obtain data source connection");
                             }
-                        } else {
-                            this.processScript(monitor, task, settings, defaultContext, reader, false, log, logStream);
+                        }
+                        DBPDataSource dataSource = dataSourceContainer.getDataSource();
+                        if (dataSource == null) {
+                            throw new DBException("Can't obtain data source connection");
+                        }
+                        boolean isolated = settings.usesSeparateConnection(dataSourceContainer);
+                        log.debug("> Execute script [" + filePath + "] in [" + dataSourceContainer.getName() + "]");
+                        try (Reader reader = openScriptReader(monitor, task.getProject(), filePath)) {
+                            DBCExecutionContext context = isolated
+                                ? isolatedContexts.getOrOpen(monitor, dataSourceContainer, dataSource)
+                                : dataSource.getDefaultInstance().getDefaultContext(monitor, false);
+                            this.processScript(monitor, task, settings, context, reader, isolated, log, logStream);
                         }
                     }
+                } catch (Throwable e) {
+                    Throwable error = e instanceof InvocationTargetException ? ((InvocationTargetException) e).getTargetException() : e;
+                    throw new DBException("Error executing script '" + filePath + "'", error);
                 }
-            } catch (Throwable e) {
-                Throwable error = e instanceof InvocationTargetException ? ((InvocationTargetException) e).getTargetException() : e;
-                throw new DBException("Error executing script '" + filePath + "'", error);
+            }
+        }
+    }
+
+    /** Owns the isolated connections shared by all files in one task run. */
+    static final class TaskRunContexts implements AutoCloseable {
+        private final Map<DBPDataSourceContainer, DBCExecutionContext> contexts = new LinkedHashMap<>();
+
+        @NotNull
+        DBCExecutionContext getOrOpen(
+            @NotNull DBRProgressMonitor monitor,
+            @NotNull DBPDataSourceContainer container,
+            @NotNull DBPDataSource dataSource
+        ) throws DBException {
+            DBCExecutionContext existing = this.contexts.get(container);
+            if (existing != null) {
+                return existing;
+            }
+            if (container.isForceUseSingleConnection()) {
+                throw new DBException("The selected connection is configured to use a single connection");
+            }
+            DBSInstance instance = dataSource.getDefaultInstance();
+            DBCExecutionContext defaultContext = instance.getDefaultContext(monitor, false);
+            DBCExecutionContext isolated = instance.openIsolatedContext(monitor, "SQL Script task", defaultContext);
+            if (isolated == defaultContext) {
+                throw new DBException("The selected data source does not support a separate connection");
+            }
+            this.contexts.put(container, isolated);
+            return isolated;
+        }
+
+        @Override
+        public void close() throws DBException {
+            DBException failure = null;
+            for (DBCExecutionContext context : this.contexts.values()) {
+                try {
+                    context.close();
+                } catch (DBException | RuntimeException e) {
+                    if (failure == null) {
+                        failure = new DBException("Error closing isolated SQL Script task connections", e);
+                    } else {
+                        failure.addSuppressed(e);
+                    }
+                }
+            }
+            this.contexts.clear();
+            if (failure != null) {
+                throw failure;
             }
         }
     }
