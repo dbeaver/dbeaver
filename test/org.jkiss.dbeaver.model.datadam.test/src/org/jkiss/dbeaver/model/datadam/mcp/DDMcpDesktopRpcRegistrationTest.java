@@ -47,8 +47,10 @@ class DDMcpDesktopRpcRegistrationTest {
         var descriptors = List.of(new DDMcpFunctionDescriptor("tool", "Tool", null, List.of()));
         try (var statistics = Mockito.mockStatic(DBRFeatureRegistry.class);
             var functions = Mockito.mockConstruction(DDMcpDesktopFunctionService.class);
-            var catalogs = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class,
-                (catalog, context) -> Mockito.when(catalog.getFunctions()).thenReturn(descriptors))) {
+            var catalogs = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var functionCatalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            catalogs.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(functionCatalog);
+            Mockito.when(functionCatalog.getFunctions()).thenReturn(descriptors);
             var registration = new DDMcpDesktopRpcRegistration();
             var first = Mockito.mock(MessagingRpcEndpoint.class);
             var second = Mockito.mock(MessagingRpcEndpoint.class);
