@@ -34,7 +34,6 @@ import org.jkiss.dbeaver.model.struct.DBStructUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
-import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
 import java.util.ArrayList;
@@ -51,7 +50,8 @@ public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> im
     private static final Pattern PRIMARY_KEY = Pattern.compile("PRIMARY\\s+KEY\\s*\\(", Pattern.CASE_INSENSITIVE);
     // Group 1 is the index name: `quoted` (`` escapes a back-tick), "quoted" ("" escapes a quote) or bare
     private static final Pattern NAMED_KEY = Pattern.compile(
-        "(?:(?:UNIQUE|FULLTEXT|SPATIAL|VECTOR)\\s+)?(?:KEY|INDEX)\\s+(`(?:[^`]|``)*`|\"(?:[^\"]|\"\")*\"|[^\\s(]+)\\s*\\(",
+        "(?:UNIQUE\\s+)?(?:(?:FULLTEXT|SPATIAL|VECTOR|CLUSTERING)\\s+)?(?:KEY|INDEX)\\s+"
+            + "(`(?:[^`]|``)*`|\"(?:[^\"]|\"\")*\"|[^\\s(]+)\\s*\\(",
         Pattern.CASE_INSENSITIVE);
 
     private boolean nonUnique;
@@ -221,7 +221,7 @@ public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> im
             copy.setColumns(columns);
             return DBStructUtils.generateObjectDDL(monitor, copy, options, false);
         }
-        String definition = findIndexDefinition(CommonUtils.notEmpty(table.getDDL(monitor, options)), getName());
+        String definition = table.getIndexDefinition(monitor, getName());
         if (definition == null) {
             throw new DBException("Definition of index '" + getName() + "' not found in DDL of table '" + table.getName() + "'");
         }
@@ -234,14 +234,14 @@ public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> im
      * may contain newlines, commas and parentheses, and key expressions can have nested arguments.
      */
     @Nullable
-    static String findIndexDefinition(@NotNull String tableDDL, @NotNull String indexName) {
+    static String findIndexDefinition(@NotNull String tableDDL, @NotNull String indexName, boolean backslashEscapes) {
         int depth = 0;
         int start = 0;
         char quote = 0;
         for (int i = 0; i < tableDDL.length(); i++) {
             char ch = tableDDL.charAt(i);
             if (quote != 0) {
-                if (quote == '\'' && ch == '\\') {
+                if (backslashEscapes && quote == '\'' && ch == '\\') {
                     i++;
                 } else if (ch == quote && i + 1 < tableDDL.length() && tableDDL.charAt(i + 1) == quote) {
                     i++;

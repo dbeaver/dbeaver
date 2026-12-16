@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
@@ -140,30 +141,41 @@ public abstract class MySQLTableBase extends JDBCTable<MySQLDataSource, MySQLCat
         return getContainer().getTableCache().refreshObject(monitor, getContainer(), this);
     }
 
-    public String getDDL(DBRProgressMonitor monitor, Map<String, Object> options)
-        throws DBException
-    {
+    @NotNull
+    public String getDDL(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options) throws DBException {
         if (!isPersisted()) {
             return DBStructUtils.generateTableDDL(monitor, this, options, false);
         }
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Retrieve table DDL")) {
-            try (PreparedStatement dbStat = session.prepareStatement(
-                "SHOW CREATE " + (isView() ? "VIEW" : "TABLE") + " " + getFullyQualifiedName(DBPEvaluationContext.DDL))) {
-                try (ResultSet dbResult = dbStat.executeQuery()) {
-                    if (dbResult.next()) {
-                        if (isView()) {
-                            return dbResult.getString("Create View");
-                        } else {
-                            return dbResult.getString("Create Table");
-                        }
-                    } else {
-                        return "DDL is not available";
-                    }
-                }
-            }
+            return readDDL(session);
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, getDataSource());
         }
     }
 
+    @Nullable
+    String getIndexDefinition(@NotNull DBRProgressMonitor monitor, @NotNull String indexName) throws DBException {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Retrieve index DDL")) {
+            String ddl = readDDL(session);
+            // Only a backslash immediately before a quote can change where a string ends.
+            boolean backslashEscapes = !ddl.contains("\\'") ||
+                !CommonUtils.notEmpty(JDBCUtils.queryString(session, "SELECT @@SESSION.sql_mode")).contains("NO_BACKSLASH_ESCAPES");
+            return MySQLTableIndex.findIndexDefinition(ddl, indexName, backslashEscapes);
+        } catch (SQLException ex) {
+            throw new DBDatabaseException(ex, getDataSource());
+        }
+    }
+
+    @NotNull
+    private String readDDL(@NotNull JDBCSession session) throws SQLException {
+        try (PreparedStatement dbStat = session.prepareStatement(
+            "SHOW CREATE " + (isView() ? "VIEW" : "TABLE") + " " + getFullyQualifiedName(DBPEvaluationContext.DDL));
+            ResultSet dbResult = dbStat.executeQuery()
+        ) {
+            if (!dbResult.next()) {
+                return "DDL is not available";
+            }
+            return CommonUtils.notEmpty(dbResult.getString(isView() ? "Create View" : "Create Table"));
+        }
+    }
 }

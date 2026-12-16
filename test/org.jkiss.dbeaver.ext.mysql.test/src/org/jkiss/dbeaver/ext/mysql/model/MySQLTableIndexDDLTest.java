@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
@@ -58,6 +59,28 @@ public class MySQLTableIndexDDLTest extends DBeaverUnitTest {
           FULLTEXT KEY `ft_body` (`body`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci""";
 
+    @Nullable
+    private static String findIndexDefinition(@NotNull String ddl, @NotNull String name) {
+        return MySQLTableIndex.findIndexDefinition(ddl, name, true);
+    }
+
+    @Test
+    public void noBackslashEscapesPreservesLiteralBackslashes() {
+        String key = "KEY `idx` (`path`) COMMENT 'path\\'";
+        String ddl = "CREATE TABLE t (`path` varchar(32) DEFAULT 'dir\\', " + key + ", KEY `other` (`path`))";
+        Assertions.assertEquals(key, MySQLTableIndex.findIndexDefinition(ddl, "idx", false));
+        Assertions.assertEquals("KEY `other` (`path`)", MySQLTableIndex.findIndexDefinition(ddl, "other", false));
+    }
+
+    @Test
+    public void tokuDBClusteringKeysKeepModifiers() {
+        String key = "CLUSTERING KEY `idx` (`a`)";
+        String unique = "UNIQUE CLUSTERING KEY `uq` (`b`)";
+        String ddl = "CREATE TABLE t (a int, b int, " + key + ", " + unique + ") ENGINE=TokuDB";
+        Assertions.assertEquals(key, findIndexDefinition(ddl, "idx"));
+        Assertions.assertEquals(unique, findIndexDefinition(ddl, "uq"));
+    }
+
     @NotNull
     private static MySQLTable createTable() {
         MySQLTable table = Mockito.mock(MySQLTable.class);
@@ -81,13 +104,13 @@ public class MySQLTableIndexDDLTest extends DBeaverUnitTest {
         String ddl = index.getObjectDefinitionText(monitor, Map.of(DBPScriptObject.OPTION_FULLY_QUALIFIED_NAMES, false));
         Assertions.assertEquals("CREATE UNIQUE INDEX `new index` USING BTREE ON `order items` (`item code` (10) DESC);", ddl.trim());
         Assertions.assertEquals("new index", index.getName());
-        Mockito.verify(table, Mockito.never()).getDDL(Mockito.any(), Mockito.anyMap());
+        Mockito.verify(table, Mockito.never()).getIndexDefinition(Mockito.any(), Mockito.anyString());
     }
 
     @Test
     public void alterTableRespectsQualifiedNamesOption() throws DBException {
         MySQLTable table = createTable();
-        Mockito.when(table.getDDL(Mockito.eq(monitor), Mockito.anyMap())).thenReturn(MYSQL_DDL);
+        Mockito.when(table.getIndexDefinition(monitor, "PRIMARY")).thenReturn("PRIMARY KEY (`id`)");
         MySQLTableIndex index = new MySQLTableIndex(table, false, "PRIMARY", DBSIndexType.OTHER, null, true);
 
         Assertions.assertEquals(
@@ -102,86 +125,86 @@ public class MySQLTableIndexDDLTest extends DBeaverUnitTest {
     public void mariaDBVectorKeyKeepsOptions() {
         String key = "VECTOR KEY `vec` (`embedding`) M=8 DISTANCE=cosine";
         String ddl = "CREATE TABLE `t` (\n  `embedding` vector(3) NOT NULL,\n  " + key + "\n)";
-        Assertions.assertEquals(key, MySQLTableIndex.findIndexDefinition(ddl, "vec"));
+        Assertions.assertEquals(key, findIndexDefinition(ddl, "vec"));
     }
 
     @Test
     public void quotedNewlinesDoNotSplitDefinitions() {
         String key = "KEY `idx``\nname` (`a\nb`) COMMENT 'one,\n  KEY fake (a)\nthree'";
         String ddl = "CREATE TABLE `t(` (\n  `a\nb` int,\n  " + key + ",\n  KEY `next` (`a\nb`)\n)";
-        Assertions.assertEquals(key, MySQLTableIndex.findIndexDefinition(ddl, "idx`\nname"));
-        Assertions.assertEquals("KEY `next` (`a\nb`)", MySQLTableIndex.findIndexDefinition(ddl, "next"));
-        Assertions.assertNull(MySQLTableIndex.findIndexDefinition(ddl, "fake"));
+        Assertions.assertEquals(key, findIndexDefinition(ddl, "idx`\nname"));
+        Assertions.assertEquals("KEY `next` (`a\nb`)", findIndexDefinition(ddl, "next"));
+        Assertions.assertNull(findIndexDefinition(ddl, "fake"));
     }
 
     @Test
     public void nestedExpressionsAndEscapedQuotesDoNotSplitDefinitions() {
         String key = "KEY \"idx\nname\" ((concat(\"a\", 'it\\'s (,)', \"b\"))) /*!80000 INVISIBLE */";
         String ddl = "CREATE TABLE \"t\" (\"a\" text, \"b\" text, " + key + ", KEY \"other\" (\"a\"(5)))";
-        Assertions.assertEquals(key, MySQLTableIndex.findIndexDefinition(ddl, "idx\nname"));
-        Assertions.assertEquals("KEY \"other\" (\"a\"(5))", MySQLTableIndex.findIndexDefinition(ddl, "other"));
+        Assertions.assertEquals(key, findIndexDefinition(ddl, "idx\nname"));
+        Assertions.assertEquals("KEY \"other\" (\"a\"(5))", findIndexDefinition(ddl, "other"));
     }
 
     @Test
     public void primaryKey() {
-        Assertions.assertEquals("PRIMARY KEY (`id`)", MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "PRIMARY"));
+        Assertions.assertEquals("PRIMARY KEY (`id`)", findIndexDefinition(MYSQL_DDL, "PRIMARY"));
     }
 
     @Test
     public void keyTypesAreKept() {
-        Assertions.assertEquals("UNIQUE KEY `uq_code` (`code`)", MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "uq_code"));
-        Assertions.assertEquals("SPATIAL KEY `sp_pt` (`pt`)", MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "sp_pt"));
-        Assertions.assertEquals("FULLTEXT KEY `ft_body` (`body`)", MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "ft_body"));
+        Assertions.assertEquals("UNIQUE KEY `uq_code` (`code`)", findIndexDefinition(MYSQL_DDL, "uq_code"));
+        Assertions.assertEquals("SPATIAL KEY `sp_pt` (`pt`)", findIndexDefinition(MYSQL_DDL, "sp_pt"));
+        Assertions.assertEquals("FULLTEXT KEY `ft_body` (`body`)", findIndexDefinition(MYSQL_DDL, "ft_body"));
     }
 
     @Test
     public void optionsAfterColumnsAreKept() {
         Assertions.assertEquals(
             "KEY `idx_customer_date` (`customer_id`,`created_at` DESC) USING BTREE COMMENT 'reports, (with) ''quotes'''",
-            MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "idx_customer_date"));
-        Assertions.assertEquals("KEY `idx_prefix` (`code`(10))", MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "idx_prefix"));
+            findIndexDefinition(MYSQL_DDL, "idx_customer_date"));
+        Assertions.assertEquals("KEY `idx_prefix` (`code`(10))", findIndexDefinition(MYSQL_DDL, "idx_prefix"));
         Assertions.assertEquals(
             "KEY `idx_invisible` (`created_at`) /*!80000 INVISIBLE */",
-            MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "idx_invisible"));
+            findIndexDefinition(MYSQL_DDL, "idx_invisible"));
         Assertions.assertEquals(
             "KEY `idx_func` ((cast(`created_at` as date)))",
-            MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "idx_func"));
+            findIndexDefinition(MYSQL_DDL, "idx_func"));
     }
 
     @Test
     public void lastKeyHasNoTrailingComma() {
-        Assertions.assertEquals("FULLTEXT KEY `ft_body` (`body`)", MySQLTableIndex.findIndexDefinition(MARIADB_DDL, "ft_body"));
+        Assertions.assertEquals("FULLTEXT KEY `ft_body` (`body`)", findIndexDefinition(MARIADB_DDL, "ft_body"));
     }
 
     @Test
     public void mariaDBOptionsAreKept() {
-        Assertions.assertEquals("UNIQUE KEY `uq_hash` (`body`) USING HASH", MySQLTableIndex.findIndexDefinition(MARIADB_DDL, "uq_hash"));
-        Assertions.assertEquals("KEY `idx_ignored` (`created_at`) IGNORED", MySQLTableIndex.findIndexDefinition(MARIADB_DDL, "idx_ignored"));
+        Assertions.assertEquals("UNIQUE KEY `uq_hash` (`body`) USING HASH", findIndexDefinition(MARIADB_DDL, "uq_hash"));
+        Assertions.assertEquals("KEY `idx_ignored` (`created_at`) IGNORED", findIndexDefinition(MARIADB_DDL, "idx_ignored"));
     }
 
     @Test
     public void backtickInNameIsUnescaped() {
-        Assertions.assertEquals("KEY `idx``tick` (`we``ird`)", MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "idx`tick"));
+        Assertions.assertEquals("KEY `idx``tick` (`we``ird`)", findIndexDefinition(MYSQL_DDL, "idx`tick"));
     }
 
     @Test
     public void ansiQuotesAndUnquotedNames() {
         String ansi = "CREATE TABLE \"t\" (\n  \"a\" int,\n  KEY \"idx \"\"a\" (\"a\")\n)";
-        Assertions.assertEquals("KEY \"idx \"\"a\" (\"a\")", MySQLTableIndex.findIndexDefinition(ansi, "idx \"a"));
+        Assertions.assertEquals("KEY \"idx \"\"a\" (\"a\")", findIndexDefinition(ansi, "idx \"a"));
         String bare = "CREATE TABLE t (\n  a int,\n  KEY idx_a (a),\n  KEY idx_b (b)\n)";
-        Assertions.assertEquals("KEY idx_a (a)", MySQLTableIndex.findIndexDefinition(bare, "idx_a"));
+        Assertions.assertEquals("KEY idx_a (a)", findIndexDefinition(bare, "idx_a"));
     }
 
     @Test
     public void namesMatchExactly() {
         // A name that is a prefix of another index name, or differs in case, must not match
-        Assertions.assertNull(MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "idx"));
-        Assertions.assertNull(MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "UQ_CODE"));
-        Assertions.assertNull(MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "missing"));
+        Assertions.assertNull(findIndexDefinition(MYSQL_DDL, "idx"));
+        Assertions.assertNull(findIndexDefinition(MYSQL_DDL, "UQ_CODE"));
+        Assertions.assertNull(findIndexDefinition(MYSQL_DDL, "missing"));
     }
 
     @Test
     public void columnsAreNotKeys() {
-        Assertions.assertNull(MySQLTableIndex.findIndexDefinition(MYSQL_DDL, "code"));
+        Assertions.assertNull(findIndexDefinition(MYSQL_DDL, "code"));
     }
 }
