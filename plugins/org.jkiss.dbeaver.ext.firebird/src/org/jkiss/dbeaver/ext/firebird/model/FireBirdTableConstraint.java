@@ -37,6 +37,9 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
     private static final String LINE_COMMENT = "--";
     private static final String BLOCK_COMMENT_START = "/*";
     private static final String BLOCK_COMMENT_END = "*/";
+    private static final char ALTERNATIVE_QUOTE_PREFIX = 'q';
+    private static final String ALTERNATIVE_QUOTE_OPEN = "([{<";
+    private static final String ALTERNATIVE_QUOTE_CLOSE = ")]}>";
 
     @Nullable
     private String checkConstraintDefinition;
@@ -139,6 +142,7 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
      * If a string literal, quoted name or comment starts at the given position, returns the position after its end
      * (the text length if it is not terminated). Otherwise returns the position itself.
      * A doubled quote inside a literal (escaped quote) is handled as the end of one literal and the start of the next.
+     * Firebird 3+ alternative string literals ({@code q'{Bob's}'}) end only at their closing delimiter and a quote.
      */
     private static int skipLiteralOrComment(@NotNull String text, int pos) {
         if (text.startsWith(LINE_COMMENT, pos)) {
@@ -149,12 +153,39 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
             int end = text.indexOf(BLOCK_COMMENT_END, pos + BLOCK_COMMENT_START.length());
             return end < 0 ? text.length() : end + BLOCK_COMMENT_END.length();
         }
+        int alternativeEnd = skipAlternativeQuotedLiteral(text, pos);
+        if (alternativeEnd != pos) {
+            return alternativeEnd;
+        }
         char c = text.charAt(pos);
         if (c == '\'' || c == '"') {
             int end = text.indexOf(c, pos + 1);
             return end < 0 ? text.length() : end + 1;
         }
         return pos;
+    }
+
+    /**
+     * If an alternative string literal {@code q'<delimiter>...<delimiter>'} starts at the given position, returns the
+     * position after its end (the text length if it is not terminated). Otherwise returns the position itself.
+     * The delimiters (), [], {} and <> are paired, any other character closes the literal itself.
+     */
+    private static int skipAlternativeQuotedLiteral(@NotNull String text, int pos) {
+        if (Character.toLowerCase(text.charAt(pos)) != ALTERNATIVE_QUOTE_PREFIX
+            || pos + 2 >= text.length()
+            || text.charAt(pos + 1) != '\''
+            || (pos > 0 && isIdentifierPart(text.charAt(pos - 1)))) {
+            return pos;
+        }
+        char openDelimiter = text.charAt(pos + 2);
+        int pairIndex = ALTERNATIVE_QUOTE_OPEN.indexOf(openDelimiter);
+        char closeDelimiter = pairIndex < 0 ? openDelimiter : ALTERNATIVE_QUOTE_CLOSE.charAt(pairIndex);
+        int end = text.indexOf(closeDelimiter + "'", pos + 3);
+        return end < 0 ? text.length() : end + 2;
+    }
+
+    private static boolean isIdentifierPart(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
 
     /**

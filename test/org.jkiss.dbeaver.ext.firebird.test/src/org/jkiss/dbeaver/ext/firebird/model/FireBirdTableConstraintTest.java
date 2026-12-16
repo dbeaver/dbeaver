@@ -16,15 +16,21 @@
  */
 package org.jkiss.dbeaver.ext.firebird.model;
 
+import org.jkiss.dbeaver.ext.generic.model.ConstraintKeysCache;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
+import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
+import org.jkiss.dbeaver.model.impl.sql.edit.struct.SQLTableManager;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+
+import java.util.List;
 
 public class FireBirdTableConstraintTest extends DBeaverUnitTest {
 
@@ -70,6 +76,54 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void skipsAlternativeQuotedLiterals() {
+        // The apostrophe inside the literal must not pair with the one in the comment
+        Assertions.assertEquals(
+            "TXT <> q'{Bob's}' -- don't allow Bob\n",
+            FireBirdTableConstraint.extractCheckCondition("CHECK (TXT <> q'{Bob's}' -- don't allow Bob\n)"));
+        // Any other delimiter closes the literal itself, parentheses inside the literal are ignored
+        Assertions.assertEquals(
+            "A = Q'!it's ) !' AND B > 0",
+            FireBirdTableConstraint.extractCheckCondition("CHECK (A = Q'!it's ) !' AND B > 0)"));
+        // A name ending in q followed by a literal is no alternative literal
+        Assertions.assertEquals(
+            "SEQ'X' IS NOT NULL",
+            FireBirdTableConstraint.extractCheckCondition("CHECK (SEQ'X' IS NOT NULL)"));
+    }
+
+    @Test
+    public void addsCommaAfterCheckWithLineCommentInTableDdl() {
+        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
+        // The comment is inside the CHECK condition, so the comma goes after the closing parenthesis
+        StringBuilder query = new StringBuilder("CREATE TABLE T (\n\tPRICE INTEGER,\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n)");
+        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        Assertions.assertEquals("CREATE TABLE T (\n\tPRICE INTEGER,\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n),", query.toString());
+        // A comment trailing the last declaration still gets the comma before it
+        query = new StringBuilder("CREATE TABLE T (\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n) -- remark");
+        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        Assertions.assertEquals("CREATE TABLE T (\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n), -- remark", query.toString());
+    }
+
+    @Test
+    public void checkConstraintDoesNotMakeColumnUnique() {
+        GenericTableBase table = Mockito.mock(GenericTableBase.class);
+        GenericStructContainer container = Mockito.mock(GenericStructContainer.class);
+        ConstraintKeysCache cache = Mockito.mock(ConstraintKeysCache.class);
+        Mockito.when(table.getContainer()).thenReturn(container);
+        Mockito.when(container.getConstraintKeysCache()).thenReturn(cache);
+        GenericTableColumn column = Mockito.mock(GenericTableColumn.class, Mockito.CALLS_REAL_METHODS);
+        Mockito.doReturn(table).when(column).getTable();
+
+        GenericUniqueKey check = constraintWithColumn(column, DBSEntityConstraintType.CHECK);
+        Mockito.when(cache.getCachedObjects(table)).thenReturn(List.of(check));
+        Assertions.assertFalse(column.isInUniqueKey());
+
+        GenericUniqueKey unique = constraintWithColumn(column, DBSEntityConstraintType.UNIQUE_KEY);
+        Mockito.when(cache.getCachedObjects(table)).thenReturn(List.of(check, unique));
+        Assertions.assertTrue(column.isInUniqueKey());
+    }
+
+    @Test
     public void readsConstraintTypes() throws Exception {
         FireBirdMetaModel metaModel = new FireBirdMetaModel();
         Assertions.assertEquals(DBSEntityConstraintType.CHECK, metaModel.getUniqueConstraintType(constraintRow("CHECK      ")));
@@ -105,6 +159,13 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
         FireBirdTableConstraint check = Assertions.assertInstanceOf(FireBirdTableConstraint.class, constraint);
         Assertions.assertNull(check.getCheckConstraintDefinition());
         Assertions.assertFalse(new FireBirdTableConstraint.CheckConstraintValidator().isValidValue(check, null));
+    }
+
+    private GenericUniqueKey constraintWithColumn(GenericTableColumn column, DBSEntityConstraintType type) {
+        GenericUniqueKey key = Mockito.mock(GenericUniqueKey.class);
+        Mockito.when(key.getConstraintType()).thenReturn(type);
+        Mockito.when(key.hasColumn(column)).thenReturn(true);
+        return key;
     }
 
     private JDBCResultSet constraintRow(String constraintType) throws Exception {

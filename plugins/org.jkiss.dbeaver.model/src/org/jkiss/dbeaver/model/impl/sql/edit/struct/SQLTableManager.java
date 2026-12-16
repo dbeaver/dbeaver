@@ -425,6 +425,15 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
      */
     public static int appendCommaBeforeLastComment(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
         int commentPos = SQLUtils.findLineCommentPos(dialect, query, startFrom);
+        // Only a comment that runs to the end of the buffer trails the declaration. A comment followed by a line break
+        // is part of the declaration itself (e.g. inside a CHECK condition), so the search continues after it.
+        while (commentPos != -1) {
+            int lineEnd = query.indexOf("\n", commentPos);
+            if (lineEnd < 0) {
+                break;
+            }
+            commentPos = SQLUtils.findLineCommentPos(dialect, query, lineEnd + 1);
+        }
         if (commentPos != -1) {
             int insertPos = commentPos;
             while (insertPos > 0 && Character.isWhitespace(query.charAt(insertPos - 1))) {

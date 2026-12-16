@@ -512,9 +512,9 @@ public class FireBirdMetaModel extends GenericMetaModel
     @Override
     public GenericUniqueKey createConstraintImpl(
         @NotNull GenericTableBase table,
-        String constraintName,
-        DBSEntityConstraintType constraintType,
-        JDBCResultSet dbResult,
+        @NotNull String constraintName,
+        @NotNull DBSEntityConstraintType constraintType,
+        @Nullable JDBCResultSet dbResult,
         boolean persisted
     ) {
         String checkCondition = null;
