@@ -152,9 +152,9 @@
                     <property name="@dbeaver-default-resultset.maxrows.sql" value="true"/>
                 </driver>
                 <provider-properties drivers="*">
-                    <propertyGroup label="@common.connection.settings">
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.settings">
                         <property id="disable-comments-reading@" label="%props.provider.disable-comments-reading.label" type="boolean" description="%props.provider.disable-comments-reading.description" supportedConfigurationTypes="MANUAL,URL"/>
-                        <property id="dollar-quotes-as-string@" label="@common.connection.sql.dollarQuotesAsString" type="boolean" supportedConfigurationTypes="MANUAL,URL"/>
+                        <property id="dollar-quotes-as-string@" label="%org.jkiss.dbeaver.model/common.connection.sql.dollarQuotesAsString" type="boolean" supportedConfigurationTypes="MANUAL,URL"/>
                     </propertyGroup>
                 </provider-properties>
             </drivers>

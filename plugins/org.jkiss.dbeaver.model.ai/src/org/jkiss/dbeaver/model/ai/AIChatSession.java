@@ -804,7 +804,7 @@ public class AIChatSession {
                     conversation.getProfile() == null ? null : conversation.getProfile().getEngineId()
                 );
             } catch (DBException e) {
-                log.error("Error renaming conversation", e);
+                log.error("Error changing conversation profile", e);
             }
         }
     }

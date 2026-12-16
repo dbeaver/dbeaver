@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,9 +18,11 @@ package org.jkiss.dbeaver.model.auth;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.security.user.SMAuthPermissions;
 
 import java.util.Map;
+import java.util.Set;
 
 public class SMAuthInfo {
     @NotNull
@@ -53,7 +55,7 @@ public class SMAuthInfo {
     @Nullable
     private final String authRole;
     @Nullable
-    private final SMAuthPermissions authPermissions;
+    private volatile SMAuthPermissions authPermissions;
 
     private final boolean mainAuth;
     private final boolean forceSessionsLogout;
@@ -201,6 +203,14 @@ public class SMAuthInfo {
     @Nullable
     public SMAuthPermissions getAuthPermissions() {
         return authPermissions;
+    }
+
+    public void updatePermissions(@NotNull Set<String> permissions) throws DBException {
+        SMAuthPermissions current = authPermissions;
+        if (current == null) {
+            throw new DBException("Cannot update permissions for an unauthenticated session");
+        }
+        authPermissions = new SMAuthPermissions(current.getUserId(), current.getSessionId(), Set.copyOf(permissions));
     }
 
     @Nullable

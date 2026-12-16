@@ -930,11 +930,23 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
         @Nullable
         @Override
         public Object visitValueConstantExpr(@NotNull SQLQueryValueConstantExpression constExpr, @NotNull OutlineQueryNode node) {
-            String extraText = this.obtainExprTypeNameString(constExpr);
-            DBPImage icon = this.obtainExprTypeIcon(constExpr);
-            
-            this.makeNode(node, constExpr, constExpr.getValueString(), extraText, icon);
+            this.makeScalarValueNode(node, constExpr, constExpr.getValueString());
             return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueKnownValueExpr(@NotNull SQLQueryValueKnownValueExpression knownValueExpr, @NotNull OutlineQueryNode node) {
+            this.makeScalarValueNode(node, knownValueExpr, knownValueExpr.getExprContent());
+            return null;
+        }
+
+        private void makeScalarValueNode(
+            @NotNull OutlineQueryNode node,
+            @NotNull SQLQueryValueExpression expression,
+            @NotNull String text
+        ) {
+            this.makeNode(node, expression, text, this.obtainExprTypeNameString(expression), this.obtainExprTypeIcon(expression));
         }
 
         @Nullable
@@ -1107,6 +1119,14 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
             return this.visitRowsProjectionImpl(projection, node, null);
         }
 
+        @Nullable
+        @Override
+        public Object visitRowsProjectionDistinct(@NotNull SQLQueryRowsProjectionDistinctModel distinct, @NotNull OutlineQueryNode node) {
+            distinct.getKeyExpressions().forEach(key -> key.apply(this, node));
+            return null;
+        }
+
+        @Nullable
         private Object visitRowsProjectionImpl(
             @NotNull SQLQueryRowsProjectionModel projection,
             @NotNull OutlineQueryNode node,
@@ -1121,6 +1141,10 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                     SQLConstants.KEYWORD_SELECT + " " + suffix,
                     DBIcon.TREE_COLUMNS, projection.getResult()
                 );
+                SQLQueryRowsProjectionDistinctModel distinct = projection.getDistinctOnClause();
+                if (distinct != null) {
+                    this.makeNode(node, distinct, distinct.getSyntaxNode().getTextContent(), UIIcon.FILTER, distinct);
+                }
                 if (targetsList != null) {
                     this.makeNode(
                         node,
@@ -1167,6 +1191,10 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                         UIIcon.SORT,
                         projection.getOrderByClause()
                     );
+                }
+                SQLQueryValueExpression rowLimit = projection.getRowLimitClause();
+                if (rowLimit != null) {
+                    this.makeNode(node, rowLimit, rowLimit.getSyntaxNode().getTextContent(), UIIcon.FILTER, rowLimit);
                 }
             } else {
                 String text = prepareQueryPreview(projection.getSyntaxNode().getTextContent());

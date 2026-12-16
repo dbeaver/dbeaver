@@ -449,7 +449,7 @@
                               value="yyyy-MM-dd-HH.mm.ss.ffffff"/>
                 </driver>
                 <provider-properties drivers="*">
-                    <propertyGroup label="@common.connection.settings">
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.settings">
                         <property id="@dbeaver-backupHostList" label="%provider.property.backupHostList.label" type="boolean"/>
                         <property id="@dbeaver-encrypt" label="%provider.property.encryptCommunication.label" type="boolean"/>
                         <property id="exasol.useLegacyEncryption" label="%provider.property.useLegacyEncryption.label" type="boolean"

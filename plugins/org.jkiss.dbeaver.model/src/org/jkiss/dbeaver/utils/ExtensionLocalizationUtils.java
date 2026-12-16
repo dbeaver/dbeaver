@@ -20,23 +20,13 @@ import org.eclipse.core.runtime.IConfigurationElement;
 import org.eclipse.core.runtime.RegistryFactory;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.Log;
-
-import java.util.Locale;
-import java.util.MissingResourceException;
-import java.util.ResourceBundle;
 
 public final class ExtensionLocalizationUtils {
-    private static final Log log = Log.getLog(ExtensionLocalizationUtils.class);
-    private static final String SHARED_TEXT_PREFIX = "@common.";
-    private static final String SHARED_TEXT_BUNDLE = "OSGI-INF.l10n.bundle";
-
     private ExtensionLocalizationUtils() {
     }
 
     /**
-     * Ordinary Eclipse NLS keys belong to the contributing bundle.
-     * {@code @common.*} references explicitly use the model bundle's shared connection text.
+     * Let the extension registry resolve both local and cross-bundle messages.
      */
     @Nullable
     public static String readDisplayAttribute(
@@ -44,22 +34,7 @@ public final class ExtensionLocalizationUtils {
         @NotNull String attribute,
         @Nullable String locale
     ) {
-        String value = element.getAttribute(attribute);
-        if (value != null && value.startsWith(SHARED_TEXT_PREFIX)) {
-            Locale displayLocale = locale == null ? Locale.getDefault() : Locale.forLanguageTag(locale.replace('_', '-'));
-            try {
-                return ResourceBundle.getBundle(
-                    SHARED_TEXT_BUNDLE,
-                    displayLocale,
-                    ExtensionLocalizationUtils.class.getClassLoader(),
-                    ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)
-                ).getString(value.substring(1));
-            } catch (MissingResourceException e) {
-                log.warn("Missing shared connection text: " + value, e);
-                return value;
-            }
-        }
-        return locale != null && isMultiLanguage() ? element.getAttribute(attribute, locale) : value;
+        return locale != null && isMultiLanguage() ? element.getAttribute(attribute, locale) : element.getAttribute(attribute);
     }
 
     private static boolean isMultiLanguage() {
