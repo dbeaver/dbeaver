@@ -41,6 +41,7 @@ import org.jkiss.dbeaver.model.sql.SQLScriptContext;
 import org.jkiss.dbeaver.model.sql.SQLScriptErrorHandling;
 import org.jkiss.dbeaver.model.sql.exec.SQLScriptProcessor;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
+import org.jkiss.dbeaver.model.struct.DBSInstance;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.task.*;
@@ -178,24 +179,24 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
                     if (dataSource == null) {
                         throw new DBException("Can't obtain data source connection");
                     }
-                    DBCExecutionContext executionContext = dataSource.getDefaultInstance().getDefaultContext(monitor, false);
-
+                    DBSInstance instance = dataSource.getDefaultInstance();
+                    DBCExecutionContext defaultContext = instance.getDefaultContext(monitor, false);
                     log.debug("> Execute script [" + filePath + "] in [" + dataSourceContainer.getName() + "]");
-                    DBCExecutionContextDefaults contextDefaults = executionContext.getContextDefaults();
-                    if (contextDefaults != null) {
-                        DBSCatalog defaultCatalog = contextDefaults.getDefaultCatalog();
-                        if (defaultCatalog != null) {
-                            log.debug("> Default catalog: " + defaultCatalog.getName());
+                    try (Reader reader = openScriptReader(monitor, task.getProject(), filePath)) {
+                        if (settings.usesSeparateConnection(dataSourceContainer)) {
+                            if (dataSourceContainer.isForceUseSingleConnection()) {
+                                throw new DBException("The selected connection is configured to use a single connection");
+                            }
+                            DBCExecutionContext isolated = instance.openIsolatedContext(monitor, "SQL Script task", defaultContext);
+                            if (isolated == defaultContext) {
+                                throw new DBException("The selected data source does not support a separate connection");
+                            }
+                            try (isolated) {
+                                this.processScript(monitor, task, settings, isolated, reader, true, log, logStream);
+                            }
+                        } else {
+                            this.processScript(monitor, task, settings, defaultContext, reader, false, log, logStream);
                         }
-                        DBSSchema defaultSchema = contextDefaults.getDefaultSchema();
-                        if (defaultSchema != null) {
-                            log.debug("> Default schema: " + defaultSchema.getName());
-                        }
-                    }
-
-                    try (Reader reader = openScriptReader(monitor, task.getProject(), filePath);
-                         var scriptElements = SQLScriptParser.parseScriptLazily(executionContext.getDataSource(), reader)) {
-                        processScript(monitor, task, settings, executionContext, scriptElements, log, logStream);
                     }
                 }
             } catch (Throwable e) {
@@ -210,25 +211,36 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         @NotNull DBTTask task,
         @NotNull SQLScriptExecuteSettings settings,
         @NotNull DBCExecutionContext executionContext,
-        @NotNull SQLScriptParser.ScriptIterator scriptElements,
+        @NotNull Reader reader,
+        boolean isolated,
         @NotNull Log log,
         @NotNull PrintStream logStream
     ) throws DBException {
-        PrintWriter logWriter = new PrintWriter(logStream, true);
-        SQLScriptContext scriptContext = new SQLScriptContext(null, () -> executionContext, null, logWriter, null);
-        scriptContext.setVariables(DBTaskUtils.getVariables(task));
-        SQLScriptDataReceiver dataReceiver = new SQLScriptDataReceiver();
-        SQLScriptProcessor scriptProcessor = new SQLScriptProcessor(executionContext, scriptElements, scriptContext, dataReceiver, log);
-
-        scriptProcessor.setCommitType(settings.isAutoCommit() ? SQLScriptCommitType.AUTOCOMMIT : SQLScriptCommitType.AT_END);
-        scriptProcessor.setErrorHandling(settings.isIgnoreErrors() ? SQLScriptErrorHandling.IGNORE : SQLScriptErrorHandling.STOP_ROLLBACK);
-        if (settings.isDumpQueryResultsToLog()) {
-            dataReceiver.setDumpWriter(logWriter);
+        DBCExecutionContextDefaults contextDefaults = executionContext.getContextDefaults();
+        if (contextDefaults != null) {
+            DBSCatalog defaultCatalog = contextDefaults.getDefaultCatalog();
+            if (defaultCatalog != null) {
+                log.debug("> Default catalog: " + defaultCatalog.getName());
+            }
+            DBSSchema defaultSchema = contextDefaults.getDefaultSchema();
+            if (defaultSchema != null) {
+                log.debug("> Default schema: " + defaultSchema.getName());
+            }
         }
-
-        scriptProcessor.runScript(monitor);
-
-        totalStatistics.accumulate(scriptProcessor.getTotalStatistics());
+        try (var scriptElements = SQLScriptParser.parseScriptLazily(executionContext.getDataSource(), reader)) {
+            PrintWriter logWriter = new PrintWriter(logStream, true);
+            SQLScriptContext scriptContext = new SQLScriptContext(null, () -> executionContext, null, logWriter, null);
+            scriptContext.setVariables(DBTaskUtils.getVariables(task));
+            SQLScriptDataReceiver dataReceiver = new SQLScriptDataReceiver();
+            SQLScriptProcessor scriptProcessor = new SQLScriptProcessor(executionContext, scriptElements, scriptContext, dataReceiver, log);
+            scriptProcessor.setCommitType(settings.isAutoCommit() ? SQLScriptCommitType.AUTOCOMMIT : SQLScriptCommitType.AT_END);
+            scriptProcessor.setErrorHandling(settings.isIgnoreErrors() ? SQLScriptErrorHandling.IGNORE : SQLScriptErrorHandling.STOP_ROLLBACK);
+            if (settings.isDumpQueryResultsToLog()) {
+                dataReceiver.setDumpWriter(logWriter);
+            }
+            scriptProcessor.runScript(monitor, isolated, settings.isCaptureQueries());
+            this.totalStatistics.accumulate(scriptProcessor.getTotalStatistics());
+        }
     }
 
     @NotNull

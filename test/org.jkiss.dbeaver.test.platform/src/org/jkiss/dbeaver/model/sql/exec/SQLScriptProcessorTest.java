@@ -18,18 +18,24 @@ package org.jkiss.dbeaver.model.sql.exec;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ModelPreferences;
+import org.jkiss.dbeaver.ModelPreferences.SeparateConnectionBehavior;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
+import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLControlCommand;
 import org.jkiss.dbeaver.model.sql.SQLControlResult;
 import org.jkiss.dbeaver.model.sql.SQLScriptCommitType;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
+import org.jkiss.dbeaver.model.task.DBTTask;
+import org.jkiss.dbeaver.tools.sql.SQLScriptExecuteSettings;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -38,6 +44,8 @@ import org.mockito.Mockito;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 
 class SQLScriptProcessorTest extends DBeaverUnitTest {
     @Test
@@ -50,7 +58,62 @@ class SQLScriptProcessorTest extends DBeaverUnitTest {
         this.assertLateReadFailure(true);
     }
 
+    @Test
+    void isolatedTaskWithoutCaptureDisablesLoggingAndRollsBackOnReadFailure() throws Exception {
+        this.assertLateReadFailure(false, true, false);
+    }
+
+    @Test
+    void sharedTaskWithoutCaptureDisablesLoggingAndLeavesExistingTransactionOpen() throws Exception {
+        this.assertLateReadFailure(false, false, false);
+    }
+
+    @Test
+    void scriptTaskOptionsPreserveLegacyDefaultsAndRoundTripOverrides() throws Exception {
+        var settings = new SQLScriptExecuteSettings();
+        Assertions.assertEquals(SeparateConnectionBehavior.DEFAULT, settings.getSeparateConnection());
+        Assertions.assertTrue(settings.isCaptureQueries());
+
+        var properties = new LinkedHashMap<String, Object>();
+        properties.put(SQLScriptExecuteSettings.PROP_SCRIPT_FILES, List.of("Scripts/test.sql"));
+        var task = Mockito.mock(DBTTask.class);
+        Mockito.when(task.getProperties()).thenReturn(properties);
+        settings.loadConfiguration(task);
+        Assertions.assertEquals(SeparateConnectionBehavior.NEVER, settings.getSeparateConnection());
+        Assertions.assertTrue(settings.isCaptureQueries());
+
+        settings.setSeparateConnection(SeparateConnectionBehavior.ALWAYS);
+        settings.setCaptureQueries(false);
+        settings.saveConfiguration(properties);
+        var reloaded = new SQLScriptExecuteSettings();
+        reloaded.loadConfiguration(task);
+        Assertions.assertEquals(SeparateConnectionBehavior.ALWAYS, reloaded.getSeparateConnection());
+        Assertions.assertFalse(reloaded.isCaptureQueries());
+    }
+
+    @Test
+    void defaultResolvesSeparatelyForEachTaskTarget() {
+        var first = Mockito.mock(DBPDataSourceContainer.class);
+        var second = Mockito.mock(DBPDataSourceContainer.class);
+        var firstPreferences = Mockito.mock(DBPPreferenceStore.class);
+        var secondPreferences = Mockito.mock(DBPPreferenceStore.class);
+        Mockito.when(first.getPreferenceStore()).thenReturn(firstPreferences);
+        Mockito.when(second.getPreferenceStore()).thenReturn(secondPreferences);
+        Mockito.when(firstPreferences.getString(ModelPreferences.EDITOR_SEPARATE_CONNECTION)).thenReturn("ALWAYS");
+        Mockito.when(secondPreferences.getString(ModelPreferences.EDITOR_SEPARATE_CONNECTION)).thenReturn("NEVER");
+
+        var settings = new SQLScriptExecuteSettings();
+        Assertions.assertTrue(settings.usesSeparateConnection(first));
+        Assertions.assertFalse(settings.usesSeparateConnection(second));
+        settings.setSeparateConnection(SeparateConnectionBehavior.ALWAYS);
+        Assertions.assertTrue(settings.usesSeparateConnection(second));
+    }
+
     private void assertLateReadFailure(boolean autoCommit) throws Exception {
+        this.assertLateReadFailure(autoCommit, false, true);
+    }
+
+    private void assertLateReadFailure(boolean autoCommit, boolean isolated, boolean captureQueries) throws Exception {
         var monitor = new VoidProgressMonitor();
         var executionContext = Mockito.mock(
             DBCExecutionContext.class, Mockito.withSettings().extraInterfaces(DBCTransactionManager.class)
@@ -90,11 +153,23 @@ class SQLScriptProcessorTest extends DBeaverUnitTest {
         );
         processor.setCommitType(SQLScriptCommitType.AT_END);
 
-        var error = Assertions.assertThrows(DBCException.class, () -> processor.runScript(monitor));
+        var error = Assertions.assertThrows(DBCException.class, () -> processor.runScript(monitor, isolated, captureQueries));
         Assertions.assertSame(readFailure, error.getCause());
         Mockito.verify(scriptContext).executeControlCommand(monitor, command);
         Mockito.verify(transactionManager, Mockito.never()).commit(session);
-        if (autoCommit) {
+        if (captureQueries) {
+            Mockito.verify(session, Mockito.never()).enableLogging(Mockito.anyBoolean());
+        } else {
+            var order = Mockito.inOrder(session, scriptContext);
+            order.verify(session).enableLogging(false);
+            order.verify(scriptContext).executeControlCommand(monitor, command);
+        }
+        if (isolated) {
+            var order = Mockito.inOrder(scriptContext, transactionManager);
+            order.verify(scriptContext).executeControlCommand(monitor, command);
+            order.verify(transactionManager).rollback(session, null);
+            Mockito.verify(transactionManager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
+        } else if (autoCommit) {
             var order = Mockito.inOrder(transactionManager, scriptContext);
             order.verify(transactionManager).setAutoCommit(monitor, false);
             order.verify(scriptContext).executeControlCommand(monitor, command);
