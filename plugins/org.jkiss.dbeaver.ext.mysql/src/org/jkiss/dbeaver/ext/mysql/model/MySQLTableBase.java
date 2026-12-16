@@ -21,6 +21,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.DBPRefreshableObject;
@@ -155,7 +156,7 @@ public abstract class MySQLTableBase extends JDBCTable<MySQLDataSource, MySQLCat
 
     @Nullable
     String getIndexDefinition(@NotNull DBRProgressMonitor monitor, @NotNull String indexName) throws DBException {
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Retrieve index DDL")) {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLMessages.task_retrieve_index_ddl)) {
             String ddl = readDDL(session);
             // Only a backslash immediately before a quote can change where a string ends.
             boolean backslashEscapes = !ddl.contains("\\'") ||
