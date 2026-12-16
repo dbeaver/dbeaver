@@ -40,7 +40,7 @@ public class FireBirdPlanBuilder {
     }
 
     @NotNull
-    public List<FireBirdPlanNode> Build(@NotNull JDBCSession session) throws DBCException {
+    public List<FireBirdPlanNode> build(@NotNull JDBCSession session) throws DBCException {
         if (verbose) {
             return new FireBirdDetailedPlanParser().parse(plan.lines().toList());
         }

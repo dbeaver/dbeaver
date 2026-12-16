@@ -42,7 +42,7 @@ public class FireBirdQueryPlanTest extends DBeaverUnitTest {
             Select Expression
                 -> Table "C" Full Scan
             """;
-        List<FireBirdPlanNode> roots = new FireBirdPlanBuilder(plan, true).Build(Mockito.mock(JDBCSession.class));
+        List<FireBirdPlanNode> roots = new FireBirdPlanBuilder(plan, true).build(Mockito.mock(JDBCSession.class));
 
         Assertions.assertEquals(2, roots.size());
         FireBirdPlanNode join = roots.getFirst().getNested().iterator().next();

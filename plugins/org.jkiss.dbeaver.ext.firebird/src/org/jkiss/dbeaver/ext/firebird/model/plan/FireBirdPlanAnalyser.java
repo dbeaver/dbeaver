@@ -56,7 +56,7 @@ public class FireBirdPlanAnalyser extends AbstractExecutionPlan {
             try {
                 planText = FireBirdUtils.getPlan(dbStat, verbose);
                 FireBirdPlanBuilder builder = new FireBirdPlanBuilder(planText, verbose);
-                rootNodes = builder.Build(session);
+                rootNodes = builder.build(session);
             } finally {
                 dbStat.close();
             }
