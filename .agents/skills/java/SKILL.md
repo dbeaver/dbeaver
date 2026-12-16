@@ -7,6 +7,7 @@ license: Proprietary
 ## Code:
 
 - Respect existing code style.
+- Whenever possible and practical, prefer `Collection` over `List` and `Iterable` over `Collection`.
 - Reuse the JDK, repository code, and `dbeaver-common`; add only generic, tested utilities to `dbeaver-common`.
 - Code style configuration for checkstyle located in dbeaver-common/.github/dbeaver-checkstyle-config.xml.
 - Always add nullability annotation to new or changed functions and classes.
