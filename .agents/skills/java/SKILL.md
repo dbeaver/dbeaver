@@ -12,6 +12,7 @@ license: Proprietary
 - Always add nullability annotation to new or changed functions and classes.
 - When Maven is needed, use the shared `dbeaver-common/mvnw` wrapper on Unix or `dbeaver-common/mvnw.cmd` on Windows.
 - Whenever possible use local IDEA MCP Server to search in source code, refactor, debug and trace.
+- Prefer `Collection<T>` over `List<T>` whenever practical.
 
 ## Unit tests
 
