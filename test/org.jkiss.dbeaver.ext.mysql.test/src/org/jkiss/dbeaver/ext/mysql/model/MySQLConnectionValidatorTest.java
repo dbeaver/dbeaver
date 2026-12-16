@@ -128,6 +128,8 @@ public class MySQLConnectionValidatorTest extends DBeaverUnitTest {
     @ValueSource(strings = {
         "jdbc:mysql://address=(host=localhost)(port=3306)/test?password=one%25%2Btwo",
         "jdbc:mysql://address=(host=localhost)(password=one,flag%25=two)/test",
+        "jdbc:mysql://address=(host=localhost)(password=one[two)/test",
+        "jdbc:mysql://(host=localhost,password=one]two)/test",
         "jdbc:mysql://user:one(two@localhost/test",
         "jdbc:mysql:loadbalance://user:one%25%2Btwo@[[::1]:3306,(host=backup,port=3307)]/test",
         "jdbc:mariadb://address=(localSocket=/tmp/mariadb.sock)/test"

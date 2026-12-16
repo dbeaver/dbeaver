@@ -60,6 +60,10 @@ public final class MySQLConnectionValidator extends AbstractJDBCConnectionValida
                 authorityEnd = i;
                 break;
             }
+            if ((current == '[' || current == ']') && Character.valueOf(')').equals(closingDelimiters.peek())) {
+                // Square brackets are literal inside host options, for example in a password.
+                continue;
+            }
             switch (current) {
                 case '[' -> closingDelimiters.push(']');
                 case '(' -> closingDelimiters.push(')');
