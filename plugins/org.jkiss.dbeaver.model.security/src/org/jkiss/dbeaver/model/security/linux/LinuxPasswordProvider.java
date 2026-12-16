@@ -50,26 +50,24 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
         boolean kde = KWallet.isKdeSession();
         boolean nativeWallet = kde && !LinuxKeyring.isAvailable() && KWallet.isAvailable();
         byte[] password = nativeWallet ? KWallet.getPassword() : LinuxKeyring.getPassword();
-        if (password == null && !create && !nativeWallet && kde) {
-            password = KWallet.recoverPassword();
-        }
-        if (password == null && !create) {
-            // Returning null can permit a clear-text write in a headless Equinox session.
-            throw new ProviderException("Linux keyring encryption password is missing");
-        }
         if (password == null) {
-            byte[] random = new byte[PASSWORD_LENGTH];
-            new SecureRandom().nextBytes(random);
-            try {
-                password = Base64.getEncoder().encode(random);
-            } finally {
-                Arrays.fill(random, (byte) 0);
+            // A new storage file must reuse the key from before Secret Service became available.
+            if (!nativeWallet && kde) {
+                password = KWallet.recoverPassword();
             }
-            try {
-                password = nativeWallet ? KWallet.addPassword(password) : LinuxKeyring.addPassword(password);
-            } catch (RuntimeException e) {
-                Arrays.fill(password, (byte) 0);
-                throw e;
+            if (create) {
+                if (password == null) {
+                    password = generatePassword();
+                }
+                try {
+                    password = nativeWallet ? KWallet.addPassword(password) : LinuxKeyring.addPassword(password);
+                } catch (RuntimeException e) {
+                    Arrays.fill(password, (byte) 0);
+                    throw e;
+                }
+            } else if (password == null) {
+                // Returning null can permit a clear-text write in a headless Equinox session.
+                throw new ProviderException("Linux keyring encryption password is missing");
             }
         }
         char[] characters = new char[password.length];
@@ -81,6 +79,17 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
         } finally {
             Arrays.fill(characters, '\0');
             Arrays.fill(password, (byte) 0);
+        }
+    }
+
+    @NotNull
+    private static byte[] generatePassword() {
+        byte[] random = new byte[PASSWORD_LENGTH];
+        new SecureRandom().nextBytes(random);
+        try {
+            return Base64.getEncoder().encode(random);
+        } finally {
+            Arrays.fill(random, (byte) 0);
         }
     }
 

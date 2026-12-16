@@ -190,6 +190,8 @@ final class KWalletBus implements KWallet.Access, AutoCloseable {
         T decode(@NotNull Pointer reply);
     }
 
+    // JNA resolves each method by its exact exported libsystemd symbol.
+    @SuppressWarnings("PMD.MethodNamingConventions")
     private interface Bus extends Library {
         int sd_bus_open_user(@NotNull PointerByReference bus);
 

@@ -80,7 +80,32 @@ class KWalletTest extends DBeaverUnitTest {
             Assertions.assertTrue(provider.getPassword(container, PasswordProvider.CREATE_NEW_PASSWORD).getPassword().length > 0);
             keyring.verify(() -> LinuxKeyring.addPassword(Mockito.any()));
             wallet.verify(KWallet::isKdeSession, Mockito.times(2));
+            wallet.verify(KWallet::recoverPassword);
             wallet.verifyNoMoreInteractions();
+        }
+    }
+
+    @Test
+    void newStorageReusesNativeKeyWhenSecretServiceReturns() {
+        try (
+            var keyring = Mockito.mockStatic(LinuxKeyring.class, Mockito.withSettings().mockMaker("mock-maker-inline"));
+            var wallet = Mockito.mockStatic(KWallet.class, Mockito.withSettings().mockMaker("mock-maker-inline"))
+        ) {
+            wallet.when(KWallet::isKdeSession).thenReturn(true);
+            byte[] recovered = {65};
+            wallet.when(KWallet::recoverPassword).thenReturn(recovered);
+            keyring.when(LinuxKeyring::isAvailable).thenReturn(true);
+            keyring.when(() -> LinuxKeyring.addPassword(Mockito.any())).thenAnswer(call -> {
+                byte[] key = call.getArgument(0);
+                keyring.when(LinuxKeyring::getPassword).thenReturn(key.clone());
+                return key;
+            });
+            var created = provider.getPassword(container, PasswordProvider.CREATE_NEW_PASSWORD);
+            Assertions.assertArrayEquals(new char[] {'A'}, created.getPassword());
+            Assertions.assertArrayEquals(new byte[1], recovered);
+            Assertions.assertArrayEquals(new char[] {'A'}, new LinuxPasswordProvider().getPassword(container, 0).getPassword());
+            wallet.verify(KWallet::recoverPassword);
+            wallet.verify(() -> KWallet.addPassword(Mockito.any()), Mockito.never());
         }
     }
 
@@ -99,6 +124,7 @@ class KWalletTest extends DBeaverUnitTest {
             Assertions.assertSame(failure, Assertions.assertThrows(ProviderException.class,
                 () -> provider.getPassword(container, PasswordProvider.CREATE_NEW_PASSWORD)));
             wallet.verify(KWallet::isKdeSession, Mockito.times(2));
+            wallet.verify(KWallet::recoverPassword);
             wallet.verifyNoMoreInteractions();
         }
     }
