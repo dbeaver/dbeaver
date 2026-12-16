@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.ui.BaseEditorColors;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.UIUtils;
 
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -102,11 +103,20 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
         // Apply after the workbench has styled the native toolbar during creation.
         UIUtils.asyncExec(() -> updateColors(toolbar));
 
-        // A second element participates in command refreshes solely to update native colors.
+        // Keep native colors and the workbench layout in sync with command refreshes.
         ICommandService service = serviceLocator.getService(ICommandService.class);
         UIElement element = new UIElement(serviceLocator) {
+            @Nullable
+            private String label;
+
             @Override
             public void setText(@Nullable String text) {
+                if (!item.isDisposed() && !Objects.equals(label, text)) {
+                    label = text;
+                    // The workbench frame measures the toolbar's actual size, not its preferred size.
+                    toolbar.pack(true);
+                    toolbar.requestLayout();
+                }
             }
 
             @Override
