@@ -31,10 +31,12 @@ import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaObject;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.jdbc.*;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectCache;
+import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCConnectionImpl;
 import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCStatementImpl;
 import org.jkiss.dbeaver.model.impl.net.SSLHandlerTrustStoreImpl;
 import org.jkiss.dbeaver.model.net.DBWHandlerConfiguration;
@@ -52,6 +54,7 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -75,6 +78,7 @@ public class ClickhouseDataSource extends GenericDataSource {
     private Method getDefaultQuerySettingsMethod;
     private Method serverSettingMethod;
     private Method setDefaultQuerySettingsMethod;
+    private volatile ScriptSettings scriptSettings;
 
     static {
         dataTypeMap.put(String.class.getName(), "String");
@@ -135,7 +139,20 @@ public class ClickhouseDataSource extends GenericDataSource {
             }
         }
 
-        configureSession(properties);
+        // SET readonly=1 needs connection-wide state. Older drivers lack statement-local settings.
+        if (getContainer().isConnectionReadOnly() || properties.containsKey(ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID)) {
+            scriptSettings = null;
+        } else if (scriptSettings == null) {
+            try {
+                ClassLoader loader = getDriverInstance(monitor).getClass().getClassLoader();
+                configureScriptSettings(loader.loadClass(ClickhouseConstants.DRIVER_STATEMENT_CLASS));
+            } catch (ClassNotFoundException | NoSuchMethodException | DBException e) {
+                log.debug("ClickHouse driver requires connection-wide sessions", e);
+            }
+        }
+        if (scriptSettings == null) {
+            properties.putIfAbsent(ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID, "sess_" + UUID.randomUUID());
+        }
 
         return properties;
     }
@@ -188,8 +205,59 @@ public class ClickhouseDataSource extends GenericDataSource {
         }
     }
 
-    private void configureSession(@NotNull Properties properties) {
-        properties.put(ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID, "sess_" + UUID.randomUUID());
+    private record ScriptSettings(@NotNull Method getLocalSettings, @NotNull Method setSessionId) {
+    }
+
+    void configureScriptSettings(@NotNull Class<?> statementType) throws NoSuchMethodException {
+        Method getter = statementType.getMethod(ClickhouseConstants.DRIVER_GET_LOCAL_SETTINGS_METHOD);
+        Method setter = getter.getReturnType().getMethod(ClickhouseConstants.DRIVER_SET_SESSION_ID_METHOD, String.class);
+        scriptSettings = new ScriptSettings(getter, setter);
+    }
+
+    @NotNull
+    @Override
+    protected JDBCConnectionImpl createConnection(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull JDBCExecutionContext context,
+        @NotNull DBCExecutionPurpose purpose,
+        @NotNull String taskTitle
+    ) {
+        ScriptSettings settings = scriptSettings;
+        if (purpose != DBCExecutionPurpose.USER_SCRIPT || settings == null) {
+            return super.createConnection(monitor, context, purpose, taskTitle);
+        }
+        // Temporary tables must survive between statements, but a shared HTTP session locks out
+        // concurrent queries on the same JDBC connection. Scope the ID to this script execution.
+        return new JDBCConnectionImpl(context, monitor, purpose, taskTitle) {
+            private final String sessionId = "sess_" + UUID.randomUUID();
+
+            @NotNull
+            @Override
+            protected JDBCStatement createStatementImpl(@NotNull JDBCObjectSupplier<Statement> supplier) throws SQLException {
+                return super.createStatementImpl(() -> configure(supplier.get()));
+            }
+
+            @NotNull
+            @Override
+            protected JDBCPreparedStatement createPreparedStatementImpl(
+                @NotNull JDBCObjectSupplier<PreparedStatement> supplier,
+                @Nullable String sql
+            ) throws SQLException {
+                return super.createPreparedStatementImpl(() -> configure(supplier.get()), sql);
+            }
+
+            @NotNull
+            private <T extends Statement> T configure(@NotNull T statement) throws SQLException {
+                try {
+                    settings.setSessionId().invoke(settings.getLocalSettings().invoke(statement), sessionId);
+                    return statement;
+                } catch (ReflectiveOperationException e) {
+                    try (statement) {
+                        throw new SQLException("Cannot configure ClickHouse script session", e);
+                    }
+                }
+            }
+        };
     }
 
     // Canceling
