@@ -28,7 +28,7 @@ import org.jkiss.dbeaver.registry.RegistryConstants;
  */
 public class PlatformLanguageDescriptor extends AbstractContextDescriptor implements DBPPlatformLanguage, DBPNamedObjectLocalized {
     public static final String EXTENSION_ID = "org.jkiss.dbeaver.language"; //$NON-NLS-1$
-    private static final String ATTR_LANGUAGE_TAG = "languageTag";
+    private static final String ATTR_LOCALE_CODE = "localeCode";
 
     private final IConfigurationElement config;
 
@@ -47,8 +47,8 @@ public class PlatformLanguageDescriptor extends AbstractContextDescriptor implem
     @NotNull
     @Override
     public String getLanguageTag() {
-        String languageTag = config.getAttribute(ATTR_LANGUAGE_TAG);
-        return languageTag == null ? getCode() : languageTag;
+        String localeCode = config.getAttribute(ATTR_LOCALE_CODE);
+        return localeCode == null ? getCode() : localeCode;
     }
 
     @NotNull

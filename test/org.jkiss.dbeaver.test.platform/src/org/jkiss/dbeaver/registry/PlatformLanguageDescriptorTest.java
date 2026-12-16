@@ -29,12 +29,12 @@ import org.mockito.Mockito;
 class PlatformLanguageDescriptorTest {
     @ParameterizedTest
     @CsvSource({"tw, zh-TW, zh-TW", "pt_BR, , pt_BR"})
-    void resolvesLanguageTagWithoutChangingCode(@NotNull String code, @Nullable String languageTag, @NotNull String expected) {
+    void resolvesLanguageTagWithoutChangingCode(@NotNull String code, @Nullable String localeCode, @NotNull String expected) {
         var config = Mockito.mock(IConfigurationElement.class);
         Mockito.when(config.getContributor()).thenReturn(ContributorFactorySimple.createContributor("org.jkiss.dbeaver.registry"));
         Mockito.when(config.getChildren("objectType")).thenReturn(new IConfigurationElement[0]);
         Mockito.when(config.getAttribute(RegistryConstants.ATTR_CODE)).thenReturn(code);
-        Mockito.when(config.getAttribute("languageTag")).thenReturn(languageTag);
+        Mockito.when(config.getAttribute("localeCode")).thenReturn(localeCode);
 
         var language = new PlatformLanguageDescriptor(config);
         Assertions.assertEquals(expected, language.getLanguageTag());

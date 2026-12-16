@@ -27,7 +27,11 @@
                </appInfo>
             </annotation>
          </attribute>
-         <attribute name="languageTag" type="string"/>
+         <attribute name="localeCode" type="string">
+            <annotation>
+               <documentation>Locale identifier in BCP 47 format. If omitted, code is used as-is.</documentation>
+            </annotation>
+         </attribute>
          <attribute name="label" type="string" use="required"/>
          <attribute name="description" type="string"/>
       </complexType>
