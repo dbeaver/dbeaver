@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBStructUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
@@ -206,7 +207,7 @@ public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> im
     }
 
     /**
-     * ALTER TABLE ... ADD statement that recreates this index. The index clause is taken verbatim from
+     * For persisted indexes the ALTER TABLE ... ADD clause is taken verbatim from
      * SHOW CREATE TABLE, so prefix lengths, functional key parts, comments, visibility and other
      * server-specific options are kept exactly as the server reports them.
      */
@@ -214,6 +215,12 @@ public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> im
     @Override
     public String getObjectDefinitionText(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options) throws DBException {
         MySQLTable table = getTable();
+        if (!isPersisted()) {
+            // SQLIndexManager quotes the name in place. Keep the editor's pending index unchanged.
+            MySQLTableIndex copy = new MySQLTableIndex(table, nonUnique, getName(), getIndexType(), indexComment, false);
+            copy.setColumns(columns);
+            return DBStructUtils.generateObjectDDL(monitor, copy, options, false);
+        }
         String definition = findIndexDefinition(CommonUtils.notEmpty(table.getDDL(monitor, options)), getName());
         if (definition == null) {
             throw new DBException("Definition of index '" + getName() + "' not found in DDL of table '" + table.getName() + "'");

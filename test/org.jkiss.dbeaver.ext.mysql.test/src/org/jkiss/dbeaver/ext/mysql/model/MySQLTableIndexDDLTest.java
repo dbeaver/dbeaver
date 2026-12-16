@@ -16,7 +16,9 @@
  */
 package org.jkiss.dbeaver.ext.mysql.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
@@ -56,14 +58,35 @@ public class MySQLTableIndexDDLTest extends DBeaverUnitTest {
           FULLTEXT KEY `ft_body` (`body`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci""";
 
-    @Test
-    public void alterTableRespectsQualifiedNamesOption() throws DBException {
+    @NotNull
+    private static MySQLTable createTable() {
         MySQLTable table = Mockito.mock(MySQLTable.class);
         MySQLDataSource dataSource = Mockito.mock(MySQLDataSource.class);
         Mockito.when(dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
         Mockito.when(table.getDataSource()).thenReturn(dataSource);
         Mockito.when(table.getName()).thenReturn("order items");
         Mockito.when(table.getFullyQualifiedName(DBPEvaluationContext.DDL)).thenReturn("source.`order items`");
+        return table;
+    }
+
+    @Test
+    public void unsavedIndexUsesModelWithoutChangingItsName() throws DBException {
+        MySQLTable table = createTable();
+        Mockito.when(table.isPersisted()).thenReturn(true);
+        MySQLTableColumn column = new MySQLTableColumn(table);
+        column.setName("item code");
+        MySQLTableIndex index = new MySQLTableIndex(table, false, "new index", MySQLConstants.INDEX_TYPE_BTREE, null, false);
+        index.addColumn(new MySQLTableIndexColumn(index, column, 1, false, false, "10"));
+
+        String ddl = index.getObjectDefinitionText(monitor, Map.of(DBPScriptObject.OPTION_FULLY_QUALIFIED_NAMES, false));
+        Assertions.assertEquals("CREATE UNIQUE INDEX `new index` USING BTREE ON `order items` (`item code` (10) DESC);", ddl.trim());
+        Assertions.assertEquals("new index", index.getName());
+        Mockito.verify(table, Mockito.never()).getDDL(Mockito.any(), Mockito.anyMap());
+    }
+
+    @Test
+    public void alterTableRespectsQualifiedNamesOption() throws DBException {
+        MySQLTable table = createTable();
         Mockito.when(table.getDDL(Mockito.eq(monitor), Mockito.anyMap())).thenReturn(MYSQL_DDL);
         MySQLTableIndex index = new MySQLTableIndex(table, false, "PRIMARY", DBSIndexType.OTHER, null, true);
 
