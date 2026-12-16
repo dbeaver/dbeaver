@@ -24,6 +24,7 @@ import com.sun.jna.Structure;
 import com.sun.jna.ptr.PointerByReference;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
 
 import java.security.MessageDigest;
 import java.security.ProviderException;
@@ -31,6 +32,8 @@ import java.util.Arrays;
 
 /** JNA bridge to libsecret. Native libraries are loaded only when the Linux provider is used. */
 final class LinuxKeyring {
+    private static final Log log = Log.getLog(LinuxKeyring.class);
+
     private static final String COLLECTION = "default";
     private static final SecretSchema SCHEMA = new SecretSchema("com.dbeaver.secure-storage");
     private static final SecretSchema LEGACY_SCHEMA = new SecretSchema("org.eclipse.equinox");
@@ -44,9 +47,14 @@ final class LinuxKeyring {
                 // An unlocked keyring works without a display. A locked one may require
                 // an interactive Secret Service prompt, so use the fallback in headless sessions.
                 boolean locked = Native.COLLECTION_LOCKED.invokeInt(new Object[] { collection }) != 0;
-                return !locked || System.getenv("DISPLAY") != null || System.getenv("WAYLAND_DISPLAY") != null;
+                if (locked && System.getenv("DISPLAY") == null && System.getenv("WAYLAND_DISPLAY") == null) {
+                    log.debug("Linux keyring is locked and no display is available for the unlock prompt");
+                    return false;
+                }
+                return true;
             });
         } catch (RuntimeException | LinkageError e) {
+            log.debug("Linux keyring availability check failed", e);
             return false;
         }
     }
