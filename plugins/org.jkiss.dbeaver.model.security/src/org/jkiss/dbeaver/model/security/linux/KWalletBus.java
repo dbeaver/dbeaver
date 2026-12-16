@@ -24,16 +24,19 @@ import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.ptr.PointerByReference;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
 
 import java.nio.charset.StandardCharsets;
 import java.security.ProviderException;
 
-/** One private session-bus connection per operation. Passwords never pass through a command line. */
+/** One private session-bus connection per operation. */
 final class KWalletBus implements KWallet.Access, AutoCloseable {
+    private static final Log log = Log.getLog(KWalletBus.class);
     private static final String APP = "DBeaver";
     private static final String INTERFACE = "org.kde.KWallet";
     private static final String DBUS = "org.freedesktop.DBus";
     private static final String SECRETS = "org.freedesktop.secrets";
+    static final String SECRETS_COMPAT = "org.kde.secretservicecompat";
     private static final Bus API = Native.load("libsystemd.so.0", Bus.class);
 
     private final Pointer bus;
@@ -59,17 +62,37 @@ final class KWalletBus implements KWallet.Access, AutoCloseable {
             service = "org.kde." + daemon;
             if (hasOwner(service)) {
                 path = daemon.equals("ksecretd") ? "/ksecretd" : "/modules/" + daemon;
-                wallet = call("networkWallet", "", reply -> string(reply).getString(0, StandardCharsets.UTF_8.name()));
-                return !wallet.isEmpty() && call("isOpen", "s", KWalletBus::bool, wallet);
+                try {
+                    wallet = call("networkWallet", "", reply -> string(reply).getString(0, StandardCharsets.UTF_8.name()));
+                    return !wallet.isEmpty() && call("isOpen", "s", KWalletBus::bool, wallet);
+                } catch (ProviderException e) {
+                    log.debug("Cannot check wallet availability through " + service, e);
+                    return false;
+                }
             }
         }
         return false;
     }
 
-    void requireAvailable() {
-        if (!isAvailable(false)) {
-            throw new ProviderException("KWallet is unavailable or locked");
+    boolean isCompatibilityServiceAvailable(boolean recovery) {
+        if ((!recovery && hasOwner(SECRETS)) || !hasOwner(SECRETS_COMPAT)) {
+            return false;
         }
+        String collection = invoke(SECRETS_COMPAT, "/org/freedesktop/secrets", "org.freedesktop.Secret.Service",
+            "ReadAlias", "s", reply -> {
+                PointerByReference value = new PointerByReference();
+                readBasic(reply, 'o', value.getPointer());
+                return value.getValue().getString(0, StandardCharsets.UTF_8.name());
+            }, "default");
+        if ("/".equals(collection)) {
+            return false;
+        }
+        return !invoke(SECRETS_COMPAT, collection, DBUS + ".Properties", "Get", "ss", reply -> {
+            if (API.sd_bus_message_enter_container(reply, 'v', "b") <= 0) {
+                throw new ProviderException("Invalid KWallet collection state");
+            }
+            return bool(reply);
+        }, "org.freedesktop.Secret.Collection", "Locked");
     }
 
     @Nullable
@@ -202,6 +225,8 @@ final class KWalletBus implements KWallet.Access, AutoCloseable {
         );
 
         int sd_bus_message_read_basic(@NotNull Pointer message, int type, @NotNull Pointer output);
+
+        int sd_bus_message_enter_container(@NotNull Pointer message, int type, @NotNull String contents);
 
         @Nullable
         Pointer sd_bus_message_unref(@NotNull Pointer message);

@@ -27,8 +27,7 @@ import java.util.Arrays;
 final class KWallet {
     private static final String FOLDER = "DBeaver";
     private static final String ENTRY = "secure-storage";
-    private static final String SECRET_SERVICE_FOLDER = "Secret Service";
-    private static final String DBEAVER_LABEL = "DBeaver secure storage password";
+    static final String SECRET_SERVICE_FOLDER = "Secret Service";
     private static final String ECLIPSE_LABEL = "Equinox master password";
 
     private KWallet() {
@@ -45,7 +44,7 @@ final class KWallet {
             return false;
         }
         try (KWalletBus bus = new KWalletBus()) {
-            return bus.isAvailable(false);
+            return findAccess(bus) != null;
         } catch (RuntimeException | LinkageError e) {
             return false;
         }
@@ -53,8 +52,14 @@ final class KWallet {
 
     @Nullable
     static byte[] recoverPassword() {
-        // A Secret Service lookup returned no item. Only try exact labels; never write during recovery.
+        // A Secret Service lookup returned no item. Look for the existing KWallet key without writing.
         try (KWalletBus bus = new KWalletBus()) {
+            if (KWalletSecretService.isAvailable(bus, true)) {
+                byte[] password = read(new KWalletSecretService(bus));
+                if (password != null) {
+                    return password;
+                }
+            }
             return bus.isAvailable(true) ? read(bus) : null;
         } catch (LinkageError e) {
             return null;
@@ -64,8 +69,7 @@ final class KWallet {
     @Nullable
     static byte[] getPassword() {
         try (KWalletBus bus = new KWalletBus()) {
-            bus.requireAvailable();
-            return read(bus);
+            return read(requireAccess(bus));
         }
     }
 
@@ -73,7 +77,7 @@ final class KWallet {
     static byte[] read(@NotNull Access wallet) {
         byte[] value = wallet.read(FOLDER, ENTRY);
         if (value == null) {
-            value = wallet.read(SECRET_SERVICE_FOLDER, DBEAVER_LABEL);
+            value = wallet.read(SECRET_SERVICE_FOLDER, LinuxKeyring.DBEAVER_LABEL);
         }
         if (value == null) {
             value = wallet.read(SECRET_SERVICE_FOLDER, ECLIPSE_LABEL);
@@ -84,8 +88,7 @@ final class KWallet {
     @NotNull
     static synchronized byte[] addPassword(@NotNull byte[] password) {
         try (KWalletBus bus = new KWalletBus()) {
-            bus.requireAvailable();
-            return addPassword(bus, password);
+            return addPassword(requireAccess(bus), password);
         }
     }
 
@@ -109,6 +112,23 @@ final class KWallet {
         } finally {
             Arrays.fill(stored, (byte) 0);
         }
+    }
+
+    @Nullable
+    private static Access findAccess(@NotNull KWalletBus bus) {
+        if (KWalletSecretService.isAvailable(bus, false)) {
+            return new KWalletSecretService(bus);
+        }
+        return bus.isAvailable(false) ? bus : null;
+    }
+
+    @NotNull
+    private static Access requireAccess(@NotNull KWalletBus bus) {
+        Access wallet = findAccess(bus);
+        if (wallet == null) {
+            throw new ProviderException("KWallet is unavailable or locked");
+        }
+        return wallet;
     }
 
     interface Access {

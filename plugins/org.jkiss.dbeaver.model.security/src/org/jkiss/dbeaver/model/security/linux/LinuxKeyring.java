@@ -35,8 +35,11 @@ final class LinuxKeyring {
     private static final Log log = Log.getLog(LinuxKeyring.class);
 
     private static final String COLLECTION = "default";
-    private static final SecretSchema SCHEMA = new SecretSchema("com.dbeaver.secure-storage");
-    private static final SecretSchema LEGACY_SCHEMA = new SecretSchema("org.eclipse.equinox");
+    static final String SCHEMA_NAME = "com.dbeaver.secure-storage";
+    static final String LEGACY_SCHEMA_NAME = "org.eclipse.equinox";
+    static final String DBEAVER_LABEL = "DBeaver secure storage password";
+    private static final SecretSchema SCHEMA = new SecretSchema(SCHEMA_NAME);
+    private static final SecretSchema LEGACY_SCHEMA = new SecretSchema(LEGACY_SCHEMA_NAME);
 
     private LinuxKeyring() {
     }
@@ -136,7 +139,7 @@ final class LinuxKeyring {
             value.setByte(password.length, (byte) 0);
             PointerByReference error = new PointerByReference();
             boolean stored = Native.SECRET_STORE.invokeInt(new Object[] {
-                SCHEMA, COLLECTION, "DBeaver secure storage password", value, null, error, null
+                SCHEMA, COLLECTION, DBEAVER_LABEL, value, null, error, null
             }) != 0;
             check(error, "store");
             if (!stored) {

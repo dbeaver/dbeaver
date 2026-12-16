@@ -28,41 +28,30 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.mockito.Mockito;
 
-import java.security.MessageDigest;
 import java.security.ProviderException;
-import java.security.SecureRandom;
 import java.util.Arrays;
-import java.util.Base64;
 
 class KWalletTest extends DBeaverUnitTest {
     private final LinuxPasswordProvider provider = new LinuxPasswordProvider();
     private final IPreferencesContainer container = Mockito.mock(IPreferencesContainer.class);
 
-    // Run in a disposable KDE session with an unlocked wallet and no Secret Service.
+    // Run in a disposable KDE session with an unlocked wallet and the public Secret Service disabled.
+    // On recent KDE this exercises the private Secret Service endpoint (requires secret-tool).
     @Test
     @EnabledOnOs(OS.LINUX)
     @EnabledIfEnvironmentVariable(named = "DBEAVER_TEST_KWALLET", matches = "true")
     void nativeWalletRoundTripAcrossConnections() {
         Assertions.assertTrue(KWallet.isAvailable());
-        byte[] random = new byte[64];
-        new SecureRandom().nextBytes(random);
-        byte[] generated = Base64.getEncoder().encode(random);
-        Arrays.fill(random, (byte) 0);
+        var created = provider.getPassword(container, PasswordProvider.CREATE_NEW_PASSWORD);
         try {
-            byte[] saved = KWallet.addPassword(generated);
+            var reopened = new LinuxPasswordProvider().getPassword(container, 0);
             try {
-                byte[] reopened = KWallet.getPassword();
-                Assertions.assertNotNull(reopened);
-                try {
-                    Assertions.assertTrue(MessageDigest.isEqual(saved, reopened));
-                } finally {
-                    Arrays.fill(reopened, (byte) 0);
-                }
+                Assertions.assertArrayEquals(created.getPassword(), reopened.getPassword());
             } finally {
-                Arrays.fill(saved, (byte) 0);
+                reopened.clearPassword();
             }
         } finally {
-            Arrays.fill(generated, (byte) 0);
+            created.clearPassword();
         }
     }
 
