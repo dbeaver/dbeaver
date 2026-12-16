@@ -31,6 +31,15 @@ import static org.mockito.Mockito.*;
 
 public class ClickhouseSessionTest extends DBeaverUnitTest {
     @Test
+    public void recognizesExplicitUrlSessions() {
+        String url = "jdbc:clickhouse://localhost/db?";
+        assertTrue(ClickhouseDataSource.hasSessionId(url + "clickhouse_setting_session_id=shared"));
+        assertTrue(ClickhouseDataSource.hasSessionId(url + "ssl=true&clickhouse_setting_session_id=shared"));
+        assertFalse(ClickhouseDataSource.hasSessionId(url + "other_clickhouse_setting_session_id=shared"));
+        assertFalse(ClickhouseDataSource.hasSessionId(null));
+    }
+
+    @Test
     public void recognizesLegacyDriverSelections() {
         String proxy = "com.clickhouse.jdbc.ClickHouseDriver";
         assertTrue(ClickhouseDataSource.usesLegacyDriver(proxy, "jdbc:clickhouse://localhost/db?clickhouse.jdbc.v1=true"));

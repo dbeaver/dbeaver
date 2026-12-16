@@ -73,6 +73,7 @@ public class ClickhouseDataSource extends GenericDataSource {
     // Vendor builds (e.g. Altinity's 26.8.39.20001.altinityantalya) append a suffix to the version
     // returned by VERSION(), which OSGi Version rejects because qualifiers may not contain dots.
     private static final Pattern SERVER_VERSION_PATTERN = Pattern.compile("\\d+(?:\\.\\d+){0,2}");
+    private static final Pattern URL_SESSION_ID = Pattern.compile("[?&]" + ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID + "=");
     // Driver methods used to enable JSON-as-string serialization. Resolved once (the driver class does not
     // change during a data source's lifetime) and reused, so we don't re-resolve on every connection.
     private Method getDefaultQuerySettingsMethod;
@@ -139,13 +140,24 @@ public class ClickhouseDataSource extends GenericDataSource {
             }
         }
 
+        String url;
+        try {
+            url = getConnectionURL(connectionInfo);
+        } catch (DBException e) {
+            throw new DBCException("Connection URL preparation error", e);
+        }
+        // The driver parses URL parameters separately from the JDBC properties.
+        if (hasSessionId(url)) {
+            scriptSettings = null;
+            return properties;
+        }
         // SET readonly=1 needs connection-wide state. Older drivers lack statement-local settings.
         if (getContainer().isConnectionReadOnly() || properties.containsKey(ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID)) {
             scriptSettings = null;
         } else if (scriptSettings == null) {
             try {
                 Class<?> driverClass = getDriverInstance(monitor).getClass();
-                if (!usesLegacyDriver(driverClass.getName(), getConnectionURL(connectionInfo))) {
+                if (!usesLegacyDriver(driverClass.getName(), url)) {
                     configureScriptSettings(driverClass.getClassLoader().loadClass(ClickhouseConstants.DRIVER_STATEMENT_CLASS));
                 }
             } catch (ClassNotFoundException | NoSuchMethodException | DBException e) {
@@ -205,6 +217,10 @@ public class ClickhouseDataSource extends GenericDataSource {
         } catch (IOException e) {
             throw new DBException("Can not configure SSL", e);
         }
+    }
+
+    static boolean hasSessionId(@Nullable String url) {
+        return url != null && URL_SESSION_ID.matcher(url).find();
     }
 
     // The proxy driver bundles both implementations even when its URL or JVM flag selects V1.
