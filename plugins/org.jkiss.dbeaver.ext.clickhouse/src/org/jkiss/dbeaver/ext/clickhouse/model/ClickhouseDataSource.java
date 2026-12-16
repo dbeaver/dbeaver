@@ -31,12 +31,10 @@ import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaObject;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.exec.DBCException;
-import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.jdbc.*;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectCache;
-import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCConnectionImpl;
 import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCStatementImpl;
 import org.jkiss.dbeaver.model.impl.net.SSLHandlerTrustStoreImpl;
 import org.jkiss.dbeaver.model.net.DBWHandlerConfiguration;
@@ -54,7 +52,6 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -73,13 +70,11 @@ public class ClickhouseDataSource extends GenericDataSource {
     // Vendor builds (e.g. Altinity's 26.8.39.20001.altinityantalya) append a suffix to the version
     // returned by VERSION(), which OSGi Version rejects because qualifiers may not contain dots.
     private static final Pattern SERVER_VERSION_PATTERN = Pattern.compile("\\d+(?:\\.\\d+){0,2}");
-    private static final Pattern URL_SESSION_ID = Pattern.compile("[?&]" + ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID + "=");
     // Driver methods used to enable JSON-as-string serialization. Resolved once (the driver class does not
     // change during a data source's lifetime) and reused, so we don't re-resolve on every connection.
     private Method getDefaultQuerySettingsMethod;
     private Method serverSettingMethod;
     private Method setDefaultQuerySettingsMethod;
-    private volatile ScriptSettings scriptSettings;
 
     static {
         dataTypeMap.put(String.class.getName(), "String");
@@ -140,33 +135,7 @@ public class ClickhouseDataSource extends GenericDataSource {
             }
         }
 
-        String url;
-        try {
-            url = getConnectionURL(connectionInfo);
-        } catch (DBException e) {
-            throw new DBCException("Connection URL preparation error", e);
-        }
-        // The driver parses URL parameters separately from the JDBC properties.
-        if (hasSessionId(url)) {
-            scriptSettings = null;
-            return properties;
-        }
-        // SET readonly=1 needs connection-wide state. Older drivers lack statement-local settings.
-        if (getContainer().isConnectionReadOnly() || properties.containsKey(ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID)) {
-            scriptSettings = null;
-        } else if (scriptSettings == null) {
-            try {
-                Class<?> driverClass = getDriverInstance(monitor).getClass();
-                if (!usesLegacyDriver(driverClass.getName(), url)) {
-                    configureScriptSettings(driverClass.getClassLoader().loadClass(ClickhouseConstants.DRIVER_STATEMENT_CLASS));
-                }
-            } catch (ClassNotFoundException | NoSuchMethodException | DBException e) {
-                log.debug("ClickHouse driver requires connection-wide sessions", e);
-            }
-        }
-        if (scriptSettings == null) {
-            properties.putIfAbsent(ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID, "sess_" + UUID.randomUUID());
-        }
+        configureSession(properties);
 
         return properties;
     }
@@ -219,74 +188,8 @@ public class ClickhouseDataSource extends GenericDataSource {
         }
     }
 
-    static boolean hasSessionId(@Nullable String url) {
-        return url != null && URL_SESSION_ID.matcher(url).find();
-    }
-
-    // The proxy driver bundles both implementations even when its URL or JVM flag selects V1.
-    static boolean usesLegacyDriver(@NotNull String driverClass, @Nullable String url) {
-        return ClickhouseConstants.DRIVER_V1_CLASS.equals(driverClass)
-            || Boolean.getBoolean(ClickhouseConstants.DRIVER_V1_PROPERTY)
-            || url != null && (url.contains(ClickhouseConstants.DRIVER_V1_PROPERTY + "=true")
-                || url.contains(ClickhouseConstants.DRIVER_V2_PROPERTY + "=false"));
-    }
-
-    private record ScriptSettings(@NotNull Method getLocalSettings, @NotNull Method setSessionId) {
-    }
-
-    void configureScriptSettings(@NotNull Class<?> statementType) throws NoSuchMethodException {
-        Method getter = statementType.getMethod(ClickhouseConstants.DRIVER_GET_LOCAL_SETTINGS_METHOD);
-        Method setter = getter.getReturnType().getMethod(ClickhouseConstants.DRIVER_SET_SESSION_ID_METHOD, String.class);
-        scriptSettings = new ScriptSettings(getter, setter);
-    }
-
-    @NotNull
-    @Override
-    protected JDBCConnectionImpl createConnection(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull JDBCExecutionContext context,
-        @NotNull DBCExecutionPurpose purpose,
-        @NotNull String taskTitle
-    ) {
-        ScriptSettings settings = scriptSettings;
-        if (purpose != DBCExecutionPurpose.USER_SCRIPT || settings == null) {
-            return super.createConnection(monitor, context, purpose, taskTitle);
-        }
-        // Temporary tables must survive between statements, but a shared HTTP session locks out
-        // concurrent queries on the same JDBC connection. Scope the ID to this script execution.
-        return new JDBCConnectionImpl(context, monitor, purpose, taskTitle) {
-            private final String sessionId = "sess_" + UUID.randomUUID();
-
-            @NotNull
-            @Override
-            protected JDBCStatement createStatementImpl(@NotNull JDBCObjectSupplier<Statement> supplier) throws SQLException {
-                return super.createStatementImpl(() -> configure(supplier.get()));
-            }
-
-            @NotNull
-            @Override
-            protected JDBCPreparedStatement createPreparedStatementImpl(
-                @NotNull JDBCObjectSupplier<PreparedStatement> supplier,
-                @Nullable String sql
-            ) throws SQLException {
-                return super.createPreparedStatementImpl(() -> configure(supplier.get()), sql);
-            }
-
-            @NotNull
-            private <T extends Statement> T configure(@NotNull T statement) throws SQLException {
-                if (!settings.getLocalSettings().getDeclaringClass().isInstance(statement)) {
-                    return statement;
-                }
-                try {
-                    settings.setSessionId().invoke(settings.getLocalSettings().invoke(statement), sessionId);
-                    return statement;
-                } catch (ReflectiveOperationException e) {
-                    try (statement) {
-                        throw new SQLException("Cannot configure ClickHouse script session", e);
-                    }
-                }
-            }
-        };
+    private void configureSession(@NotNull Properties properties) {
+        properties.put(ClickhouseConstants.CLICKHOUSE_SETTING_SESSION_ID, "sess_" + UUID.randomUUID());
     }
 
     // Canceling

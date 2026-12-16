@@ -44,12 +44,6 @@ public class ClickhouseConstants {
     // settings, see ClickhouseDataSource#enableJsonStringSerialization.
     public static final String SETTING_JSON_AS_STRING = "output_format_binary_write_json_as_string";
     public static final String DRIVER_GET_LAST_QUERY_METHOD = "getLastQueryId";
-    public static final String DRIVER_STATEMENT_CLASS = "com.clickhouse.jdbc.StatementImpl";
-    public static final String DRIVER_V1_CLASS = "com.clickhouse.jdbc.DriverV1";
-    public static final String DRIVER_V1_PROPERTY = "clickhouse.jdbc.v1";
-    public static final String DRIVER_V2_PROPERTY = "clickhouse.jdbc.v2";
-    public static final String DRIVER_GET_LOCAL_SETTINGS_METHOD = "getLocalSettings";
-    public static final String DRIVER_SET_SESSION_ID_METHOD = "setSessionId";
     public static final String DRIVER_GET_DEFAULT_QUERY_SETTINGS_METHOD = "getDefaultQuerySettings";
     public static final String DRIVER_SET_DEFAULT_QUERY_SETTINGS_METHOD = "setDefaultQuerySettings";
     public static final String DRIVER_SERVER_SETTING_METHOD = "serverSetting";
