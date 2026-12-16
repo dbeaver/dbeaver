@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,11 +16,11 @@
  */
 package org.jkiss.dbeaver.ext.firebird.model.plan;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -29,41 +29,29 @@ import java.util.List;
  * @author tomashorak@post.cz
  */
 public class FireBirdPlanBuilder {
-	
-	private final String plan;
-	private final boolean verbose;
-	
-	public FireBirdPlanBuilder(String plan, boolean verbose) {
-		super();
-		this.plan = plan;
-		this.verbose = verbose;
-	}
 
-	public List<FireBirdPlanNode> Build(JDBCSession session) throws DBCException {
-		List<FireBirdPlanNode> rootNodes = new ArrayList<>();
-		String [] plans = plan.split("\\n");
-		if (verbose) {
-			FireBirdDetailedPlanParser detailedParser = new FireBirdDetailedPlanParser();
-			FireBirdPlanNode root = null;
-			try {
-				root = detailedParser.parse(Arrays.asList(plans));
-			} catch (Exception e) {
-				throw new DBCException(e.getMessage());
-			}
-			rootNodes.add(root);
-		} else {
-			for (String plan : plans) {
-				FireBirdPlanParser pm = new FireBirdPlanParser(plan, session);
-				FireBirdPlanNode root = null;
-				try {
-					root = pm.parse();
-				} catch (FireBirdPlanException e) {
-					throw new DBCException(e.getMessage());
-				}
-				rootNodes.add(root);
-			}
-		}
-		return rootNodes;
-	}
-	
+    private final String plan;
+    private final boolean verbose;
+
+    public FireBirdPlanBuilder(@NotNull String plan, boolean verbose) {
+        super();
+        this.plan = plan;
+        this.verbose = verbose;
+    }
+
+    @NotNull
+    public List<FireBirdPlanNode> Build(@NotNull JDBCSession session) throws DBCException {
+        if (verbose) {
+            return new FireBirdDetailedPlanParser().parse(plan.lines().toList());
+        }
+        List<FireBirdPlanNode> rootNodes = new ArrayList<>();
+        for (String line : plan.split("\\n")) {
+            try {
+                rootNodes.add(new FireBirdPlanParser(line, session).parse());
+            } catch (FireBirdPlanException e) {
+                throw new DBCException(e.getMessage(), e);
+            }
+        }
+        return rootNodes;
+    }
 }

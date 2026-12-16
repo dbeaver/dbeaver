@@ -169,6 +169,10 @@ public class FireBirdDataSource extends GenericDataSource
         return super.refreshObject(monitor);
     }
 
+    public boolean supportsVerbosePlans() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
     @NotNull
     @Override
     public DBCPlan planQueryExecution(
@@ -176,8 +180,8 @@ public class FireBirdDataSource extends GenericDataSource
         @NotNull String query,
         @NotNull DBCQueryPlannerConfiguration configuration
     ) throws DBException {
-        boolean verbose = Boolean.TRUE.equals(configuration.getParameters().getOrDefault(PLANNER_PARAM_VERBOSE, Boolean.FALSE));
-		FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query, verbose);
+        boolean verbose = supportsVerbosePlans() && Boolean.TRUE.equals(configuration.getParameters().get(PLANNER_PARAM_VERBOSE));
+        FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query, verbose);
         plan.explain();
         return plan;
     }

@@ -1,77 +1,61 @@
+/*
+ * DBeaver - Universal Database Manager
+ * Copyright (C) 2010-2026 DBeaver Corp and others
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package org.jkiss.dbeaver.ext.firebird.model.plan;
 
+import org.jkiss.code.NotNull;
+
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
+import java.util.Deque;
 import java.util.List;
-import java.util.Map;
 
 public class FireBirdDetailedPlanParser {
 
     private static final String NODE_PREFIX = "-> ";
-    public static final int CHILD_INDENT_STEP = 4;
 
-    public FireBirdPlanNode parse(List<String> lines) {
-
-        List<FireBirdPlanNode> nodes = new ArrayList<>(lines.size());
-        Map<FireBirdPlanNode, Integer> nodeIndents = new IdentityHashMap<>();
-        FireBirdPlanNode rootNode = null;
-        FireBirdPlanNode curNode = null;
-        FireBirdPlanNode curParentNode = null;
-        int curIndent = 0;
-        for (String line : lines) {
-            int lineIndent = 0;
-            for (int i = lineIndent; i < line.length(); i++) {
-                if (line.charAt(i) != ' ') {
-                    break;
-                }
-                lineIndent++;
-            }
-            if (curIndent == 0 && lineIndent == 0) {
-                // Root node
-                curParentNode = curNode = rootNode = new FireBirdPlanNode(null, line);
-                nodes.add(curNode);
-                nodeIndents.put(curNode, lineIndent);
-            } else if (lineIndent >= curIndent) {
-                // Child node
-                if (line.substring(lineIndent).startsWith(NODE_PREFIX)) {
-                    //log.debug("New child " + line);
-                    if (lineIndent > nodeIndents.get(curNode)) {
-                        curParentNode = curNode;
-                    }
-                    curNode = new FireBirdPlanNode(curParentNode, line.substring(lineIndent + NODE_PREFIX.length()));
-                    curParentNode.getNested().add(curNode);
-                    nodes.add(0,curNode); // add at the beginning since search for parent nodes goes up the list
-                    nodeIndents.put(curNode, lineIndent);
-                } else  {
-                    // unexpected line, ignore
-                }
-                curIndent = lineIndent;
-            } else if (lineIndent < curIndent) {
-                if (lineIndent == 0) {
-                    // Trailing plan statuses
-                } else {
-                    if (lineIndent < nodeIndents.get(curNode)) {
-                        //need find upper parent
-                        curParentNode =  rootNode;
-                        for(int i = 0;i<nodes.size();i++) {
-                            if(nodeIndents.get(nodes.get(i)) == lineIndent - CHILD_INDENT_STEP) {
-                                curParentNode = nodes.get(i);
-                                break;
-                            }
-                        }
-                    }
-                    if (line.substring(lineIndent).startsWith(NODE_PREFIX)) {
-                        curNode = new FireBirdPlanNode(curParentNode, line.substring(lineIndent + NODE_PREFIX.length()));
-                        curParentNode.getNested().add(curNode);
-                        nodes.add(0,curNode); // add at the beginning since search for parent nodes goes up the list
-                        nodeIndents.put(curNode, lineIndent);
-                    }
-                }
-                curIndent = lineIndent;
-            }
-        }
-        return rootNode;
+    private record PlanLevel(int indent, @NotNull FireBirdPlanNode node) {
     }
 
-
+    @NotNull
+    public List<FireBirdPlanNode> parse(@NotNull List<String> lines) {
+        List<FireBirdPlanNode> roots = new ArrayList<>();
+        Deque<PlanLevel> path = new ArrayDeque<>();
+        for (String line : lines) {
+            String text = line.stripLeading();
+            if (text.isEmpty()) {
+                continue;
+            }
+            int indent = line.length() - text.length();
+            if (indent == 0) {
+                FireBirdPlanNode root = new FireBirdPlanNode(null, text);
+                roots.add(root);
+                path.clear();
+                path.push(new PlanLevel(indent, root));
+            } else if (text.startsWith(NODE_PREFIX) && !path.isEmpty()) {
+                // The nearest preceding node with less indentation is the parent.
+                while (path.peek().indent() >= indent) {
+                    path.pop();
+                }
+                FireBirdPlanNode parent = path.peek().node();
+                FireBirdPlanNode child = new FireBirdPlanNode(parent, text.substring(NODE_PREFIX.length()));
+                parent.getNested().add(child);
+                path.push(new PlanLevel(indent, child));
+            }
+        }
+        return roots;
+    }
 }
