@@ -94,7 +94,7 @@ public class MySQLConnectionValidatorTest extends DBeaverUnitTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "allowLoadLocalInfileInPath", "propertiesTransform", "useConfigs", "credentialType",
-        "%61utoDeserialize", "prefix-allowLocalInfile"
+        "prefix-allowLocalInfile"
     })
     public void disabledValuesDoNotExemptOtherRestrictedProperties(@NotNull String name) {
         for (String value : List.of("false", "NO")) {
@@ -112,5 +112,27 @@ public class MySQLConnectionValidatorTest extends DBeaverUnitTest {
             Assertions.assertThrows(DBCException.class,
                 () -> validator.validateConnectionProperties("jdbc:custom:test?" + name + "=" + value, new Properties()));
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "jdbc:mysql://address=(host=localhost)(%61utoDeserialize=false)/test",
+        "jdbc:mysql:loadbalance://localhost,(host=backup,%61utoDeserialize=false)/test",
+        "jdbc:mysql://user@[[::1]:3306,(host=backup,%61utoDeserialize=false)]/test"
+    })
+    public void rejectsRestrictedNamesInHostOptions(@NotNull String url) {
+        Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(url, new Properties()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "jdbc:mysql://address=(host=localhost)(port=3306)/test?password=one%25%2Btwo",
+        "jdbc:mysql://address=(host=localhost)(password=one,flag%25=two)/test",
+        "jdbc:mysql://user:one(two@localhost/test",
+        "jdbc:mysql:loadbalance://user:one%25%2Btwo@[[::1]:3306,(host=backup,port=3307)]/test",
+        "jdbc:mariadb://address=(localSocket=/tmp/mariadb.sock)/test"
+    })
+    public void acceptsStandardHostOptionsAndEncodedPassword(@NotNull String url) throws DBCException {
+        validator.validateConnectionProperties(url, new Properties());
     }
 }
