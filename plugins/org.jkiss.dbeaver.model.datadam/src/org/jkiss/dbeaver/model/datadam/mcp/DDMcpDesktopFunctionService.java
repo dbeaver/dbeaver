@@ -52,7 +52,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     private final DDMcpConnectionLimiter limiter;
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
-    private final DDMcpAiFunctionCatalog catalog = new DDMcpAiFunctionCatalog();
+    private final DDMcpAiFunctionCatalog catalog = DDMcpAiFunctionCatalog.getInstance();
 
     public DDMcpDesktopFunctionService() {
         this(new DDMcpConnectionLimiter(System::nanoTime));

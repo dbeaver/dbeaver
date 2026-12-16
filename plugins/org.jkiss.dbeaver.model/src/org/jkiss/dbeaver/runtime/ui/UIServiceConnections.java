@@ -31,6 +31,8 @@ public interface UIServiceConnections {
 
     void openConnectionEditor(@NotNull DBPDataSourceContainer dataSourceContainer, @Nullable String defaultPageName);
 
+    void showConnectionInNavigator(@NotNull DBPDataSourceContainer dataSourceContainer);
+
     void connectDataSource(@NotNull DBPDataSourceContainer dataSourceContainer, DBRProgressListener onFinish);
 
     void disconnectDataSource(@NotNull DBPDataSourceContainer dataSourceContainer);
