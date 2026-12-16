@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.connection.DBPDriverSubstitutionDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPNativeClientLocation;
@@ -236,6 +237,10 @@ public interface DBPDataSourceContainer extends
      * @throws DBException on error
      */
     boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException;
+
+    default boolean connectWithCredentials(@NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials) throws DBException {
+        throw new DBException("Explicit credentials are unavailable for this connection");
+    }
 
     /**
      * Disconnects from datasource.

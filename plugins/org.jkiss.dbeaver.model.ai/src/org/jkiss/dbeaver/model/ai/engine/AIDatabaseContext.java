@@ -53,6 +53,8 @@ public class AIDatabaseContext {
     private final boolean dataSourceCustomScope;
     private final Set<String> dataSourceCustomObjectIds;
     private final DBCExecutionContext executionContext;
+    @Nullable
+    private final String reportedDataSourceId;
 
     private final AISchemaGenerationOptions schemaGenerationOptions;
 
@@ -63,6 +65,7 @@ public class AIDatabaseContext {
         boolean dataSourceCustomScope,
         @NotNull Set<String> dataSourceCustomObjectIds,
         @NotNull DBCExecutionContext executionContext,
+        @Nullable String reportedDataSourceId,
         @NotNull AISchemaGenerationOptions schemaGenerationOptions
     ) {
         this.dataSource = dataSource;
@@ -96,6 +99,7 @@ public class AIDatabaseContext {
             this.customSchemas = Set.of();
         }
         this.executionContext = executionContext;
+        this.reportedDataSourceId = reportedDataSourceId;
 
         // Preserve requested DDL features and filter individual entities and relationship endpoints instead.
         this.schemaGenerationOptions = (dataSourceCustomScope || scope != AIDatabaseScope.CURRENT_DATASOURCE)
@@ -183,6 +187,11 @@ public class AIDatabaseContext {
         return executionContext;
     }
 
+    @NotNull
+    public String getReportedDataSourceId() {
+        return reportedDataSourceId == null ? getExecutionContext().getDataSource().getContainer().getId() : reportedDataSourceId;
+    }
+
     public static class Builder {
         private final DBSLogicalDataSource dataSource;
         private AIDatabaseScope scope;
@@ -190,6 +199,8 @@ public class AIDatabaseContext {
         private final boolean dataSourceCustomScope;
         private final Set<String> dataSourceCustomObjectIds;
         private DBCExecutionContext executionContext;
+        @Nullable
+        private String reportedDataSourceId;
         private AISchemaGenerationOptions schemaGenerationOptions;
 
         public Builder(@NotNull DBSLogicalDataSource dataSource) {
@@ -229,6 +240,12 @@ public class AIDatabaseContext {
         }
 
         @NotNull
+        public Builder setReportedDataSourceId(@NotNull String dataSourceId) {
+            this.reportedDataSourceId = dataSourceId;
+            return this;
+        }
+
+        @NotNull
         public AIDatabaseContext build() throws DBException {
             if (scope == null) {
                 throw new DBException("Scope must be specified");
@@ -257,6 +274,7 @@ public class AIDatabaseContext {
                 dataSourceCustomScope,
                 dataSourceCustomObjectIds,
                 executionContext,
+                reportedDataSourceId,
                 schemaGenerationOptions
             );
         }

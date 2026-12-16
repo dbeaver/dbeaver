@@ -68,6 +68,7 @@ class GetDatasourceInfoFunctionTest {
         Mockito.when(executionContext.getDataSource()).thenReturn(dataSource);
         AIDatabaseContext databaseContext = Mockito.mock(AIDatabaseContext.class);
         Mockito.when(databaseContext.getExecutionContext()).thenReturn(executionContext);
+        Mockito.doCallRealMethod().when(databaseContext).getReportedDataSourceId();
         Mockito.when(context.getContext()).thenReturn(databaseContext);
         Mockito.doReturn(DBSEntity.class).when((DBSObjectContainer) dataSource).getPrimaryChildType(Mockito.any());
     }
@@ -82,6 +83,14 @@ class GetDatasourceInfoFunctionTest {
              "sqlDialectName":"Sample SQL","supportsCatalogs":false,"supportsSchemas":false,"isConnected":true}
             """), result);
         Assertions.assertEquals("dataSourceId", result.keySet().iterator().next());
+    }
+
+    @Test
+    void reportsTheOriginalSourceIdForAnIsolatedConnection() throws Exception {
+        var databaseContext = context.getContext();
+        Mockito.doReturn("original-source").when(databaseContext).getReportedDataSourceId();
+
+        Assertions.assertEquals("original-source", result().get("dataSourceId").getAsString());
     }
 
     @Test

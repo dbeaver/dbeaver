@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication.Request;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
@@ -35,6 +37,7 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -69,13 +72,23 @@ class DDMcpDesktopRpcRegistrationTest {
             var refused = Assertions.assertThrows(DDMcpFunctionException.class,
                 () -> catalog.getValue().callFunction(new DDMcpFunctionCall("tool", Map.of())));
             Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refused.getCode());
+            var refusedResume = Assertions.assertThrows(DDMcpFunctionException.class,
+                () -> catalog.getValue().callAuthenticatedFunction(new DDMcpFunctionCall("tool", Map.of())));
+            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refusedResume.getCode());
+            var authRequest = new Request("native", "tool", UUID.randomUUID(),
+                Map.of("userName", "user", "userPassword", "fixture-password"));
+            var refusedLogin = Assertions.assertThrows(DDMcpFunctionException.class,
+                () -> catalog.getValue().authenticateDatabase(authRequest));
+            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refusedLogin.getCode());
             statistics.verifyNoInteractions();
             var enabled = new DDRemoteDamSettings(Map.of(), Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "true"));
             registration.register(first, enabled);
-            var service = ArgumentCaptor.forClass(DDMcpFunctionService.class);
+            var services = ArgumentCaptor.forClass(DDMcpFunctionService.class);
             Mockito.verify(first, Mockito.times(2)).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID),
-                Mockito.eq(DDMcpFunctionService.class), service.capture(), Mockito.any());
-            Assertions.assertInstanceOf(DDMcpTrackingFunctionService.class, service.getValue());
+                Mockito.eq(DDMcpFunctionService.class), services.capture(), Mockito.any());
+            var result = new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.CONNECTED, null);
+            Mockito.when(functions.constructed().getFirst().authenticateDatabase(authRequest)).thenReturn(result);
+            Assertions.assertEquals(result, services.getValue().authenticateDatabase(authRequest));
             registration.register(first, enabled);
             Assertions.assertEquals(1, active.get());
             registration.register(first, new DDRemoteDamSettings(Map.of(DDRemoteDamSettingKeys.MCP_ENABLED, "false"), enabled.dam()));

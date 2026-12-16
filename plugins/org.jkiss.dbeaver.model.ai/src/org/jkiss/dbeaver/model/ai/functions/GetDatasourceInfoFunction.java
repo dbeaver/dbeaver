@@ -67,7 +67,7 @@ public class GetDatasourceInfoFunction implements AIFunction {
             supportsSchemas |= DBSSchema.class.isAssignableFrom(childType);
         }
         var response = new DDMcpDatasourceInfo(
-            dataSource.getContainer().getId(),
+            aiDatabaseContext.getReportedDataSourceId(),
             dataSource.getContainer().getName(),
             publicConnectionURL(dataSource.getContainer().getConnectionConfiguration().getUrl()),
             info.getDriverName(),
