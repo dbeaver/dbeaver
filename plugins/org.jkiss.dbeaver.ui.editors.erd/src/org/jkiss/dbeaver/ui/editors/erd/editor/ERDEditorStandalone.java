@@ -241,12 +241,7 @@ public class ERDEditorStandalone extends ERDEditorPart implements IResourceChang
             },
             progressControl.createLoadVisualizer()
         );
-        diagramLoadingJob.addJobChangeListener(new JobChangeAdapter() {
-            @Override
-            public void done(IJobChangeEvent event) {
-                diagramLoadingJob = null;
-            }
-        });
+        addDiagramLoadCompletionListener(diagramLoadingJob);
         UIExecutionQueue.queueExec(diagramLoadingJob::schedule);
         setPartName(getEditorInput().getName());
     }
