@@ -144,8 +144,10 @@ public class ClickhouseDataSource extends GenericDataSource {
             scriptSettings = null;
         } else if (scriptSettings == null) {
             try {
-                ClassLoader loader = getDriverInstance(monitor).getClass().getClassLoader();
-                configureScriptSettings(loader.loadClass(ClickhouseConstants.DRIVER_STATEMENT_CLASS));
+                Class<?> driverClass = getDriverInstance(monitor).getClass();
+                if (!usesLegacyDriver(driverClass.getName(), getConnectionURL(connectionInfo))) {
+                    configureScriptSettings(driverClass.getClassLoader().loadClass(ClickhouseConstants.DRIVER_STATEMENT_CLASS));
+                }
             } catch (ClassNotFoundException | NoSuchMethodException | DBException e) {
                 log.debug("ClickHouse driver requires connection-wide sessions", e);
             }
@@ -205,6 +207,14 @@ public class ClickhouseDataSource extends GenericDataSource {
         }
     }
 
+    // The proxy driver bundles both implementations even when its URL or JVM flag selects V1.
+    static boolean usesLegacyDriver(@NotNull String driverClass, @Nullable String url) {
+        return ClickhouseConstants.DRIVER_V1_CLASS.equals(driverClass)
+            || Boolean.getBoolean(ClickhouseConstants.DRIVER_V1_PROPERTY)
+            || url != null && (url.contains(ClickhouseConstants.DRIVER_V1_PROPERTY + "=true")
+                || url.contains(ClickhouseConstants.DRIVER_V2_PROPERTY + "=false"));
+    }
+
     private record ScriptSettings(@NotNull Method getLocalSettings, @NotNull Method setSessionId) {
     }
 
@@ -248,6 +258,9 @@ public class ClickhouseDataSource extends GenericDataSource {
 
             @NotNull
             private <T extends Statement> T configure(@NotNull T statement) throws SQLException {
+                if (!settings.getLocalSettings().getDeclaringClass().isInstance(statement)) {
+                    return statement;
+                }
                 try {
                     settings.setSessionId().invoke(settings.getLocalSettings().invoke(statement), sessionId);
                     return statement;

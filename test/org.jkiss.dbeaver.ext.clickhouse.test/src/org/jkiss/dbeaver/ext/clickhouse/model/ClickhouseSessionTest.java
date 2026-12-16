@@ -30,6 +30,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 public class ClickhouseSessionTest extends DBeaverUnitTest {
+    @Test
+    public void recognizesLegacyDriverSelections() {
+        String proxy = "com.clickhouse.jdbc.ClickHouseDriver";
+        assertTrue(ClickhouseDataSource.usesLegacyDriver(proxy, "jdbc:clickhouse://localhost/db?clickhouse.jdbc.v1=true"));
+        assertTrue(ClickhouseDataSource.usesLegacyDriver(proxy, "jdbc:clickhouse://localhost/db?clickhouse.jdbc.v2=false"));
+        assertTrue(ClickhouseDataSource.usesLegacyDriver("com.clickhouse.jdbc.DriverV1", null));
+        assertEquals(Boolean.getBoolean("clickhouse.jdbc.v1"), ClickhouseDataSource.usesLegacyDriver(proxy, "jdbc:clickhouse://localhost/db"));
+    }
+
     public interface DriverStatement extends PreparedStatement {
         @NotNull
         Settings getLocalSettings();
