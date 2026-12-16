@@ -61,7 +61,7 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
             }
 
             @Override
-            public void accessChanged() {
+            public void accessChanged(@NotNull DBDamTokenManager.Status status) {
                 listener.run();
             }
         };

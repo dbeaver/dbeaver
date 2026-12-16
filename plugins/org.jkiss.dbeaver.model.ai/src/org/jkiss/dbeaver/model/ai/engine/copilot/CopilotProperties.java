@@ -79,6 +79,12 @@ public class CopilotProperties extends BaseAIEngineProperties {
         this.model = model;
     }
 
+    @NotNull
+    @Override
+    public String getProfileModelCatalogProviderId() {
+        return CopilotModels.CATALOG_PROVIDER_ID;
+    }
+
     @Override
     public void selectModel(@NotNull AIModel model) {
         setModel(model.name());

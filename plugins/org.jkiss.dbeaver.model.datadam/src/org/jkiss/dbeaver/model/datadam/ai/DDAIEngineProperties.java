@@ -36,6 +36,12 @@ public class DDAIEngineProperties extends OpenAIProperties {
     private static final String DATADAM_API_TOKEN = "datadam.token";
     private static final int DEFAULT_CONTEXT_WINDOW_SIZE = 128_000;
 
+    @Nullable
+    @Override
+    public String getProfileModelCatalogProviderId() {
+        return null;
+    }
+
     @Override
     public boolean supportsDeviceAuthorization() {
         return false;

@@ -17,20 +17,26 @@
 package org.jkiss.dbeaver.ui.datadam.project;
 
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.CInfoLabel;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 
 /** Collects project metadata; the caller decides whether to create or update the remote project. */
 public class DDProjectEditDialog<T> extends BaseDialog {
+    private static final int MAX_PROJECT_DESCRIPTION_LENGTH = 1000;
+
     @NotNull
     private final T project;
     @NotNull
@@ -39,6 +45,8 @@ public class DDProjectEditDialog<T> extends BaseDialog {
     private final String initialDescription;
     private Text nameText;
     private Text descriptionText;
+    private Label descriptionWarningSpacer;
+    private CInfoLabel descriptionWarning;
     private ProjectDetails<T> details;
 
     public DDProjectEditDialog(
@@ -73,7 +81,42 @@ public class DDProjectEditDialog<T> extends BaseDialog {
         descriptionData.heightHint = UIUtils.getFontHeight(descriptionText) * 5;
         descriptionText.setLayoutData(descriptionData);
         descriptionText.setText(initialDescription == null ? "" : initialDescription);
+        descriptionWarningSpacer = UIUtils.createLabel(content, "");
+        GridData spacerData = new GridData();
+        spacerData.exclude = true;
+        descriptionWarningSpacer.setLayoutData(spacerData);
+        descriptionWarningSpacer.setVisible(false);
+        descriptionWarning = new CInfoLabel(content,
+            NLS.bind(DDTrackingUIMessages.projects_description_max_length, MAX_PROJECT_DESCRIPTION_LENGTH),
+            DBIcon.SMALL_WARNING, 400);
+        GridData warningData = (GridData) descriptionWarning.getLayoutData();
+        warningData.exclude = true;
+        descriptionWarning.setVisible(false);
+        descriptionText.addVerifyListener(e -> {
+            String text = descriptionText.getText();
+            String description = text.substring(0, e.start) + e.text + text.substring(e.end);
+            e.doit = description.length() <= MAX_PROJECT_DESCRIPTION_LENGTH;
+            if (!e.doit) {
+                showDescriptionWarning(true);
+            }
+        });
+        descriptionText.addModifyListener(e -> showDescriptionWarning(false));
         return area;
+    }
+
+    private void showDescriptionWarning(boolean visible) {
+        if (descriptionWarning.getVisible() != visible) {
+            descriptionWarningSpacer.setVisible(visible);
+            ((GridData) descriptionWarningSpacer.getLayoutData()).exclude = !visible;
+            descriptionWarning.setVisible(visible);
+            ((GridData) descriptionWarning.getLayoutData()).exclude = !visible;
+            getShell().layout(true, true);
+            if (visible) {
+                int height = getShell().computeSize(getShell().getSize().x, SWT.DEFAULT, true).y;
+                getShell().setSize(getShell().getSize().x,
+                    Math.min(Math.max(height, getShell().getSize().y), getShell().getMonitor().getClientArea().height));
+            }
+        }
     }
 
     @Override

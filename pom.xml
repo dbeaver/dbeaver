@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.dbeaver.common</groupId>
         <artifactId>com.dbeaver.common.main</artifactId>
-        <version>2.9.1-SNAPSHOT</version>
+        <version>2.10.0-SNAPSHOT</version>
         <relativePath>../dbeaver-common/pom.xml</relativePath>
     </parent>
 
@@ -117,6 +117,43 @@
     </build>
 
     <profiles>
+        <profile>
+            <id>eclipse-babel</id>
+            <modules>
+                <!-- Make the plugin's parent POM available to reactor plugin resolution. -->
+                <module>../dbeaver-common/root</module>
+                <module>tools/maven/babel-patcher</module>
+            </modules>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.eclipse.tycho</groupId>
+                        <artifactId>tycho-p2-director-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>materialize-products</id>
+                                <!-- Product POMs supply the goal; leave non-product modules unchanged. -->
+                                <phase>prepare-package</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.jkiss.dbeaver</groupId>
+                        <artifactId>babel-patcher-maven-plugin</artifactId>
+                        <version>1.0.0-SNAPSHOT</version>
+                        <executions>
+                            <execution>
+                                <id>patch-eclipse-translations</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>patch</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <!-- desktop build: includes UI components and products -->
         <profile>
             <id>desktop</id>

@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.ai.AIConstants;
 import org.jkiss.dbeaver.model.ai.AIQueryConfirmationRule;
 import org.jkiss.dbeaver.model.ai.AISchemaGenerator;
 import org.jkiss.dbeaver.model.ai.AISettings;
+import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
@@ -42,6 +43,7 @@ import java.util.TreeSet;
 public class DefaultFormattingConfigurator implements IObjectPropertyConfigurator<AISchemaGenerator, AISettings> {
     private Button sendTypeInfoCheck;
     private Button sendDescriptionCheck;
+    private Button allowDataReadingCheck;
 
     protected Composite settingsPanel;
     private Combo languageText;
@@ -158,7 +160,7 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
         return combo;
     }
 
-    protected void createRightPanel(Composite rightPanel) {
+    protected void createRightPanel(@NotNull Composite rightPanel) {
         Composite schemaGroup = UIUtils.createTitledComposite(
             rightPanel,
             AIUIMessages.gpt_preference_page_schema_group,
@@ -166,6 +168,28 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
             GridData.FILL_HORIZONTAL
         );
         createSchemaSettings(schemaGroup);
+        createDataReadingSettings(rightPanel);
+    }
+
+    @NotNull
+    protected Composite createDataReadingSettings(@NotNull Composite rightPanel) {
+        Composite dataReadingGroup = UIUtils.createTitledComposite(
+            rightPanel,
+            AIUIMessages.ai_data_reading_group,
+            2,
+            GridData.FILL_HORIZONTAL,
+            SWT.DEFAULT,
+            1
+        );
+        dataReadingGroup.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING | GridData.FILL_HORIZONTAL));
+        allowDataReadingCheck = UIUtils.createCheckbox(
+            dataReadingGroup,
+            AIUIMessages.ai_data_reading_label,
+            AIUIMessages.ai_data_reading_tip,
+            true,
+            2
+        );
+        return dataReadingGroup;
     }
 
     protected void createCompletionGroup(@NotNull Composite leftPanel, @NotNull Runnable propertyChangeListener) {
@@ -193,6 +217,8 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
         languageText.setText(CommonUtils.notEmpty(store.getString(AIConstants.AI_RESPONSE_LANGUAGE)));
         sendTypeInfoCheck.setSelection(store.getBoolean(AIConstants.AI_SEND_TYPE_INFO));
         sendDescriptionCheck.setSelection(store.getBoolean(AIConstants.AI_SEND_DESCRIPTION));
+        allowDataReadingCheck.setSelection(store.getBoolean(AIConstants.AI_ALLOW_DATA_READING));
+        allowDataReadingCheck.setEnabled(!AISettingsPolicy.isLocked());
 
         AIQueryConfirmationRule confirmSqlRule = CommonUtils.valueOf(
             AIQueryConfirmationRule.class,
@@ -229,6 +255,9 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
         store.setValue(AIConstants.AI_RESPONSE_LANGUAGE, languageText.getText());
         store.setValue(AIConstants.AI_SEND_TYPE_INFO, sendTypeInfoCheck.getSelection());
         store.setValue(AIConstants.AI_SEND_DESCRIPTION, sendDescriptionCheck.getSelection());
+        if (!AISettingsPolicy.isLocked()) {
+            store.setValue(AIConstants.AI_ALLOW_DATA_READING, allowDataReadingCheck.getSelection());
+        }
         store.setValue(
             AIConstants.AI_CONFIRM_SQL,
             CommonUtils.fromOrdinal(AIQueryConfirmationRule.class, confirmSQLCombo.getSelectionIndex()).name()
@@ -250,10 +279,25 @@ public class DefaultFormattingConfigurator implements IObjectPropertyConfigurato
     @Override
     public void resetSettings(@NotNull AISettings aiSettings) {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        store.setToDefault(AIConstants.AI_CONFIRM_SQL);
-        store.setToDefault(AIConstants.AI_CONFIRM_DML);
-        store.setToDefault(AIConstants.AI_CONFIRM_DDL);
-        store.setToDefault(AIConstants.AI_CONFIRM_OTHER);
+        // Defaults are staged in the controls until Apply/OK, just like other edits.
+        languageText.setText(CommonUtils.notEmpty(store.getDefaultString(AIConstants.AI_RESPONSE_LANGUAGE)));
+        sendTypeInfoCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_SEND_TYPE_INFO));
+        sendDescriptionCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_SEND_DESCRIPTION));
+        if (!AISettingsPolicy.isLocked()) {
+            allowDataReadingCheck.setSelection(store.getDefaultBoolean(AIConstants.AI_ALLOW_DATA_READING));
+        }
+        confirmSQLCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_SQL), AIQueryConfirmationRule.EXECUTE
+        ).ordinal());
+        confirmDMLCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_DML), AIQueryConfirmationRule.CONFIRM
+        ).ordinal());
+        confirmDDLCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_DDL), AIQueryConfirmationRule.CONFIRM
+        ).ordinal());
+        confirmOtherCombo.select(CommonUtils.valueOf(
+            AIQueryConfirmationRule.class, store.getDefaultString(AIConstants.AI_CONFIRM_OTHER), AIQueryConfirmationRule.CONFIRM
+        ).ordinal());
     }
 
     @Override

@@ -176,7 +176,9 @@ public class ScopeSelectorDialog extends BaseDialog {
         }
         boolean emptyScope = summary.isEmpty();
         scopeInfoLabel.setText(emptyScope ? AIUIMessages.scope_selector_empty_scope : String.join(", ", summary));
-        scopeInfoLabel.setForeground(emptyScope ? BaseThemeSettings.instance.colorErrorForeground : null);
+        scopeInfoLabel.setForeground(emptyScope
+            ? BaseThemeSettings.instance.colorErrorForeground
+            : scopeInfoLabel.getParent().getForeground());
         scopeInfoLabel.requestLayout();
     }
 

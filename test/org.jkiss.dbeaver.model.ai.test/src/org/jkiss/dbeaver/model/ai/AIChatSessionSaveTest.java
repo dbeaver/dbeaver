@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.ai;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.qm.AIChatStorage;
+import org.jkiss.dbeaver.model.ai.qm.QMAIChatStorageInMemory;
 import org.jkiss.dbeaver.model.ai.qm.QMAIConversationHistory;
 import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
@@ -36,6 +37,36 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 public class AIChatSessionSaveTest extends DBeaverUnitTest {
+    @Test
+    public void removesSavedAndEmptyConversationsFromInMemorySession() throws DBException {
+        QMAIChatStorageInMemory storage = new QMAIChatStorageInMemory();
+        AIChatSession session = session(storage);
+        VoidProgressMonitor monitor = new VoidProgressMonitor();
+        session.init(monitor);
+
+        AIChatConversation saved = conversation();
+        saved.addMessage(AIMessage.userMessage("Delete this conversation"));
+        session.addConversation(saved);
+        session.saveConversationSettings(monitor, saved);
+
+        AIChatConversation empty = conversation();
+        session.addConversation(empty);
+
+        AIChatConversation retained = conversation();
+        retained.addMessage(AIMessage.userMessage("Keep this conversation"));
+        session.addConversation(retained);
+        session.saveConversationSettings(monitor, retained);
+
+        session.removeConversation(saved);
+        session.removeConversation(empty);
+
+        Assertions.assertEquals(List.of(retained), session.getAllConversations(null));
+        Assertions.assertEquals(
+            List.of(retained.getId().toString()),
+            storage.findConversations("session").stream().map(QMAIConversationHistory::getId).toList()
+        );
+    }
+
     @Test
     public void deletionWaitsForInFlightSaveAndRejectsLaterSaves() throws Exception {
         AIChatStorage storage = Mockito.mock(AIChatStorage.class);
