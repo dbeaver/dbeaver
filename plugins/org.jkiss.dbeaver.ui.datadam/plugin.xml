@@ -40,11 +40,11 @@
             class="org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectDeleteContentsAdapterFactory">
             <adapter type="org.jkiss.dbeaver.ui.navigator.actions.ProjectDeleteContentsPolicy"/>
         </factory>
-        <factory
-            adaptableType="org.jkiss.dbeaver.model.navigator.DBNProject"
-            class="org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectRenameAdapterFactory">
-            <adapter type="org.jkiss.dbeaver.model.navigator.ProjectRenameListener"/>
-        </factory>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.service">
+        <service name="org.jkiss.dbeaver.runtime.ui.UIServiceProjectRename"
+                 class="org.jkiss.dbeaver.ui.datadam.project.DDProjectRenameService"/>
     </extension>
 
     <extension point="org.eclipse.ui.decorators">

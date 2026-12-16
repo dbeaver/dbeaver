@@ -14,13 +14,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.navigator;
+package org.jkiss.dbeaver.ui.datadam.project;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.runtime.ui.UIServiceProjectRename;
 
-/** Called after a local project has been renamed. */
-public interface ProjectRenameListener {
-    void projectRenamed(@NotNull DBPProject project) throws DBException;
+public class DDProjectRenameService implements UIServiceProjectRename {
+    @Override
+    public void afterRename(@NotNull DBPProject project) throws DBException {
+        DDProjectUIManager.getInstance().renameProject(project);
+    }
 }
