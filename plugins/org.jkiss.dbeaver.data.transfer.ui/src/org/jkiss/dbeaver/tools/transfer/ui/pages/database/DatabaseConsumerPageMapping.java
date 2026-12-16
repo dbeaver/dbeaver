@@ -73,7 +73,6 @@ import org.jkiss.utils.CommonUtils;
 import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 import java.util.List;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
@@ -89,7 +88,6 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         }
     };
     private final List<DatabaseMappingContainer> model = new ArrayList<>();
-    private Predicate<DBSObject> targetTableFilter;
     protected CheckboxTreeViewer mappingViewer;
     protected Composite buttonsPanel;
     private Button configureButton;
@@ -1138,7 +1136,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                 DBSObjectContainer container = settings.getContainer();
                 Collection<? extends DBSObject> children = container.getChildren(new LoggingProgressMonitor(log));
                 for (DBSObject child : CommonUtils.safeCollection(children)) {
-                    if (targetTableFilter.test(child)) {
+                    if (DatabaseTransferUtils.isSuggestedTargetTable(child)) {
                         items.add(transformTargetName(
                             DBUtils.getQuotedIdentifier(child),
                             dmc.getMappingType()));
@@ -1498,7 +1496,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                 new Class[] {DBSDataManipulator.class},
                 null,
                 null,
-                this::isTargetTableNode);
+                DatabaseConsumerPageMapping::isTargetTableNode);
             if (node instanceof DBSWrapper dbw) {
                 DBSObject object = dbw.getObject();
                 try {
@@ -1533,13 +1531,13 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         }
     }
 
-    private boolean isTargetTableNode(@NotNull DBNNode node) {
+    private static boolean isTargetTableNode(@NotNull DBNNode node) {
         if (node instanceof DBNDatabaseFolder folder) {
             Class<?> type = folder.getChildrenClass();
             return type == null || !DBSSequence.class.isAssignableFrom(type);
         }
         if (node instanceof DBSWrapper wrapper && wrapper.getObject() instanceof DBSDataManipulator target) {
-            return targetTableFilter.test(target);
+            return DatabaseTransferUtils.isSuggestedTargetTable(target);
         }
         return true;
     }
@@ -1764,7 +1762,6 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             }
 
             getWizard().getRunnableContext().run(true, true, monitor -> {
-                targetTableFilter = DatabaseTransferUtils.createTargetTableFilter(monitor, settings.getContainer());
                 for (DBSObjectContainer container : containersToCache) {
                     try {
                         container.cacheStructure(monitor, DBSObjectContainer.STRUCT_ATTRIBUTES);

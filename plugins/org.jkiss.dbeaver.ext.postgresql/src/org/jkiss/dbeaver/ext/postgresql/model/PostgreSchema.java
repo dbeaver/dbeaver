@@ -360,24 +360,6 @@ public class PostgreSchema implements
         return getTableCache().getTypedObjects(monitor, this, PostgreView.class);
     }
 
-    @NotNull
-    @Override
-    public Set<String> getNonInsertableViewNames(@NotNull DBRProgressMonitor monitor) throws DBException {
-        if (!(getDataSource().getServerType() instanceof PostgreServerPostgreSQL) || !getDataSource().isServerVersionAtLeast(9, 3)) {
-            return Set.of();
-        }
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read view insert support")) {
-            // PostgreSQL uses bit 1 << CMD_INSERT (8). Include INSTEAD OF INSERT triggers.
-            return Set.copyOf(JDBCUtils.queryStrings(session, """
-                SELECT relname FROM pg_catalog.pg_class
-                WHERE relnamespace = ? AND relkind IN ('v', 'm')
-                  AND (pg_catalog.pg_relation_is_updatable(oid, true) & 8) = 0
-                """, getObjectId()));
-        } catch (SQLException e) {
-            throw new DBCException("Error reading view insert support", e);
-        }
-    }
-
     @Association
     public List<PostgreMaterializedView> getMaterializedViews(DBRProgressMonitor monitor) throws DBException {
         return getTableCache().getTypedObjects(monitor, this, PostgreMaterializedView.class);
@@ -976,6 +958,11 @@ public class PostgreSchema implements
             StringBuilder sql = new StringBuilder();
             PostgreDataSource dataSource = getDataSource();
             sql.append("SELECT c.oid,c.*,d.description");
+            if (dataSource.getServerType() instanceof PostgreServerPostgreSQL && dataSource.isServerVersionAtLeast(9, 3)) {
+                // Bit 1 << CMD_INSERT includes inserts handled by INSTEAD OF triggers when the second argument is true.
+                sql.append(", CASE WHEN c.relkind = 'v' THEN (pg_catalog.pg_relation_is_updatable(c.oid, true) & 8) <> 0")
+                    .append(" WHEN c.relkind = 'm' THEN false END AS is_insertable");
+            }
             if (dataSource.isServerVersionAtLeast(10, 0)) {
                 sql.append(",pg_catalog.pg_get_expr(c.relpartbound, c.oid) as partition_expr,  pg_catalog.pg_get_partkeydef(c.oid) as partition_key ");
             }

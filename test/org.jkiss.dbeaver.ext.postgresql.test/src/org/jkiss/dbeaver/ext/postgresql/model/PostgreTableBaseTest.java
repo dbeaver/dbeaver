@@ -28,12 +28,16 @@ import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.edit.TestCommandContext;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.runtime.properties.PropertySourceEditable;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -92,6 +96,23 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
         testView = new PostgreView(testSchema);
         testView.setName("testView");
         testView.setPersisted(true);
+    }
+
+    @Test
+    public void viewInsertSupportComesFromRelationMetadata() throws SQLException {
+        ResultSet row = Mockito.mock(ResultSet.class);
+        Mockito.when(row.getObject("is_insertable")).thenReturn(false);
+        PostgreView updateOnly = new PostgreView(testSchema, row);
+        Assertions.assertFalse(updateOnly.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(updateOnly.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_UPDATE));
+        Assertions.assertFalse(new PostgreMaterializedView(testSchema, row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+
+        Mockito.when(row.getObject("is_insertable")).thenReturn(true);
+        PostgreView writable = new PostgreView(testSchema, row);
+        Assertions.assertTrue(writable.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Mockito.when(row.getObject("is_insertable")).thenReturn(null);
+        PostgreView unknown = new PostgreView(testSchema, row);
+        Assertions.assertTrue(unknown.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
     }
 
     // Tables DDL tests
