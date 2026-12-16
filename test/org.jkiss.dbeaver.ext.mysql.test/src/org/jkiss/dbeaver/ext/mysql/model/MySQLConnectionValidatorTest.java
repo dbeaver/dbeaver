@@ -118,7 +118,11 @@ public class MySQLConnectionValidatorTest extends DBeaverUnitTest {
     @ValueSource(strings = {
         "jdbc:mysql://address=(host=localhost)(%61utoDeserialize=false)/test",
         "jdbc:mysql:loadbalance://localhost,(host=backup,%61utoDeserialize=false)/test",
-        "jdbc:mysql://user@[[::1]:3306,(host=backup,%61utoDeserialize=false)]/test"
+        "jdbc:mysql://user@[[::1]:3306,(host=backup,%61utoDeserialize=false)]/test",
+        "jdbc:mysql://(user)@address=(host=localhost)(%61utoDeserialize=false)/test",
+        "jdbc:mysql://[user]@(host=localhost,%61utoDeserialize=false)/test",
+        "jdbc:mysql://address=user@[(host=localhost,%61utoDeserialize=false)]/test",
+        "jdbc:mysql:loadbalance://localhost,(user,part)@address=(host=backup)(%61utoDeserialize=false)/test"
     })
     public void rejectsRestrictedNamesInHostOptions(@NotNull String url) {
         Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(url, new Properties()));
@@ -132,7 +136,9 @@ public class MySQLConnectionValidatorTest extends DBeaverUnitTest {
         "jdbc:mysql://(host=localhost,password=one]two)/test",
         "jdbc:mysql://user:one(two@localhost/test",
         "jdbc:mysql:loadbalance://user:one%25%2Btwo@[[::1]:3306,(host=backup,port=3307)]/test",
-        "jdbc:mariadb://address=(localSocket=/tmp/mariadb.sock)/test"
+        "jdbc:mysql://(user)@address=(host=localhost)(connectTimeout=1000)/test",
+        "jdbc:mysql://[user]@(host=localhost,connectTimeout=1000)/test",
+        "jdbc:mariadb://address=(localSocket=/tmp/maria@db.sock)/test"
     })
     public void acceptsStandardHostOptionsAndEncodedPassword(@NotNull String url) throws DBCException {
         validator.validateConnectionProperties(url, new Properties());
