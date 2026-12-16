@@ -42,7 +42,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
@@ -72,18 +71,6 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         "1.0", "DBeaver: workstation", DDProtocolVersion.BASELINE);
     private static final DDRemoteDamMessage MESSAGE = message("topic", "value");
     private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
-
-    @ParameterizedTest
-    @CsvSource({"pt_BR, pt-BR", "tw, zh-TW"})
-    void sendsDesktopLanguageInWebSocketHandshake(@NotNull String uiLanguage, @NotNull String languageTag) throws Exception {
-        Clients clients = new Clients();
-        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients,
-            () -> uiLanguage, Duration.ofSeconds(90), Duration.ofSeconds(5))) {
-            channel.start();
-            Peer peer = clients.next();
-            Assertions.assertEquals(languageTag, peer.headers.get("Accept-Language"));
-        }
-    }
 
     @Test
     void retriesEveryFiveSecondsWithoutRepeatingFailureEventsAndResetsAfterRecovery() throws Exception {
@@ -529,7 +516,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         Clients clients = new Clients();
         Events events = new Events();
         try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients,
-            () -> "en", Duration.ofSeconds(90), Duration.ofMillis(10))) {
+            () -> "zh-TW", Duration.ofSeconds(90), Duration.ofMillis(10))) {
             channel.observeState(events);
             fails(channel.send(MESSAGE));
             channel.start();
@@ -539,7 +526,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             expectHello(peer.nextSent());
             Assertions.assertEquals(Map.of(
                 "Authorization", "Bearer token",
-                "Accept-Language", "en",
+                "Accept-Language", "zh-TW",
                 DDProtocolVersion.HTTP_HEADER, HELLO.protocolVersion()), peer.headers);
             Assertions.assertEquals(ENDPOINT, peer.endpoint);
             Assertions.assertTrue(events.connected.isEmpty());

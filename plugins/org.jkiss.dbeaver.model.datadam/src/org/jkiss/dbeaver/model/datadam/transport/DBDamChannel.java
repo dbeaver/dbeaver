@@ -83,7 +83,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final TokenProvider tokens;
     private final DamSecretProvider damSecrets;
     private final Supplier<BaseWebSocketClient> clients;
-    private final Supplier<String> uiLanguage;
+    private final Supplier<String> uiLanguageTag;
     private final Duration heartbeatTimeout;
     private final long retryDelayMillis;
     private final List<Registration<DDRemoteDamMessageListener>> messageListeners = new ArrayList<>();
@@ -148,7 +148,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull Duration heartbeatTimeout,
         @NotNull Duration retryDelay
     ) throws DBException {
-        this(endpoint, hello, tokens, damSecrets, clients, DBDamChannel::getWorkbenchLanguage, heartbeatTimeout, retryDelay);
+        this(endpoint, hello, tokens, damSecrets, clients, DBDamChannel::getWorkbenchLanguageTag, heartbeatTimeout, retryDelay);
     }
 
     DBDamChannel(
@@ -157,7 +157,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull TokenProvider tokens,
         @NotNull DamSecretProvider damSecrets,
         @NotNull Supplier<BaseWebSocketClient> clients,
-        @NotNull Supplier<String> uiLanguage,
+        @NotNull Supplier<String> uiLanguageTag,
         @NotNull Duration heartbeatTimeout,
         @NotNull Duration retryDelay
     ) throws DBException {
@@ -167,7 +167,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         this.tokens = tokens;
         this.damSecrets = damSecrets;
         this.clients = clients;
-        this.uiLanguage = uiLanguage;
+        this.uiLanguageTag = uiLanguageTag;
         this.heartbeatTimeout = heartbeatTimeout;
         this.retryDelayMillis = retryDelay.toMillis();
         if (DDRemoteDamProtocol.encodeHandshakeRequest(hello).getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
@@ -413,7 +413,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             Map<String, String> headers = new HashMap<>();
             headers.put(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + token);
-            headers.put(HEADER_ACCEPT_LANGUAGE, toLanguageTag(uiLanguage.get()));
+            headers.put(HEADER_ACCEPT_LANGUAGE, uiLanguageTag.get());
             if (hello.protocolVersion() != null) {
                 headers.put(DDProtocolVersion.HTTP_HEADER, hello.protocolVersion());
             }
@@ -432,16 +432,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     @NotNull
-    private static String getWorkbenchLanguage() {
+    private static String getWorkbenchLanguageTag() {
         if (DBWorkbench.isPlatformStarted() && DBWorkbench.getPlatform() instanceof DBPPlatformLanguageManager languageManager) {
-            return languageManager.getPlatformLanguage().getCode();
+            return languageManager.getPlatformLanguage().getLanguageTag();
         }
-        return Locale.ENGLISH.getLanguage();
-    }
-
-    @NotNull
-    private static String toLanguageTag(@NotNull String language) {
-        return "tw".equalsIgnoreCase(language) ? "zh-TW" : Locale.forLanguageTag(language.replace('_', '-')).toLanguageTag();
+        return Locale.ENGLISH.toLanguageTag();
     }
 
     @NotNull

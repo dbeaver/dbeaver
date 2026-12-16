@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.registry.RegistryConstants;
  */
 public class PlatformLanguageDescriptor extends AbstractContextDescriptor implements DBPPlatformLanguage, DBPNamedObjectLocalized {
     public static final String EXTENSION_ID = "org.jkiss.dbeaver.language"; //$NON-NLS-1$
+    private static final String ATTR_LANGUAGE_TAG = "languageTag";
 
     private final IConfigurationElement config;
 
@@ -41,6 +42,13 @@ public class PlatformLanguageDescriptor extends AbstractContextDescriptor implem
     @Override
     public String getCode() {
         return config.getAttribute(RegistryConstants.ATTR_CODE);
+    }
+
+    @NotNull
+    @Override
+    public String getLanguageTag() {
+        String languageTag = config.getAttribute(ATTR_LANGUAGE_TAG);
+        return languageTag == null ? getCode() : languageTag;
     }
 
     @NotNull
