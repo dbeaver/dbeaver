@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.Arrays;
 import java.util.Properties;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class ClickhouseConnectionValidatorTest extends DBeaverUnitTest {
@@ -66,16 +67,16 @@ public class ClickhouseConnectionValidatorTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void allowsStandardConnection() throws DBCException {
+    public void allowsStandardConnection() {
         Properties properties = new Properties();
         properties.setProperty("user", "default");
 
-        validator.validateConnectionProperties(URL + "?compress=true&password=one%25%2Btwo", properties);
-        validator.validateConnectionProperties("jdbc:ch:https://localhost:8443/default?compress=true", properties);
+        assertDoesNotThrow(() -> validator.validateConnectionProperties(URL + "?compress=true&password=one%25%2Btwo", properties));
+        assertDoesNotThrow(() -> validator.validateConnectionProperties("jdbc:ch:https://localhost:8443/default?compress=true", properties));
     }
 
     @Test
-    public void allowsLegacyDriverWithoutLocalFileAccess() throws DBCException {
-        validator.validateConnectionProperties(URL + "?clickhouse.jdbc.v1=true", new Properties());
+    public void allowsLegacyDriverWithoutLocalFileAccess() {
+        assertDoesNotThrow(() -> validator.validateConnectionProperties(URL + "?clickhouse.jdbc.v1=true", new Properties()));
     }
 }

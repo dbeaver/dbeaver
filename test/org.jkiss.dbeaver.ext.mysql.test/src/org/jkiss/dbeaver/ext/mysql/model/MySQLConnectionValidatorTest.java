@@ -140,7 +140,7 @@ public class MySQLConnectionValidatorTest extends DBeaverUnitTest {
         "jdbc:mysql://[user]@(host=localhost,connectTimeout=1000)/test",
         "jdbc:mariadb://address=(localSocket=/tmp/maria@db.sock)/test"
     })
-    public void acceptsStandardHostOptionsAndEncodedPassword(@NotNull String url) throws DBCException {
-        validator.validateConnectionProperties(url, new Properties());
+    public void acceptsStandardHostOptionsAndEncodedPassword(@NotNull String url) {
+        Assertions.assertDoesNotThrow(() -> validator.validateConnectionProperties(url, new Properties()));
     }
 }
