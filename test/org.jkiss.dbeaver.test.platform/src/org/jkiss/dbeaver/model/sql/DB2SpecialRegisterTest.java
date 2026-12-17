@@ -18,26 +18,43 @@ package org.jkiss.dbeaver.model.sql;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.db2.DB2SQLDialect;
+import org.jkiss.dbeaver.ext.db2.model.DB2DataSource;
+import org.jkiss.dbeaver.ext.db2.model.DB2DataType;
+import org.jkiss.dbeaver.ext.db2.model.DB2ExecutionContext;
+import org.jkiss.dbeaver.ext.db2.model.DB2Schema;
+import org.jkiss.dbeaver.ext.db2.model.DB2Variable;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.data.DBDPseudoAttribute;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
+import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolByDbObjectDefinition;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolOrigin;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultPseudoColumn;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFunctionExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueKnownValueExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
+import org.jkiss.dbeaver.model.struct.DBSTypeDescriptor;
+import org.jkiss.dbeaver.model.struct.DBSTypedObjectEx2;
+import org.jkiss.dbeaver.model.struct.cache.SimpleObjectCache;
+import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -118,11 +135,242 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesBareRegistersAfterDriverInitializationWithoutCapturingIdentifiers() throws DBException, SQLException {
+        DB2SQLDialect dialect = new DB2SQLDialect();
+        JDBCDatabaseMetaData metadata = Mockito.mock(JDBCDatabaseMetaData.class);
+        Mockito.when(metadata.getIdentifierQuoteString()).thenReturn("\"");
+        Mockito.when(metadata.storesUpperCaseIdentifiers()).thenReturn(true);
+        dialect.initDriverSettings(null, null, metadata);
+        Assertions.assertEquals("\"CURRENT_SERVER\"", SQLUtils.identifierToCanonicalForm(dialect, "current_server", false, false));
+
+        SQLQueryRecognitionContext context = recognitionContext(dialect);
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, """
+            WITH dummy ("CURRENT_SERVER", COL) AS (SELECT 'column', 1)
+            SELECT current_server, CuRrEnT_TiMeZoNe, "CURRENT_SERVER", CURRENT_SERVER.COL
+            FROM dummy AS CURRENT_SERVER
+            """);
+
+        Assertions.assertNotNull(model);
+        Assertions.assertTrue(context.getProblems().isEmpty(), () -> context.getProblems().toString());
+        Map<String, DBPDataKind> globals = model.getAllSymbols().stream()
+            .filter(symbol -> symbol.getDefinition() instanceof SQLQueryResultPseudoColumn)
+            .collect(Collectors.toMap(SQLQuerySymbolEntry::getRawName,
+                symbol -> ((SQLQueryResultPseudoColumn) symbol.getDefinition()).type.getDataKind()));
+        Assertions.assertEquals(Map.of("current_server", DBPDataKind.STRING, "CuRrEnT_TiMeZoNe", DBPDataKind.NUMERIC), globals);
+    }
+
+    @Test
+    void recognizesCatalogVariablesBySchemaAndExactName() throws DBException, SQLException {
+        DB2SQLDialect dialect = new DB2SQLDialect();
+        JDBCDatabaseMetaData metadata = Mockito.mock(JDBCDatabaseMetaData.class);
+        Mockito.when(metadata.getIdentifierQuoteString()).thenReturn("\"");
+        Mockito.when(metadata.storesUpperCaseIdentifiers()).thenReturn(true);
+        Mockito.when(metadata.storesMixedCaseQuotedIdentifiers()).thenReturn(true);
+        dialect.initDriverSettings(null, null, metadata);
+
+        DB2DataSource dataSource = Mockito.mock(DB2DataSource.class);
+        Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.getName()).thenReturn("TEST_DB");
+        DBPDataSourceContainer container = catalogTestContainer();
+        Mockito.when(dataSource.getContainer()).thenReturn(container);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        DB2Schema sysibm = new DB2Schema(dataSource, "SYSIBM");
+        DB2Schema app = new DB2Schema(dataSource, "APP");
+        DB2Schema types = Mockito.spy(new DB2Schema(dataSource, "TYPES"));
+        SimpleObjectCache<DB2DataSource, DB2Schema> schemaCache = new SimpleObjectCache<>();
+        schemaCache.setCache(List.of(sysibm, app, types));
+        Mockito.when(dataSource.getSchemaCache()).thenReturn(schemaCache);
+        Mockito.when(dataSource.getSchema(Mockito.any(), Mockito.eq("SYSIBM"))).thenReturn(sysibm);
+        Mockito.when(dataSource.getSchema(Mockito.any(), Mockito.eq("APP"))).thenReturn(app);
+        Mockito.when(dataSource.getChild(Mockito.any(), Mockito.eq("SYSIBM"))).thenReturn(sysibm);
+        Mockito.when(dataSource.getChild(Mockito.any(), Mockito.eq("APP"))).thenReturn(app);
+        DB2DataType varchar = Mockito.mock(DB2DataType.class);
+        Mockito.when(varchar.getName()).thenReturn("VARCHAR");
+        Mockito.when(varchar.getTypeName()).thenReturn("VARCHAR");
+        Mockito.when(varchar.getDataKind()).thenReturn(DBPDataKind.STRING);
+        SimpleObjectCache<DB2DataSource, DB2DataType> dataTypeCache = new SimpleObjectCache<>();
+        dataTypeCache.setCache(List.of(varchar));
+        Mockito.when(dataSource.getDataTypeCache()).thenReturn(dataTypeCache);
+        DB2DataType codeType = Mockito.mock(DB2DataType.class);
+        Mockito.when(codeType.getName()).thenReturn("CODE");
+        Mockito.when(codeType.getTypeName()).thenReturn("CODE");
+        Mockito.when(codeType.getDataKind()).thenReturn(DBPDataKind.NUMERIC);
+        types.getUdtCache().setCache(List.of(codeType));
+
+        DB2Variable ipAddress = catalogVariable(dataSource, "SYSIBM", "CLIENT_IPADDR", "SYSIBM", "VARCHAR");
+        DB2Variable activeVariable = catalogVariable(dataSource, "APP", "CLIENT_IPADDR", "SYSIBM", "VARCHAR");
+        DB2Variable quotedVariable = catalogVariable(dataSource, "APP", "MixedCase", "SYSIBM", "VARCHAR");
+        DB2Variable typedVariable = catalogVariable(dataSource, "APP", "CODE_VAR", "TYPES", "CODE");
+        DB2Variable unknownVariable = catalogVariable(dataSource, "APP", "UNKNOWN_VAR", "TYPES", "UNKNOWN_TYPE");
+
+        // Synthetic composite for the shared analyzer; Db2 does not expose row fields through DB2DataType.
+        DB2Variable compositeVariable = Mockito.mock(DB2Variable.class, Mockito.withSettings().extraInterfaces(DBSTypedObjectEx2.class));
+        Mockito.when(compositeVariable.getName()).thenReturn("RECORD_VAR");
+        Mockito.when(compositeVariable.getSchema()).thenReturn(app);
+        Mockito.when(compositeVariable.getParentObject()).thenReturn(app);
+        Mockito.when(compositeVariable.getDataSource()).thenReturn(dataSource);
+        DBSTypeDescriptor composite = Mockito.mock(DBSTypeDescriptor.class);
+        Mockito.when(composite.getKind()).thenReturn(DBSTypeDescriptor.Kind.COMPOSITE);
+        Mockito.when(composite.getTypeName()).thenReturn("RECORD_TYPE");
+        DBSTypeDescriptor member = Mockito.mock(DBSTypeDescriptor.class);
+        Mockito.when(member.getKind()).thenReturn(DBSTypeDescriptor.Kind.SIMPLE);
+        Mockito.when(member.getTypeName()).thenReturn("VARCHAR");
+        Mockito.when(member.getDataKind()).thenReturn(DBPDataKind.STRING);
+        Mockito.when(composite.findCompositeMember(Mockito.any(), Mockito.eq("FIELD_NAME"))).thenReturn(member);
+        Mockito.when(((DBSTypedObjectEx2) compositeVariable).getTypeDescriptor(Mockito.any())).thenReturn(composite);
+        Mockito.when(dataSource.getVariables(Mockito.any()))
+            .thenReturn(List.of(ipAddress, activeVariable, quotedVariable, typedVariable, unknownVariable, compositeVariable));
+
+        VoidProgressMonitor monitor = new VoidProgressMonitor() {
+            @Override
+            public boolean isForceCacheUsage() {
+                return true;
+            }
+        };
+        Assertions.assertEquals(
+            List.of(activeVariable, quotedVariable, typedVariable, unknownVariable, compositeVariable), app.getChildren(monitor));
+        Assertions.assertNull(app.getVariable(monitor, "MIXEDCASE"));
+        Assertions.assertSame(varchar, ipAddress.getDataType());
+        Assertions.assertSame(codeType, typedVariable.getDataType());
+        Assertions.assertNull(unknownVariable.getDataType());
+
+        DB2ExecutionContext execution = Mockito.mock(DB2ExecutionContext.class);
+        Mockito.when(execution.getDataSource()).thenReturn(dataSource);
+        Mockito.when(execution.getContextDefaults()).thenReturn(execution);
+        Mockito.when(execution.getDefaultSchema()).thenReturn(app);
+        Map<String, DB2Variable> expected = Map.of(
+            "SYSIBM.CLIENT_IPADDR", ipAddress,
+            "client_ipaddr", activeVariable,
+            "APP.\"MixedCase\"", quotedVariable,
+            "APP.CODE_VAR", typedVariable,
+            "APP.UNKNOWN_VAR", unknownVariable
+        );
+        for (Map.Entry<String, DB2Variable> entry : expected.entrySet()) {
+            SQLQueryRecognitionContext context = recognitionContext(dialect, execution);
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, "SELECT " + entry.getKey());
+            Assertions.assertNotNull(model);
+            Assertions.assertTrue(context.getProblems().isEmpty(), () -> entry.getKey() + ": " + context.getProblems());
+            SQLQueryValueReferenceExpression expression = Assertions.assertInstanceOf(
+                SQLQueryValueReferenceExpression.class, model.findNodeContaining("SELECT ".length() + 1));
+            DB2DataType dataType = entry.getValue().getDataType();
+            Assertions.assertEquals(
+                dataType == null ? DBPDataKind.UNKNOWN : dataType.getDataKind(), expression.getValueType().getDataKind());
+            SQLQuerySymbolByDbObjectDefinition definition = Assertions.assertInstanceOf(
+                SQLQuerySymbolByDbObjectDefinition.class, expression.getColumnName().getDefinition());
+            Assertions.assertSame(entry.getValue(), definition.getDbObject());
+            if (dataType != null) {
+                SQLQuerySymbolByDbObjectDefinition declarator = Assertions.assertInstanceOf(
+                    SQLQuerySymbolByDbObjectDefinition.class, expression.getValueType().getDeclaratorDefinition());
+                Assertions.assertSame(dataType, declarator.getDbObject());
+            }
+        }
+
+        SQLQueryRecognitionContext context = recognitionContext(dialect, execution);
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, "SELECT APP.RECORD_VAR.FIELD_NAME");
+        Assertions.assertNotNull(model);
+        Assertions.assertTrue(context.getProblems().isEmpty(), () -> context.getProblems().toString());
+        SQLQueryValueReferenceExpression expression = Assertions.assertInstanceOf(
+            SQLQueryValueReferenceExpression.class, model.findNodeContaining("SELECT ".length() + 1));
+        Assertions.assertEquals(DBPDataKind.STRING, expression.getValueType().getDataKind());
+
+        model = SQLQueryModelRecognizer.recognizeQuery(recognitionContext(dialect, execution), "SELECT APP.RECORD_VAR.");
+        Assertions.assertNotNull(model);
+        expression = Assertions.assertInstanceOf(
+            SQLQueryValueReferenceExpression.class, model.findNodeContaining("SELECT ".length() + 1));
+        Assertions.assertNotNull(expression.getName().endingPeriodNode);
+        Assertions.assertInstanceOf(SQLQuerySymbolOrigin.MemberOfType.class, expression.getName().endingPeriodNode.getOrigin());
+
+        model = SQLQueryModelRecognizer.recognizeQuery(
+            recognitionContext(dialect, execution), "SELECT APP.RECORD_VAR.FIELD_NAME.");
+        Assertions.assertNotNull(model);
+        expression = Assertions.assertInstanceOf(
+            SQLQueryValueReferenceExpression.class, model.findNodeContaining("SELECT ".length() + 1));
+        Assertions.assertNotNull(expression.getName().endingPeriodNode);
+        SQLQuerySymbolOrigin.MemberOfType memberOrigin = Assertions.assertInstanceOf(
+            SQLQuerySymbolOrigin.MemberOfType.class, expression.getName().endingPeriodNode.getOrigin());
+        Assertions.assertEquals(DBPDataKind.STRING, memberOrigin.getType().getDataKind());
+
+        Mockito.when(dataSource.getSchema(Mockito.any(), Mockito.eq("TYPES"))).thenReturn(types);
+        DB2DataType lateType = Mockito.mock(DB2DataType.class);
+        Mockito.when(lateType.getName()).thenReturn("UNKNOWN_TYPE");
+        Mockito.doReturn(lateType).when(types).getUDT(Mockito.any(), Mockito.eq("UNKNOWN_TYPE"));
+
+        VoidProgressMonitor metadataMonitor = new VoidProgressMonitor();
+        Assertions.assertSame(unknownVariable, app.getVariable(metadataMonitor, "UNKNOWN_VAR"));
+        Assertions.assertNull(unknownVariable.getDataType());
+        Mockito.when(container.isExtraMetadataReadEnabled()).thenReturn(true);
+        Assertions.assertSame(unknownVariable, app.getVariable(monitor, "UNKNOWN_VAR"));
+        Assertions.assertNull(unknownVariable.getDataType());
+        Assertions.assertSame(unknownVariable, app.getVariable(metadataMonitor, "UNKNOWN_VAR"));
+        Assertions.assertSame(lateType, unknownVariable.getDataType());
+        Assertions.assertSame(unknownVariable, app.getVariable(metadataMonitor, "UNKNOWN_VAR"));
+        Mockito.verify(types).getUDT(Mockito.any(), Mockito.eq("UNKNOWN_TYPE"));
+    }
+
+    @Test
+    void assignsTypedColumnOriginToTrailingDot() throws DBException {
+        String sql = "WITH dummy (col) AS (SELECT 1) SELECT col. FROM dummy";
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(recognitionContext(), sql);
+        Assertions.assertNotNull(model);
+        SQLQueryValueReferenceExpression expression = Assertions.assertInstanceOf(
+            SQLQueryValueReferenceExpression.class, model.findNodeContaining(sql.indexOf("col.") + 1));
+        Assertions.assertNotNull(expression.getName().endingPeriodNode);
+        SQLQuerySymbolOrigin.MemberOfType memberOrigin = Assertions.assertInstanceOf(
+            SQLQuerySymbolOrigin.MemberOfType.class, expression.getName().endingPeriodNode.getOrigin());
+        Assertions.assertEquals(DBPDataKind.NUMERIC, memberOrigin.getType().getDataKind());
+    }
+
+    @Test
+    void stillRequiresAPseudoattributeForSequences() throws DBException {
+        SQLDialect dialect = db2Dialect();
+        DBPDataSource dataSource = Mockito.mock(DBPDataSource.class, Mockito.withSettings().extraInterfaces(DBSObjectContainer.class));
+        DBPDataSourceContainer container = catalogTestContainer();
+        Mockito.when(dataSource.getContainer()).thenReturn(container);
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        DBSSequence sequence = Mockito.mock(DBSSequence.class);
+        Mockito.when(((DBSObjectContainer) dataSource).getChild(Mockito.any(), Mockito.eq("TEST_SEQ"))).thenReturn(sequence);
+        DBCExecutionContext execution = Mockito.mock(DBCExecutionContext.class);
+        Mockito.when(execution.getDataSource()).thenReturn(dataSource);
+
+        SQLQueryRecognitionContext context = recognitionContext(dialect, execution);
+        Assertions.assertNotNull(SQLQueryModelRecognizer.recognizeQuery(context, "SELECT TEST_SEQ"));
+        Assertions.assertEquals(
+            List.of("Incomplete sequence reference, pseudoattribute required"),
+            context.getProblems().stream().map(problem -> problem.getMessage()).toList()
+        );
+    }
+
+    @NotNull
+    private static DBPDataSourceContainer catalogTestContainer() {
+        DBPPreferenceStore preferences = DBWorkbench.getPlatform().getPreferenceStore();
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(container.getPreferenceStore()).thenReturn(preferences);
+        return container;
+    }
+
+    @NotNull
+    private static DB2Variable catalogVariable(
+        @NotNull DB2DataSource dataSource,
+        @NotNull String schema,
+        @NotNull String name,
+        @NotNull String typeSchema,
+        @NotNull String typeName
+    ) throws SQLException, DBException
+    {
+        ResultSet row = Mockito.mock(ResultSet.class);
+        Mockito.when(row.getString("VARSCHEMA")).thenReturn(schema);
+        Mockito.when(row.getString("VARNAME")).thenReturn(name);
+        Mockito.when(row.getString("TYPESCHEMA")).thenReturn(typeSchema);
+        Mockito.when(row.getString("TYPENAME")).thenReturn(typeName);
+        return new DB2Variable(dataSource, row);
+    }
+
+    @Test
     void recognizesMultiwordRegistersAndKeepsPrecisionAndAliasesOutsideTheName() throws DBException {
         SQLQueryRecognitionContext context = recognitionContext();
         SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, """
             SELECT DATE(current /* comment */ timestamp(3)) AS ts,
-                   CURRENT TIMESTAMP() AS default_precision,
+                   CURRENT TIMESTAMP AS default_precision,
                    CURRENT_TIMESTAMP(12) AS max_precision,
                    LOCALTIMESTAMP(0) AS min_precision,
                    CURRENT LOCK TIMEOUT + 1 AS timeout,
@@ -165,6 +413,26 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
     }
 
     @Test
+    void requiresAnIntegerWhenTimestampPrecisionParenthesesArePresent() throws DBException {
+        for (String register : List.of("CURRENT TIMESTAMP", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP")) {
+            SQLQueryRecognitionContext context = recognitionContext();
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(
+                context, "SELECT " + register + "(), " + register + ", " + register + "(3)");
+
+            Assertions.assertNotNull(model, register);
+            Assertions.assertEquals(
+                List.of("Precision must be an unsigned integer literal"),
+                context.getProblems().stream().map(problem -> problem.getMessage()).toList(),
+                register
+            );
+            Assertions.assertEquals(3L, model.getAllSymbols().stream()
+                .filter(symbol -> symbol.getRawName().equals(register))
+                .filter(symbol -> symbol.getDefinition() instanceof SQLQueryResultPseudoColumn)
+                .count(), register);
+        }
+    }
+
+    @Test
     void rejectsNonLiteralAndOutOfRangePrecision() throws DBException {
         SQLQueryRecognitionContext context = recognitionContext();
         SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, """
@@ -204,12 +472,21 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
 
     @NotNull
     private static SQLQueryRecognitionContext recognitionContext() throws DBException {
-        SQLDialect dialect = db2Dialect();
+        return recognitionContext(db2Dialect());
+    }
+
+    @NotNull
+    private static SQLQueryRecognitionContext recognitionContext(@NotNull SQLDialect dialect) {
         DBPDataSource dataSource = Mockito.mock(DBPDataSource.class, Mockito.withSettings().extraInterfaces(DBSObjectContainer.class));
         Mockito.when(dataSource.getContainer()).thenReturn(Mockito.mock(DBPDataSourceContainer.class));
         Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
         DBCExecutionContext execution = Mockito.mock(DBCExecutionContext.class);
         Mockito.when(execution.getDataSource()).thenReturn(dataSource);
+        return recognitionContext(dialect, execution);
+    }
+
+    @NotNull
+    private static SQLQueryRecognitionContext recognitionContext(@NotNull SQLDialect dialect, @NotNull DBCExecutionContext execution) {
         SQLSyntaxManager syntaxManager = new SQLSyntaxManager();
         syntaxManager.init(dialect, DBWorkbench.getPlatform().getPreferenceStore());
         return new SQLQueryRecognitionContext(new VoidProgressMonitor(), execution, true, false, syntaxManager, dialect);

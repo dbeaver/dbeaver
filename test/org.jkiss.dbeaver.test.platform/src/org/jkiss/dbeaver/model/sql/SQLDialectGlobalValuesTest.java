@@ -100,6 +100,11 @@ public class SQLDialectGlobalValuesTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesPostgreSQLCurrentCatalog() throws DBException {
+        assertGlobalValues("postgresql", "SELECT CuRrEnT_CaTaLoG", Map.of("current_catalog", DBPDataKind.STRING));
+    }
+
+    @Test
     void keepsCatalogsSeparate() throws DBException {
         assertGlobalValues("db2_zos", "SELECT CURRENT_USER, SYSTEM_USER", Map.of());
         assertGlobalValues("derby", "SELECT CURRENT ROLE", Map.of());
@@ -143,17 +148,12 @@ public class SQLDialectGlobalValuesTest extends DBeaverUnitTest {
     }
 
     @Test
-    void reportsMissingMemberOnDerbyCurrentDate() throws DBException {
-        SQLQueryRecognitionContext context = recognitionContext("derby");
-        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, "SELECT CURRENT_DATE.col");
-
-        Assertions.assertNotNull(model);
-        Assertions.assertEquals(Map.of("CURRENT_DATE", DBPDataKind.DATETIME), globalValues(model));
-        Assertions.assertEquals(1, context.getProblems().size(), () -> context.getProblems().toString());
-        Assertions.assertTrue(
-            context.getProblems().iterator().next().getMessage().startsWith("Failed to resolve member reference COL for "),
-            () -> context.getProblems().toString()
-        );
+    void doesNotResolveDerbyCurrentDateInDottedReferences() throws DBException {
+        for (String sql : new String[] { "SELECT CURRENT_DATE.col", "SELECT CURRENT_DATE." }) {
+            SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(recognitionContext("derby"), sql);
+            Assertions.assertNotNull(model, sql);
+            Assertions.assertTrue(globalValues(model).isEmpty(), sql);
+        }
     }
 
     @Test

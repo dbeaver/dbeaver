@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures.ArraySubquerySemantics;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
@@ -389,16 +390,17 @@ public class SQLQueryModelRecognizer {
         @NotNull STMTreeNode root,
         @NotNull SQLQueryVariablesSubset variablesSubset
     ) {
-        Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns = Stream.of(this.dialect.getDialectFeatures().getGlobalVariables())
-            .map(v -> new SQLQueryResultPseudoColumn(
-                new SQLQuerySymbol(v.name()),
+        Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (SQLDialectFeatures.GlobalVariableInfo global : this.dialect.getDialectFeatures().getGlobalVariables()) {
+            globalPseudoColumns.put(global.name(), new SQLQueryResultPseudoColumn(
+                new SQLQuerySymbol(global.name()),
                 null,
                 null,
-                SQLQueryExprType.forPredefined(v.type()),
+                SQLQueryExprType.forPredefined(global.type()),
                 DBDPseudoAttribute.PropagationPolicy.GLOBAL_VARIABLE,
-                v.description()
-            ))
-            .collect(Collectors.toMap(c -> c.symbol.getName(), c -> c));
+                global.description()
+            ));
+        }
         if (this.recognitionContext.useRealMetadata()
             && this.executionContext != null
             && this.executionContext.getDataSource() instanceof DBSObjectContainer

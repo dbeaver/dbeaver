@@ -22,8 +22,11 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPIdentifierCase;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.TableAttributeContainerBuilder;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestBuilder;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestResult;
@@ -107,6 +110,36 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
             
             Assertions.assertTrue(proposals.contains("WHERE"));
         }
+    }
+
+    @Test
+    public void testGlobalValueCompletionUsesKeywordCase() throws DBException {
+        SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public GlobalVariableInfo[] getGlobalVariables() {
+                return new GlobalVariableInfo[] { new GlobalVariableInfo("test_global", null, DBPDataKind.STRING) };
+            }
+        };
+        BasicSQLDialect dialect = new BasicSQLDialect() {
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return features;
+            }
+
+            @NotNull
+            @Override
+            public DBPIdentifierCase storesUnquotedCase() {
+                return DBPIdentifierCase.UPPER;
+            }
+        };
+        RequestResult request = RequestBuilder.empty().dialect(dialect).prepare();
+        Assertions.assertTrue(request.requestNewProposals("SELECT TeSt_Gl|").stream().anyMatch(proposal ->
+            proposal.getItemKind() == SQLQueryCompletionItemKind.GLOBAL_PSEUDO_COLUMN
+                && proposal.getReplacementString().equals("TEST_GLOBAL")));
+        Assertions.assertFalse(request.requestNewProposals("SELECT dummy.TeSt_Gl| FROM (SELECT 1 AS test_global) AS dummy")
+            .stream().anyMatch(proposal -> proposal.getItemKind() == SQLQueryCompletionItemKind.GLOBAL_PSEUDO_COLUMN));
     }
 
     @Test

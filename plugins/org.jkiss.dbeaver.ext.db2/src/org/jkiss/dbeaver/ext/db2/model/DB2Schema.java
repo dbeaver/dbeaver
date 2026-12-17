@@ -256,7 +256,7 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
     }
 
     // --------------------------
-    // Schema "Children" = Tables
+    // Schema children
     // --------------------------
 
     @NotNull
@@ -276,6 +276,11 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
         allChildren.addAll(viewCache.getAllObjects(monitor, this));
         allChildren.addAll(mqtCache.getAllObjects(monitor, this));
         allChildren.addAll(nicknameCache.getAllObjects(monitor, this));
+        for (DB2Variable variable : this.getDataSource().getVariables(monitor)) {
+            if (this.isVariableInSchema(variable)) {
+                allChildren.add(variable);
+            }
+        }
         return allChildren;
     }
 
@@ -295,7 +300,26 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
         if (child == null) {
             child = nicknameCache.getObject(monitor, this, childName);
         }
-        return child;
+        return child == null ? this.getVariable(monitor, childName) : child;
+    }
+
+    @Nullable
+    public DB2Variable getVariable(@NotNull DBRProgressMonitor monitor, @NotNull String variableName) throws DBException
+    {
+        // The data-source cache contains globals from all schemas; its name index cannot distinguish them.
+        for (DB2Variable variable : this.getDataSource().getVariables(monitor)) {
+            if (variable.getName().equals(variableName) && this.isVariableInSchema(variable)) {
+                variable.cacheDataType(monitor);
+                return variable;
+            }
+        }
+        return null;
+    }
+
+    private boolean isVariableInSchema(@NotNull DB2Variable variable)
+    {
+        DB2Schema schema = variable.getSchema();
+        return schema != null && this.getName().equals(schema.getName());
     }
 
     // -----------------
