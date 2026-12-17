@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ui.datadam.project.preference;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
-import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDDamService;
 import com.dbeaver.datadam.share.api.model.DDSharedProject;
 import com.dbeaver.datadam.sso.api.DDPermissionIds;
@@ -69,6 +68,7 @@ import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.CInfoLabel;
+import org.jkiss.dbeaver.ui.datadam.DDAccountStatus;
 import org.jkiss.dbeaver.ui.datadam.DDIntegrationPreferenceState;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIIcons;
@@ -114,9 +114,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private ControlEnableState contentEnableState;
     private DDEncryptionKeysSection keysSection;
     private Button streamSyncCheck;
-    @Nullable
-    private AbstractJob streamSyncPermissionJob;
-    private boolean canManageStreamSync;
+    private final DDAccountStatus accountStatus = DDAccountStatus.getInstance();
+    private final Runnable permissionListener = this::permissionsChanged;
     private boolean streamSyncEnabled;
     @Nullable
     private Boolean pendingStreamSyncEnabled;
@@ -264,6 +263,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         settingsStore.addListener(settingsListener);
         DBPPlatformDesktop.getInstance().getWorkspace().addProjectListener(projectListener);
         integrationState.addListener(integrationListener);
+        accountStatus.addListener(permissionListener);
         updateIntegrationEnabled();
         return content;
     }
@@ -334,10 +334,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 projectRefreshJob.cancel();
                 projectRefreshJob = null;
             }
-            if (streamSyncPermissionJob != null) {
-                streamSyncPermissionJob.cancel();
-                streamSyncPermissionJob = null;
-            }
             keysSection.suspend();
             if (contentEnableState == null) {
                 contentEnableState = ControlEnableState.disable(settingsContent);
@@ -407,6 +403,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         if (integrationState != null) {
             integrationState.removeListener(integrationListener);
         }
+        accountStatus.removeListener(permissionListener);
         DBPPlatformDesktop.getInstance().getWorkspace().removeProjectListener(projectListener);
         if (projectRefreshJob != null) {
             projectRefreshJob.cancel();
@@ -414,9 +411,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         settingsStore.removeListener(settingsListener);
         if (actionsToolbar != null) {
             actionsToolbar.dispose();
-        }
-        if (streamSyncPermissionJob != null) {
-            streamSyncPermissionJob.cancel();
         }
         if (keysSection != null) {
             keysSection.dispose();
@@ -533,7 +527,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             && (pendingStreamSyncEnabled != null ? pendingStreamSyncEnabled
                 : settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false));
         streamSyncCheck.setSelection(streamSyncEnabled);
-        streamSyncCheck.setEnabled(settings != null && ready && canManageStreamSync);
+        streamSyncCheck.setEnabled(settings != null && ready && isIntegrationEnabled()
+            && accountStatus.hasPermission(DDPermissionIds.SETTINGS_MANAGE));
         showRemote.setSelection(streamSyncEnabled
             || (pendingShowRemote != null ? pendingShowRemote
                 : DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS)));
@@ -565,24 +560,12 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             projectRefreshVersion++;
             displayedKeys = keys;
             pendingStreamSyncEnabled = null;
-            if (streamSyncPermissionJob != null) {
-                streamSyncPermissionJob.cancel();
-            }
-            canManageStreamSync = false;
             if (present) {
                 loadProjects();
             } else {
                 viewer.setInput(List.of());
                 updateTableHeight();
             }
-        }
-        if (!present || !isServerReady()) {
-            if (streamSyncPermissionJob != null) {
-                streamSyncPermissionJob.cancel();
-            }
-            canManageStreamSync = false;
-        } else {
-            loadStreamSyncPermission(keys);
         }
         showStreamSyncStatus(settingsStore.getSettings());
         updateSelectionActions();
@@ -602,29 +585,11 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         }
     }
 
-    private void loadStreamSyncPermission(@NotNull DBDamKeyBundleService.BundleState keys) {
-        if (streamSyncPermissionJob != null) {
-            streamSyncPermissionJob.cancel();
+    private void permissionsChanged() {
+        if (!streamSyncCheck.isDisposed() && isIntegrationEnabled()) {
+            keysSection.updateControls();
+            showStreamSyncStatus(settingsStore.getSettings());
         }
-        canManageStreamSync = false;
-        streamSyncPermissionJob = DDUIUtils.createRpcJob(
-            "Check DataDam project sync setting permission",
-            DDAccountService.SERVICE_ID, DDAccountService.class,
-            account -> account.getPermissions().contains(DDPermissionIds.SETTINGS_MANAGE),
-            allowed -> {
-                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
-                    canManageStreamSync = allowed;
-                    showStreamSyncStatus(settingsStore.getSettings());
-                }
-            },
-            error -> {
-                if (!streamSyncCheck.isDisposed() && keys.equals(keyBundles.getBundle())) {
-                    log.debug("Cannot check DataDam project sync setting permission", error);
-                    showStreamSyncStatus(settingsStore.getSettings());
-                }
-            });
-        streamSyncPermissionJob.setSystem(true);
-        streamSyncPermissionJob.schedule();
     }
 
     private void loadProjects() {
