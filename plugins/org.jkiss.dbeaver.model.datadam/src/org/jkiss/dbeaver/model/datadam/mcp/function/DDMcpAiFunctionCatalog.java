@@ -67,7 +67,7 @@ public class DDMcpAiFunctionCatalog {
     @NotNull
     public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
         return functions.values().stream()
-            .map(function -> describe(function, function.getPurpose() == AIFunctionPurpose.DAM ? List.of() : CONNECTION_PARAMETERS))
+            .map(function -> describe(function, function.getPurpose().isDataDamOnly() ? List.of() : CONNECTION_PARAMETERS))
             .toList();
     }
 
@@ -92,7 +92,7 @@ public class DDMcpAiFunctionCatalog {
     @NotNull
     private String getFunctionId(@NotNull AIFunctionDescriptor function) {
         // Keep the existing DataDam discovery IDs on the wire.
-        return function.getPurpose() == AIFunctionPurpose.DAM ? function.getId() : function.getFullId();
+        return function.getPurpose().isDataDamOnly() ? function.getId() : function.getFullId();
     }
 
     @NotNull

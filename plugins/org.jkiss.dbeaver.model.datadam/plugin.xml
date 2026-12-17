@@ -18,7 +18,7 @@
             idempotentHint="true"
             name="List datasources"
             description="Lists database connections allowed for DataDam MCP calls. requires_manual_connection means the connection is currently disconnected. Its tools can still try to connect; if they fail, connect in DBeaver and retry."
-            class="org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListDatasourcesFunction">
+            class="org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction">
             <parameter name="projectId" type="string" required="false" description="Project ID returned by listProjects"/>
         </function>
         <function

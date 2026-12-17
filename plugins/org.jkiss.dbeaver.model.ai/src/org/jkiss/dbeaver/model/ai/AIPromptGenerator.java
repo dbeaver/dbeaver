@@ -20,6 +20,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 
+import java.util.Collection;
+
 /**
  * Generates AI prompts.
  */
@@ -30,6 +32,16 @@ public interface AIPromptGenerator {
 
     @NotNull
     String build(@NotNull AIAssistant assistant, @Nullable AIDatabaseContext context);
+
+    /** Builds the prompt with the tools selected for this request. */
+    @NotNull
+    default String build(
+        @NotNull AIAssistant assistant,
+        @NotNull AIFunctionContext context,
+        @NotNull Collection<AIFunctionDescriptor> supportedFunctions
+    ) {
+        return build(assistant, context.getContext());
+    }
 
     /**
      * Prompt features may be used by AI functions to provide more precise results

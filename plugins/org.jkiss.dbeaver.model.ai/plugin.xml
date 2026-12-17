@@ -93,6 +93,20 @@
 
         <!-- Catalogs are provided in the database snapshot for AI prompts. -->
         <function
+            id="listConnections"
+            name="%ai_function_list_connections_name"
+            userDescription="%ai_function_list_connections_description"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="TOOL"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
+            class="org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction"
+            categoryId="schema.discovery"
+            description="List connection IDs and names in the selected project. Use a returned ID when calling a database tool."/>
+
+        <function
             id="listCatalogNames"
             readOnlyHint="true"
             destructiveHint="false"
@@ -106,6 +120,7 @@
             categoryId="schema.discovery"
             description="Lists catalogs/databases available in the current datasource. 'Catalog' is the same as 'database' in many database servers."
             userDescription="Lists catalog/database names available in the current datasource">
+            <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
         </function>
 
         <function
@@ -121,6 +136,7 @@
             class="org.jkiss.dbeaver.model.ai.functions.ListSchemaNamesFunction"
             categoryId="schema.discovery"
             description="Lists schemas available in the current datasource or catalog/database.">
+            <parameter name="connectionId" required="false" type="string" description="ID of a connection attached to this conversation. Omit or leave empty to use the primary connection."/>
             <parameter name="catalogName" required="false" type="string" description="Name of catalog/database containing schemas. Leave empty if catalog is not known or not supported by server."/>
         </function>
 
@@ -137,6 +153,7 @@
             class="org.jkiss.dbeaver.model.ai.functions.ListTableNamesFunction"
             categoryId="schema.discovery"
             description="Returns a list of tables available in the current datasource. Call it also to verify whether a table exists.">
+            <parameter name="connectionId" required="false" type="string" description="ID of a connection attached to this conversation. Omit or leave empty to use the primary connection."/>
             <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Leave empty if catalog is not known."/>
             <parameter name="schemaNames" required="false" type="string" description="Comma-separated schema names. Use short name without preceding catalog name. Required if the database supports schemas (take the default schema from the context if unknown). Leave empty only if the database has no schemas."/>
         </function>
@@ -154,6 +171,7 @@
             class="org.jkiss.dbeaver.model.ai.functions.GetTableDetailsFunction"
             categoryId="schema.discovery"
             description="Returns detailed information (columns, constraints, etc) about a specific tables as a DDL. Pass all needed tables in tableNames, do not call it separately for each table. Additional ddl parameters are disabled by default as they may slow down DDL extraction. To ensure that a certain tables exist call tool 'db_listTableNames'.">
+            <parameter name="connectionId" required="false" type="string" description="ID of a connection attached to this conversation. Omit or leave empty to use the primary connection."/>
             <parameter name="tableNames" required="true" type="string" description="Comma-separated list of fully qualified table names (with preceding catalog or/and schema names)"/>
             <parameter name="ddlConstraints" required="false" type="boolean" description="Adds constrains (primary keys, foreign keys) in the DDL. Default: false."/>
             <parameter name="ddlIndexes" required="false" type="boolean" description="Adds indexes and other storage information in the DDL. Default: false."/>
@@ -178,6 +196,7 @@
             class="org.jkiss.dbeaver.model.ai.functions.GetDatasourceInfoFunction"
             categoryId="advanced.mcp"
             description="Returns information about the current datasource: its type, version, and other relevant details.">
+            <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
         </function>
 
         <category
@@ -199,6 +218,7 @@
             categoryId="execute.sql"
             defaultAllowMode="ASK"
             description="Executes read-only SELECT-like SQL queries and returns the results in the specified format. Use executeDML for data changes and executeDDL for schema changes.">
+            <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
             <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the query in. Must be specified if the database supports multiple catalogs."/>
             <parameter name="sqlQuery" required="true" type="string" description="Read-only SELECT-like SQL query. Use fully qualified table names."/>
             <parameter name="maxRows" required="false" type="integer" defaultValue="10" description="Maximum number of rows to return"/>
@@ -218,6 +238,7 @@
             categoryId="execute.sql"
             defaultAllowMode="ASK"
             description="Executes data manipulation statements, including INSERT, UPDATE, DELETE, MERGE, and CALL. Returns the number of modified rows reported by the driver, or -1 if unavailable. All referenced database objects must be in the allowed scope.">
+            <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
             <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the statements in. Must be specified if the database supports multiple catalogs."/>
             <parameter name="sqlQuery" required="true" type="string" description="DML statements to execute. Use fully qualified table names."/>
         </function>
@@ -235,6 +256,7 @@
             categoryId="execute.sql"
             defaultAllowMode="ASK"
             description="Executes data definition statements, including CREATE, ALTER, DROP, TRUNCATE, RENAME, and COMMENT. Existing objects and the parent namespace of new objects must be in the allowed scope. Routine and trigger definitions with opaque bodies require datasource-wide scope.">
+            <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
             <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the statements in. Must be specified if the database supports multiple catalogs."/>
             <parameter name="sqlQuery" required="true" type="string" description="DDL statements to execute. Use fully qualified object names."/>
         </function>
@@ -252,6 +274,7 @@
             categoryId="execute.sql"
             defaultAllowMode="ASK"
             description="Executes data control statements, including GRANT and REVOKE. Object privileges must be in the allowed scope; global privilege and role changes require datasource-wide scope.">
+            <parameter name="connectionId" required="false" type="string" description="Connection ID in the conversation."/>
             <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the statements in. Must be specified if the database supports multiple catalogs."/>
             <parameter name="sqlQuery" required="true" type="string" description="DCL statements to execute. Use fully qualified object names."/>
         </function>
