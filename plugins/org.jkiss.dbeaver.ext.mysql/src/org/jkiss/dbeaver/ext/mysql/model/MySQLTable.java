@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.*;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCConstants;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectCache;
 import org.jkiss.dbeaver.model.meta.*;
@@ -480,21 +481,23 @@ public class MySQLTable extends MySQLTableBase
                 + "ORDER BY rc.CONSTRAINT_NAME, kcu.ORDINAL_POSITION";
         return """
             SELECT
-              kcu.TABLE_SCHEMA             AS fk_table_schema,
-              kcu.TABLE_NAME               AS fk_table_name,
-              kcu.COLUMN_NAME              AS fk_column_name,
-              rc.UNIQUE_CONSTRAINT_SCHEMA  AS pk_table_schema,
-              rc.REFERENCED_TABLE_NAME     AS pk_table_name,
-              kcu.REFERENCED_COLUMN_NAME   AS pk_column_name,
-              kcu.ORDINAL_POSITION         AS key_seq,
-              kcu.CONSTRAINT_NAME          AS fk_name,
+              kcu.TABLE_SCHEMA             AS FKTABLE_CAT,
+              kcu.TABLE_NAME               AS FKTABLE_NAME,
+              kcu.COLUMN_NAME              AS FKCOLUMN_NAME,
+              rc.UNIQUE_CONSTRAINT_SCHEMA  AS PKTABLE_CAT,
+              rc.REFERENCED_TABLE_NAME     AS PKTABLE_NAME,
+              kcu.REFERENCED_COLUMN_NAME   AS PKCOLUMN_NAME,
+              kcu.ORDINAL_POSITION         AS KEY_SEQ,
+              kcu.CONSTRAINT_NAME          AS FK_NAME,
               rc.UPDATE_RULE,
               rc.DELETE_RULE,
-              rc.UNIQUE_CONSTRAINT_NAME    AS pk_name
+              rc.UNIQUE_CONSTRAINT_NAME    AS PK_NAME
             FROM information_schema.REFERENTIAL_CONSTRAINTS rc
             JOIN information_schema.KEY_COLUMN_USAGE kcu
               ON kcu.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA
-             AND kcu.CONSTRAINT_NAME   = rc.CONSTRAINT_NAME
+             AND kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME
+             AND kcu.TABLE_NAME = rc.TABLE_NAME
+             AND kcu.REFERENCED_COLUMN_NAME IS NOT NULL
             """ + predicate + "\n";
     }
 
@@ -503,58 +506,68 @@ public class MySQLTable extends MySQLTableBase
         @Nullable DBRProgressMonitor monitor,
         boolean references
     ) throws DBException {
-        List<MySQLTableForeignKey> fkList = new ArrayList<>();
         if (!isPersisted() || monitor == null || monitor.isForceCacheUsage()) {
-            return fkList;
+            return new ArrayList<>();
         }
 
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load table relations")) {
-            Map<String, MySQLTableForeignKey> fkMap = new HashMap<>();
-            Map<String, MySQLTableConstraint> pkMap = new HashMap<>();
-
-            try (JDBCPreparedStatement stmt = session.prepareStatement(buildForeignKeysQuery(references))) {
-                stmt.setString(1, getContainer().getName());
-                stmt.setString(2, getName());
-
-                try (JDBCResultSet dbResult = stmt.executeQuery()) {
-                    while (dbResult.next()) {
-                        String pkTableCatalog = JDBCUtils.safeGetString(dbResult, "pk_table_schema");
-                        String pkTableName = JDBCUtils.safeGetString(dbResult, "pk_table_name");
-                        String pkColumnName = JDBCUtils.safeGetString(dbResult, "pk_column_name");
-                        String fkTableCatalog = JDBCUtils.safeGetString(dbResult, "fk_table_schema");
-                        String fkTableName = JDBCUtils.safeGetString(dbResult, "fk_table_name");
-                        String fkColumnName = JDBCUtils.safeGetString(dbResult, "fk_column_name");
-                        int keySeq = JDBCUtils.safeGetInt(dbResult, "key_seq");
-                        int updateRule = convertRuleToNum(JDBCUtils.safeGetString(dbResult, "UPDATE_RULE"));
-                        int deleteRule = convertRuleToNum(JDBCUtils.safeGetString(dbResult, "DELETE_RULE"));
-                        String fkName = JDBCUtils.safeGetString(dbResult, "fk_name");
-                        String pkName = JDBCUtils.safeGetString(dbResult, "pk_name");
-
-                        processRow(
-                            monitor,
-                            references,
-                            updateRule,
-                            deleteRule,
-                            pkTableCatalog,
-                            pkTableName,
-                            fkTableCatalog,
-                            fkTableName,
-                            pkColumnName,
-                            fkColumnName,
-                            pkName,
-                            pkMap,
-                            keySeq,
-                            fkName,
-                            fkList,
-                            fkMap
-                        );
-                    }
-                }
-            }
-            return fkList;
+            return readForeignKeys(session, references);
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, getDataSource());
         }
+    }
+
+    @NotNull
+    List<MySQLTableForeignKey> readForeignKeys(
+        @NotNull JDBCSession session,
+        boolean references
+    ) throws SQLException, DBException {
+        List<MySQLTableForeignKey> fkList = new ArrayList<>();
+        Map<String, MySQLTableForeignKey> fkMap = new HashMap<>();
+        Map<String, MySQLTableConstraint> pkMap = new HashMap<>();
+        String catalog = getContainer().getName();
+        // MySQL 5.0 has INFORMATION_SCHEMA but lacks REFERENTIAL_CONSTRAINTS.
+        boolean useMetadata = !getDataSource().isServerVersionAtLeast(5, 1);
+        try (JDBCPreparedStatement stmt = useMetadata ? null : session.prepareStatement(buildForeignKeysQuery(references))) {
+            JDBCResultSet keys;
+            if (stmt == null) {
+                JDBCDatabaseMetaData meta = session.getMetaData();
+                keys = references
+                    ? meta.getExportedKeys(catalog, null, getName())
+                    : meta.getImportedKeys(catalog, null, getName());
+            } else {
+                stmt.setString(1, catalog);
+                stmt.setString(2, getName());
+                keys = stmt.executeQuery();
+            }
+            try (keys) {
+                while (keys.next()) {
+                    processRow(
+                        session.getProgressMonitor(),
+                        references,
+                        readRule(keys, JDBCConstants.UPDATE_RULE, useMetadata),
+                        readRule(keys, JDBCConstants.DELETE_RULE, useMetadata),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.PKTABLE_CAT),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.PKTABLE_NAME),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.FKTABLE_CAT),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.FKTABLE_NAME),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.PKCOLUMN_NAME),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.FKCOLUMN_NAME),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.PK_NAME),
+                        pkMap,
+                        JDBCUtils.safeGetInt(keys, JDBCConstants.KEY_SEQ),
+                        JDBCUtils.safeGetString(keys, JDBCConstants.FK_NAME),
+                        fkList,
+                        fkMap
+                    );
+                }
+            }
+        }
+        return fkList;
+    }
+
+    private int readRule(@NotNull JDBCResultSet keys, @NotNull String column, boolean useMetadata) {
+        return useMetadata ? JDBCUtils.safeGetInt(keys, column) : convertRuleToNum(JDBCUtils.safeGetString(keys, column));
     }
 
     private void processRow(
