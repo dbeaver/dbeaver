@@ -241,9 +241,9 @@ final class DDEncryptionKeysSection {
 
     void refresh() {
         cancelJobs();
+        boolean active = DDProductConfig.isIntegrationEnabled() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN;
         if (serverStatus != null) {
-            serverStatus.setActive(DDProductConfig.isIntegrationEnabled()
-                && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN);
+            serverStatus.setActive(active);
         }
         refreshRegistrationWarning();
         accountInfo = null;
@@ -253,7 +253,8 @@ final class DDEncryptionKeysSection {
         keyPermissions = null;
         statusUnavailableFlag = false;
         updateControls();
-        if (DDProductConfig.isIntegrationEnabled() && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN) {
+        // Sign-in can finish before the channel handshake. The connection callback refreshes this section again.
+        if (active && session != null && session.getChannel().getStatus().isReady()) {
             loadAccountInfo();
             loadKeyStatus();
         }
