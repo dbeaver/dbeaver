@@ -76,7 +76,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("SELECT 1"), listener);
+        parse(analyzer, STMSource.fromString("SELECT 1"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions);
         Assertions.assertEquals(0, analyzer.reusedParserCount);
         Assertions.assertEquals(0, listener.errorCount);
@@ -87,7 +87,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
+        parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
         Assertions.assertTrue(listener.errorCount > 0);
@@ -98,7 +98,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
+        parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(2, analyzer.prepareParserCount);
     }
@@ -108,7 +108,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer,
+        parse(analyzer,
             STMSource.fromString("SELECT * FROM Table1 t WHERE t.id = 1 ) extra"),
             listener
         );
@@ -121,7 +121,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer,
+        parse(analyzer,
             STMSource.fromReader(new StringReader("(SELECT 1")),
             listener
         );
@@ -133,7 +133,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), listener);
+        parse(analyzer, STMSource.fromString("DROP TABLE foo^"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
         Assertions.assertEquals(1, listener.errorCount);
@@ -161,7 +161,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
     public void reportsLexerErrorsToConsoleWhenNoListenerIsProvided() {
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), null);
+        parse(analyzer, STMSource.fromString("DROP TABLE foo^"), null);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
     }
@@ -171,7 +171,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         RecordingErrorListener listener = new RecordingErrorListener();
         NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), listener);
+        parse(analyzer, STMSource.fromString("DROP TABLE foo^"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(2, analyzer.prepareParserCount);
         Assertions.assertEquals(1, listener.errors.size());
@@ -182,7 +182,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         RecordingErrorListener listener = new RecordingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer,
+        parse(analyzer,
             STMSource.fromReader(new StringReader("DROP TABLE foo^")),
             listener
         );
@@ -196,7 +196,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer,
+        parse(analyzer,
             STMSource.fromReader(new StringReader("(SELECT 1")),
             listener
         );
@@ -209,7 +209,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         CustomParserAnalyzer analyzer = new CustomParserAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
+        parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
         Assertions.assertEquals(List.of("CustomSQLStandardParser", "CustomSQLStandardParser"), analyzer.parsers);
     }
 
@@ -228,7 +228,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener callerListener = new CountingErrorListener();
         ListenerConfiguringAnalyzer analyzer = new ListenerConfiguringAnalyzer(PARAMETERS, externalListener);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), callerListener);
+        parse(analyzer, STMSource.fromString("DROP TABLE foo^"), callerListener);
         Assertions.assertEquals(1, callerListener.errorCount);
         Assertions.assertEquals(1, externalListener.errorCount);
     }
