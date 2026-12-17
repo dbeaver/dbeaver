@@ -24,6 +24,7 @@ import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.TokenStream;
 import org.antlr.v4.runtime.atn.PredictionMode;
+import org.antlr.v4.runtime.tree.ErrorNode;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
@@ -260,6 +261,66 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         Assertions.assertEquals(1, externalListener.errorCount);
     }
 
+    @Test
+    public void acceptsTrailingSemicolonWithoutLlFallback() {
+        for (String sql : List.of("SELECT 1;", "SELECT 1;   ", "SELECT 1; -- comment\n")) {
+            CountingErrorListener listener = new CountingErrorListener();
+            TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+
+            STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString(sql), listener);
+
+            Assertions.assertNotNull(tree);
+            Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions, sql);
+            Assertions.assertEquals(0, analyzer.reusedParserCount, sql);
+            Assertions.assertEquals(0, listener.errorCount, sql);
+            Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon), sql);
+        }
+    }
+
+    @Test
+    public void preservesBufferedTrailingTokensWhenAcceptingSemicolon() {
+        String sql = "DO $body$ BEGIN SELECT 1; END; $body$;\n";
+        CountingErrorListener listener = new CountingErrorListener();
+        TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+
+        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString(sql), listener);
+
+        Assertions.assertNotNull(tree);
+        Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions);
+        Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon));
+        int errorNodeCount = 0;
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            if (tree.getChild(i) instanceof ErrorNode) {
+                errorNodeCount++;
+            }
+        }
+        Assertions.assertEquals(2, errorNodeCount);
+    }
+
+    @Test
+    public void fallsBackForTokensAfterTrailingSemicolon() {
+        CountingErrorListener listener = new CountingErrorListener();
+        TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+
+        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("SELECT 1; SELECT 2"), listener);
+
+        Assertions.assertNotNull(tree);
+        Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
+        Assertions.assertEquals(0, analyzer.reusedParserCount);
+        Assertions.assertEquals(0, listener.errorCount);
+        Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon));
+    }
+
+    private static int countErrorChildren(STMTreeRuleNode tree, int tokenType) {
+        int count = 0;
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            if (tree.getChild(i) instanceof ErrorNode errorNode && errorNode.getSymbol().getType() == tokenType) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private static List<String> parseErrors(SQLStandardAnalyzer analyzer, String sql) {
         RecordingErrorListener listener = new RecordingErrorListener();
         analyzer.parseSqlQueryTree(STMSource.fromString(sql), listener);
@@ -272,6 +333,18 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
 
         private TrackingAnalyzer(@NotNull LSMAnalyzerParameters parameters) {
             super(parameters);
+        }
+
+        @Override
+        protected boolean usesStandardSllParsing() {
+            return true;
+        }
+
+        @NotNull
+        @Override
+        protected STMTreeRuleNode parseSqlQueryImplForSll(@NotNull SQLStandardParser parser) {
+            predictions.add(PredictionMode.SLL);
+            return super.parseSqlQueryImplForSll(parser);
         }
 
         @NotNull

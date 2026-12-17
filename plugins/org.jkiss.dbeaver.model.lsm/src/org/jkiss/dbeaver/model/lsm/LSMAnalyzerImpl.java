@@ -70,6 +70,32 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
     @NotNull
     protected abstract STMTreeRuleNode parseSqlQueryImpl(@NotNull TParser parser);
 
+    /**
+     * Parses the query for the tentative SLL pass. Defaults to {@link #parseSqlQueryImpl(TParser)}. Subclasses may
+     * override this to avoid work that is only useful for the final tree, as long as
+     * {@link #evaluateSllResult(TParser, STMTreeRuleNode)} still checks for skipped trailing input.
+     */
+    @NotNull
+    protected STMTreeRuleNode parseSqlQueryImplForSll(@NotNull TParser parser) {
+        return parseSqlQueryImpl(parser);
+    }
+
+    /**
+     * Decides whether a tentative SLL result can be accepted or must fall back to LL.
+     * Implementations that inspect the token stream during this check must return {@link SllResultDecision#RECREATE_PARSER}
+     * when rejecting after consuming additional lookahead, so the fallback does not observe prefetched tokens.
+     */
+    @NotNull
+    protected SllResultDecision evaluateSllResult(@NotNull TParser parser, @NotNull STMTreeRuleNode result) {
+        return result.hasErrorChildren() ? SllResultDecision.REUSE_TOKENS : SllResultDecision.ACCEPT;
+    }
+
+    protected enum SllResultDecision {
+        ACCEPT,
+        REUSE_TOKENS,
+        RECREATE_PARSER
+    }
+
     @NotNull
     protected TParser prepareParser(@NotNull STMSource source, @Nullable STMErrorListener errorListener) {
         Pair<TLexer, TParser> pair = this.createParser(source, this.parameters);
@@ -147,6 +173,7 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
         SllErrorListener sllErrors = new SllErrorListener();
         TParser sllParser = null;
         int sourceStartIndex = 0;
+        boolean reuseTokenStream = true;
         try {
             sllParser = prepareParser(source, sllErrors);
             sourceStartIndex = getSourceStartIndex(sllParser);
@@ -157,13 +184,26 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
             // and full error recovery would make unsupported statements pay for two complete parses.
             sllParser.setErrorHandler(new SllBailErrorStrategy());
             sllParser.getInterpreter().setPredictionMode(PredictionMode.SLL);
-            STMTreeRuleNode result = parseSqlQueryImpl(sllParser);
-            if (sllParser.getNumberOfSyntaxErrors() == 0
-                && sllErrors.getErrorCount() == 0
-                && !result.hasErrorChildren()
-            ) {
-                result.fixup(sllParser);
-                return result;
+            STMTreeRuleNode result = parseSqlQueryImplForSll(sllParser);
+            // The bail strategy prevents nested parser recovery error nodes in the tentative pass; analyzers
+            // that can produce nested error nodes must report them through the parser/listener, or they will
+            // not be detected by this direct root check.
+            if (sllParser.getNumberOfSyntaxErrors() == 0 && sllErrors.getErrorCount() == 0) {
+                SllResultDecision decision = evaluateSllResult(sllParser, result);
+                if (decision == SllResultDecision.ACCEPT
+                    && sllParser.getNumberOfSyntaxErrors() == 0
+                    && sllErrors.getErrorCount() == 0
+                ) {
+                    result.fixup(sllParser);
+                    return result;
+                }
+                if (decision == SllResultDecision.RECREATE_PARSER
+                    || sllParser.getNumberOfSyntaxErrors() > 0
+                    || sllErrors.getErrorCount() > 0
+                ) {
+                    // Evaluating the result may have consumed extra lookahead; do not let the fallback reuse it.
+                    reuseTokenStream = false;
+                }
             }
             log.debug("SLL parsing produced syntax errors or left error nodes, falling back to LL");
         } catch (SllBailException e) {
@@ -174,7 +214,7 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
 
         // Reuse the already lexed tokens whenever possible. This avoids tokenizing the same input twice
         // on the LL fallback.
-        if (sllParser != null && sllParser.getTokenStream() instanceof BufferedTokenStream bufferedTokens) {
+        if (reuseTokenStream && sllParser != null && sllParser.getTokenStream() instanceof BufferedTokenStream bufferedTokens) {
             bufferedTokens.seek(0);
             TParser llParser = prepareParserForReuse(bufferedTokens, errorListener);
             if (llParser != null) {
@@ -234,6 +274,12 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
             }
         }
 
+        /**
+         * Replays lexer errors collected during the tentative SLL prefetch. Messages and coordinates match a fresh
+         * lex, but all replayed events precede LL parser errors, and the recognizer stream may already be advanced
+         * by the prefetch. Callers that require fresh-lex event interleaving or recognizer position must avoid
+         * token-stream reuse.
+         */
         void replayLexerErrors(@NotNull ANTLRErrorListener errorListener) {
             if (lexerErrors != null) {
                 for (LexerError error : lexerErrors) {
