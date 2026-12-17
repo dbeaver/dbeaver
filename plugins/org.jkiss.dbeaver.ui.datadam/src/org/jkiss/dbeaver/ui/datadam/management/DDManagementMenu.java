@@ -17,7 +17,6 @@
 package org.jkiss.dbeaver.ui.datadam.management;
 
 import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
-import com.dbeaver.datadam.dam.remote.api.service.web.DDAccountService;
 import com.dbeaver.datadam.dam.remote.api.service.web.DDDamService;
 import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import org.eclipse.jface.action.*;
@@ -32,6 +31,7 @@ import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
+import org.jkiss.dbeaver.ui.datadam.DDAccountStatus;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
@@ -101,21 +101,16 @@ public class DDManagementMenu extends CompoundContributionItem {
         };
         mcp.setEnabled(false);
         if (enabled && DBDamSettingsStore.getInstance().getSettings() != null) {
-            var job = DDUIUtils.createRpcJob("Read DataDam MCP permission",
-                DDAccountService.SERVICE_ID, DDAccountService.class,
-                DDAccountService::getPermissions,
-                permissions -> {
-                    var current = DBDamSettingsStore.getInstance().getSettings();
-                    if (current != null) {
-                        boolean accountEnabled = current.isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true);
-                        mcp.setChecked(accountEnabled && current.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false));
-                        mcp.setEnabled(accountEnabled && permissions.contains(DDPermissionIds.SETTINGS_MANAGE)
-                            && DDProductConfig.isIntegrationEnabled());
-                        manageConnections.setEnabled(mcp.isChecked() && DDProductConfig.isIntegrationEnabled());
-                    }
-                }, error -> mcp.setEnabled(false));
-            job.setSystem(true);
-            job.schedule();
+            DDAccountStatus.getInstance().loadPermissions().thenAccept(permissions -> {
+                var current = DBDamSettingsStore.getInstance().getSettings();
+                if (current != null) {
+                    boolean accountEnabled = current.isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true);
+                    mcp.setChecked(accountEnabled && current.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false));
+                    mcp.setEnabled(accountEnabled && permissions.contains(DDPermissionIds.SETTINGS_MANAGE)
+                        && DDProductConfig.isIntegrationEnabled());
+                    manageConnections.setEnabled(mcp.isChecked() && DDProductConfig.isIntegrationEnabled());
+                }
+            });
         }
         List<IContributionItem> items = new ArrayList<>();
         items.add(new ActionContributionItem(configure));
