@@ -31,35 +31,80 @@ import org.jkiss.dbeaver.ext.generic.model.GenericUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaObject;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.data.DBDFormatSettings;
+import org.jkiss.dbeaver.model.data.DBDValueHandler;
+import org.jkiss.dbeaver.model.data.DBDValueHandlerProvider;
+import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCResultSet;
+import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCConstants;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
+import org.jkiss.dbeaver.model.impl.jdbc.data.handlers.JDBCDateTimeValueHandler;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
+import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 
 /**
  * Dremio metadata model.
  * Organizes Dremio's flat dot-separated schemas into a hierarchical folder tree and
  * resolves table, column, and view metadata using the full underlying Dremio schema path.
  */
-public class DremioMetaModel extends GenericMetaModel {
+public class DremioMetaModel extends GenericMetaModel implements DBDValueHandlerProvider {
 
     private static final Log log = Log.getLog(DremioMetaModel.class);
     private static final String DDL_UNAVAILABLE = "-- View definition not available";
+    private static final TimeZone UTC = TimeZone.getTimeZone("UTC");
+
+    @Nullable
+    @Override
+    public DBDValueHandler getValueHandler(
+        @NotNull DBPDataSource dataSource,
+        @NotNull DBDFormatSettings preferences,
+        @NotNull DBSTypedObject typedObject
+    ) {
+        if (typedObject.getTypeID() != Types.TIMESTAMP) {
+            return null;
+        }
+        return new JDBCDateTimeValueHandler(preferences) {
+            @Nullable
+            @Override
+            public Object fetchValueObject(
+                @NotNull DBCSession session,
+                @NotNull DBCResultSet resultSet,
+                @NotNull DBSTypedObject type,
+                int index
+            ) throws DBCException {
+                if (!(resultSet instanceof JDBCResultSet rows) || formatSettings.isUseNativeDateTimeFormat()) {
+                    return super.fetchValueObject(session, resultSet, type, index);
+                }
+                try {
+                    // Flight's getObject applies the client offset to Dremio's zone-less timestamps.
+                    return rows.getTimestamp(index + 1, Calendar.getInstance(UTC));
+                } catch (SQLException e) {
+                    throw new DBCException(e, session.getExecutionContext());
+                }
+            }
+        };
+    }
 
     @NotNull
     @Override
@@ -226,7 +271,7 @@ public class DremioMetaModel extends GenericMetaModel {
     }
 
     @Nullable
-    private static String resolveJdbcSchemaPattern(
+    static String resolveJdbcSchemaPattern(
         @NotNull JDBCSession session,
         @NotNull GenericStructContainer owner
     ) {

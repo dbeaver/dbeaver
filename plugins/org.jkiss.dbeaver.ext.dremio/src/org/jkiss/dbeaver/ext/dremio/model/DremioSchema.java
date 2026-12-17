@@ -148,6 +148,11 @@ public class DremioSchema extends GenericSchema implements DBPQualifiedObject {
         return DremioPathUtils.formatQualifiedPath(getDataSource(), pathSegments);
     }
 
+    @NotNull
+    String getQualifiedTableName(@NotNull DBPEvaluationContext context, @NotNull String name) {
+        return getFullyQualifiedName(context) + "." + DBUtils.getQuotedIdentifier(getDataSource(), name);
+    }
+
     @Override
     public List<? extends GenericTableBase> getTables(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (!directSchema) {

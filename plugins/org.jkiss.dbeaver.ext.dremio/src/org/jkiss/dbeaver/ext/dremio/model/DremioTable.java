@@ -21,7 +21,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTable;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
-import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 
 /**
@@ -42,9 +41,7 @@ public class DremioTable extends GenericTable {
     @Override
     public String getFullyQualifiedName(@NotNull DBPEvaluationContext context) {
         if (getSchema() instanceof DremioSchema dremioSchema) {
-            return dremioSchema.getFullyQualifiedName(context)
-                + "."
-                + DBUtils.getQuotedIdentifier(getDataSource(), getName());
+            return dremioSchema.getQualifiedTableName(context, getName());
         }
         return super.getFullyQualifiedName(context);
     }

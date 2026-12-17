@@ -23,7 +23,9 @@ import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCFactory;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBSStructureAssistant;
 
 import java.util.Collections;
 import java.util.List;
@@ -47,6 +49,21 @@ public class DremioDataSource extends GenericDataSource {
 
     void setRawSchemaIndex(@NotNull Map<String, DremioSchema> rawSchemaIndex) {
         this.rawSchemaIndex = Map.copyOf(rawSchemaIndex);
+    }
+
+    @NotNull
+    @Override
+    protected JDBCFactory createJdbcFactory() {
+        return new DremioJdbcFactory();
+    }
+
+    @Nullable
+    @Override
+    public <T> T getAdapter(@NotNull Class<T> adapter) {
+        if (adapter == DBSStructureAssistant.class) {
+            return adapter.cast(new DremioStructureAssistant(this));
+        }
+        return super.getAdapter(adapter);
     }
 
     @Nullable
