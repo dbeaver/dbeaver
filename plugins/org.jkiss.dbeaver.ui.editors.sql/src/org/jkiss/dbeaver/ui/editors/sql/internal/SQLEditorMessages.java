@@ -92,6 +92,29 @@ public class SQLEditorMessages extends NLS {
     public static String dialog_view_sql_save_to_file_failure_title;
     public static String dialog_view_sql_save_to_file_failure_message;
 
+    public static String dialog_templates_edit_new_title;
+    public static String dialog_templates_edit_edit_title;
+    public static String dialog_templates_edit_label_name;
+    public static String dialog_templates_edit_label_description;
+    public static String dialog_templates_edit_label_context;
+    public static String dialog_templates_edit_check_autoinsert;
+    public static String dialog_templates_edit_label_shortcut;
+    public static String dialog_templates_edit_label_query;
+    public static String dialog_templates_edit_label_action;
+    public static String dialog_templates_edit_shortcut_hint;
+    public static String dialog_templates_shortcut_conflict_title;
+    public static String dialog_templates_shortcut_conflict_message;
+    public static String dialog_templates_action_insert;
+    public static String dialog_templates_action_insert_execute;
+    public static String dialog_templates_action_execute;
+    public static String dialog_templates_no_selection_title;
+    public static String dialog_templates_no_selection_message;
+    public static String dialog_templates_selection_variable_hint;
+    public static String dialog_templates_evaluate_error_title;
+    public static String menu_templates_execute;
+    public static String menu_templates_save_selection;
+    public static String menu_templates_manage;
+
     public static String dialog_sql_param_title;
     public static String dialog_sql_param_column_name;
     public static String dialog_sql_param_column_value;

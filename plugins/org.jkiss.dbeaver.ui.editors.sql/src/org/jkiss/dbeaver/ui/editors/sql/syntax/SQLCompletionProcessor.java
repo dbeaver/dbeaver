@@ -52,6 +52,7 @@ import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants.SQLAutocompletion
 import org.jkiss.dbeaver.ui.editors.sql.semantics.SQLEditorQueryCompletionAnalyzer;
 import org.jkiss.dbeaver.ui.editors.sql.templates.SQLContext;
 import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplateCompletionProposal;
+import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesConstants;
 import org.jkiss.dbeaver.ui.editors.sql.templates.SQLTemplatesRegistry;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
@@ -114,7 +115,12 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
         try {
             IRegion line = document.getLineInformationOfOffset(documentOffset);
             if (documentOffset <= line.getLength() + line.getOffset() && line.getLength() > 0) { // we are in the nonempty line
-                String typeAtLine = TextUtilities.getContentType(document, SQLParserPartitions.SQL_PARTITIONING, documentOffset - 1, true);
+                String typeAtLine = TextUtilities.getContentType(
+                    document,
+                    SQLParserPartitions.SQL_PARTITIONING,
+                    getContextCheckOffset(documentOffset),
+                    true
+                );
                 // and previous position belongs to the single-line comment or command
                 if (SQLParserPartitions.CONTENT_TYPE_SQL_COMMENT.equals(typeAtLine)
                     || SQLParserPartitions.CONTENT_TYPE_SQL_CONTROL.equals(typeAtLine)
@@ -153,13 +159,15 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
         request.setContentType(contentType);
 
         List<?> proposals;
+        boolean selectionTemplatesAllowed = false;
         try {
             switch (contentType) {
                 case IDocument.DEFAULT_CONTENT_TYPE:
                 case SQLParserPartitions.CONTENT_TYPE_SQL_STRING:
                 case SQLParserPartitions.CONTENT_TYPE_SQL_QUOTED:
+                    selectionTemplatesAllowed = true;
                     if (lookupTemplates) {
-                        return makeTemplateProposals(viewer, request);
+                        return makeTemplateProposals(viewer, request, false);
                     }
 
                     try {
@@ -257,6 +265,10 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                         result.add(proposal);
                     }
                 }
+            }
+            // With a selection there is no typed template prefix, so offer templates that use the selection
+            if (selectionTemplatesAllowed && getTextSelection(viewer) != null) {
+                result.addAll(Arrays.asList(makeTemplateProposals(viewer, request, true)));
             }
             this.contentAssistant.setCompletionRegionOffset(actualCompletionOffset);
             return ArrayUtils.toArray(ICompletionProposal.class, result);
@@ -373,32 +385,80 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
     }
 
     @NotNull
-    private ICompletionProposal[] makeTemplateProposals(ITextViewer viewer, SQLCompletionRequest request) {
+    private ICompletionProposal[] makeTemplateProposals(
+        @NotNull ITextViewer viewer,
+        @NotNull SQLCompletionRequest request,
+        boolean matchSelection
+    ) {
         String wordPart = request.getWordPart().toLowerCase();
+        ITextSelection selection = getTextSelection(viewer);
+        boolean hasSelection = selection != null;
+        int replaceOffset = hasSelection ? selection.getOffset() : request.getWordDetector().getStartOffset();
+        int replaceLength = hasSelection ? selection.getLength() : request.getWordDetector().getLength();
+
         final List<SQLTemplateCompletionProposal> templateProposals = new ArrayList<>();
         // Templates
         for (Template template : editor.getTemplatesPage().getTemplateStore().getTemplates()) {
-            if (template.getName().toLowerCase().startsWith(wordPart)
-                && SQLEditorUtils.isTemplateContextFitsEditorContext(template.getContextTypeId(), editor)
-            ) { 
-                SQLContext templateContext = new SQLContext(
-                    SQLTemplatesRegistry.getInstance().getTemplateContextRegistry().getContextType(template.getContextTypeId()),
-                    viewer.getDocument(),
-                    new Position(request.getWordDetector().getStartOffset(), request.getWordDetector().getLength()),
-                    editor);
-                ISelection selection = viewer.getSelectionProvider().getSelection();
-                if (selection instanceof TextSelection) {
-                    templateContext.setVariable(GlobalTemplateVariables.SELECTION, ((TextSelection) selection).getText());
-                }
-                templateProposals.add(new SQLTemplateCompletionProposal(
-                    template,
-                    templateContext,
-                    new Region(request.getDocumentOffset(), 0),
-                    null));
+            if (!template.isAutoInsertable()
+                || !SQLEditorUtils.isTemplateContextFitsEditorContext(template.getContextTypeId(), editor)
+            ) {
+                continue;
             }
+
+            // A template fits either by a typed name prefix or, when text is selected, by using the selection variable
+            if (!isTemplateApplicable(template, wordPart, hasSelection, matchSelection)) {
+                continue;
+            }
+
+            SQLContext templateContext = new SQLContext(
+                SQLTemplatesRegistry.getInstance().getTemplateContextRegistry().getContextType(template.getContextTypeId()),
+                viewer.getDocument(),
+                new Position(replaceOffset, replaceLength),
+                editor);
+            if (hasSelection) {
+                // The selection is both the replacement region and the value of the selection variable
+                templateContext.setVariable(GlobalTemplateVariables.SELECTION, selection.getText());
+            }
+            templateProposals.add(new SQLTemplateCompletionProposal(
+                template,
+                templateContext,
+                new Region(replaceOffset, replaceLength),
+                null,
+                // A selection-based proposal must not be applied without an explicit user choice
+                !hasSelection));
         }
         templateProposals.sort(Comparator.comparing(TemplateProposal::getDisplayString));
         return templateProposals.toArray(new ICompletionProposal[0]);
+    }
+
+    /**
+     * Returns true if the template should be offered by content assist.
+     * With selected text only templates using the selection variable are applicable,
+     * otherwise the typed template name prefix is used.
+     */
+    static boolean isTemplateApplicable(
+        @NotNull Template template,
+        @NotNull String wordPart,
+        boolean hasSelection,
+        boolean matchSelection
+    ) {
+        return matchSelection && hasSelection
+            ? template.getPattern().contains(SQLTemplatesConstants.SELECTION_VARIABLE)
+            : template.getName().toLowerCase().startsWith(wordPart);
+    }
+
+    /**
+     * Returns the offset used to check the content type before the completion position.
+     * The completion position may be the very start of the document when a selection is used.
+     */
+    static int getContextCheckOffset(int documentOffset) {
+        return Math.max(0, documentOffset - 1);
+    }
+
+    @Nullable
+    private static ITextSelection getTextSelection(@NotNull ITextViewer viewer) {
+        ISelection selection = viewer.getSelectionProvider().getSelection();
+        return selection instanceof ITextSelection textSelection && textSelection.getLength() > 0 ? textSelection : null;
     }
 
     /**
