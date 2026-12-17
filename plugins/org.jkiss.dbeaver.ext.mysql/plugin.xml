@@ -516,6 +516,14 @@
             <datasource id="mysql"/>
             <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLTable"/>
         </task>
+        <task id="mysqlToolUpdateHistogram" name="%task.mysqlToolUpdateHistogram.name" description="%task.mysqlToolUpdateHistogram.description" icon="platform:/plugin/org.jkiss.dbeaver.model/icons/tree/admin.svg" type="mysqlTool" handler="org.jkiss.dbeaver.ext.mysql.tasks.MySQLToolHistogramUpdate">
+            <datasource id="mysql"/>
+            <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLTableColumn" if="object.dataSource.supportsColumnStatistics()"/>
+        </task>
+        <task id="mysqlToolDropHistogram" name="%task.mysqlToolDropHistogram.name" description="%task.mysqlToolDropHistogram.description" icon="platform:/plugin/org.jkiss.dbeaver.model/icons/tree/admin.svg" type="mysqlTool" handler="org.jkiss.dbeaver.ext.mysql.tasks.MySQLToolHistogramDrop">
+            <datasource id="mysql"/>
+            <objectType name="org.jkiss.dbeaver.ext.mysql.model.MySQLTableColumn" if="object.dataSource.supportsColumnStatistics()"/>
+        </task>
 
     </extension>
 
