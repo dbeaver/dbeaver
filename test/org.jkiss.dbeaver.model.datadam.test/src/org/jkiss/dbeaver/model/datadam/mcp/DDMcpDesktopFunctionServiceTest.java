@@ -48,8 +48,10 @@ class DDMcpDesktopFunctionServiceTest {
             .thenThrow(new DBException("Invalid projectId",
                 new DDMcpFunctionException(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, "Invalid projectId")));
         try (var connections = Mockito.mockStatic(DDMcpConnectionCatalog.class);
-             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor))) {
+             var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            functions.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor);
             var service = new DDMcpDesktopFunctionService();
             var call = new DDMcpFunctionCall("listProjects", Map.of());
 
@@ -69,8 +71,10 @@ class DDMcpDesktopFunctionServiceTest {
         Mockito.when(descriptor.getPurpose()).thenReturn(AIFunctionPurpose.DAM);
         Mockito.when(descriptor.getInstance()).thenReturn(function);
         try (var connections = Mockito.mockStatic(DDMcpConnectionCatalog.class);
-             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor))) {
+             var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            functions.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor);
             var service = new DDMcpDesktopFunctionService();
 
             var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(
@@ -93,8 +97,10 @@ class DDMcpDesktopFunctionServiceTest {
         var descriptor = Mockito.mock(AIFunctionDescriptor.class);
         Mockito.when(descriptor.getPurpose()).thenReturn(AIFunctionPurpose.ALL);
         try (var catalogs = Mockito.mockStatic(DDMcpConnectionCatalog.class);
-             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("db_listTableNames")).thenReturn(descriptor))) {
+             var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            functions.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            Mockito.when(catalog.getFunction("db_listTableNames")).thenReturn(descriptor);
             catalogs.when(DDMcpConnectionCatalog::getInstance).thenReturn(connections);
             var service = new DDMcpDesktopFunctionService();
 

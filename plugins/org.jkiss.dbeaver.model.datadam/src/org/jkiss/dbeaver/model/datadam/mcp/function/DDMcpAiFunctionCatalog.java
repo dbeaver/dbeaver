@@ -37,9 +37,19 @@ public class DDMcpAiFunctionCatalog {
         new DDMcpFunctionParameter(DATASOURCE_ID_PARAMETER, DDMcpFunctionParameter.Type.STRING,
             "Datasource ID from the same listDatasources entry as project_id", true, null, null)
     );
+    private static DDMcpAiFunctionCatalog instance;
+
     private final Map<String, AIFunctionDescriptor> functions = new LinkedHashMap<>();
 
-    public DDMcpAiFunctionCatalog() {
+    @NotNull
+    public static synchronized DDMcpAiFunctionCatalog getInstance() {
+        if (instance == null) {
+            instance = new DDMcpAiFunctionCatalog();
+        }
+        return instance;
+    }
+
+    private DDMcpAiFunctionCatalog() {
         AIToolbox toolbox = AIAssistantRegistry.getInstance()
             .getAssistant(DBWorkbench.getPlatform().getWorkspace())
             .getToolboxManager()
