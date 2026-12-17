@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.tools.sql;
 
 import org.jkiss.dbeaver.model.navigator.DBNDataSource;
 import org.jkiss.dbeaver.model.navigator.DBNLocalFolder;
+import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ import org.mockito.Mockito;
 
 import java.util.List;
 
-class SQLScriptDataSourceSelectionTest {
+class SQLScriptDataSourceSelectionTest extends DBeaverUnitTest {
     private final SQLScriptDataSourceSelection selection = new SQLScriptDataSourceSelection();
     private final DBNLocalFolder root = Mockito.mock(DBNLocalFolder.class);
     private final DBNLocalFolder nested = Mockito.mock(DBNLocalFolder.class);
