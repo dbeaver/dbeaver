@@ -115,7 +115,7 @@ public final class DDAccountStatus {
         var job = DDUIUtils.createRpcJob("Read DataDam account permissions",
             DDAccountService.SERVICE_ID, DDAccountService.class, DDAccountService::getPermissions,
             result -> {
-                if (session.getChannel().getStatus() != status || permissions != request) {
+                if (session.getChannel().getStatus() != status || !request.equals(permissions)) {
                     request.cancel(false);
                 } else {
                     request.complete(List.copyOf(result));
@@ -124,7 +124,7 @@ public final class DDAccountStatus {
             },
             error -> {
                 request.completeExceptionally(error);
-                if (permissions == request) {
+                if (request.equals(permissions)) {
                     log.debug("Cannot read DataDam account permissions", error);
                     notifyListeners();
                 }

@@ -359,11 +359,11 @@ final class DDEncryptionKeysSection {
         boolean signedIn = tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN;
         boolean serverAvailable = serverStatus == null || serverStatus.isConnected();
         boolean localKeysLoaded = bundleStatus != DBDamKeyBundleService.Status.UNLOADED;
-        boolean localKeysPresent = localKeysLoaded && bundleStatus != DBDamKeyBundleService.Status.NO_BUNDLE;
+        final boolean localKeysPresent = localKeysLoaded && bundleStatus != DBDamKeyBundleService.Status.NO_BUNDLE;
         boolean unavailable = statusUnavailableFlag
             || !accountStatus.arePermissionsLoaded() && !accountStatus.isLoadingPermissions();
         boolean remoteLoaded = serverKeysPresent != null && accountStatus.arePermissionsLoaded() && !unavailable;
-        boolean loaded = signedIn && accountInfo != null && remoteLoaded && localKeysLoaded;
+        final boolean loaded = signedIn && accountInfo != null && remoteLoaded && localKeysLoaded;
         setVisible(accountRow, signedIn && accountInfo != null);
         setVisible(accountLoading, signedIn && serverAvailable && accountLoadingFlag);
         setVisible(accountUnavailable, signedIn && serverAvailable && accountUnavailableFlag);
@@ -371,11 +371,10 @@ final class DDEncryptionKeysSection {
         setVisible(projectsHelp, !DDProductConfig.isIntegrationEnabled() || !signedIn);
         boolean hasServerKeys = loaded && serverKeysPresent;
         boolean canManageKeys = loaded && accountStatus.hasPermission(DDPermissionIds.STORAGE_KEY_MANAGE);
-        boolean canResetKeys = canManageKeys && accountStatus.hasPermission(DDPermissionIds.PROJECT_MANAGE);
         setVisible(importKeysButton, hasServerKeys && !localKeysPresent);
         setVisible(generateKeysButton, loaded && !hasServerKeys && canManageKeys);
         setVisible(forgetKeysButton, signedIn && accountInfo != null && localKeysPresent);
-        setVisible(lostKeysButton, hasServerKeys && canResetKeys);
+        setVisible(lostKeysButton, hasServerKeys && canManageKeys && accountStatus.hasPermission(DDPermissionIds.PROJECT_MANAGE));
         setVisible(noManagePermission, loaded && !hasServerKeys && !canManageKeys);
         setVisible(statusLoading, signedIn && serverAvailable && DDProductConfig.isIntegrationEnabled() && !remoteLoaded
             && !unavailable && localKeysLoaded);
