@@ -16,19 +16,40 @@
  */
 package org.jkiss.dbeaver.launcher;
 
+import org.jkiss.code.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Properties;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 class DBeaverLauncherTest {
     @TempDir
     Path directory;
+
+    @Test
+    void configuresInstalledLauncherDuringProvisioning() throws IOException {
+        Properties advice = new Properties();
+        try (InputStream input = DBeaverLauncher.class.getResourceAsStream("/META-INF/p2.inf")) {
+            Assertions.assertNotNull(input, "Launcher provisioning advice must be included in the bundle");
+            advice.load(input);
+        }
+
+        Assertions.assertEquals(
+            "removeProgramArg(programArg:-startup);addProgramArg(programArg:-startup,programArgValue:@artifact);",
+            advice.getProperty("instructions.configure")
+        );
+        Assertions.assertEquals(
+            "removeProgramArg(programArg:-startup);",
+            advice.getProperty("instructions.unconfigure")
+        );
+    }
 
     @Test
     void rejectsDirectoryAsSplash() throws IOException {
@@ -90,7 +111,7 @@ class DBeaverLauncherTest {
         }
     }
 
-    private static void restoreConfigurationArea(String previous) {
+    private static void restoreConfigurationArea(@Nullable String previous) {
         if (previous == null) {
             System.clearProperty("osgi.configuration.area");
         } else {

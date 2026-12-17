@@ -21,6 +21,7 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.QualifiedName;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.wizard.Wizard;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.ui.IImportWizard;
 import org.eclipse.ui.IWorkbench;
@@ -88,7 +89,9 @@ public class ProjectImportWizard extends Wizard implements IImportWizard {
 	@Override
 	public boolean performFinish() {
         if (!DBWorkbench.getPlatform().getWorkspace().canManageProjects()) {
-            DBWorkbench.getPlatformUI().showError("Import error", "You can't import projects");
+            DBWorkbench.getPlatformUI().showError(
+                CoreMessages.dialog_scripts_import_wizard_dialog_error_title,
+                CoreMessages.dialog_project_import_error_message);
             return false;
         }
 
@@ -109,8 +112,8 @@ public class ProjectImportWizard extends Wizard implements IImportWizard {
         }
         catch (InvocationTargetException ex) {
             DBWorkbench.getPlatformUI().showError(
-                    "Import error",
-                "Cannot import projects",
+                CoreMessages.dialog_scripts_import_wizard_dialog_error_title,
+                CoreMessages.dialog_project_import_error_message,
                 ex.getTargetException());
             return false;
         }
@@ -213,7 +216,7 @@ public class ProjectImportWizard extends Wizard implements IImportWizard {
         if (dataSourceProvider == null) {
             throw new DBException("Cannot find data source provider '" + providerId + "' for driver '" + driverName + "'");
         }
-        monitor.subTask(CoreMessages.dialog_project_import_wizard_monitor_load_driver + driverName);
+        monitor.subTask(NLS.bind(CoreMessages.dialog_project_import_wizard_monitor_load_driver, driverName));
 
         DBPDriver curDriver = null;
         if (!isCustom) {

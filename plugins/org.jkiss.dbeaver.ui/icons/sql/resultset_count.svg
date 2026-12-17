@@ -1,22 +1,5 @@
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g clip-path="url(#clip0_3815_8236)">
-<path d="M6 5H3V6H6V5Z" fill="#3387C5"/>
-<path d="M12 5H9V6H12V5Z" fill="#3387C5"/>
-<path d="M12 10H9V11H12V10Z" fill="#3387C5"/>
-<path d="M12 12H9V13H12V12Z" fill="#3387C5"/>
-<path d="M10 4V7H11V4H10Z" fill="#3387C5"/>
-<path d="M4 10H3V11H4V10Z" fill="#3387C5"/>
-<path d="M6 10H5V11H6V10Z" fill="#3387C5"/>
-<path d="M4 12H3V13H4V12Z" fill="#3387C5"/>
-<path d="M6 12H5V13H6V12Z" fill="#3387C5"/>
-<path d="M5 11H4V12H5V11Z" fill="#3387C5"/>
-<path d="M13 3V14H2V3H13ZM14 2H1V15H14V2Z" fill="#3387C5"/>
-<path d="M13 8H2V9H13V8Z" fill="#3387C5"/>
-<path d="M8 3H7V14H8V3Z" fill="#3387C5"/>
-</g>
-<defs>
-<clipPath id="clip0_3815_8236">
-<rect width="13" height="13" fill="white" transform="translate(1 2)"/>
-</clipPath>
-</defs>
+<path d="M13.5 13.5H1.5V1.5H13.5V13.5Z" fill="white"/>
+<path opacity="0.15" d="M13.5 13.5H1.5V1.5H13.5V13.5Z" fill="#3387C5"/>
+<path d="M14 14H1V1H14V14ZM2 13H7V8H2V13ZM8 13H13V8H8V13ZM2 7H7V2H2V7ZM8 7H13V2H8V7ZM11 4H12V5H11V6H10V5H9V4H10V3H11V4ZM6 5H3V4H6V5Z" fill="#3387C5"/>
 </svg>

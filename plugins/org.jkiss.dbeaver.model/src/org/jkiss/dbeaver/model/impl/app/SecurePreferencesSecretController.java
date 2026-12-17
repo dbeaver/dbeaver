@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.runtime.DBSecurityException;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.security.ProviderException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -46,9 +47,9 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
 
     private final Path root;
     private final String nodeName;
-    private final Map<String, String> options;
+    private final Map<String, Object> options;
 
-    private SecurePreferencesSecretController(String root, String nodeName, Map<String, String> options) {
+    private SecurePreferencesSecretController(String root, String nodeName, Map<String, Object> options) {
         this.root = Path.of(root);
         this.nodeName = nodeName;
         this.options = options;
@@ -58,6 +59,15 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
     public static SecurePreferencesSecretController create(@NotNull String nodeName, @Nullable String providerId) {
         return new SecurePreferencesSecretController("", nodeName, providerId == null
             ? Map.of() : Map.of(IProviderHints.REQUIRED_MODULE_ID, providerId));
+    }
+
+    @NotNull
+    public static SecurePreferencesSecretController createWithoutEquinoxPrompts(
+        @NotNull String nodeName, @NotNull String providerId
+    ) {
+        return new SecurePreferencesSecretController("", nodeName, Map.of(
+            IProviderHints.REQUIRED_MODULE_ID, providerId,
+            IProviderHints.PROMPT_USER, Boolean.FALSE));
     }
 
     @Nullable
@@ -70,9 +80,11 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
                 .get(keyPath.getFileName().toString(), null);
         } catch (StorageException e) {
             if (e.getErrorCode() == StorageException.NO_PASSWORD) {
-                throw new DBSecurityException("Cannot load secure settings - master password is not provided");
+                throw new DBSecurityException("Cannot load secure settings - master password is not provided", e);
             }
             throw new DBSecurityException("Error getting preference value '" + secretId + "'", e);
+        } catch (ProviderException e) {
+            throw new DBSecurityException(e.getMessage(), e);
         }
     }
 
@@ -92,6 +104,8 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
                 throw new DBSecurityException("Cannot save secure settings - password is invalid or was not provided", e);
             }
             throw new DBSecurityException("Error setting preference value '" + secretId + "'", e);
+        } catch (ProviderException e) {
+            throw new DBSecurityException(e.getMessage(), e);
         }
     }
 
@@ -157,6 +171,8 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
             return new DBSSecret(keyPath.toString(), keyId);
         } catch (StorageException e) {
             throw new DBSecurityException("Error getting secret info '" + secretId + "'", e);
+        } catch (ProviderException e) {
+            throw new DBSecurityException(e.getMessage(), e);
         }
     }
 

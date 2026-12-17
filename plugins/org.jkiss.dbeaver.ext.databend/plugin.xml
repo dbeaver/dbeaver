@@ -35,7 +35,7 @@
                     class="com.databend.jdbc.DatabendDriver"
                     sampleURL="jdbc:databend://{host}:{port}[/{database}]"
                     defaultPort="8000"
-                    description="Databend driver (server version 1.0.0+)"
+                    description="%driver.databend_jdbc.description"
                     supportedConfigurationTypes="MANUAL,URL"
                     webURL="https://github.com/datafuselabs/databend-jdbc"
                     categories="sql,analytic,columns">
@@ -76,7 +76,7 @@
                 codeName="SSL"
                 prefix="ssl"
                 label="SSL"
-                description="SSL settings"
+                description="%org.jkiss.dbeaver.model/common.connection.ssl.description"
                 secured="false"
                 desktop="false"
                 order="2"

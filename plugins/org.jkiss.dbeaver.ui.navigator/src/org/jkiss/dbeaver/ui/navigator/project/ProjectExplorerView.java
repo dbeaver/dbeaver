@@ -56,7 +56,7 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
     //static final Log log = Log.getLog(ProjectExplorerView.class);
 
     public static final String VIEW_ID = "org.jkiss.dbeaver.core.projectExplorer";
-    private ViewerColumnController<?,?> columnController;
+    private ViewerColumnController<?, ?> columnController;
     private final NumberFormat sizeFormat = new DecimalFormat();
     
     private Composite treeContainer;
@@ -68,6 +68,7 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
         DBPPlatformDesktop.getInstance().getWorkspace().addProjectListener(this);
     }
 
+    @NotNull
     @Override
     public DBNNode getRootNode() {
         DBNModel model = getGlobalNavigatorModel();
@@ -92,7 +93,7 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
         });
         viewer.addFilter(new ViewerFilter() {
             @Override
-            public boolean select(Viewer viewer, Object parentElement, Object element) {
+            public boolean select(@NotNull Viewer viewer, @Nullable Object parentElement, @NotNull Object element) {
                 return !(element instanceof DBNProjectDatabases);
             }
         });
@@ -107,7 +108,7 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
         // Remove all non-resource nodes
         getNavigatorTree().getViewer().addFilter(new ViewerFilter() {
             @Override
-            public boolean select(Viewer viewer, Object parentElement, Object element) {
+            public boolean select(@NotNull Viewer viewer, @Nullable Object parentElement, @NotNull Object element) {
                 if (parentElement == viewer.getInput() && !(element instanceof DBNResource)) {
                     return false;
                 }
@@ -126,7 +127,7 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
         updateRepresentation();
     }
 
-    private void createColumns(final TreeViewer viewer) {
+    private void createColumns(@NotNull final TreeViewer viewer) {
         final Color shadowColor = viewer.getControl().getDisplay().getSystemColor(SWT.COLOR_WIDGET_DARK_SHADOW);
 
         final ILabelProvider mainLabelProvider = (ILabelProvider) viewer.getLabelProvider();
@@ -136,13 +137,15 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                 UINavigatorMessages.navigator_project_explorer_columns_name_description,
                 SWT.LEFT, true, true,
                 new ColumnLabelProvider() {
+                    @Nullable
                     @Override
-                    public String getText(Object element) {
+                    public String getText(@NotNull Object element) {
                         return mainLabelProvider.getText(element);
                     }
 
+                    @Nullable
                     @Override
-                    public Image getImage(Object element) {
+                    public Image getImage(@NotNull Object element) {
                         Image image = mainLabelProvider.getImage(element);
                         if (element instanceof DBNResource) {
                             image = labelDecorator.decorateImage(image, element);
@@ -150,8 +153,9 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                         return image;
                     }
 
+                    @Nullable
                     @Override
-                    public String getToolTipText(Object element) {
+                    public String getToolTipText(@NotNull Object element) {
                         if (mainLabelProvider instanceof IToolTipProvider) {
                             return ((IToolTipProvider) mainLabelProvider).getToolTipText(element);
                         }
@@ -163,8 +167,9 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                 UINavigatorMessages.navigator_project_explorer_columns_datasource_description,
                 SWT.LEFT, true, false,
                 new ColumnLabelProvider() {
+                    @NotNull
                     @Override
-                    public String getText(Object element) {
+                    public String getText(@NotNull Object element) {
                         if (element instanceof DBNDatabaseNode dbnNode) {
                             return dbnNode.getDataSourceContainer().getName();
                         } else if (element instanceof DBNResource dbnResource) {
@@ -183,23 +188,23 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                         return "";
                     }
 
+                    @Nullable
                     @Override
-                    public Image getImage(Object element) {
-        /*
-                        DBNNode node = (DBNNode) element;
-                        if (node instanceof DBNDatabaseNode) {
-                            return DBeaverIcons.getImage(((DBNDatabaseNode) node).getDataSourceContainer().getDriver().getIcon());
-                        } else if (node instanceof DBNResource) {
-                            Collection<DBPDataSourceContainer> containers = ((DBNResource) node).getAssociatedDataSources();
-                            if (containers != null && containers.size() == 1) {
-                                return DBeaverIcons.getImage((containers.iterator().next().getDriver().getIcon()));
+                    public Image getImage(@NotNull Object element) {
+                        if (element instanceof DBNDatabaseNode databaseNode) {
+                            return DBeaverIcons.getImage(databaseNode.getDataSourceContainer().getDriver().getIcon());
+                        } else if (element instanceof DBNResource resource) {
+                            Collection<DBPDataSourceContainer> containers = resource.getAssociatedDataSources();
+                            if (!CommonUtils.isEmpty(containers)) {
+                                return DBeaverIcons.getImage(containers.iterator().next().getDriver().getIcon());
                             }
                         }
-        */
                         return null;
                     }
+
+                    @Nullable
                     @Override
-                    public String getToolTipText(Object element) {
+                    public String getToolTipText(@NotNull Object element) {
                         if (element instanceof DBNResource) {
                             Collection<DBPDataSourceContainer> containers = ((DBNResource) element).getAssociatedDataSources();
                             if (!CommonUtils.isEmpty(containers)) {
@@ -218,15 +223,17 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                                 }
                                 return text.toString();
                             }
-                        }                return null;
+                        }
+                        return null;
                     }
 
                 });
         columnController.addColumn(UINavigatorMessages.navigator_project_explorer_columns_preview_text,
                 UINavigatorMessages.navigator_project_explorer_columns_preview_description, SWT.LEFT, false, false,
                 new LazyLabelProvider(shadowColor) {
+                    @Nullable
                     @Override
-                    public String getLazyText(Object element) {
+                    public String getLazyText(@NotNull Object element) {
                         if (element instanceof DBNNode) {
                             return ((DBNNode) element).getNodeDescription();
                         } else {
@@ -238,8 +245,9 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                 UINavigatorMessages.navigator_project_explorer_columns_size_description,
                 SWT.LEFT, false, false, true, null,
                 new ColumnLabelProvider() {
+                    @NotNull
                     @Override
-                    public String getText(Object element) {
+                    public String getText(@NotNull Object element) {
                         if (element instanceof DBNResource) {
                             IResource resource = ((DBNResource) element).getResource();
                             if (resource instanceof IFile && resource.exists()) {
@@ -255,8 +263,9 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                 new ColumnLabelProvider() {
                     private final SimpleDateFormat sdf = new SimpleDateFormat(DBConstants.DEFAULT_TIMESTAMP_FORMAT);
 
+                    @NotNull
                     @Override
-                    public String getText(Object element) {
+                    public String getText(@NotNull Object element) {
                         if (element instanceof DBNResource) {
                             IResource resource = ((DBNResource) element).getResource();
                             if (resource != null && resource.exists()) {
@@ -274,8 +283,9 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
                 UINavigatorMessages.navigator_project_explorer_columns_type_description,
                 SWT.LEFT, false, false,
                 new ColumnLabelProvider() {
+                    @NotNull
                     @Override
-                    public String getText(Object element) {
+                    public String getText(@NotNull Object element) {
                         if (element instanceof DBNResource) {
                             IResource resource = ((DBNResource) element).getResource();
                             if (resource.exists()) {
@@ -314,7 +324,7 @@ public class ProjectExplorerView extends DecoratedProjectView implements DBPProj
     }
 
     @Override
-    public void handleActiveProjectChange(@NotNull DBPProject oldValue, @NotNull DBPProject newValue) {
+    public void handleActiveProjectChange(@Nullable DBPProject oldValue, @Nullable DBPProject newValue) {
         updateRepresentation();
     }
 

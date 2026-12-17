@@ -31,7 +31,7 @@
                     sampleURL="jdbc:lake://{host}:{port}[/{database}]"
                     defaultPort="443"
                     defaultDatabase="default"
-                    description="TiDB Cloud Lake driver"
+                    description="%driver.tidblake.description"
                     supportedConfigurationTypes="MANUAL,URL"
                     webURL="https://github.com/tidbcloud/lake-jdbc"
                     categories="sql,analytic,columns">
@@ -66,7 +66,7 @@
                 codeName="SSL"
                 prefix="ssl"
                 label="SSL"
-                description="SSL settings"
+                description="%org.jkiss.dbeaver.model/common.connection.ssl.description"
                 secured="false"
                 desktop="false"
                 order="2"

@@ -25,6 +25,7 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.viewers.*;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.SelectionListener;
@@ -97,8 +98,8 @@ public class ScriptSelectorPanel extends AbstractPopupPanel {
         @NotNull List<ResourceInfo> scriptFiles) {
         super(workbenchWindow.getShell(),
             navigatorContext.getDataSourceContainer() == null ?
-                "Choose SQL script" :
-                "Choose SQL script for '" + navigatorContext.getDataSourceContainer().getName() + "'");
+                SQLEditorMessages.script_selector_panel_dialog_title :
+                NLS.bind(SQLEditorMessages.script_selector_panel_dialog_title_datasource, navigatorContext.getDataSourceContainer().getName()));
 
         this.workbenchWindow = workbenchWindow;
         this.navigatorContext = navigatorContext;
@@ -129,7 +130,7 @@ public class ScriptSelectorPanel extends AbstractPopupPanel {
 
         patternText = new Text(composite, SWT.BORDER);
         patternText.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-        UIUtils.addEmptyTextHint(patternText, text -> "Enter a part of script name here");
+        UIUtils.addEmptyTextHint(patternText, text -> SQLEditorMessages.script_selector_panel_hint_text);
 
         patternText.addModifyListener(e -> {
             if (filterJob != null) {
@@ -146,7 +147,7 @@ public class ScriptSelectorPanel extends AbstractPopupPanel {
         composite.setForeground(fg);
         composite.setBackground(bg);
         if (project != null && this.project.hasRealmPermission(RMConstants.PERMISSION_PROJECT_RESOURCE_EDIT)) {
-            Button newButton = UIUtils.createPushButton(
+            UIUtils.createPushButton(
                 childComposite,
                 SQLEditorMessages.script_selector_create_script,
                 null,
@@ -163,7 +164,6 @@ public class ScriptSelectorPanel extends AbstractPopupPanel {
                     cancelPressed();
                 })
             );
-            closeOnFocusLost(newButton);
         } else {
             UIUtils.createPlaceholder(childComposite, 1);
         }
@@ -375,7 +375,7 @@ public class ScriptSelectorPanel extends AbstractPopupPanel {
             })
         );
 
-        closeOnFocusLost(patternText, scriptViewer.getTree());
+        closeOnFocusLost();
 
         useProjectScripts(projectCheckbox.getSelection());
         UIUtils.expandAll(scriptViewer);

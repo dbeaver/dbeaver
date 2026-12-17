@@ -37,9 +37,11 @@ import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.erd.ERDAssociation;
 import org.jkiss.dbeaver.model.erd.ERDEntityAttribute;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKey;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.editors.erd.ERDColors;
 import org.jkiss.dbeaver.ui.editors.erd.ERDUIUtils;
 import org.jkiss.dbeaver.ui.editors.erd.connector.ERDConnection;
 import org.jkiss.dbeaver.ui.editors.erd.editor.*;
@@ -51,7 +53,6 @@ import org.jkiss.dbeaver.ui.editors.erd.policy.AssociationEditPolicy;
 import org.jkiss.dbeaver.ui.editors.erd.router.ERDConnectionRouter;
 import org.jkiss.dbeaver.ui.editors.erd.router.ERDConnectionRouterDescriptor;
 import org.jkiss.dbeaver.ui.editors.erd.router.shortpath.ShortPathRouting;
-import org.jkiss.dbeaver.utils.ListNode;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -120,6 +121,12 @@ public class AssociationPart extends PropertyAwareConnectionPart {
         PolylineConnection conn = createConnectionFigure(monitor);
         UIUtils.syncExec(() -> {
             setConnectionStyles(monitor, conn);
+            if (!monitor.isCanceled()) {
+                Color lineColor = getDeleteRuleLineColor();
+                if (lineColor != null) {
+                    conn.setForegroundColor(lineColor);
+                }
+            }
             setConnectionRouting(monitor, conn);
             setConnectionToolTip(monitor, conn);
         });
@@ -229,9 +236,51 @@ public class AssociationPart extends PropertyAwareConnectionPart {
         }
     }
 
+    @Nullable
+    private Color getDeleteRuleLineColor() {
+        if (supportsDeleteRuleColors()
+            && getAssociation().getObject() instanceof DBSTableForeignKey) {
+            Color lineColor = getDeleteRuleColor(false);
+            return lineColor == null ? ERDThemeSettings.instance.linesForeground : lineColor;
+        }
+        return null;
+    }
+
+    private boolean supportsDeleteRuleColors() {
+        ERDNotationDescriptor descriptor = getDiagramPart().getEditor().getDiagramNotation();
+        ERDNotation notation = descriptor == null ? null : descriptor.getNotation();
+        return notation != null && notation.supportsDeleteRuleColors();
+    }
+
+    @Nullable
+    private Color getDeleteRuleColor(boolean mixWithBackground) {
+        if (ERDColors.isForeignKeyModifyRuleColorEnabled()
+            && getAssociation().getObject() instanceof DBSTableForeignKey foreignKey
+            && !foreignKey.getConstraintType().isLogical()
+            && supportsDeleteRuleColors()) {
+            return ERDColors.getForeignKeyModifyRuleColor(foreignKey.getDeleteRule(), mixWithBackground);
+        }
+        return null;
+    }
+
+    public void refreshColors() {
+        boolean highlighted = associatedAttributesHighlighing != null;
+        if (highlighted) {
+            releaseSelectionHighlight();
+        }
+        Color lineColor = getDeleteRuleLineColor();
+        if (lineColor != null && getViewer() instanceof ERDGraphicalViewer erdViewer) {
+            erdViewer.getEditor().getHighlightingManager().setConnectionColor((PolylineConnection) getFigure(), lineColor);
+        }
+        if (highlighted) {
+            applySelectionHighlight();
+        }
+    }
+
     public void refreshTheme() {
         PolylineConnection connection = (PolylineConnection) getFigure();
-        connection.setForegroundColor(ERDThemeSettings.instance.linesForeground);
+        Color lineColor = getDeleteRuleLineColor();
+        connection.setForegroundColor(lineColor == null ? ERDThemeSettings.instance.linesForeground : lineColor);
         Color oldLabelColor = labelForegroundColor;
         labelForegroundColor = createLabelForegroundColor();
         Color newBackground = ERDThemeSettings.instance.diagramBackground;
@@ -296,17 +345,30 @@ public class AssociationPart extends PropertyAwareConnectionPart {
         }
 
         if (value != EditPart.SELECTED_NONE) {
-            if (this.getViewer() instanceof ERDGraphicalViewer erdViewer && associatedAttributesHighlighing == null) {
-                Color attributeColor = ERDThemeSettings.instance.fkHighlightColor;
-                Color associationColor = ERDThemeSettings.instance.fkHighlightColor;
-                ERDHighlightingManager highlightingManager = erdViewer.getEditor().getHighlightingManager();
-                ListNode<ERDHighlightingHandle> nodes = highlightingManager.highlightRelatedAttributes(this, attributeColor);
-                nodes = highlightingManager.highlightAssociation(nodes, this, associationColor);
-                associatedAttributesHighlighing = highlightingManager.makeHighlightingGroupHandle(nodes);
-            }
-        } else if (associatedAttributesHighlighing != null) {
+            applySelectionHighlight();
+        } else {
+            releaseSelectionHighlight();
+        }
+    }
+
+    private void applySelectionHighlight() {
+        if (getSource() != null && getTarget() != null
+            && getViewer() instanceof ERDGraphicalViewer erdViewer && associatedAttributesHighlighing == null) {
+            ERDHighlightingManager highlightingManager = erdViewer.getEditor().getHighlightingManager();
+            associatedAttributesHighlighing = highlightingManager.highlightSelectedAssociation(this, this::getSelectionHighlightColor);
+        }
+    }
+
+    @NotNull
+    private Color getSelectionHighlightColor() {
+        Color color = getSource() == null || getTarget() == null ? null : getDeleteRuleColor(true);
+        return color == null ? ERDThemeSettings.instance.fkHighlightColor : color;
+    }
+
+    private void releaseSelectionHighlight() {
+        if (associatedAttributesHighlighing != null) {
             associatedAttributesHighlighing.release();
-            associatedAttributesHighlighing  = null;
+            associatedAttributesHighlighing = null;
         }
     }
 

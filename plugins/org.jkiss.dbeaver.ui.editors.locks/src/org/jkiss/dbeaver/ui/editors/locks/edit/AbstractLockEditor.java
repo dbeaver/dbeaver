@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.editors.locks.edit;
 
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.ui.IEditorInput;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
@@ -47,7 +48,10 @@ public abstract class AbstractLockEditor extends SinglePageDatabaseEditor<IEdito
     public void createEditorControl(Composite parent) {
         final DBCExecutionContext executionContext = getExecutionContext();
         if (executionContext != null) {
-            setPartName(LocksUIMessages.create_editor_control_name_lock + executionContext.getDataSource().getContainer().getName());
+            setPartName(NLS.bind(
+                LocksUIMessages.create_editor_control_name_lock,
+                executionContext.getDataSource().getContainer().getName()
+            ));
             lockViewer = createLockViewer(executionContext, parent);
             lockViewer.refreshLocks(null);
         }

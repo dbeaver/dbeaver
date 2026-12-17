@@ -22,6 +22,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.qm.QMTaskExecution;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -31,6 +32,7 @@ import org.jkiss.dbeaver.model.task.*;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.StandardConstants;
+import org.jkiss.utils.UUIDv7;
 
 import java.io.PrintStream;
 import java.io.PrintWriter;
@@ -44,7 +46,6 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -103,7 +104,7 @@ public class TaskRunJob extends AbstractJob implements DBRRunnableContext {
         }
         Date startTime = new Date();
         taskStartTime = startTime.toInstant();
-        runId = UUID.randomUUID().toString();
+        runId = UUIDv7.randomUUID().toString();
         TaskRunImpl taskRun = new TaskRunImpl(
             runId,
             startTime,
@@ -135,6 +136,7 @@ public class TaskRunJob extends AbstractJob implements DBRRunnableContext {
                         elapsedTime = getElapsedTime();
                         taskRun.setRunDuration(elapsedTime.toMillis());
                         if (activeMonitor.isCanceled() || monitor.isCanceled()) {
+                            // Legacy task-history migration relies on this persisted marker.
                             taskRun.setErrorMessage("Canceled");
                             taskLog.info(getExecutionDescription() + " canceled after " + elapsedTime.toMillis() + " ms"
                                 + (canceledByTimeOut.get() ? " (timeout)" : ""));
@@ -182,10 +184,10 @@ public class TaskRunJob extends AbstractJob implements DBRRunnableContext {
         DBTTaskRunStatus taskStatus = taskHandler.executeTask(this, task, locale, taskLog, logWriter, executionListener);
         if (monitor.isCanceled()) {
             if (canceledByTimeOut.get()) {
-                taskStatus.setResultMessage("by timeout reached");
+                taskStatus.setResultMessage(ModelMessages.task_execution_canceled_by_timeout);
             }
             if (taskStatus.getResultMessage() == null) {
-                taskStatus.setResultMessage("by user");
+                taskStatus.setResultMessage(ModelMessages.task_execution_canceled_by_user);
             }
         }
         return taskStatus;

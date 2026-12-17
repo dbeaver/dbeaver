@@ -25,13 +25,11 @@ import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.services.IDisposable;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.utils.PrefUtils;
 
-import java.awt.*;
 import java.time.LocalDate;
 
 /**
@@ -48,13 +46,18 @@ import java.time.LocalDate;
 public class HolidayDecorations implements IDisposable {
     public static final String PREF_UI_SHOW_HOLIDAY_DECORATIONS = "ui.show.holiday.decorations"; //$NON-NLS-1$
 
+    private static final String DECORATIONS_KEY = HolidayDecorations.class.getName();
+    // Target roughly 30 FPS without rounding into a slower Windows timer interval.
+    private static final int FRAME_DELAY_MILLIS = 30;
+    private static final int PAUSED_POLL_DELAY_MILLIS = 250;
+
     private static boolean enabled = isEnabled0();
 
     private final Control control;
     private final Painter painter;
     private final DecorationsToggle toggle;
     private final Runnable onDisable;
-    private double frameTime;
+    private final AnimationClock clock = new AnimationClock();
 
     private HolidayDecorations(@NotNull Control control, @Nullable Runnable onDisable) {
         this.control = control;
@@ -73,6 +76,7 @@ public class HolidayDecorations implements IDisposable {
         control.addListener(SWT.Resize, listener);
         control.addListener(SWT.Paint, listener);
         control.addListener(SWT.Dispose, listener);
+        reset(control.getSize());
     }
 
     public static boolean install(@NotNull Control control) {
@@ -83,14 +87,14 @@ public class HolidayDecorations implements IDisposable {
         if (!isEnabled()) {
             return false;
         }
-
-        // Is there any better way to obtain display's refresh rate?
-        final GraphicsEnvironment environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
-        final GraphicsDevice device = environment.getDefaultScreenDevice();
-        final int refreshRate = 1000 / Math.max(device.getDisplayMode().getRefreshRate(), 60);
+        // Perspective switches can install decorations on the same control again.
+        if (control.getData(DECORATIONS_KEY) != null) {
+            return true;
+        }
 
         final HolidayDecorations decorations = new HolidayDecorations(control, onDisable);
-        final Display display = Display.getCurrent();
+        control.setData(DECORATIONS_KEY, decorations);
+        final Display display = control.getDisplay();
 
         final Runnable timer = new Runnable() {
             @Override
@@ -99,24 +103,19 @@ public class HolidayDecorations implements IDisposable {
                     return;
                 }
 
-                decorations.update(control.getSize());
-
-                if (control.isVisible()) {
-                    display.asyncExec(() -> {
-                        if (!control.isDisposed()) {
-                            control.redraw();
-                        }
-                    });
-
-                    display.timerExec(refreshRate, this);
-                } else {
-                    // Throttle a bit
-                    display.timerExec(refreshRate * 10, this);
+                if (!control.isVisible() || control.getShell().getMinimized()) {
+                    decorations.clock.pause();
+                    display.timerExec(PAUSED_POLL_DELAY_MILLIS, this);
+                    return;
                 }
+
+                decorations.update(control.getSize());
+                control.redraw();
+                display.timerExec(FRAME_DELAY_MILLIS, this);
             }
         };
 
-        display.timerExec(refreshRate, timer);
+        display.timerExec(FRAME_DELAY_MILLIS, timer);
         UIUtils.enableDoubleBuffering(control);
 
         return true;
@@ -182,7 +181,7 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        frameTime = System.currentTimeMillis() / 1000.0;
+        clock.pause();
         painter.reset(size.x, size.y);
     }
 
@@ -191,10 +190,7 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        double currentTime = System.currentTimeMillis() / 1000.0;
-        double deltaTime = currentTime - frameTime;
-
-        frameTime = currentTime;
+        double deltaTime = clock.advance(System.nanoTime());
         painter.update(size.x, size.y, deltaTime);
     }
 }
