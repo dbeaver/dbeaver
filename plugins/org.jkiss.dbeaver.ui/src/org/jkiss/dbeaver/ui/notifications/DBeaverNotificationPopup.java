@@ -30,7 +30,6 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.forms.events.HyperlinkAdapter;
 import org.eclipse.ui.forms.events.HyperlinkEvent;
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
@@ -55,11 +54,9 @@ public class DBeaverNotificationPopup extends AbstractWorkbenchNotificationPopup
     private Composite parent;
 
     DBeaverNotificationPopup(@NotNull Display display) {
-        this(display, UIUtils.getShell(UIUtils.findActiveWorkbenchWindow()));
-    }
-
-    DBeaverNotificationPopup(@NotNull Display display, @Nullable Shell shell) {
         super(display);
+        IWorkbenchWindow window = UIUtils.findActiveWorkbenchWindow();
+        Shell shell = window == null ? null : window.getShell();
         if (shell != null && !shell.isDisposed() && shell.isVisible() && !shell.getMinimized()) {
             setParentShell(shell);
             // The parent keeps the popup above the workbench without covering other applications.
