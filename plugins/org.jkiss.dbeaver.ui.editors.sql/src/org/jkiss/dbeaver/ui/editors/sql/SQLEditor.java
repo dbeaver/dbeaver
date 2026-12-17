@@ -2900,18 +2900,20 @@ public class SQLEditor extends SQLEditorBase implements
         return null;
     }
 
-    private boolean restoreResultFocus() {
+    @Nullable
+    private Control getRestorableResultFocusControl() {
         Control control = lastFocusedControl;
         if (control == null || control.isDisposed() || !control.isVisible() || !control.isEnabled()) {
-            return false;
+            return null;
         }
         Control resultControl = getActiveQueryResultControl();
-        return resultControl != null && UIUtils.isParent(resultControl, control) && control.setFocus();
+        return resultControl != null && UIUtils.isParent(resultControl, control) ? control : null;
     }
 
     @Override
     public void setFocus() {
-        if (!restoreResultFocus()) {
+        Control control = getRestorableResultFocusControl();
+        if (control == null || !control.setFocus()) {
             focusQueryEditor();
         } else {
             topBarMan.update(true);
@@ -2921,7 +2923,10 @@ public class SQLEditor extends SQLEditorBase implements
     @Override
     public void selectAndReveal(int offset, int length) {
         super.selectAndReveal(offset, length);
-        focusQueryEditor();
+        // Eclipse search can activate this editor before revealing a text match, restoring result focus first.
+        if (getRestorableResultFocusControl() != null && getSite().getPage().getActivePart() == this) {
+            focusQueryEditor();
+        }
     }
 
     void focusQueryEditor() {
