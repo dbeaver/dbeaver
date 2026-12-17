@@ -18,13 +18,15 @@ package org.jkiss.dbeaver.ui.editors.sql.syntax;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
-import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.runtime.jobs.IJobChangeEvent;
+import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.jface.text.*;
 import org.eclipse.jface.text.contentassist.*;
 import org.eclipse.jface.text.templates.GlobalTemplateVariables;
 import org.eclipse.jface.text.templates.Template;
 import org.eclipse.jface.text.templates.TemplateProposal;
 import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.swt.SWTException;
 import org.eclipse.swt.widgets.Display;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -37,6 +39,7 @@ import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableParametrized;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
+import org.jkiss.dbeaver.model.sql.completion.CompletionJobTracker;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionActivityTracker;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionAnalyzer;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionProposalBase;
@@ -47,7 +50,6 @@ import org.jkiss.dbeaver.model.sql.registry.SQLCommandHandlerDescriptor;
 import org.jkiss.dbeaver.model.sql.registry.SQLCommandsRegistry;
 import org.jkiss.dbeaver.model.sql.semantics.completion.SQLQueryCompletionProposal;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorBase;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorUtils;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants;
@@ -60,8 +62,8 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * The SQL content assist processor. This content assist processor proposes text
@@ -87,7 +89,7 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
     }
 
     private final SQLEditorBase editor;
-    private final Set<AbstractJob> runningJobs = Collections.synchronizedSet(new HashSet<>());
+    private final CompletionJobTracker completionJobTracker = new CompletionJobTracker();
     private SQLContentAssistant contentAssistant;
 
     public SQLCompletionProcessor(SQLEditorBase editor)
@@ -100,14 +102,12 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
         this.contentAssistant = contentAssistant;
     }
 
+    /**
+     * Requests cancellation of all active completion jobs. Cancellation is cooperative and cannot
+     * interrupt database work that the driver/database is still executing remotely.
+     */
     public void cancelRunningJobs() {
-        AbstractJob[] jobs;
-        synchronized (runningJobs) {
-            jobs = runningJobs.toArray(new AbstractJob[0]);
-        }
-        for (AbstractJob job : jobs) {
-            job.cancel();
-        }
+        completionJobTracker.cancelAll();
     }
 
     @Override
@@ -197,7 +197,7 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                         && store.getBoolean(SQLPreferenceConstants.READ_METADATA_FOR_SEMANTIC_ANALYSIS)
                         && dataSource != null && dataSource.getSQLDialect() instanceof BasicSQLDialect;
 
-                    // UIUtils.waitJobCompletion(..) uses job.isFinished() which is not dropped on reschedule,
+                    // Waiting for a job uses job.isFinished() which is not dropped on reschedule,
                     // so we should be able to recreate the whole job object including all its non-reusable dependencies.
                     List<Supplier<ProposalsComputationJobHolder>> completionJobSuppliers = new ArrayList<>();
 
@@ -284,69 +284,119 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
         @NotNull Position completionRequestPosition,
         @NotNull List<Supplier<ProposalsComputationJobHolder>> completionJobSuppliers
     ) {
-        List<ProposalsComputationJobHolder> completionJobs = completionJobSuppliers.stream()
-            .map(Supplier::get).collect(Collectors.toList()); // modifiable list!
-        completionJobs.forEach(j -> runningJobs.add(j.job));
-        try {
+        try (CompletionJobTracker.Scope scope = completionJobTracker.startScope()) {
+            List<ProposalsComputationJobHolder> completionJobs = new ArrayList<>(completionJobSuppliers.size());
+            for (Supplier<ProposalsComputationJobHolder> supplier : completionJobSuppliers) {
+                ProposalsComputationJobHolder holder = supplier.get();
+                if (!scope.schedule(holder.job)) {
+                    return Collections.emptyList();
+                }
+                completionJobs.add(holder);
+            }
             boolean hasRunningJobs = true;
             while (hasRunningJobs) {
                 // wait for jobs to run asynchronously
-                completionJobs.forEach(j -> this.waitForJob(j.job));
+                completionJobs.forEach(j -> this.waitForJob(j.job, () -> scope.isCanceled() || j.job.isCanceled()));
                 hasRunningJobs = false;
-                // if any job was cancelled while running in background, break the whole proposals computation logic
-                if (completionJobs.stream().anyMatch(j -> isJobAborted(j.job))) {
+                // if any job was canceled while running in background, break the whole proposals computation logic
+                if (scope.isCanceled() || completionJobs.stream().anyMatch(j -> j.job.isCanceled() || !j.job.isFinished())) {
                     return Collections.emptyList();
-                } else {
-                    // all the jobs succeed, validate if the result is applicable
-                    int currentOffset = completionRequestPosition.getOffset();
-                    for (int i = 0; i < completionJobs.size(); i++) {
-                        Integer origin = completionJobs.get(i).getProposalsOriginOffset();
-                        if (origin != null) {
-                            ProposalsJobResultStatus jobResultStatus = evaluateJobResult(request, origin, currentOffset);
-                            switch (jobResultStatus) {
-                                case VALID: // do nothing, all proposals are ok
-                                case PARTIALLY_VALID: // do nothing, proposals will be filtered with validation when supported
-                                    break;
-                                case INVALID: // job restart required
-                                    AbstractJob oldJob = completionJobs.get(i).job;
-                                    ProposalsComputationJobHolder newJob = completionJobSuppliers.get(i).get();
-                                    runningJobs.remove(oldJob);
-                                    runningJobs.add(newJob.job);
-                                    completionJobs.set(i, newJob);
-                                    hasRunningJobs = true;
-                                    break;
-                                case ABORT:
-                                default:
+                }
+                // all the jobs succeed, validate if the result is applicable
+                int currentOffset = completionRequestPosition.getOffset();
+                for (int i = 0; i < completionJobs.size(); i++) {
+                    Integer origin = completionJobs.get(i).getProposalsOriginOffset();
+                    if (origin != null) {
+                        ProposalsJobResultStatus jobResultStatus = evaluateJobResult(request, origin, currentOffset);
+                        switch (jobResultStatus) {
+                            case VALID: // do nothing, all proposals are ok
+                            case PARTIALLY_VALID: // do nothing, proposals will be filtered with validation when supported
+                                break;
+                            case INVALID: // job restart required
+                                AbstractJob oldJob = completionJobs.get(i).job;
+                                ProposalsComputationJobHolder newJob = completionJobSuppliers.get(i).get();
+                                if (!scope.replace(oldJob, newJob.job)) {
                                     return Collections.emptyList();
-                            }
+                                }
+                                completionJobs.set(i, newJob);
+                                hasRunningJobs = true;
+                                break;
+                            case ABORT:
+                            default:
+                                return Collections.emptyList();
                         }
                     }
                 }
             }
+            if (scope.isCanceled()) {
+                return Collections.emptyList();
+            }
             return completionJobs.stream().flatMap(j -> j.getProposals().stream()).toList();
-        } finally {
-            completionJobs.forEach(j -> runningJobs.remove(j.job));
         }
     }
 
     protected void waitForJob(@NotNull AbstractJob job) {
+        waitForJob(job, job::isCanceled);
+    }
+
+    protected void waitForJob(@NotNull AbstractJob job, @NotNull BooleanSupplier isAborted) {
         Display display = Display.getCurrent();
         if (display == null) {
-            UIUtils.waitJobCompletion(job);
+            CompletionJobTracker.waitForJobCompletion(job, isAborted, SQLCompletionProcessor::isShuttingDown);
             return;
         }
         // Do not keep the UI blocked after query execution cancels metadata loading.
-        while (!job.isFinished() && !isJobAborted(job) && !DBWorkbench.getPlatform().isShuttingDown()) {
-            if (!display.readAndDispatch()) {
-                display.sleep();
+        JobChangeAdapter wakeUpListener = new JobChangeAdapter() {
+            @Override
+            public void done(IJobChangeEvent event) {
+                if (!display.isDisposed()) {
+                    try {
+                        display.wake();
+                    } catch (SWTException ignored) {
+                        // Display was disposed concurrently
+                    }
+                }
+            }
+        };
+        job.addJobChangeListener(wakeUpListener);
+        try {
+            while (shouldWaitForJob(job, isAborted)) {
+                if (display.isDisposed()) {
+                    return;
+                }
+                if (!display.readAndDispatch()) {
+                    if (!shouldWaitForJob(job, isAborted)) {
+                        break;
+                    }
+                    if (display.isDisposed()) {
+                        return;
+                    }
+                    display.sleep();
+                }
+            }
+        } catch (SWTException ignored) {
+            // Display was disposed while waiting
+        } finally {
+            job.removeJobChangeListener(wakeUpListener);
+            if (!display.isDisposed()) {
+                try {
+                    display.update();
+                } catch (SWTException ignored) {
+                    // Display was disposed concurrently
+                }
             }
         }
-        display.update();
     }
 
-    private static boolean isJobAborted(@NotNull AbstractJob job) {
-        // A job canceled while still queued never runs, so AbstractJob.isCanceled() stays false.
-        return job.isCanceled() || (!job.isFinished() && job.getState() == Job.NONE);
+    private static boolean shouldWaitForJob(@NotNull AbstractJob job, @NotNull BooleanSupplier isAborted) {
+        return !job.isFinished()
+            && !CompletionJobTracker.isJobAborted(job)
+            && !isAborted.getAsBoolean()
+            && !isShuttingDown();
+    }
+
+    private static boolean isShuttingDown() {
+        return DBWorkbench.getPlatform() != null && DBWorkbench.getPlatform().isShuttingDown();
     }
 
     private enum ProposalsJobResultStatus {
@@ -572,7 +622,11 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                 }
                 return Status.OK_STATUS;
             } catch (Throwable e) {
-                log.error(e);
+                if (monitor.isCanceled() || isCanceled()) {
+                    log.debug(e);
+                } else {
+                    log.error(e);
+                }
                 return Status.CANCEL_STATUS;
             }
         }
@@ -603,7 +657,11 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                 }
                 return monitor.isCanceled() ? Status.CANCEL_STATUS : Status.OK_STATUS;
             } catch (Throwable e) {
-                log.error(e);
+                if (monitor.isCanceled() || isCanceled()) {
+                    log.debug(e);
+                } else {
+                    log.error(e);
+                }
                 return Status.CANCEL_STATUS;
             }
         }
@@ -614,7 +672,6 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
 
         public ProposalsComputationJobHolder(AbstractJob job) {
             this.job = job;
-            this.job.schedule();
         }
 
         public abstract List<?> getProposals();

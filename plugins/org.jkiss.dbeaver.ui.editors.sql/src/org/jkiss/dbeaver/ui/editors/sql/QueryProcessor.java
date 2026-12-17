@@ -254,6 +254,7 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
                 } else {
                     disableFetchCurrentResultSets = false;
                 }
+                owner.cancelCompletionJobs();
                 final SQLQueryJob job = new SQLQueryJob(
                     owner.getSite(),
                     isSingleQuery ? SQLEditorMessages.editors_sql_job_execute_query
@@ -315,6 +316,9 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
             }
         }
 
+        if (!producers.isEmpty()) {
+            owner.cancelCompletionJobs();
+        }
         DataTransferWizard.openWizard(
             owner.getSite().getWorkbenchWindow(),
             producers,

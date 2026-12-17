@@ -3227,11 +3227,6 @@ public class SQLEditor extends SQLEditorBase implements
             createQueryProcessor(true, isSingleQuery, true);
         }
 
-        if (getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration viewerConfiguration) {
-            // Metadata loading must not delay query execution.
-            viewerConfiguration.cancelCompletionJobs();
-        }
-
         return curQueryProcessor.processQueries(
             scriptContext,
             queries,
@@ -3241,6 +3236,13 @@ public class SQLEditor extends SQLEditorBase implements
             !export && getActivePreferenceStore().getBoolean(SQLPreferenceConstants.RESULT_SET_CLOSE_ON_ERROR),
             queryListener
         );
+    }
+
+    void cancelCompletionJobs() {
+        if (getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration viewerConfiguration) {
+            // Best-effort cancellation of completion metadata waiting before launching a query.
+            viewerConfiguration.cancelCompletionJobs();
+        }
     }
 
     public boolean isActiveQueryRunning() {
