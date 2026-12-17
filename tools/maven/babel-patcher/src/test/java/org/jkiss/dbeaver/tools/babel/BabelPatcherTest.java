@@ -137,7 +137,7 @@ class BabelPatcherTest {
             public void info(@NotNull CharSequence content) {
                 started.countDown();
                 try {
-                    assertTrue(release.await(1, TimeUnit.SECONDS));
+                    assertTrue(release.await(10, TimeUnit.SECONDS));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new AssertionError(e);
@@ -155,11 +155,20 @@ class BabelPatcherTest {
                 }
             });
             assertTrue(started.await(1, TimeUnit.SECONDS));
-            caller.get().interrupt();
+            Thread patchCaller = caller.get();
+            patchCaller.interrupt();
+            // Keep the patch pending until Future.get() consumes the interrupt and the caller retries.
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (patchCaller.isInterrupted() || patchCaller.getState() != Thread.State.WAITING) {
+                assertTrue(System.nanoTime() < deadline, "Caller did not resume waiting after interruption");
+                Thread.sleep(1);
+            }
+            assertFalse(result.isDone());
             release.countDown();
 
             ExecutionException failure = assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS));
-            assertInstanceOf(IOException.class, failure.getCause());
+            IOException cause = assertInstanceOf(IOException.class, failure.getCause());
+            assertInstanceOf(InterruptedException.class, cause.getCause());
             assertTrue(interrupted.get());
             assertArrayEquals(bytes("label=Exécuter\n"), readEntry(plugin, "messages_fr.properties"));
         } finally {
