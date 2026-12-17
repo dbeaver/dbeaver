@@ -68,7 +68,7 @@
                     databaseDocumentationSuffixURL="Database-driver-BigQuery"
                     categories="sql,gcp"
                     singleConnection="true">
-                    <file type="jar" path="maven:/com.google.cloud:google-cloud-bigquery-jdbc:RELEASE[1.2.0]" bundle="!drivers.google-bigquery"/>
+                    <file type="jar" path="maven:/com.google.cloud:google-cloud-bigquery-jdbc:RELEASE[1.12.0]" bundle="!drivers.google-bigquery"/>
 
                     <file type="jar" path="drivers/google-bigquery" bundle="drivers.google-bigquery"/>
                     <file type="jar" path="bundle:/org.jkiss.bundle.google-cloud" bundle="drivers.google-bigquery"/>
@@ -82,8 +82,8 @@
                 </driver>
 
                 <provider-properties drivers="*">
-                    <propertyGroup label="Settings">
-                        <property id="AdditionalProjects" label="Additional project(s)" type="string" description="Comma-separated list of projects (optional)"/>
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.settings">
+                        <property id="AdditionalProjects" label="%org.jkiss.dbeaver.model/common.connection.additionalProjectS" type="string" description="%org.jkiss.dbeaver.model/common.connection.commaSeparatedListOfProjectsOptional"/>
                     </propertyGroup>
                 </provider-properties>
             </drivers>

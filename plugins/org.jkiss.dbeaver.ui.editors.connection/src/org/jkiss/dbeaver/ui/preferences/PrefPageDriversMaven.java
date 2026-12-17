@@ -261,12 +261,19 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
         } else {
             disableButton.setEnabled(false);
             removeButton.setEnabled(false);
+            idText.setText("");
             idText.setEnabled(false);
+            nameText.setText("");
             nameText.setEnabled(false);
+            urlText.setText("");
             urlText.setEnabled(false);
+            scopeText.setText("");
             scopeText.setEnabled(false);
-            userNameText.setEnabled(false);
+            isSnapshotRepository.setSelection(false);
             isSnapshotRepository.setEnabled(false);
+            userNameText.setText("");
+            userNameText.setEnabled(false);
+            userPasswordText.setText("");
             userPasswordText.setEnabled(false);
         }
         moveUpButton.setEnabled(mavenRepoTable.getSelectionIndex() > 0);
@@ -276,6 +283,8 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
     @Override
     protected void performDefaults()
     {
+        mavenRepoTable.removeAll();
+        disabledRepositories.clear();
         for (MavenRepository repo : MavenRegistry.getInstance().getRepositories()) {
             MavenRepository repoCopy = repo.getType() == MavenRepository.RepositoryType.CUSTOM ? new MavenRepository(repo) : repo;
             TableItem item = new TableItem(mavenRepoTable, SWT.NONE);

@@ -38,7 +38,6 @@ import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.model.runtime.PrintStreamProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLScriptCommitType;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
-import org.jkiss.dbeaver.model.sql.SQLScriptElement;
 import org.jkiss.dbeaver.model.sql.SQLScriptErrorHandling;
 import org.jkiss.dbeaver.model.sql.exec.SQLScriptProcessor;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
@@ -169,7 +168,9 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         for (String filePath : settings.getScriptFiles()) {
             try {
                 for (DBPDataSourceContainer dataSourceContainer : dataSources) {
-                    var sqlScriptContent = readScriptContents(monitor, task.getProject(), filePath);
+                    if (monitor.isCanceled()) {
+                        return;
+                    }
                     if (!dataSourceContainer.isConnected()) {
                         DBUtils.connectDataSourceIfNeeded(monitor, dataSourceContainer);
                     }
@@ -192,7 +193,10 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
                         }
                     }
 
-                    processScript(monitor, task, settings, executionContext, sqlScriptContent, log, logStream);
+                    try (Reader reader = openScriptReader(monitor, task.getProject(), filePath);
+                         var scriptElements = SQLScriptParser.parseScriptLazily(executionContext.getDataSource(), reader)) {
+                        processScript(monitor, task, settings, executionContext, scriptElements, log, logStream);
+                    }
                 }
             } catch (Throwable e) {
                 Throwable error = e instanceof InvocationTargetException ? ((InvocationTargetException) e).getTargetException() : e;
@@ -206,12 +210,11 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         @NotNull DBTTask task,
         @NotNull SQLScriptExecuteSettings settings,
         @NotNull DBCExecutionContext executionContext,
-        @NotNull String sqlScriptContent,
+        @NotNull SQLScriptParser.ScriptIterator scriptElements,
         @NotNull Log log,
         @NotNull PrintStream logStream
     ) throws DBException {
         PrintWriter logWriter = new PrintWriter(logStream, true);
-        List<SQLScriptElement> scriptElements = SQLScriptParser.parseScript(executionContext.getDataSource(), sqlScriptContent);
         SQLScriptContext scriptContext = new SQLScriptContext(null, () -> executionContext, null, logWriter, null);
         scriptContext.setVariables(DBTaskUtils.getVariables(task));
         SQLScriptDataReceiver dataReceiver = new SQLScriptDataReceiver();
@@ -234,15 +237,24 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         @NotNull DBPProject project,
         @NotNull String filePath
     ) throws DBException, IOException {
+        try (Reader reader = openScriptReader(monitor, project, filePath)) {
+            return IOUtils.readToString(reader);
+        }
+    }
+
+    @NotNull
+    private static Reader openScriptReader(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPProject project,
+        @NotNull String filePath
+    ) throws DBException, IOException {
         DBNModel navigatorModel = project.getNavigatorModel();
         if (navigatorModel != null) {
             DBNProject projectNode = navigatorModel.getRoot().getProjectNode(project);
             if (projectNode != null) {
                 DBNNode fileNode = projectNode.findNodeByRelativePath(monitor, filePath);
                 if (fileNode instanceof DBNStreamData sd) {
-                    try (Reader reader = new InputStreamReader(sd.openInputStream())) {
-                        return IOUtils.readToString(reader);
-                    }
+                    return new InputStreamReader(sd.openInputStream());
                 }
             }
         }
@@ -250,21 +262,22 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
         Path nioPath = DBFUtils.resolvePathFromString(monitor, project, filePath);
         if (!IOUtils.isLocalPath(nioPath)) {
             // Remote file
-            return Files.readString(nioPath);
+            return Files.newBufferedReader(nioPath);
         }
 
         RMControllerProvider rmControllerProvider = DBUtils.getAdapter(RMControllerProvider.class, project);
         if (rmControllerProvider != null) {
             var rmController = rmControllerProvider.getResourceController();
-            return new String(rmController.getResourceContents(project.getId(), filePath), StandardCharsets.UTF_8);
+            // This resource API only exposes complete byte arrays.
+            return new InputStreamReader(
+                new ByteArrayInputStream(rmController.getResourceContents(project.getId(), filePath)), StandardCharsets.UTF_8
+            );
         }
         var sqlFile = DTUtils.findProjectFile(project, filePath);
         if (sqlFile == null) {
             throw new DBException("File " + filePath + " is not found in project " + project.getId());
         }
-        try (Reader fileReader = Files.newBufferedReader(sqlFile)) {
-            return IOUtils.readToString(fileReader);
-        }
+        return Files.newBufferedReader(sqlFile);
     }
 
 }
