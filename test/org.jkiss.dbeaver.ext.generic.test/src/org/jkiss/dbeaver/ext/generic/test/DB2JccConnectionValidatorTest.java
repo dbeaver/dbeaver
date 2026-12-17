@@ -45,6 +45,15 @@ class DB2JccConnectionValidatorTest {
         Properties properties = new Properties();
         properties.setProperty("loginTimeout", "20");
 
-        validator.validateConnectionProperties(URL, properties);
+        validator.validateConnectionProperties("jdbc:db2://[::1]:50000/SAMPLE:loginTimeout=20;", properties);
+        validator.validateConnectionProperties("jdbc:db2:SAMPLE:loginTimeout=20;", properties);
+    }
+
+    @Test
+    void rejectsEncodedTraceOption() {
+        Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(
+            URL + ":loginTimeout=20;%74raceLevel=0;",
+            new Properties()
+        ));
     }
 }

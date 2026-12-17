@@ -74,6 +74,7 @@
                     <property name="@dbeaver-default-dataformat.type.timestamp.pattern" value="yyyy-MM-dd HH:mm:ss[.fffffffff]"/>
                     <property name="@dbeaver-default-resultset.maxrows.sql" value="true"/>
 
+                    <parameter name="connection-validator" value="clickhouse"/>
                     <parameter name="supports-references" value="false"/>
                     <parameter name="supports-truncate" value="false"/>
                     <parameter name="alter-table-add-column" value="true"/>
@@ -82,6 +83,10 @@
             </drivers>
 
         </datasource>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.connectionValidator">
+        <validator id="clickhouse" class="org.jkiss.dbeaver.ext.clickhouse.model.ClickhouseConnectionValidator"/>
     </extension>
 
     <extension point="org.jkiss.dbeaver.sqlDialect">
