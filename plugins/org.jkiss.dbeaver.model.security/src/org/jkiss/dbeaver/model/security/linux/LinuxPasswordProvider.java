@@ -34,7 +34,8 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
 
     @Override
     public boolean isValid() {
-        return Platform.OS_LINUX.equals(Platform.getOS()) && LinuxKeyring.isAvailable();
+        return Platform.OS_LINUX.equals(Platform.getOS()) &&
+            (LinuxKeyring.isAvailable() || KWallet.isAvailable());
     }
 
     @NotNull
@@ -44,24 +45,29 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
         if ((passwordType & PASSWORD_CHANGE) != 0) {
             throw new UnsupportedOperationException("Changing the Linux keyring encryption password is not supported");
         }
-        byte[] password = LinuxKeyring.getPassword();
-        if (password == null && (passwordType & CREATE_NEW_PASSWORD) == 0) {
-            // Returning null can permit a clear-text write in a headless Equinox session.
-            throw new ProviderException("Linux keyring encryption password is missing");
-        }
+        boolean create = (passwordType & CREATE_NEW_PASSWORD) != 0;
+        // Never retry a failed Secret Service operation against a different store.
+        boolean kde = KWallet.isKdeSession();
+        boolean nativeWallet = kde && !LinuxKeyring.isAvailable() && KWallet.isAvailable();
+        byte[] password = nativeWallet ? KWallet.getPassword() : LinuxKeyring.getPassword();
         if (password == null) {
-            byte[] random = new byte[PASSWORD_LENGTH];
-            new SecureRandom().nextBytes(random);
-            try {
-                password = Base64.getEncoder().encode(random);
-            } finally {
-                Arrays.fill(random, (byte) 0);
+            // A new storage file must reuse the key from before Secret Service became available.
+            if (!nativeWallet && kde) {
+                password = KWallet.recoverPassword();
             }
-            try {
-                password = LinuxKeyring.addPassword(password);
-            } catch (RuntimeException e) {
-                Arrays.fill(password, (byte) 0);
-                throw e;
+            if (create) {
+                if (password == null) {
+                    password = generatePassword();
+                }
+                try {
+                    password = nativeWallet ? KWallet.addPassword(password) : LinuxKeyring.addPassword(password);
+                } catch (RuntimeException e) {
+                    Arrays.fill(password, (byte) 0);
+                    throw e;
+                }
+            } else if (password == null) {
+                // Returning null can permit a clear-text write in a headless Equinox session.
+                throw new ProviderException("Linux keyring encryption password is missing");
             }
         }
         char[] characters = new char[password.length];
@@ -73,6 +79,17 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
         } finally {
             Arrays.fill(characters, '\0');
             Arrays.fill(password, (byte) 0);
+        }
+    }
+
+    @NotNull
+    private static byte[] generatePassword() {
+        byte[] random = new byte[PASSWORD_LENGTH];
+        new SecureRandom().nextBytes(random);
+        try {
+            return Base64.getEncoder().encode(random);
+        } finally {
+            Arrays.fill(random, (byte) 0);
         }
     }
 
