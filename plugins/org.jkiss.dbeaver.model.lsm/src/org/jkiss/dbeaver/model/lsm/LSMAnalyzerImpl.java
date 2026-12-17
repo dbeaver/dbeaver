@@ -120,14 +120,39 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
         }
     }
 
+    private static int getSourceStartIndex(@NotNull Parser parser) {
+        if (parser.getTokenStream() instanceof BufferedTokenStream bufferedTokens
+            && bufferedTokens.getTokenSource() instanceof Lexer lexer
+        ) {
+            return Math.max(0, lexer.getInputStream().index());
+        }
+        return 0;
+    }
+
+    private static void isolateSllErrorListener(@NotNull Parser parser, @NotNull STMErrorListener sllErrors) {
+        parser.removeErrorListeners();
+        parser.addErrorListener(sllErrors);
+        if (parser.getTokenStream() instanceof BufferedTokenStream bufferedTokens
+            && bufferedTokens.getTokenSource() instanceof Lexer lexer
+        ) {
+            lexer.removeErrorListeners();
+            lexer.addErrorListener(sllErrors);
+        }
+    }
+
     @Nullable
     @Override
     public STMTreeRuleNode parseSqlQueryTree(@NotNull STMSource source, @Nullable STMErrorListener errorListener) {
         // Do not report SLL-only errors to the caller: LL parsing may still succeed on the same input.
         SllErrorListener sllErrors = new SllErrorListener();
         TParser sllParser = null;
+        int sourceStartIndex = 0;
         try {
             sllParser = prepareParser(source, sllErrors);
+            sourceStartIndex = getSourceStartIndex(sllParser);
+            // Subclasses may install their own listeners in createParser/prepareParser; keep the tentative SLL
+            // errors internal to this pass.
+            isolateSllErrorListener(sllParser, sllErrors);
             // Abort the tentative pass at the first syntax error: LL may still parse the same input,
             // and full error recovery would make unsupported statements pay for two complete parses.
             sllParser.setErrorHandler(new SllBailErrorStrategy());
@@ -150,6 +175,7 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
         // Reuse the already lexed tokens whenever possible. This avoids tokenizing the same input twice
         // on the LL fallback.
         if (sllParser != null && sllParser.getTokenStream() instanceof BufferedTokenStream bufferedTokens) {
+            bufferedTokens.seek(0);
             TParser llParser = prepareParserForReuse(bufferedTokens, errorListener);
             if (llParser != null) {
                 try {
@@ -158,7 +184,6 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
                     sllErrors.replayLexerErrors(
                         errorListener != null ? errorListener : ConsoleErrorListener.INSTANCE
                     );
-                    bufferedTokens.seek(0);
                     STMTreeRuleNode result = parseSqlQueryImpl(llParser);
                     result.fixup(llParser);
                     return result;
@@ -170,8 +195,8 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
         }
 
         try {
-            // The source stream may be reused by readers, so rewind it before the fallback parse.
-            source.getStream().seek(0);
+            // The source stream may be reused by readers, and callers may start parsing from a non-zero offset.
+            source.getStream().seek(sourceStartIndex);
             TParser parser = prepareParser(source, errorListener);
             parser.getInterpreter().setPredictionMode(PredictionMode.LL);
             STMTreeRuleNode result = parseSqlQueryImpl(parser);

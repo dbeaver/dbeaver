@@ -17,6 +17,9 @@
 package org.jkiss.dbeaver.model.lsm.test;
 
 import org.antlr.v4.runtime.BaseErrorListener;
+import org.antlr.v4.runtime.CharStream;
+import org.antlr.v4.runtime.CharStreams;
+import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.TokenStream;
@@ -27,12 +30,14 @@ import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.dialect.SQLStandardAnalyzer;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.stm.STMErrorListener;
 import org.jkiss.dbeaver.model.stm.STMSource;
 import org.jkiss.dbeaver.model.stm.STMTreeRuleNode;
 import org.jkiss.junit.DBeaverUnitTest;
+import org.jkiss.utils.Pair;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -205,6 +210,56 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         Assertions.assertEquals(1, listener.errors.size());
     }
 
+    @Test
+    public void fallsBackToFreshParserWhenSourceComesFromReader() throws Exception {
+        CountingErrorListener listener = new CountingErrorListener();
+        NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
+
+        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(
+            STMSource.fromReader(new StringReader("(SELECT 1")),
+            listener
+        );
+
+        Assertions.assertNotNull(tree);
+        Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
+        Assertions.assertEquals(2, analyzer.prepareParserCount);
+    }
+
+    @Test
+    public void keepsSubclassParserConfigurationOnFallback() {
+        CountingErrorListener listener = new CountingErrorListener();
+        CustomParserAnalyzer analyzer = new CustomParserAnalyzer(PARAMETERS);
+
+        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("(SELECT 1"), listener);
+
+        Assertions.assertNotNull(tree);
+        Assertions.assertEquals(List.of("CustomSQLStandardParser", "CustomSQLStandardParser"), analyzer.parsers);
+    }
+
+    @Test
+    public void preservesSourceStartOffsetWhenTokenReuseIsUnsupported() {
+        CountingErrorListener listener = new CountingErrorListener();
+        NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
+
+        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(new OffsetSource("xxxxx(SELECT 1", 5), listener);
+
+        Assertions.assertNotNull(tree);
+        Assertions.assertEquals("(SELECT 1", tree.getTextContent());
+    }
+
+    @Test
+    public void doesNotLeakSllLexerErrorsToPreconfiguredListeners() {
+        CountingErrorListener externalListener = new CountingErrorListener();
+        CountingErrorListener callerListener = new CountingErrorListener();
+        ListenerConfiguringAnalyzer analyzer = new ListenerConfiguringAnalyzer(PARAMETERS, externalListener);
+
+        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("DROP TABLE foo^"), callerListener);
+
+        Assertions.assertNotNull(tree);
+        Assertions.assertEquals(1, callerListener.errorCount);
+        Assertions.assertEquals(1, externalListener.errorCount);
+    }
+
     private static List<String> parseErrors(SQLStandardAnalyzer analyzer, String sql) {
         RecordingErrorListener listener = new RecordingErrorListener();
         analyzer.parseSqlQueryTree(STMSource.fromString(sql), listener);
@@ -233,7 +288,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
             @NotNull LSMAnalyzerParameters parameters
         ) {
             reusedParserCount++;
-            return super.createParser(tokenStream, parameters);
+            return new SQLStandardParser(tokenStream, parameters);
         }
     }
 
@@ -279,11 +334,94 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
 
         @NotNull
         @Override
+        protected SQLStandardParser createParser(
+            @NotNull TokenStream tokenStream,
+            @NotNull LSMAnalyzerParameters parameters
+        ) {
+            return new SQLStandardParser(tokenStream, parameters);
+        }
+
+        @NotNull
+        @Override
         protected STMTreeRuleNode parseSqlQueryImpl(@NotNull SQLStandardParser parser) {
             if (parser.getInterpreter().getPredictionMode() == PredictionMode.SLL) {
                 parser.notifyErrorListeners("Forced SLL failure");
             }
             return super.parseSqlQueryImpl(parser);
+        }
+    }
+
+    private static final class CustomSQLStandardParser extends SQLStandardParser {
+        private CustomSQLStandardParser(
+            @NotNull TokenStream input,
+            @NotNull LSMAnalyzerParameters parameters
+        ) {
+            super(input, parameters);
+        }
+    }
+
+    private static final class CustomParserAnalyzer extends SQLStandardAnalyzer {
+        private final List<String> parsers = new ArrayList<>();
+
+        private CustomParserAnalyzer(@NotNull LSMAnalyzerParameters parameters) {
+            super(parameters);
+        }
+
+        @NotNull
+        @Override
+        protected Pair<SQLStandardLexer, SQLStandardParser> createParser(
+            @NotNull STMSource source,
+            @NotNull LSMAnalyzerParameters parameters
+        ) {
+            SQLStandardLexer lexer = createLexer(source, parameters);
+            SQLStandardParser parser = new CustomSQLStandardParser(new CommonTokenStream(lexer), parameters);
+            return new Pair<>(lexer, parser);
+        }
+
+        @NotNull
+        @Override
+        protected STMTreeRuleNode parseSqlQueryImpl(@NotNull SQLStandardParser parser) {
+            parsers.add(parser.getClass().getSimpleName());
+            return super.parseSqlQueryImpl(parser);
+        }
+    }
+
+    private static final class ListenerConfiguringAnalyzer extends SQLStandardAnalyzer {
+        private final STMErrorListener extraListener;
+
+        private ListenerConfiguringAnalyzer(
+            @NotNull LSMAnalyzerParameters parameters,
+            @NotNull STMErrorListener extraListener
+        ) {
+            super(parameters);
+            this.extraListener = extraListener;
+        }
+
+        @NotNull
+        @Override
+        protected Pair<SQLStandardLexer, SQLStandardParser> createParser(
+            @NotNull STMSource source,
+            @NotNull LSMAnalyzerParameters parameters
+        ) {
+            SQLStandardLexer lexer = createLexer(source, parameters);
+            lexer.addErrorListener(extraListener);
+            SQLStandardParser parser = new SQLStandardParser(new CommonTokenStream(lexer), parameters);
+            parser.addErrorListener(extraListener);
+            return new Pair<>(lexer, parser);
+        }
+    }
+
+    private static final class OffsetSource implements STMSource {
+        private final CharStream stream;
+
+        private OffsetSource(@NotNull String text, int offset) {
+            this.stream = CharStreams.fromString(text);
+            this.stream.seek(offset);
+        }
+
+        @Override
+        public CharStream getStream() {
+            return stream;
         }
     }
 

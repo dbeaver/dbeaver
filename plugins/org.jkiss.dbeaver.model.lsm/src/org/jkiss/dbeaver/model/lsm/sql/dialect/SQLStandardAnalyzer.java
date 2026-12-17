@@ -17,11 +17,9 @@
 package org.jkiss.dbeaver.model.lsm.sql.dialect;
 
 import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.Token;
-import org.antlr.v4.runtime.TokenSource;
 import org.antlr.v4.runtime.TokenStream;
-import org.antlr.v4.runtime.tree.TerminalNode;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerImpl;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
@@ -44,12 +42,17 @@ public class SQLStandardAnalyzer extends LSMAnalyzerImpl<SQLStandardLexer, SQLSt
         return new Pair<>(lexer, parser);
     }
 
-    @NotNull
+    @Nullable
     @Override
     protected SQLStandardParser createParser(
         @NotNull TokenStream tokenStream,
         @NotNull LSMAnalyzerParameters parameters
     ) {
+        if (getClass() != SQLStandardAnalyzer.class) {
+            // Subclasses may customize createParser(STMSource) or prepareParser(STMSource, ...). Reusing tokens
+            // through the inherited implementation would bypass those overrides in the LL fallback.
+            return null;
+        }
         return new SQLStandardParser(tokenStream, parameters);
     }
     
