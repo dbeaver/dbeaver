@@ -22,8 +22,10 @@ import org.eclipse.jface.text.ITypedRegion;
 import org.eclipse.jface.text.TextUtilities;
 import org.eclipse.jface.text.rules.*;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserPartitions;
 import org.jkiss.dbeaver.model.sql.parser.SQLRuleManager;
 import org.jkiss.dbeaver.model.sql.parser.tokens.SQLMultilineCommentToken;
@@ -46,7 +48,6 @@ public class SQLPartitionScanner extends RuleBasedPartitionScanner implements TP
 
     private static final Log log = Log.getLog(SQLPartitionScanner.class);
 
-    private final DBPDataSource dataSource;
     // Syntax highlight
     private final List<IPredicateRule> rules = new ArrayList<>();
     private final IToken commentToken = new Token(SQLParserPartitions.CONTENT_TYPE_SQL_COMMENT);
@@ -61,11 +62,15 @@ public class SQLPartitionScanner extends RuleBasedPartitionScanner implements TP
         setPredicateRules(result);
     }
 
-    private void initRules(SQLDialect dialect, SQLRuleManager ruleManager) {
+    private void initRules(
+        @Nullable DBPDataSourceContainer ruleContainer,
+        SQLDialect dialect,
+        SQLRuleManager ruleManager
+    ) {
         TPRuleProvider ruleProvider = GeneralUtils.adapt(dialect, TPRuleProvider.class);
         if (ruleProvider != null) {
             TPRule[] partRules = ruleProvider.extendRules(
-                dataSource == null ? null : dataSource.getContainer(),
+                ruleContainer,
                 TPRuleProvider.RulePosition.PARTITION);
             for (TPRule pr : partRules) {
                 if (pr instanceof TPPredicateRule) {
@@ -89,8 +94,16 @@ public class SQLPartitionScanner extends RuleBasedPartitionScanner implements TP
     }
 
     public SQLPartitionScanner(DBPDataSource dataSource, SQLDialect dialect, SQLRuleManager ruleManager) {
-        this.dataSource = dataSource;
-        initRules(dialect, ruleManager);
+        this(dataSource, dataSource == null ? null : dataSource.getContainer(), dialect, ruleManager);
+    }
+
+    public SQLPartitionScanner(
+        @Nullable DBPDataSource dataSource,
+        @Nullable DBPDataSourceContainer ruleContainer,
+        @NotNull SQLDialect dialect,
+        @NotNull SQLRuleManager ruleManager
+    ) {
+        initRules(ruleContainer, dialect, ruleManager);
         setupRules();
     }
 

@@ -293,14 +293,27 @@ public final class RuntimeUtils {
         long timeout,
         @NotNull TimeUnit timeUnit
     ) throws ExecutionException, InterruptedException {
-        while (!monitor.isCanceled()) {
+        long timeoutNanos = timeUnit.toNanos(Math.max(0L, timeout));
+        long pollNanos = TimeUnit.MILLISECONDS.toNanos(100);
+        long startNanos = System.nanoTime();
+        while (true) {
+            if (monitor.isCanceled()) {
+                throw new CancellationException();
+            }
+            long elapsed = System.nanoTime() - startNanos;
+            long remaining = Math.max(0L, timeoutNanos - elapsed);
             try {
-                return future.get(timeout, timeUnit);
+                T result = future.get(Math.min(remaining, pollNanos), TimeUnit.NANOSECONDS);
+                if (monitor.isCanceled()) {
+                    throw new CancellationException();
+                }
+                return result;
             } catch (TimeoutException e) {
-                return null;
+                if (System.nanoTime() - startNanos >= timeoutNanos) {
+                    return null;
+                }
             }
         }
-        throw new CancellationException();
     }
 
     public static boolean runTask(@NotNull DBRRunnableWithProgress task, @NotNull String taskName, final long waitTime) {

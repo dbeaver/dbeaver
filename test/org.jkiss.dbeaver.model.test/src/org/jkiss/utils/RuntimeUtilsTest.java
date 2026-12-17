@@ -158,6 +158,32 @@ public class RuntimeUtilsTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void testWaitForFutureCancelsDuringWait() throws InterruptedException {
+        NullProgressMonitor monitor = new NullProgressMonitor();
+        CompletableFuture<String> future = new CompletableFuture<>();
+        Thread canceller = new Thread(() -> {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            monitor.setCanceled(true);
+        });
+        canceller.start();
+        long startNanos = System.nanoTime();
+        Assertions.assertThrows(
+            CancellationException.class,
+            () -> RuntimeUtils.waitForFuture(future, monitor, 10, TimeUnit.SECONDS)
+        );
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        canceller.join(2000);
+        Assertions.assertTrue(
+            elapsedMs < 3000,
+            "waitForFuture should stop promptly after cancellation, took " + elapsedMs + " ms"
+        );
+    }
+
+    @Test
     public void testWaitForFuturePropagatesFailure() {
         CompletableFuture<String> future = new CompletableFuture<>();
         future.completeExceptionally(new IllegalStateException("failure"));
