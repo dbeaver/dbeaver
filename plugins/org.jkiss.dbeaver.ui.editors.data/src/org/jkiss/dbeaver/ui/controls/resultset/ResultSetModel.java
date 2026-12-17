@@ -913,7 +913,7 @@ public class ResultSetModel implements DBDResultSetModel {
         colorHelper.updateColorMapping(reset);
     }
 
-    void appendData(@NotNull DBRProgressMonitor monitor, @NotNull List<Object[]> rows, boolean resetOldRows) {
+    boolean appendData(@NotNull DBRProgressMonitor monitor, @NotNull List<Object[]> rows, boolean resetOldRows) {
         if (resetOldRows) {
             this.curRows.clear();
             if (this.filteredRows != null) {
@@ -945,11 +945,14 @@ public class ResultSetModel implements DBDResultSetModel {
         refreshHintsInfo(monitor, newRows, resetOldRows);
 
         DBDAttributeBinding orderingAttribute = localOrderingAttribute;
+        boolean orderReapplied = false;
         if (orderingAttribute != null && dataFilter.hasOrdering()) {
             // Rows fetched after a client-side ordering must be ordered the same way
             resetOrderingImpl(orderingAttribute);
             applyQuickFilter();
+            orderReapplied = true;
         }
+        return orderReapplied;
     }
 
     void refreshHintsInfo(@NotNull DBRProgressMonitor monitor, @NotNull List<? extends DBDValueRow> newRows, boolean cleanupOldCache) {
