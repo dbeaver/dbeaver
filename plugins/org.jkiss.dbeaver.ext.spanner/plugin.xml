@@ -63,10 +63,10 @@
                     <file type="jar" path="maven:/nl.topicus:spanner-jdbc:RELEASE"/>
                 </driver>
                 <main-properties drivers="*">
-                    <propertyGroup label="Connection">
-                        <property id="server" label="Project" type="string" required="true"/>
-                        <property id="host" label="Instance" type="string" required="true"/>
-                        <property id="database" label="Database" type="string" required="true"/>
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.connection">
+                        <property id="server" label="%org.jkiss.dbeaver.model/common.connection.project" type="string" required="true"/>
+                        <property id="host" label="%org.jkiss.dbeaver.model/common.connection.instance" type="string" required="true"/>
+                        <property id="database" label="%org.jkiss.dbeaver.model/common.connection.database" type="string" required="true"/>
                     </propertyGroup>
                 </main-properties>
 
