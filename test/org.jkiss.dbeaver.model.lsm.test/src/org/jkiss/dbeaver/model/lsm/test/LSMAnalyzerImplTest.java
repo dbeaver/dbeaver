@@ -66,9 +66,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         SQLStandardAnalyzer analyzer = new ForcedFallbackAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("SELECT 1"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("SELECT 1"), listener);
         Assertions.assertEquals("SELECT", tree.start.getText());
         Assertions.assertEquals(0, listener.errorCount);
     }
@@ -78,9 +76,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("SELECT 1"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("SELECT 1"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions);
         Assertions.assertEquals(0, analyzer.reusedParserCount);
         Assertions.assertEquals(0, listener.errorCount);
@@ -91,9 +87,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("(SELECT 1"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
         Assertions.assertTrue(listener.errorCount > 0);
@@ -104,9 +98,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("(SELECT 1"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(2, analyzer.prepareParserCount);
     }
@@ -116,12 +108,10 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(
-            STMSource.fromString("SELECT * FROM Table1 t WHERE t."),
+        STMTreeRuleNode tree = parse(analyzer,
+            STMSource.fromString("SELECT * FROM Table1 t WHERE t.id = 1 ) extra"),
             listener
         );
-
-        Assertions.assertNotNull(tree);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
     }
@@ -131,12 +121,10 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(
+        STMTreeRuleNode tree = parse(analyzer,
             STMSource.fromReader(new StringReader("(SELECT 1")),
             listener
         );
-
-        Assertions.assertNotNull(tree);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
     }
 
@@ -145,9 +133,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("DROP TABLE foo^"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
         Assertions.assertEquals(1, listener.errorCount);
@@ -175,9 +161,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
     public void reportsLexerErrorsToConsoleWhenNoListenerIsProvided() {
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("DROP TABLE foo^"), null);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), null);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
     }
@@ -187,9 +171,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         RecordingErrorListener listener = new RecordingErrorListener();
         NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("DROP TABLE foo^"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(2, analyzer.prepareParserCount);
         Assertions.assertEquals(1, listener.errors.size());
@@ -200,12 +182,10 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         RecordingErrorListener listener = new RecordingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(
+        STMTreeRuleNode tree = parse(analyzer,
             STMSource.fromReader(new StringReader("DROP TABLE foo^")),
             listener
         );
-
-        Assertions.assertNotNull(tree);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(1, analyzer.reusedParserCount);
         Assertions.assertEquals(1, listener.errors.size());
@@ -216,12 +196,10 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(
+        STMTreeRuleNode tree = parse(analyzer,
             STMSource.fromReader(new StringReader("(SELECT 1")),
             listener
         );
-
-        Assertions.assertNotNull(tree);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(2, analyzer.prepareParserCount);
     }
@@ -231,9 +209,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         CustomParserAnalyzer analyzer = new CustomParserAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("(SELECT 1"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("(SELECT 1"), listener);
         Assertions.assertEquals(List.of("CustomSQLStandardParser", "CustomSQLStandardParser"), analyzer.parsers);
     }
 
@@ -242,9 +218,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         NoReuseAnalyzer analyzer = new NoReuseAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(new OffsetSource("xxxxx(SELECT 1", 5), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, new OffsetSource("xxxxx(SELECT 1", 5), listener);
         Assertions.assertEquals("(SELECT 1", tree.getTextContent());
     }
 
@@ -254,9 +228,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener callerListener = new CountingErrorListener();
         ListenerConfiguringAnalyzer analyzer = new ListenerConfiguringAnalyzer(PARAMETERS, externalListener);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("DROP TABLE foo^"), callerListener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("DROP TABLE foo^"), callerListener);
         Assertions.assertEquals(1, callerListener.errorCount);
         Assertions.assertEquals(1, externalListener.errorCount);
     }
@@ -267,9 +239,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
             CountingErrorListener listener = new CountingErrorListener();
             TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-            STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString(sql), listener);
-
-            Assertions.assertNotNull(tree);
+            STMTreeRuleNode tree = parse(analyzer, STMSource.fromString(sql), listener);
             Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions, sql);
             Assertions.assertEquals(0, analyzer.reusedParserCount, sql);
             Assertions.assertEquals(0, listener.errorCount, sql);
@@ -283,9 +253,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString(sql), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString(sql), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions);
         Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon));
         int errorNodeCount = 0;
@@ -302,9 +270,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
-        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(STMSource.fromString("SELECT 1; SELECT 2"), listener);
-
-        Assertions.assertNotNull(tree);
+        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("SELECT 1; SELECT 2"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
         Assertions.assertEquals(0, analyzer.reusedParserCount);
         Assertions.assertEquals(0, listener.errorCount);
@@ -319,6 +285,18 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
             }
         }
         return count;
+    }
+
+
+    @NotNull
+    private static STMTreeRuleNode parse(
+        @NotNull SQLStandardAnalyzer analyzer,
+        @NotNull STMSource source,
+        @Nullable STMErrorListener listener
+    ) {
+        STMTreeRuleNode tree = analyzer.parseSqlQueryTree(source, listener);
+        Assertions.assertNotNull(tree);
+        return tree;
     }
 
     private static List<String> parseErrors(SQLStandardAnalyzer analyzer, String sql) {
@@ -338,13 +316,6 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         @Override
         protected boolean usesStandardSllParsing() {
             return true;
-        }
-
-        @NotNull
-        @Override
-        protected STMTreeRuleNode parseSqlQueryImplForSll(@NotNull SQLStandardParser parser) {
-            predictions.add(PredictionMode.SLL);
-            return super.parseSqlQueryImplForSll(parser);
         }
 
         @NotNull

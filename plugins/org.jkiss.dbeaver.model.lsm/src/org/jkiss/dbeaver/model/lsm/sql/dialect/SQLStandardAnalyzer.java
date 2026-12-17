@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.lsm.sql.dialect;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.TokenStream;
+import org.antlr.v4.runtime.atn.PredictionMode;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerImpl;
@@ -43,15 +44,24 @@ public class SQLStandardAnalyzer extends LSMAnalyzerImpl<SQLStandardLexer, SQLSt
         return new Pair<>(lexer, parser);
     }
 
+    /**
+     * Returns whether the tentative SLL pass can use the standard lightweight flow and token-stream reuse.
+     * Subclasses that customize parser creation or {@link #parseSqlQueryImpl(SQLStandardParser)} must keep
+     * this {@code false}.
+     */
+    protected boolean usesStandardSllParsing() {
+        return getClass() == SQLStandardAnalyzer.class;
+    }
+
     @Nullable
     @Override
     protected SQLStandardParser createParser(
         @NotNull TokenStream tokenStream,
         @NotNull LSMAnalyzerParameters parameters
     ) {
-        if (getClass() != SQLStandardAnalyzer.class) {
-            // Subclasses may customize createParser(STMSource) or prepareParser(STMSource, ...). Reusing tokens
-            // through the inherited implementation would bypass those overrides in the LL fallback.
+        if (!usesStandardSllParsing()) {
+            // Reusing tokens through the inherited implementation would bypass subclasses that customize
+            // createParser(STMSource) or prepareParser(STMSource, ...).
             return null;
         }
         return new SQLStandardParser(tokenStream, parameters);
@@ -66,28 +76,11 @@ public class SQLStandardAnalyzer extends LSMAnalyzerImpl<SQLStandardLexer, SQLSt
     @Override
     protected STMTreeRuleNode parseSqlQueryImpl(@NotNull SQLStandardParser parser) {
         STMTreeRuleNode root = parser.sqlQuery();
-        TokenStream tokens = parser.getInputStream();
-        for (int i = tokens.index(); i < tokens.size() && tokens.get(i).getType() != SQLStandardLexer.EOF; i++) {
-            root.addErrorNode(new STMTreeTermErrorNode(tokens.get(i)));
+        if (!usesStandardSllParsing() || parser.getInterpreter().getPredictionMode() != PredictionMode.SLL) {
+            TokenStream tokens = parser.getInputStream();
+            appendTrailingErrorNodes(root, tokens, tokens.index(), tokens.size());
         }
         return root;
-    }
-
-    /**
-     * Subclasses that customize {@link #parseSqlQueryImpl(SQLStandardParser)} must keep this {@code false}
-     * so the tentative SLL pass uses their query parsing logic.
-     */
-    protected boolean usesStandardSllParsing() {
-        return getClass() == SQLStandardAnalyzer.class;
-    }
-
-    @NotNull
-    @Override
-    protected STMTreeRuleNode parseSqlQueryImplForSll(@NotNull SQLStandardParser parser) {
-        if (!usesStandardSllParsing()) {
-            return super.parseSqlQueryImplForSll(parser);
-        }
-        return parser.sqlQuery();
     }
 
     @NotNull
@@ -113,14 +106,23 @@ public class SQLStandardAnalyzer extends LSMAnalyzerImpl<SQLStandardLexer, SQLSt
             if (tokens.LA(2) == Token.EOF) {
                 // Match the LL path: it scans already buffered tokens from the statement end before
                 // the delimiter. Lookahead performed by this check must not add extra buffered tokens.
-                for (int i = bufferedIndex; i < bufferedSize && tokens.get(i).getType() != Token.EOF; i++) {
-                    result.addErrorNode(new STMTreeTermErrorNode(tokens.get(i)));
-                }
+                appendTrailingErrorNodes(result, tokens, bufferedIndex, bufferedSize);
                 return SllResultDecision.ACCEPT;
             }
             // Extra lookahead may have changed the token buffer; recreate the parser from source on fallback.
             return SllResultDecision.RECREATE_PARSER;
         }
         return SllResultDecision.REUSE_TOKENS;
+    }
+
+    private static void appendTrailingErrorNodes(
+        @NotNull STMTreeRuleNode root,
+        @NotNull TokenStream tokens,
+        int fromIndex,
+        int toIndex
+    ) {
+        for (int i = fromIndex; i < toIndex && tokens.get(i).getType() != Token.EOF; i++) {
+            root.addErrorNode(new STMTreeTermErrorNode(tokens.get(i)));
+        }
     }
 }

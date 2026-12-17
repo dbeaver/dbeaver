@@ -24,15 +24,6 @@ import org.jkiss.dbeaver.model.stm.STMTreeRuleNode;
 
 public interface LSMAnalyzer {
 
-    /**
-     * Parses a SQL query into a syntax tree.
-     * <p>
-     * Implementations may try a fast prediction pass before falling back to full-context parsing. Syntax errors
-     * from the fast pass are not reported to {@code errorListener}. When the fallback reuses the already lexed
-     * token stream, lexer syntax errors from the fast pass are replayed before the fallback parse and with the
-     * original recognizer, whose stream may already be advanced by lookahead. Non-syntax ANTLR diagnostics are
-     * not guaranteed to be reported when the fast pass succeeds.
-     */
     @Nullable
     STMTreeRuleNode parseSqlQueryTree(@NotNull STMSource source, @Nullable STMErrorListener errorListener);
 
