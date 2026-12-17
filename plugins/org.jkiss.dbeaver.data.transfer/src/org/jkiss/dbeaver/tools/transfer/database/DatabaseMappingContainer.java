@@ -44,6 +44,7 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.DTUtils;
 import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamEntityMapping;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
@@ -134,10 +135,80 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
         boolean forceRefresh,
         boolean updateAttributesNames
     ) throws DBException {
-        final Collection<DatabaseMappingAttribute> mappings = getAttributeMappings(monitor);
-        if (!CommonUtils.isEmpty(mappings)) {
-            for (DatabaseMappingAttribute attr : mappings) {
+        if (mappingType == DatabaseMappingType.skip && consumerSettings.hasColumnRules()) {
+            // Skipping a table must preserve any manual column choices for when it is enabled again.
+            return;
+        }
+        if (usesColumnRules()) {
+            refreshColumnRules(monitor);
+        } else {
+            for (DatabaseMappingAttribute attr : getAttributeMappings(monitor)) {
                 attr.updateMappingType(monitor, forceRefresh, updateAttributesNames);
+            }
+        }
+    }
+
+    private boolean usesColumnRules() {
+        return consumerSettings.hasColumnRules() && !(source instanceof StreamEntityMapping) && mappingType.isValid();
+    }
+
+    /** Recompute after a rule edit, including removal of the last rule. */
+    public void refreshColumnRules(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (mappingType.isValid() && !(source instanceof StreamEntityMapping)) {
+            if (attributeMappings.isEmpty()) {
+                readAttributes(monitor);
+            } else {
+                resolveColumnRules(monitor);
+            }
+        }
+    }
+
+    private void resolveColumnRules(@NotNull DBRProgressMonitor monitor) throws DBException {
+        Set<String> manualTargets = new HashSet<>();
+        Set<String> renamedTargets = new HashSet<>();
+        for (DatabaseMappingAttribute attr : attributeMappings) {
+            if (attr.isManualMapping()) {
+                attr.updateMappingType(monitor, false, false);
+                if (attr.getMappingType().isValid()) {
+                    manualTargets.add(attr.getMappedColumnName());
+                }
+            } else {
+                String renamed = attr.getRuleTargetName();
+                attr.resetAutomaticMapping(renamed);
+                attr.updateMappingType(monitor, false, false);
+                if (consumerSettings.isSkipMissingColumns() && mappingType == DatabaseMappingType.existing
+                    && attr.getMappingType() == DatabaseMappingType.create) {
+                    attr.skipAutomaticMapping();
+                } else if (renamed != null) {
+                    renamedTargets.add(attr.getMappedColumnName());
+                }
+            }
+        }
+        // Gather claims before resolving collisions so source column order cannot decide the winner.
+        for (DatabaseMappingAttribute attr : attributeMappings) {
+            if (!attr.isManualMapping() && attr.getMappingType().isValid()) {
+                String name = attr.getMappedColumnName();
+                if (manualTargets.contains(name) || (attr.getRuleTargetName() == null && renamedTargets.contains(name))) {
+                    attr.skipAutomaticMapping();
+                }
+            }
+        }
+    }
+
+    void validateColumnRules(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (!usesColumnRules() || consumerSettings.getColumnRenames().size() < 2) {
+            return;
+        }
+        if (attributeMappings.isEmpty()) {
+            readAttributes(monitor);
+        }
+        Set<String> targets = new HashSet<>();
+        for (DatabaseMappingAttribute attr : attributeMappings) {
+            if (!attr.isManualMapping() && attr.getRuleTargetName() != null && attr.getMappingType().isValid()) {
+                String name = attr.getMappedColumnName();
+                if (!targets.add(name)) {
+                    throw new DBException("Multiple column mapping rules resolve to target column '" + name + "' in " + getTargetName());
+                }
             }
         }
     }
@@ -329,16 +400,16 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
 
     private void readAttributes(@NotNull DBRProgressMonitor monitor) throws DBException {
         for (DBSAttributeBase attr : DTUtils.getAttributes(monitor, source, this)) {
-            addAttributeMapping(monitor, attr);
+            DatabaseMappingAttribute mapping = new DatabaseMappingAttribute(this, attr);
+            if (!usesColumnRules()) {
+                mapping.updateMappingType(monitor, false, false);
+            }
+            attributeMappings.add(mapping);
+        }
+        if (usesColumnRules()) {
+            resolveColumnRules(monitor);
         }
     }
-
-    private void addAttributeMapping(DBRProgressMonitor monitor, DBSAttributeBase attr) throws DBException {
-        DatabaseMappingAttribute mapping = new DatabaseMappingAttribute(this, attr);
-        mapping.updateMappingType(monitor, false, false);
-        attributeMappings.add(mapping);
-    }
-
 
     public void saveSettings(@NotNull Map<String, Object> settings) {
         if (target != null) {
@@ -433,6 +504,13 @@ public class DatabaseMappingContainer implements DatabaseMappingObject {
                         }
                     }
                 }
+            }
+        }
+        if (usesColumnRules()) {
+            try {
+                resolveColumnRules(new VoidProgressMonitor());
+            } catch (DBException e) {
+                log.error("Error resolving column mappings", e);
             }
         }
         rawChangedPropertiesMap = JSONUtils.getObject(settings, "changedProperties");

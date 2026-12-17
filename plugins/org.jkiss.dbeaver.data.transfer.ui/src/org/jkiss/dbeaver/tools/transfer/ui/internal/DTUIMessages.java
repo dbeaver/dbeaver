@@ -290,6 +290,11 @@ public class DTUIMessages extends NLS {
     public static String pref_open_fs_browser_on_enter;
     public static String pref_open_fs_browser_on_enter_tooltip;
 
+    public static String mapping_default_columns;
+    public static String mapping_save_column_defaults;
+    public static String mapping_task_columns;
+    public static String mapping_skip_missing_columns;
+    public static String mapping_invalid_rule;
     public static String mappings_rules_dialog_title;
     public static String mappings_rules_dialog_save_settings_checkbox;
     public static String mappings_rules_dialog_save_settings_checkbox_tip;

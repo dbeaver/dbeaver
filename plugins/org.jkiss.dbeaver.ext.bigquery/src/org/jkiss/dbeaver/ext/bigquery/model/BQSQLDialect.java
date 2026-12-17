@@ -21,6 +21,7 @@ import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLScriptVariableScope;
@@ -138,7 +139,7 @@ public class BQSQLDialect extends GenericSQLDialect {
         return DialectFeatures.INSTANCE;
     }
 
-    private static final class DialectFeatures extends SQLDialectFeatures {
+    private static final class DialectFeatures extends AbstractSQLDialectFeatures {
 
         private static final DialectFeatures INSTANCE = new DialectFeatures();
 

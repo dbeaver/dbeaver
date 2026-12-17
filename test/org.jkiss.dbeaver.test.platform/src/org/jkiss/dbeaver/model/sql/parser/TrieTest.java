@@ -16,8 +16,6 @@
  */
 package org.jkiss.dbeaver.model.sql.parser;
 
-import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.Trie;
-import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TrieLookupComparator;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -182,6 +180,48 @@ public class TrieTest extends DBeaverUnitTest {
         var expected = makeExpectedResults();
 
         Assertions.assertEquals(expected, results);
+    }
+
+    @Test
+    void longestMatchKeepsOnlyDeepestValuesAndIncludesTies() {
+        Trie<String, Integer> trie = makeTrie();
+        Assertions.assertEquals(new Trie.LongestMatch<>(5, Set.of(1, 13)),
+            trie.findLongestMatch(List.of("5", "1", "2", "3", "4", "extra").iterator()));
+        Assertions.assertEquals(new Trie.LongestMatch<>(3, Set.of(4)),
+            trie.findLongestMatch(List.of("5", "1", "2", "3", "extra").iterator()));
+        Assertions.assertEquals(new Trie.LongestMatch<>(3, Set.of(8, 9, 10)),
+            trie.findLongestMatch(List.of("5", "1y", "2").iterator()));
+        Assertions.assertNull(trie.findLongestMatch(List.of("6").iterator()));
+        Assertions.assertNull(trie.findLongestMatch(List.of("5", "2").iterator()));
+        Assertions.assertNull(trie.findLongestMatch(Collections.emptyIterator()));
+    }
+
+    @Test
+    void longestMatchCanFallBackToRoot() {
+        Trie<String, Integer> trie = makeTrie();
+        trie.add(List.of(), -1);
+        Trie.LongestMatch<Integer> expected = new Trie.LongestMatch<>(0, Set.of(-1));
+        Assertions.assertEquals(expected, trie.findLongestMatch(Collections.emptyIterator()));
+        Assertions.assertEquals(expected, trie.findLongestMatch(List.of("6").iterator()));
+        Assertions.assertEquals(new Trie.LongestMatch<>(2, Set.of(5)),
+            trie.findLongestMatch(List.of("5", "1").iterator()));
+    }
+
+    @Test
+    void longestMatchValuesAreReadOnly() {
+        Trie<String, Integer> trie = makeTrie();
+        List<String> singlePath = List.of("5", "1", "2");
+        List<String> partialPath = List.of("5", "1y", "2");
+        Trie.LongestMatch<Integer> single = trie.findLongestMatch(singlePath.iterator());
+        Trie.LongestMatch<Integer> tied = trie.findLongestMatch(partialPath.iterator());
+        Assertions.assertNotNull(single);
+        Assertions.assertNotNull(tied);
+
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> single.values().add(99));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> tied.values().add(99));
+
+        Assertions.assertEquals(Set.of(4), single.values());
+        Assertions.assertEquals(Set.of(8, 9, 10), tied.values());
     }
 
     @Test

@@ -80,7 +80,7 @@ public abstract class AIPromptAbstract implements AIPromptGenerator {
         if (internalTB != null) {
             AIFunctionSettings functionSettings = assistant.getToolboxManager().getFunctionSettings();
             AIPromptGeneratorDescriptor gd = AIPromptGeneratorRegistry.getInstance().getPromptGenerator(generatorId());
-            if (gd != null && functionSettings.isFunctionsEnabled()) {
+            if (gd != null) {
                 AIFunctionSettings.ToolboxSettings internalFunctions = functionSettings.getToolboxSettings(internalTB);
                 for (AIPromptGeneratorDescriptor.Uses use : gd.getUses()) {
                     AIFunctionDescriptor function = internalTB.getFunctionById(use.function());
