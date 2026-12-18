@@ -34,9 +34,10 @@ import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.runtime.DBServiceConnections;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
-import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.connection.EditConnectionDialog;
+import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
+import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
 
@@ -76,6 +77,16 @@ public class UIServiceConnectionsImpl implements DBServiceConnections, UIService
             // Cannot edit connection. Let's open its contents
             DBWorkbench.getPlatformUI().openEntityEditor(dataSourceContainer);
         }
+    }
+
+    @Override
+    public void showConnectionInNavigator(@NotNull DBPDataSourceContainer dataSourceContainer) {
+        UIUtils.asyncExec(() -> {
+            var node = dataSourceContainer.getProject().getNavigatorModel().getNodeByObject(dataSourceContainer);
+            if (node != null) {
+                NavigatorUtils.showNodeInNavigator(node);
+            }
+        });
     }
 
     @Override

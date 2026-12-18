@@ -318,7 +318,7 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
             } else if (tableNode != null) {
                 source = r.collectTableReference(tableNode, false);
             } else if (callNode != null) {
-                source = new SQLQueryRowsTableProcModel(r.collectFunctionCall(callNode, null, true));
+                source = new SQLQueryRowsTableProcModel(r.collectFunctionCall(callNode, true));
             } else {
                 source = makeEmptyRowsModel(n);
             }
