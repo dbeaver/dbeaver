@@ -133,34 +133,30 @@ public abstract class LightGrid extends Canvas {
     }
 
     static class RowLocation {
-        int[] location;
+        private final Object rootElement;
+        private final int[] path;
 
         public RowLocation(IGridRow row) {
-            if (row.getParent() == null) {
-                this.location = new int[] { row.getRelativeIndex() };
-            } else {
-                this.location = new int[row.getLevel() + 1];
-                int index = this.location.length - 1;
-                for (IGridRow r = row; r != null; r = r.getParent()) {
-                    this.location[index--] = r.getRelativeIndex();
-                }
-            }
+            // Row positions change when the rows are reordered, so identify the row by its root object and nested path
+            this.rootElement = getRootRow(row).getElement();
+            this.path = getRowPath(row);
         }
 
         @Override
         public boolean equals(Object obj) {
-            return obj instanceof RowLocation rowLocation &&
-                Arrays.equals(this.location, rowLocation.location);
+            return obj instanceof RowLocation rowLocation
+                && this.rootElement == rowLocation.rootElement
+                && Arrays.equals(this.path, rowLocation.path);
         }
 
         @Override
         public int hashCode() {
-            return Arrays.hashCode(this.location);
+            return System.identityHashCode(this.rootElement) * 31 + Arrays.hashCode(this.path);
         }
 
         @Override
         public String toString() {
-            return Arrays.toString(this.location);
+            return Arrays.toString(this.path);
         }
     }
 
@@ -571,6 +567,15 @@ public abstract class LightGrid extends Canvas {
      */
     public void refreshData(boolean refreshColumns, boolean keepState, boolean fitValue) {
         GridPos savedFocus = keepState ? getFocusPos() : null;
+        Object savedFocusRootElement = null;
+        int[] savedFocusPath = null;
+        if (keepState) {
+            IGridRow focusRow = getFocusRow();
+            if (focusRow != null) {
+                savedFocusRootElement = getRootRow(focusRow).getElement();
+                savedFocusPath = getRowPath(focusRow);
+            }
+        }
         int savedHSB = keepState ? hScroll.getSelection() : -1;
         int savedVSB = keepState ? vScroll.getSelection() : -1;
 
@@ -725,7 +730,10 @@ public abstract class LightGrid extends Canvas {
             if (itemCount == 0) {
                 savedFocus.row = -1;
             } else {
-                savedFocus.row = Math.min(savedFocus.row, itemCount - 1);
+                // Rows can be reordered between refreshes (e.g. after appending client-side ordered data),
+                // so restore the focus by row identity and fall back to the old index if the row is gone
+                int focusRowIndex = findRowIndex(savedFocusRootElement, savedFocusPath);
+                savedFocus.row = focusRowIndex >= 0 ? focusRowIndex : Math.min(savedFocus.row, itemCount - 1);
             }
             savedFocus.col = Math.min(savedFocus.col, getColumnCount() - 1);
             setFocusItem(savedFocus.row);
@@ -743,6 +751,40 @@ public abstract class LightGrid extends Canvas {
 //        if (focusPos.isValid()) {
 //            selectCell(focusPos);
 //        }
+    }
+
+    @NotNull
+    private static IGridRow getRootRow(@NotNull IGridRow row) {
+        while (row.getParent() != null) {
+            row = row.getParent();
+        }
+        return row;
+    }
+
+    @NotNull
+    private static int[] getRowPath(@NotNull IGridRow row) {
+        int[] path = new int[row.getLevel()];
+        IGridRow currentRow = row;
+        for (int i = path.length - 1; i >= 0; i--) {
+            path[i] = currentRow.getRelativeIndex();
+            currentRow = currentRow.getParent();
+        }
+        return path;
+    }
+
+    private int findRowIndex(@Nullable Object rootElement, @Nullable int[] path) {
+        if (rootElement != null && path != null) {
+            for (int i = 0; i < gridRows.length; i++) {
+                IGridRow row = gridRows[i];
+                // Nested rows may share the element with their parent, so match the whole nested path
+                if (row.getLevel() == path.length
+                    && getRootRow(row).getElement() == rootElement
+                    && Arrays.equals(getRowPath(row), path)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     public void refreshRowsData() {

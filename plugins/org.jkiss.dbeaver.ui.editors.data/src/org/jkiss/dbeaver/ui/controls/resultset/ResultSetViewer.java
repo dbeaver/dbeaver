@@ -2319,6 +2319,34 @@ public class ResultSetViewer extends Viewer
         selectedRecords = indexes;
     }
 
+    @Nullable
+    private ResultSetRow[] getSelectedRecordsRows() {
+        int[] indexes = this.selectedRecords;
+        if (indexes.length == 0) {
+            return null;
+        }
+        int rowCount = model.getRowCount();
+        ResultSetRow[] records = new ResultSetRow[indexes.length];
+        for (int i = 0; i < indexes.length; i++) {
+            if (indexes[i] < 0 || indexes[i] >= rowCount) {
+                return null;
+            }
+            records[i] = model.getRow(indexes[i]);
+        }
+        return records;
+    }
+
+    private void remapSelectedRecords(@Nullable ResultSetRow[] records) {
+        if (records == null) {
+            return;
+        }
+        int[] indexes = new int[records.length];
+        for (int i = 0; i < records.length; i++) {
+            indexes[i] = records[i].getVisualNumber();
+        }
+        this.selectedRecords = indexes;
+    }
+
     @Override
     public boolean isAllAttributesReadOnly() {
         DBCExecutionContext executionContext = getExecutionContext();
@@ -2904,6 +2932,20 @@ public class ResultSetViewer extends Viewer
             setStatusDetails(message);
             updateEditControls();
         });
+    }
+
+    /**
+     * Refreshes the presentation after a new data segment was appended.
+     * Must run on the display thread, so that the reordering and the selection remapping
+     * are not interleaved with user navigation.
+     */
+    void refreshAppendedData() {
+        ResultSetRow[] selectedRecordsRows = getSelectedRecordsRows();
+        if (model.reapplyLocalOrdering()) {
+            // Client-side reordering changes visual numbers, so the record-mode selection must follow its rows
+            remapSelectedRecords(selectedRecordsRows);
+        }
+        getActivePresentation().refreshData(false, true, true);
     }
 
     @Override

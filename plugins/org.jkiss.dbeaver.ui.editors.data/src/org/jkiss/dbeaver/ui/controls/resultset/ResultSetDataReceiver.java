@@ -203,7 +203,7 @@ class ResultSetDataReceiver implements DBDDataReceiver, DBDDataReceiverInteracti
                 }
 
             } else {
-                resultSetViewer.getActivePresentation().refreshData(false, true, true);
+                resultSetViewer.refreshAppendedData();
             }
         });
     }
