@@ -51,7 +51,6 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.core.CoreMessages;
 import org.jkiss.dbeaver.core.DesktopPlatform;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
-import org.jkiss.dbeaver.registry.SWTBrowserRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIFontPreferenceManager;
 import org.jkiss.dbeaver.ui.UIFonts;
@@ -67,8 +66,11 @@ import org.jkiss.dbeaver.utils.PrefUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.osgi.service.event.EventHandler;
 
-import java.util.*;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.ResourceBundle;
 
 /**
  * PrefPageDatabaseUserInterface
@@ -92,8 +94,8 @@ public class PrefPageDatabaseUserInterface extends AbstractPrefPage implements I
     private org.eclipse.e4.ui.css.swt.theme.ITheme originalTheme;
     @Nullable
     private org.eclipse.e4.ui.css.swt.theme.ITheme selectedTheme;
-    private Combo browserCombo;
-    private Button useEmbeddedBrowserAuth;
+    @Nullable
+    private BrowserPreferences browserPreferences;
 
     private Button statusBarShowBreadcrumbsCheck;
     private Button statusBarShowStatusCheck;
@@ -209,59 +211,7 @@ public class PrefPageDatabaseUserInterface extends AbstractPrefPage implements I
         }
 
         if (isStandalone) {
-            Composite groupObjects = UIUtils.createTitledComposite(
-                composite,
-                CoreMessages.pref_page_ui_general_group_browser,
-                2,
-                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
-            );
-            if (RuntimeUtils.isWindows()) {
-                browserCombo = UIUtils.createLabelCombo(
-                    groupObjects,
-                    CoreMessages.pref_page_ui_general_combo_browser,
-                    SWT.READ_ONLY
-                );
-                browserCombo.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
-                for (SWTBrowserRegistry.BrowserSelection value : SWTBrowserRegistry.BrowserSelection.values()) {
-                    browserCombo.add(value.getFullName(), value.ordinal());
-                }
-                Control tipLabel =
-                    UIUtils.createInfoLabel(groupObjects, CoreMessages.pref_page_ui_general_combo_browser_tip);
-                tipLabel.setLayoutData(new GridData(
-                    GridData.HORIZONTAL_ALIGN_BEGINNING,
-                    GridData.VERTICAL_ALIGN_BEGINNING,
-                    false,
-                    false,
-                    2,
-                    1
-                ));
-            }
-
-            useEmbeddedBrowserAuth = UIUtils.createCheckbox(
-                groupObjects,
-                CoreMessages.pref_page_ui_general_check_browser_auth,
-                CoreMessages.pref_page_ui_general_check_browser_auth_tip,
-                false,
-                2
-            );
-            useEmbeddedBrowserAuth.setLayoutData(new GridData(
-                GridData.HORIZONTAL_ALIGN_BEGINNING,
-                GridData.VERTICAL_ALIGN_BEGINNING,
-                false,
-                false,
-                2,
-                1
-            ));
-            if (browserCombo != null) {
-                browserCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                    if (browserCombo.getSelectionIndex() == SWTBrowserRegistry.BrowserSelection.IE.ordinal()) {
-                        useEmbeddedBrowserAuth.setEnabled(false);
-                        useEmbeddedBrowserAuth.setSelection(false);
-                    } else {
-                        useEmbeddedBrowserAuth.setEnabled(true);
-                    }
-                }));
-            }
+            browserPreferences = new BrowserPreferences(composite);
         }
 
         setSettings();
@@ -326,14 +276,6 @@ public class PrefPageDatabaseUserInterface extends AbstractPrefPage implements I
     private void setSettings() {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
         rememberAppliedStatusBar(store);
-        if (isWindowsDesktopClient()) {
-            browserCombo.select(SWTBrowserRegistry.getActiveBrowser().ordinal());
-            useEmbeddedBrowserAuth.setEnabled(
-                SWTBrowserRegistry.getActiveBrowser() != SWTBrowserRegistry.BrowserSelection.IE);
-        }
-        if (isStandalone) {
-            useEmbeddedBrowserAuth.setSelection(store.getBoolean(UIPreferences.UI_USE_EMBEDDED_AUTH));
-        }
         BreadcrumbLocation breadcrumbLocation = DatabaseEditorPreferences.BreadcrumbLocation.get(store);
         statusBarShowBreadcrumbsCheck.setSelection(breadcrumbLocation != DatabaseEditorPreferences.BreadcrumbLocation.HIDDEN);
         if (isStandalone) {
@@ -349,11 +291,8 @@ public class PrefPageDatabaseUserInterface extends AbstractPrefPage implements I
     @Override
     protected void performDefaults() {
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
-        if (isStandalone) {
-            useEmbeddedBrowserAuth.setSelection(store.getDefaultBoolean(UIPreferences.UI_USE_EMBEDDED_AUTH));
-        }
-        if (isWindowsDesktopClient()) {
-            browserCombo.select(SWTBrowserRegistry.getDefaultBrowser().ordinal());
+        if (browserPreferences != null) {
+            browserPreferences.restoreDefaults();
         }
         BreadcrumbLocation location = BreadcrumbLocation.getDefault(store);
         statusBarShowBreadcrumbsCheck.setSelection(location != BreadcrumbLocation.HIDDEN);
@@ -402,10 +341,6 @@ public class PrefPageDatabaseUserInterface extends AbstractPrefPage implements I
         return super.performCancel();
     }
 
-    private boolean isWindowsDesktopClient() {
-        return isStandalone && RuntimeUtils.isWindows();
-    }
-
     private void rememberAppliedStatusBar(@NotNull DBPPreferenceStore store) {
         appliedBreadcrumbLocation = store.getString(DBeaverPreferences.UI_STATUS_BAR_SHOW_BREADCRUMBS);
         appliedBreadcrumbLocationIsDefault = store.isDefault(DBeaverPreferences.UI_STATUS_BAR_SHOW_BREADCRUMBS);
@@ -443,6 +378,9 @@ public class PrefPageDatabaseUserInterface extends AbstractPrefPage implements I
     @Override
     public boolean performOk()
     {
+        if (browserPreferences != null && !browserPreferences.saveProfiles()) {
+            return false;
+        }
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
 
         boolean themeChanged = themeEngine != null && originalTheme != null && selectedTheme != null &&
@@ -452,12 +390,8 @@ public class PrefPageDatabaseUserInterface extends AbstractPrefPage implements I
             originalTheme = selectedTheme;
         }
 
-        if (isStandalone) {
-            store.setValue(UIPreferences.UI_USE_EMBEDDED_AUTH, useEmbeddedBrowserAuth.getSelection());
-            if (isWindowsDesktopClient()) {
-                SWTBrowserRegistry.setActiveBrowser(
-                    SWTBrowserRegistry.BrowserSelection.values()[browserCombo.getSelectionIndex()]);
-            }
+        if (browserPreferences != null) {
+            browserPreferences.applyEngine();
         }
 
         store.setValue(DBeaverPreferences.UI_STATUS_BAR_SHOW_BREADCRUMBS, getSelectedBreadcrumbLocation().name());

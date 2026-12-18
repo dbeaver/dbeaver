@@ -185,13 +185,26 @@ public class DataSourceAuthModelDescriptor extends DataSourceBindingDescriptor i
         return (DBAAuthModel<T>) instance;
     }
 
-    @NotNull
     @Override
-    public DBPPropertySource createCredentialsSource(DBPDataSourceContainer dataSource, DBPConnectionConfiguration configuration) {
+    @NotNull
+    public DBPPropertySource createCredentialsSource(
+        @Nullable DBPDataSourceContainer dataSource,
+        @Nullable DBPConnectionConfiguration configuration
+    ) {
+        return createCredentialsSource(dataSource, configuration, null);
+    }
+
+    @Override
+    @NotNull
+    public DBPPropertySource createCredentialsSource(
+        @Nullable DBPDataSourceContainer dataSource,
+        @Nullable DBPConnectionConfiguration configuration,
+        @Nullable String locale
+    ) {
         DBAAuthModel<DBAAuthCredentials> instance = getInstance();
         DBAAuthCredentialsForm credentialsForm = instance.createCredentialsForm(dataSource, configuration);
         PropertyCollector propertyCollector = new PropertyCollector(credentialsForm, false);
-        propertyCollector.collectProperties();
+        propertyCollector.collectProperties(locale);
         return propertyCollector;
     }
 

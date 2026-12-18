@@ -617,6 +617,20 @@ public final class RuntimeUtils {
      */
     @NotNull
     public static List<String> splitCommandLine(@NotNull String input, boolean escapesSupported) {
+        return splitCommandLine(input, escapesSupported, false);
+    }
+
+    /**
+     * Splits a command line into separate arguments, respecting quoted strings and optional backslash escapes.
+     *
+     * @param input            input string to be split
+     * @param escapesSupported whether escapes using {@code \} are supported or not
+     * @param strict           whether to reject malformed input instead of accepting it
+     * @return a list of separate, unquoted arguments
+     * @throws IllegalArgumentException in strict mode for NUL, an unterminated quote, or a dangling enabled escape
+     */
+    @NotNull
+    public static List<String> splitCommandLine(@NotNull String input, boolean escapesSupported, boolean strict) {
         final List<String> arguments = new ArrayList<>();
         final StringBuilder argument = new StringBuilder();
         CommandLineState state = CommandLineState.NONE;
@@ -626,7 +640,15 @@ public final class RuntimeUtils {
             final char ch = input.charAt(index);
             final char quote = state == CommandLineState.SINGLE_QUOTE ? '\'' : '"';
 
+            if (strict && ch == '\0') {
+                throw new IllegalArgumentException("Command line must not contain NUL");
+            }
+
             if (escaped) {
+                // Inside quotes, a backslash only escapes the matching quote or another backslash.
+                if (state != CommandLineState.NORMAL && ch != quote && ch != '\\') {
+                    argument.append('\\');
+                }
                 argument.append(ch);
                 escaped = false;
                 continue;
@@ -656,11 +678,7 @@ public final class RuntimeUtils {
                 case SINGLE_QUOTE:
                 case DOUBLE_QUOTE:
                     if (ch == '\\' && escapesSupported) {
-                        final char next = input.charAt(++index);
-                        if (next != quote && next != '\\') {
-                            argument.append(ch);
-                        }
-                        argument.append(next);
+                        escaped = true;
                     } else if (ch == quote) {
                         state = CommandLineState.NORMAL;
                         break;
@@ -674,9 +692,15 @@ public final class RuntimeUtils {
         }
 
         if (escaped) {
+            if (strict) {
+                throw new IllegalArgumentException("Dangling escape in command line");
+            }
             argument.append('\\');
-            arguments.add(argument.toString());
-        } else if (state != CommandLineState.NONE) {
+        }
+        if (strict && (state == CommandLineState.SINGLE_QUOTE || state == CommandLineState.DOUBLE_QUOTE)) {
+            throw new IllegalArgumentException("Unterminated quote in command line");
+        }
+        if (state != CommandLineState.NONE) {
             arguments.add(argument.toString());
         }
 

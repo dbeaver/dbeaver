@@ -37,6 +37,7 @@ import java.util.Optional;
 public class SQLQueryColumnSpec extends SQLQueryNodeModel {
 
     private static final Map<String, SQLQueryColumnConstraintKind> constraintKindByNodeName = Map.of(
+        STMKnownRuleNames.columnConstraintNullable, SQLQueryColumnConstraintKind.NULLABLE,
         STMKnownRuleNames.columnConstraintNotNull, SQLQueryColumnConstraintKind.NOT_NULL,
         STMKnownRuleNames.columnConstraintUnique, SQLQueryColumnConstraintKind.UNIQUE,
         STMKnownRuleNames.columnConstraintPrimaryKey, SQLQueryColumnConstraintKind.PRIMARY_KEY,
