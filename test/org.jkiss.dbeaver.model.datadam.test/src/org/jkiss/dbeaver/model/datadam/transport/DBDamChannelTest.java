@@ -36,6 +36,8 @@ import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreamRefs;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import com.google.gson.Gson;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
@@ -50,6 +52,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
@@ -127,8 +130,9 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void stopsWithoutRetryingOnWireVersionMismatch(boolean closedByServer) throws Exception {
+    @NullSource
+    @ValueSource(strings = {"", ",\"wireVersion\":1"})
+    void stopsWithoutRetryingOnWireVersionMismatch(@Nullable String readyVersionField) throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
         try (var channel = channel(clients, resource -> "token")) {
@@ -137,13 +141,13 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Peer peer = clients.next();
             peer.open();
             expectHello(peer.nextSent());
-            if (closedByServer) {
+            if (readyVersionField == null) {
                 peer.listener.onClose(
                     peer.socket, DDRemoteDamProtocol.PROTOCOL_VERSION_UNSUPPORTED, "Update DBeaver to connect to DataDam");
             } else {
                 peer.text("""
-                    {"type":"ready","payload":{"damSessionId":"session","accountId":"%s"}}
-                    """.formatted(ACCOUNT_ID));
+                    {"type":"ready","payload":{"damSessionId":"session","accountId":"%s"%s}}
+                    """.formatted(ACCOUNT_ID, readyVersionField));
             }
 
             Mockito.verify(peer.client, Mockito.timeout(1_000)).close();
@@ -1500,6 +1504,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     private static void expectResume(@NotNull Sent sent, @NotNull String damSessionId) {
+        expectV2(sent);
         var request = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Resume.class,
             DDRemoteDamProtocol.decodeRegistrationRequest(sent.text));
         Assertions.assertEquals(damSessionId, request.damSessionId());
@@ -1507,10 +1512,16 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     private static void expectHello(@NotNull Sent sent) {
+        expectV2(sent);
         var request = Assertions.assertInstanceOf(DDRemoteDamRegistrationRequest.Hello.class,
             DDRemoteDamProtocol.decodeRegistrationRequest(sent.text));
         Assertions.assertEquals(HELLO, request.request());
         Assertions.assertEquals(DAM_SECRET, request.damSecret());
+    }
+
+    private static void expectV2(@NotNull Sent sent) {
+        var payload = JsonParser.parseString(sent.text).getAsJsonObject().getAsJsonObject("payload");
+        Assertions.assertEquals(new JsonPrimitive(2), payload.get("wireVersion"));
     }
 
     private static void fails(@NotNull CompletionStage<Void> result) {
