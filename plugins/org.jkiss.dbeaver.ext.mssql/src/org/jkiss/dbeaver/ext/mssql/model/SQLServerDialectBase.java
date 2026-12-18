@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.sql.parser.tokens.SQLTokenType;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameter;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameterKind;
 import org.jkiss.dbeaver.model.text.parser.TPRule;
 import org.jkiss.dbeaver.model.text.parser.TPRuleProvider;
 import org.jkiss.dbeaver.model.text.parser.TPTokenDefault;
@@ -53,6 +54,8 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
         {SQLConstants.BLOCK_BEGIN, SQLConstants.BLOCK_END}
     };
     public static final String AUTO_INCREMENT_KEYWORD = "IDENTITY";
+    // Variable that receives the return code in the generated procedure call script
+    private static final String RETURN_VALUE_VARIABLE = "@return_value";
 
     private static final String[] SQLSERVER_EXTRA_KEYWORDS = new String[]{
         "LOGIN",
@@ -241,7 +244,8 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
                     int maxStringLength = CommonUtils.toInt(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_MAX_STRING_LENGTH));
                     if (maxLength == 0) {
                         return null;
-                    } else if (maxLength == -1 || maxLength >= maxStringLength) {
+                    } else if (maxLength == -1 || maxLength > maxStringLength) {
+                        // -1 is (MAX) in SQL Server metadata; the maximum itself (e.g. varchar(8000)) is an explicit length
                         if (dataSource instanceof SQLServerDataSource) {
                             return "(MAX)";
                         } else {
@@ -291,27 +295,73 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
         Collection<? extends DBSProcedureParameter> parameters,
         boolean castParams
     ) {
-        List<DBSProcedureParameter> inParameters = new ArrayList<>();
-        int maxParamLength = getMaxParameterLength(parameters, inParameters);
+        // Input parameters get a named placeholder; OUTPUT parameters are passed in variables
+        // that are selected after the call, so their values show up in the results
+        List<DBSProcedureParameter> callParameters = new ArrayList<>();
+        List<DBSProcedureParameter> outParameters = new ArrayList<>();
+        int maxParamLength = 0;
+        for (DBSProcedureParameter param : parameters) {
+            DBSProcedureParameterKind kind = param.getParameterKind();
+            if (kind == DBSProcedureParameterKind.IN || kind == DBSProcedureParameterKind.OUT || kind == DBSProcedureParameterKind.INOUT) {
+                callParameters.add(param);
+                if (kind.isOutput()) {
+                    outParameters.add(param);
+                }
+                maxParamLength = Math.max(maxParamLength, param.getName().length());
+            }
+        }
+        String namedParameterPrefix = getNamedParameterPrefix(proc);
         String schemaName = proc.getContainer().getParentObject().getName();
         sql.append("USE [").append(schemaName).append("]\n");
         //sql.append("GO\n\n");
-        sql.append("DECLARE @return_value int\n\n");
-        sql.append("EXEC\t@return_value = [").append(proc.getContainer().getName()).append("].[").append(proc.getName()).append("]\n");
-        for (int i = 0; i < inParameters.size(); i++) {
-            String name = inParameters.get(i).getName();
-            sql.append("\t\t").append(name).append(" = :").append(CommonUtils.escapeIdentifier(name));
-            if (i < (inParameters.size() - 1)) {
+        sql.append("DECLARE ").append(RETURN_VALUE_VARIABLE).append(" int\n");
+        for (DBSProcedureParameter param : outParameters) {
+            sql.append("DECLARE ").append(param.getName()).append(" ").append(getParameterTypeName(param)).append("\n");
+        }
+        sql.append("\nEXEC\t").append(RETURN_VALUE_VARIABLE).append(" = [")
+            .append(proc.getContainer().getName()).append("].[").append(proc.getName()).append("]\n");
+        for (int i = 0; i < callParameters.size(); i++) {
+            DBSProcedureParameter param = callParameters.get(i);
+            String name = param.getName();
+            String typeName = getParameterTypeName(param);
+            String value;
+            String comment;
+            if (param.getParameterKind().isOutput()) {
+                value = name + " " + SQLServerConstants.KEYWORD_OUTPUT;
+                comment = "-- the " + name + " output value is selected after the call (" + typeName + ")\n";
+            } else {
+                // T-SQL parameter names start with '@': drop it so the placeholder reads :name rather than :_name
+                value = namedParameterPrefix + CommonUtils.escapeIdentifier(
+                    name.startsWith(SQLServerConstants.VARIABLE_PREFIX) ? name.substring(1) : name);
+                comment = "-- put the " + name + " parameter value instead of '" + value + "' (" + typeName + ")\n";
+            }
+            sql.append("\t\t").append(name).append(" = ").append(value);
+            if (i < (callParameters.size() - 1)) {
                 sql.append(", ");
             } else {
                 sql.append(" ");
             }
             int width = maxParamLength + 70 - name.length() / 2;
-            String typeName = inParameters.get(i).getParameterType().getFullTypeName();
-            sql.append(CommonUtils.fixedLengthString("-- put the " + name + " parameter value instead of '?' (" + typeName + ")\n", width));
+            sql.append(CommonUtils.fixedLengthString(comment, width));
         }
-        sql.append("\nSELECT\t'Return Value' = @return_value\n\n");
+        sql.append("\nSELECT\t'Return Value' = ").append(RETURN_VALUE_VARIABLE);
+        for (DBSProcedureParameter param : outParameters) {
+            sql.append(",\n\t\t'").append(param.getName()).append("' = ").append(param.getName());
+        }
+        sql.append("\n\n");
         //sql.append("GO\n\n");
+    }
+
+    /**
+     * Returns the parameter type with its own length, precision and scale (e.g. nvarchar(50)).
+     * The parameter's data type only knows the defaults of the type (e.g. nvarchar(4000)).
+     */
+    @NotNull
+    private static String getParameterTypeName(@NotNull DBSProcedureParameter param) {
+        if (param instanceof DBSTypedObject typedParameter) {
+            return typedParameter.getFullTypeName();
+        }
+        return param.getParameterType().getFullTypeName();
     }
 
     @Override
