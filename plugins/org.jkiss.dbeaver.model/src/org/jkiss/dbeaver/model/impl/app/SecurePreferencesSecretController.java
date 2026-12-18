@@ -28,9 +28,11 @@ import org.jkiss.dbeaver.model.secret.*;
 import org.jkiss.dbeaver.runtime.DBSecurityException;
 
 import java.io.IOException;
+import java.net.URL;
 import java.nio.file.Path;
 import java.security.ProviderException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -43,21 +45,32 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
     public static final String SECRET_PREFS_ROOT = "dbeaver";
 
     public static final SecurePreferencesSecretController INSTANCE = new SecurePreferencesSecretController(
-        "", SECRET_PREFS_ROOT, Map.of());
+        null, SECRET_PREFS_ROOT, Map.of());
 
-    private final Path root;
+    private final Path root = Path.of("");
+    @Nullable
+    private final Path storageFile;
     private final String nodeName;
     private final Map<String, Object> options;
 
-    private SecurePreferencesSecretController(String root, String nodeName, Map<String, Object> options) {
-        this.root = Path.of(root);
+    private SecurePreferencesSecretController(
+        @Nullable Path storageFile,
+        @NotNull String nodeName,
+        @NotNull Map<String, Object> options
+    ) {
+        this.storageFile = storageFile;
         this.nodeName = nodeName;
         this.options = options;
     }
 
     @NotNull
+    public SecurePreferencesSecretController forFile(@NotNull Path file) {
+        return new SecurePreferencesSecretController(file, nodeName, options);
+    }
+
+    @NotNull
     public static SecurePreferencesSecretController create(@NotNull String nodeName, @Nullable String providerId) {
-        return new SecurePreferencesSecretController("", nodeName, providerId == null
+        return new SecurePreferencesSecretController(null, nodeName, providerId == null
             ? Map.of() : Map.of(IProviderHints.REQUIRED_MODULE_ID, providerId));
     }
 
@@ -65,7 +78,7 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
     public static SecurePreferencesSecretController createWithoutEquinoxPrompts(
         @NotNull String nodeName, @NotNull String providerId
     ) {
-        return new SecurePreferencesSecretController("", nodeName, Map.of(
+        return new SecurePreferencesSecretController(null, nodeName, Map.of(
             IProviderHints.REQUIRED_MODULE_ID, providerId,
             IProviderHints.PROMPT_USER, Boolean.FALSE));
     }
@@ -124,11 +137,18 @@ public class SecurePreferencesSecretController implements DBSSecretController, D
         }
     }
 
+    @NotNull
     private ISecurePreferences getNodeByPath(@Nullable Path path) throws DBException {
         try {
-            ISecurePreferences rootNode = (options.isEmpty()
+            @SuppressWarnings("deprecation")
+            URL location = storageFile == null ? null : storageFile.toFile().toURL();
+            ISecurePreferences preferences = location == null && options.isEmpty()
                 ? SecurePreferencesFactory.getDefault()
-                : SecurePreferencesFactory.open(null, options)).node(nodeName);
+                : SecurePreferencesFactory.open(location, new HashMap<>(options));
+            if (preferences == null) {
+                throw new DBException("Secure preferences are unavailable");
+            }
+            ISecurePreferences rootNode = preferences.node(nodeName);
             if (path != null) {
                 for (Path name : path) {
                     rootNode = rootNode.node(name.toString());
