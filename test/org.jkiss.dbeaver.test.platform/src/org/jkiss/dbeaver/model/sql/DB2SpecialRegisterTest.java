@@ -41,6 +41,7 @@ import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolByDbObjectDefinition;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolOrigin;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultPseudoColumn;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryMemberAccessEntry;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFunctionExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueKnownValueExpression;
@@ -285,21 +286,9 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
             SQLQueryValueReferenceExpression.class, model.findNodeContaining("SELECT ".length() + 1));
         Assertions.assertEquals(DBPDataKind.STRING, expression.getValueType().getDataKind());
 
-        model = SQLQueryModelRecognizer.recognizeQuery(recognitionContext(dialect, execution), "SELECT APP.RECORD_VAR.");
-        Assertions.assertNotNull(model);
-        expression = Assertions.assertInstanceOf(
-            SQLQueryValueReferenceExpression.class, model.findNodeContaining("SELECT ".length() + 1));
-        Assertions.assertNotNull(expression.getName().endingPeriodNode);
-        Assertions.assertInstanceOf(SQLQuerySymbolOrigin.MemberOfType.class, expression.getName().endingPeriodNode.getOrigin());
-
-        model = SQLQueryModelRecognizer.recognizeQuery(
+        assertTrailingMemberOrigin(recognitionContext(dialect, execution), "SELECT APP.RECORD_VAR.");
+        SQLQuerySymbolOrigin.MemberOfType memberOrigin = assertTrailingMemberOrigin(
             recognitionContext(dialect, execution), "SELECT APP.RECORD_VAR.FIELD_NAME.");
-        Assertions.assertNotNull(model);
-        expression = Assertions.assertInstanceOf(
-            SQLQueryValueReferenceExpression.class, model.findNodeContaining("SELECT ".length() + 1));
-        Assertions.assertNotNull(expression.getName().endingPeriodNode);
-        SQLQuerySymbolOrigin.MemberOfType memberOrigin = Assertions.assertInstanceOf(
-            SQLQuerySymbolOrigin.MemberOfType.class, expression.getName().endingPeriodNode.getOrigin());
         Assertions.assertEquals(DBPDataKind.STRING, memberOrigin.getType().getDataKind());
 
         Mockito.when(dataSource.getSchema(Mockito.any(), Mockito.eq("TYPES"))).thenReturn(types);
@@ -337,14 +326,22 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
     @Test
     void assignsTypedColumnOriginToTrailingDot() throws DBException {
         String sql = "WITH dummy (col) AS (SELECT 1) SELECT col. FROM dummy";
-        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(recognitionContext(), sql);
-        Assertions.assertNotNull(model);
-        SQLQueryValueReferenceExpression expression = Assertions.assertInstanceOf(
-            SQLQueryValueReferenceExpression.class, model.findNodeContaining(sql.indexOf("col.") + 1));
-        Assertions.assertNotNull(expression.getName().endingPeriodNode);
-        SQLQuerySymbolOrigin.MemberOfType memberOrigin = Assertions.assertInstanceOf(
-            SQLQuerySymbolOrigin.MemberOfType.class, expression.getName().endingPeriodNode.getOrigin());
+        SQLQuerySymbolOrigin.MemberOfType memberOrigin = assertTrailingMemberOrigin(recognitionContext(), sql);
         Assertions.assertEquals(DBPDataKind.NUMERIC, memberOrigin.getType().getDataKind());
+    }
+
+    @NotNull
+    private static SQLQuerySymbolOrigin.MemberOfType assertTrailingMemberOrigin(
+        @NotNull SQLQueryRecognitionContext context,
+        @NotNull String sql
+    ) throws DBException {
+        SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
+        Assertions.assertNotNull(model);
+        int dotPosition = sql.lastIndexOf('.');
+        SQLQueryMemberAccessEntry memberAccess = Assertions.assertInstanceOf(
+            SQLQueryMemberAccessEntry.class, model.findLexicalContext(dotPosition + 1).lexicalItem());
+        Assertions.assertEquals(dotPosition, memberAccess.getSyntaxNode().getRealInterval().a);
+        return Assertions.assertInstanceOf(SQLQuerySymbolOrigin.MemberOfType.class, memberAccess.getOrigin());
     }
 
     @Test

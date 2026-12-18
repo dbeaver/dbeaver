@@ -14,8 +14,10 @@ Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
 Export-Package: org.jkiss.dbeaver.ext.db2,
  org.jkiss.dbeaver.ext.db2.data,
  org.jkiss.dbeaver.ext.db2.editors,
+ org.jkiss.dbeaver.ext.db2.manager;x-friends:="org.jkiss.dbeaver.test.platform",
  org.jkiss.dbeaver.ext.db2.model,
  org.jkiss.dbeaver.ext.db2.model.app,
  org.jkiss.dbeaver.ext.db2.model.dict,
+ org.jkiss.dbeaver.ext.db2.model.module;x-friends:="org.jkiss.dbeaver.test.platform",
  org.jkiss.dbeaver.ext.db2.tasks
 Automatic-Module-Name: org.jkiss.dbeaver.ext.db2
