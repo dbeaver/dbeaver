@@ -68,9 +68,10 @@ public class DDProjectUIManager {
     private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @NotNull
     private final DDProjectManager projectManager = DDProjectManager.getInstance();
+    private final DDProjectEventListener eventListener = new DDProjectEventListener(this);
 
     private DDProjectUIManager() {
-        DDSharedProjectEventsServiceDesktop.getInstance().subscribe(new DDProjectEventListener(this));
+        DDSharedProjectEventsServiceDesktop.getInstance().subscribe(eventListener);
         DBDamSettingsStore.getInstance().addListener(settings -> DDProjectSyncPropertyTester.firePropertyChange());
         keys.addListener(status -> {
             if (!DDProjectKeyUIManager.getInstance().isCleanupInProgress()) {
@@ -91,6 +92,10 @@ public class DDProjectUIManager {
     public boolean isProjectSyncReady() {
         return DDProductConfig.isIntegrationEnabled()
             && keys.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION;
+    }
+
+    public void requestFullSync() {
+        eventListener.requestSynchronization();
     }
 
     @NotNull
