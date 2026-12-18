@@ -54,7 +54,6 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
     private boolean ignoreErrors;
     private boolean dumpQueryResultsToLog;
-    private boolean captureQueries = true;
     private SeparateConnectionBehavior separateConnection = SeparateConnectionBehavior.DEFAULT;
 
     @NotNull
@@ -89,14 +88,6 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
     public void setDumpQueryResultsToLog(boolean dumpQueryResultsToLog) {
         this.dumpQueryResultsToLog = dumpQueryResultsToLog;
-    }
-
-    public boolean isCaptureQueries() {
-        return this.captureQueries;
-    }
-
-    public void setCaptureQueries(boolean captureQueries) {
-        this.captureQueries = captureQueries;
     }
 
     @NotNull
@@ -170,7 +161,6 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
         ignoreErrors = JSONUtils.getBoolean(config, "ignoreErrors");
         dumpQueryResultsToLog = JSONUtils.getBoolean(config, "dumpQueryResultsToLog");
-        this.captureQueries = JSONUtils.getBoolean(config, "captureQueries", true);
         String connectionMode = JSONUtils.getString(config, "separateConnection");
         // Existing saved tasks without this setting keep using the shared connection.
         this.separateConnection = connectionMode == null && !task.isTemporary()
@@ -207,7 +197,6 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
         config.put("ignoreErrors", ignoreErrors);
         config.put("dumpQueryResultsToLog", dumpQueryResultsToLog);
-        config.put("captureQueries", this.captureQueries);
         config.put("separateConnection", this.separateConnection.name());
 
         config.put("autoCommit", autoCommit);

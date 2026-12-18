@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.data.order.OrderingStrategy;
 import org.jkiss.dbeaver.model.exec.DBCDDLTransactionBehavior;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.impl.preferences.BundlePreferenceStore;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.qm.QMConstants;
 import org.jkiss.dbeaver.model.qm.QMObjectType;
@@ -46,18 +47,17 @@ import java.util.Locale;
 public final class ModelPreferences
 {
     public enum SeparateConnectionBehavior {
-        DEFAULT("Default"),
-        ALWAYS("Always"),
-        NEVER("Never");
-        
-        private final String title;
-        
-        SeparateConnectionBehavior(String title) {
-            this.title = title;
-        }
-        
+        DEFAULT,
+        ALWAYS,
+        NEVER;
+
+        @NotNull
         public String getTitle() {
-            return title;
+            return switch (this) {
+                case DEFAULT -> ModelMessages.model_separate_connection_behavior_default;
+                case ALWAYS -> ModelMessages.model_separate_connection_behavior_always;
+                case NEVER -> ModelMessages.model_separate_connection_behavior_never;
+            };
         }
         
         /**

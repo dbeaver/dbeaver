@@ -367,8 +367,8 @@ public class DTUIMessages extends NLS {
     public static String sql_script_task_page_settings_option_auto_commit_tip;
     public static String sql_script_task_page_settings_option_separate_connection;
     public static String sql_script_task_page_settings_option_separate_connection_tip;
-    public static String sql_script_task_page_settings_option_capture_queries;
-    public static String sql_script_task_page_settings_option_capture_queries_warning;
+    public static String sql_script_task_page_settings_option_separate_connection_warning;
+    public static String sql_script_task_page_settings_option_separate_connection_default_drivers;
     public static String data_transfer_file_conflict_confirm_override_title;
     public static String data_transfer_file_conflict_confirm_override_message;
     public static String data_transfer_file_name_conflict_behavior_setting_text;

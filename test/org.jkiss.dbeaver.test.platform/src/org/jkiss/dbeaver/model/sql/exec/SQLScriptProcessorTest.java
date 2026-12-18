@@ -28,7 +28,7 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
-import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLControlCommand;
 import org.jkiss.dbeaver.model.sql.SQLControlResult;
 import org.jkiss.dbeaver.model.sql.SQLScriptCommitType;
@@ -49,50 +49,45 @@ import java.util.List;
 
 class SQLScriptProcessorTest extends DBeaverUnitTest {
     @Test
-    void lateReadFailureLeavesExistingTransactionOpen() throws Exception {
-        this.assertLateReadFailure(false);
+    void sharedTaskKeepsLoggingAndLeavesExistingTransactionOpen() throws Exception {
+        this.assertLateReadFailure(false, false);
     }
 
     @Test
     void lateReadFailureRollsBackBeforeRestoringAutoCommit() throws Exception {
-        this.assertLateReadFailure(true);
+        this.assertLateReadFailure(true, false);
     }
 
     @Test
-    void isolatedTaskWithoutCaptureDisablesLoggingAndRollsBackOnReadFailure() throws Exception {
-        this.assertLateReadFailure(false, true, false);
-    }
-
-    @Test
-    void sharedTaskWithoutCaptureDisablesLoggingAndLeavesExistingTransactionOpen() throws Exception {
-        this.assertLateReadFailure(false, false, false);
+    void isolatedTaskDisablesLoggingAndRollsBackOnReadFailure() throws Exception {
+        this.assertLateReadFailure(false, true);
     }
 
     @Test
     void scriptTaskOptionsPreserveLegacyDefaultsAndRoundTripOverrides() throws Exception {
         var settings = new SQLScriptExecuteSettings();
         Assertions.assertEquals(SeparateConnectionBehavior.DEFAULT, settings.getSeparateConnection());
-        Assertions.assertTrue(settings.isCaptureQueries());
 
         var properties = new LinkedHashMap<String, Object>();
         properties.put(SQLScriptExecuteSettings.PROP_SCRIPT_FILES, List.of("Scripts/test.sql"));
+        properties.put("captureQueries", false);
         var task = Mockito.mock(DBTTask.class);
         Mockito.when(task.getProperties()).thenReturn(properties);
         settings.loadConfiguration(task);
         Assertions.assertEquals(SeparateConnectionBehavior.NEVER, settings.getSeparateConnection());
-        Assertions.assertTrue(settings.isCaptureQueries());
 
         settings.setSeparateConnection(SeparateConnectionBehavior.ALWAYS);
-        settings.setCaptureQueries(false);
-        settings.saveConfiguration(properties);
+        var saved = new LinkedHashMap<String, Object>();
+        settings.saveConfiguration(saved);
+        Assertions.assertFalse(saved.containsKey("captureQueries"));
+        Mockito.when(task.getProperties()).thenReturn(saved);
         var reloaded = new SQLScriptExecuteSettings();
         reloaded.loadConfiguration(task);
         Assertions.assertEquals(SeparateConnectionBehavior.ALWAYS, reloaded.getSeparateConnection());
-        Assertions.assertFalse(reloaded.isCaptureQueries());
     }
 
     @Test
-    void defaultResolvesSeparatelyForEachTaskTarget() {
+    void defaultResolvesSeparatelyForEachTaskTarget() throws Exception {
         var first = Mockito.mock(DBPDataSourceContainer.class);
         var second = Mockito.mock(DBPDataSourceContainer.class);
         var firstPreferences = Mockito.mock(DBPPreferenceStore.class);
@@ -105,16 +100,14 @@ class SQLScriptProcessorTest extends DBeaverUnitTest {
         var settings = new SQLScriptExecuteSettings();
         Assertions.assertTrue(settings.usesSeparateConnection(first));
         Assertions.assertFalse(settings.usesSeparateConnection(second));
+        this.assertLateReadFailure(false, settings.usesSeparateConnection(first));
+        this.assertLateReadFailure(false, settings.usesSeparateConnection(second));
         settings.setSeparateConnection(SeparateConnectionBehavior.ALWAYS);
         Assertions.assertTrue(settings.usesSeparateConnection(second));
     }
 
-    private void assertLateReadFailure(boolean autoCommit) throws Exception {
-        this.assertLateReadFailure(autoCommit, false, true);
-    }
-
-    private void assertLateReadFailure(boolean autoCommit, boolean isolated, boolean captureQueries) throws Exception {
-        var monitor = new VoidProgressMonitor();
+    private void assertLateReadFailure(boolean autoCommit, boolean isolated) throws Exception {
+        var monitor = Mockito.mock(DBRProgressMonitor.class);
         var executionContext = Mockito.mock(
             DBCExecutionContext.class, Mockito.withSettings().extraInterfaces(DBCTransactionManager.class)
         );
@@ -153,16 +146,16 @@ class SQLScriptProcessorTest extends DBeaverUnitTest {
         );
         processor.setCommitType(SQLScriptCommitType.AT_END);
 
-        var error = Assertions.assertThrows(DBCException.class, () -> processor.runScript(monitor, isolated, captureQueries));
+        var error = Assertions.assertThrows(DBCException.class, () -> processor.runScript(monitor, isolated));
         Assertions.assertSame(readFailure, error.getCause());
         Mockito.verify(scriptContext).executeControlCommand(monitor, command);
         Mockito.verify(transactionManager, Mockito.never()).commit(session);
-        if (captureQueries) {
-            Mockito.verify(session, Mockito.never()).enableLogging(Mockito.anyBoolean());
-        } else {
+        if (isolated) {
             var order = Mockito.inOrder(session, scriptContext);
             order.verify(session).enableLogging(false);
             order.verify(scriptContext).executeControlCommand(monitor, command);
+        } else {
+            Mockito.verify(session, Mockito.never()).enableLogging(Mockito.anyBoolean());
         }
         if (isolated) {
             var order = Mockito.inOrder(scriptContext, transactionManager);

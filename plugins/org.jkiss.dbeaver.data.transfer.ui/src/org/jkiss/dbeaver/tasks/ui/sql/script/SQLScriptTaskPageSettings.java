@@ -53,6 +53,7 @@ import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.rm.RMControllerProvider;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DefaultProgressMonitor;
+import org.jkiss.dbeaver.registry.driver.DriverUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.sql.SQLScriptExecuteSettings;
 import org.jkiss.dbeaver.tools.transfer.DTUtils;
@@ -78,13 +79,17 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
 
     private static final Log log = Log.getLog(SQLScriptTaskPageSettings.class);
     private static final int DEFAULT_TABLES_WIDTH_IN_CHARS = 80;
+    private static final List<SeparateConnectionBehavior> SEPARATE_CONNECTION_VALUES = List.of(
+        SeparateConnectionBehavior.ALWAYS,
+        SeparateConnectionBehavior.DEFAULT,
+        SeparateConnectionBehavior.NEVER
+    );
 
     private final SQLScriptTaskConfigurationWizard sqlWizard;
     private Button ignoreErrorsCheck;
     private Button dumpQueryCheck;
     private Button autoCommitCheck;
     private Combo separateConnectionCombo;
-    private Button captureQueriesCheck;
     private TableViewer scriptsViewer;
     private TableViewer dataSourceViewer;
 
@@ -421,22 +426,10 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
             Label separateConnectionLabel = new Label(separateConnectionGroup, SWT.NONE);
             separateConnectionLabel.setText(DTUIMessages.sql_script_task_page_settings_option_separate_connection);
             this.separateConnectionCombo = new Combo(separateConnectionGroup, SWT.READ_ONLY);
-            this.separateConnectionCombo.setItems(Arrays.stream(SeparateConnectionBehavior.values())
+            this.separateConnectionCombo.setItems(SEPARATE_CONNECTION_VALUES.stream()
                 .map(SeparateConnectionBehavior::getTitle).toArray(String[]::new));
-            this.separateConnectionCombo.select(dtSettings.getSeparateConnection().ordinal());
-            this.separateConnectionCombo.setToolTipText(DTUIMessages.sql_script_task_page_settings_option_separate_connection_tip);
-
-            Composite captureGroup = new Composite(settingsGroup, SWT.NONE);
-            GridDataFactory.generate(captureGroup, 2, 1);
-            GridLayoutFactory.fillDefaults().margins(0, 0).numColumns(2).equalWidth(false).applyTo(captureGroup);
-            String captureWarning = DTUIMessages.sql_script_task_page_settings_option_capture_queries_warning;
-            this.captureQueriesCheck = UIUtils.createCheckbox(
-                captureGroup, DTUIMessages.sql_script_task_page_settings_option_capture_queries,
-                captureWarning, dtSettings.isCaptureQueries(), 1
-            );
-            Label warning = new Label(captureGroup, SWT.NONE);
-            warning.setImage(DBeaverIcons.getImage(DBIcon.SMALL_WARNING));
-            warning.setToolTipText(captureWarning);
+            this.separateConnectionCombo.select(SEPARATE_CONNECTION_VALUES.indexOf(dtSettings.getSeparateConnection()));
+            UIUtils.installScrollableHover(this.separateConnectionCombo, SQLScriptTaskPageSettings::getConnectionWarningText);
         }
 
         getWizard().createVariablesEditButton(composite);
@@ -631,11 +624,17 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
             settings.setAutoCommit(autoCommitCheck.getSelection());
         }
         if (this.separateConnectionCombo != null && this.separateConnectionCombo.getSelectionIndex() >= 0) {
-            settings.setSeparateConnection(SeparateConnectionBehavior.values()[this.separateConnectionCombo.getSelectionIndex()]);
+            settings.setSeparateConnection(SEPARATE_CONNECTION_VALUES.get(this.separateConnectionCombo.getSelectionIndex()));
         }
-        if (this.captureQueriesCheck != null) {
-            settings.setCaptureQueries(this.captureQueriesCheck.getSelection());
-        }
+    }
+
+    @NotNull
+    private static String getConnectionWarningText() {
+        String warning = DTUIMessages.sql_script_task_page_settings_option_separate_connection_warning;
+        String drivers = DriverUtils.collectSingleConnectionDrivers();
+        return warning + "\n\n" + (drivers.isEmpty()
+            ? DTUIMessages.sql_script_task_page_settings_option_separate_connection_tip
+            : NLS.bind(DTUIMessages.sql_script_task_page_settings_option_separate_connection_default_drivers, drivers));
     }
 
 }

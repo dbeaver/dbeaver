@@ -131,20 +131,20 @@ public class SQLScriptProcessor {
     }
 
     public void runScript(@NotNull DBRProgressMonitor monitor) throws DBCException {
-        this.runScript(monitor, false, true);
+        this.runScript(monitor, false);
     }
 
     /**
-     * Runs the script, optionally without logging session activity to Query Manager. An isolated context is owned and
-     * closed by the caller; this method finishes its transaction without restoring autocommit.
+     * Runs the script. An isolated context is owned and closed by the caller; this method skips Query Manager session
+     * logging and finishes the isolated context's transaction without restoring autocommit.
      */
-    public void runScript(@NotNull DBRProgressMonitor monitor, boolean isolated, boolean captureQueries) throws DBCException {
+    public void runScript(@NotNull DBRProgressMonitor monitor, boolean isolated) throws DBCException {
         RuntimeUtils.setThreadName("SQL script execution");
         this.statistics = new DBCStatistics();
         try {
             DBCTransactionManager txnManager = DBUtils.getTransactionManager(this.executionContext);
             try (DBCSession session = this.executionContext.openSession(monitor, DBCExecutionPurpose.USER_SCRIPT, "SQL Query")) {
-                if (!captureQueries) {
+                if (isolated) {
                     session.enableLogging(false);
                 }
                 // Set transaction settings (only if autocommit is off)

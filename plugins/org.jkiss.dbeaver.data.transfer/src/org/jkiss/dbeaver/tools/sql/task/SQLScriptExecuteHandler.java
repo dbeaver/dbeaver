@@ -287,7 +287,7 @@ public class SQLScriptExecuteHandler implements DBTTaskHandler, DBTTaskImportTra
             if (settings.isDumpQueryResultsToLog()) {
                 dataReceiver.setDumpWriter(logWriter);
             }
-            scriptProcessor.runScript(monitor, isolated, settings.isCaptureQueries());
+            scriptProcessor.runScript(monitor, isolated);
             this.totalStatistics.accumulate(scriptProcessor.getTotalStatistics());
         }
     }
