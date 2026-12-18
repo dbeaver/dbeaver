@@ -165,11 +165,11 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
 
     @Test
     void recognizesCatalogVariablesBySchemaAndExactName() throws DBException, SQLException {
-        DB2SQLDialect dialect = new DB2SQLDialect();
         JDBCDatabaseMetaData metadata = Mockito.mock(JDBCDatabaseMetaData.class);
         Mockito.when(metadata.getIdentifierQuoteString()).thenReturn("\"");
         Mockito.when(metadata.storesUpperCaseIdentifiers()).thenReturn(true);
         Mockito.when(metadata.storesMixedCaseQuotedIdentifiers()).thenReturn(true);
+        DB2SQLDialect dialect = new DB2SQLDialect();
         dialect.initDriverSettings(null, null, metadata);
 
         DB2DataSource dataSource = Mockito.mock(DB2DataSource.class);
@@ -378,14 +378,16 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
         @NotNull String name,
         @NotNull String typeSchema,
         @NotNull String typeName
-    ) throws SQLException
-    {
+    ) throws SQLException {
         return new DB2Variable(schema, catalogVariableRow(name, typeSchema, typeName));
     }
 
     @NotNull
-    private static ResultSet catalogVariableRow(@NotNull String name, @NotNull String typeSchema, @NotNull String typeName) throws SQLException
-    {
+    private static ResultSet catalogVariableRow(
+        @NotNull String name,
+        @NotNull String typeSchema,
+        @NotNull String typeName
+    ) throws SQLException {
         ResultSet row = Mockito.mock(ResultSet.class);
         Mockito.when(row.getString("VARNAME")).thenReturn(name);
         Mockito.when(row.getString("TYPESCHEMA")).thenReturn(typeSchema);

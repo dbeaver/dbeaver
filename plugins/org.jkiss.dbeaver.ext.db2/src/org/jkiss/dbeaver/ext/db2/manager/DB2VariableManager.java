@@ -37,8 +37,7 @@ public class DB2VariableManager extends DB2AbstractDropOnlyManager<DB2Variable, 
 
     @NotNull
     @Override
-    public String buildDropStatement(@NotNull DB2Variable db2Variable)
-    {
+    public String buildDropStatement(@NotNull DB2Variable db2Variable) {
         String schemaName = DBUtils.getQuotedIdentifier(db2Variable.getSchema());
         String variableName = DBUtils.getQuotedIdentifier(db2Variable);
         DB2Module module = db2Variable.getModule();
@@ -52,8 +51,7 @@ public class DB2VariableManager extends DB2AbstractDropOnlyManager<DB2Variable, 
 
     @Nullable
     @Override
-    public DBSObjectCache<? extends DBSObject, DB2Variable> getObjectsCache(@NotNull DB2Variable db2Variable)
-    {
+    public DBSObjectCache<? extends DBSObject, DB2Variable> getObjectsCache(@NotNull DB2Variable db2Variable) {
         DB2Module module = db2Variable.getModule();
         return module == null ? db2Variable.getSchema().getVariableCache() : module.getVariableCache();
     }

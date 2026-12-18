@@ -279,7 +279,8 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                         );
                     } else if (dbObject instanceof DBSTypedObjectEx typedObject) {
                         DBSDataType dataType = typedObject.getDataType();
-                        type = dataType == null ? SQLQueryExprType.UNKNOWN
+                        type = dataType == null
+                            ? SQLQueryExprType.UNKNOWN
                             : SQLQueryExprType.forTypedObject(statistics.getMonitor(), dataType, SQLQuerySymbolClass.TYPE);
                     } else {
                         type = SQLQueryExprType.UNKNOWN;
@@ -406,7 +407,8 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
             if (this.name.endingPeriodNode != null
                 && this.name.endingPeriodNode.getOrigin() == null
                 && restMemberIndex == restParts.size()
-                && type != SQLQueryExprType.UNKNOWN) {
+                && type != SQLQueryExprType.UNKNOWN
+            ) {
                 this.name.endingPeriodNode.setOrigin(new SQLQuerySymbolOrigin.MemberOfType(type));
             }
         } else {

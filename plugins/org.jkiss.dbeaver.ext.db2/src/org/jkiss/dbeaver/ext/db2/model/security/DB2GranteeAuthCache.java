@@ -293,10 +293,10 @@ public final class DB2GranteeAuthCache extends JDBCObjectCache<DB2Grantee, DB2Au
             DB2Tablespace db2Tablespace = db2DataSource.getTablespace(monitor, objectName);
             return new DB2AuthTablespace(monitor, db2Grantee, db2Tablespace, resultSet);
 
-        case VARIABLE:
-            DB2Schema variableSchema = db2DataSource.getSchema(monitor, objectSchemaName);
-            DB2Variable db2Variable = variableSchema == null ? null : variableSchema.getVariable(monitor, objectName);
-            return new DB2AuthVariable(monitor, db2Grantee, db2Variable, resultSet);
+            case VARIABLE:
+                DB2Schema variableSchema = db2DataSource.getSchema(monitor, objectSchemaName);
+                DB2Variable db2Variable = variableSchema == null ? null : variableSchema.getVariable(monitor, objectName);
+                return new DB2AuthVariable(monitor, db2Grantee, db2Variable, resultSet);
 
         case XML_SCHEMA:
             Long xmlSchemaId = Long.valueOf(objectName);

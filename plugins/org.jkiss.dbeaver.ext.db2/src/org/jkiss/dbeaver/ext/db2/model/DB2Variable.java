@@ -1,5 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
+ * Copyright (C) 2013-2015 Denis Forveille (titou10.titou10@gmail.com)
  * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -44,13 +45,17 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
 
     private static final Log log = Log.getLog(DB2Variable.class);
 
+    @Nullable
     private final String typeSchemaName;
+    @Nullable
     private final String typeModuleName;
+    @Nullable
     private final String typeName;
 
     @Nullable
     private volatile DB2DataType dataType;
 
+    @NotNull
     private final DB2Schema db2Schema;
     @Nullable
     private final DB2Module module;
@@ -69,13 +74,11 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
     // Constructors
     // -----------------------
 
-    public DB2Variable(@NotNull DB2Schema owner, @NotNull ResultSet dbResult)
-    {
+    public DB2Variable(@NotNull DB2Schema owner, @NotNull ResultSet dbResult) {
         this(owner, owner, null, dbResult);
     }
 
-    public DB2Variable(@NotNull DB2Module owner, @NotNull ResultSet dbResult)
-    {
+    public DB2Variable(@NotNull DB2Module owner, @NotNull ResultSet dbResult) {
         this(owner, owner.getSchema(), owner, dbResult);
     }
 
@@ -84,9 +87,7 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
         @NotNull DB2Schema schema,
         @Nullable DB2Module module,
         @NotNull ResultSet dbResult
-    )
-    {
-
+    ) {
         super(owner, JDBCUtils.safeGetString(dbResult, "VARNAME"), true);
 
         this.db2Schema = schema;
@@ -113,8 +114,7 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
 
     @Nullable
     @Override
-    public DB2DataType getDataType()
-    {
+    public DB2DataType getDataType() {
         DB2DataType resolvedType = this.dataType;
         if (resolvedType == null && this.typeName != null && this.typeSchemaName != null && this.typeModuleName == null) {
             DB2DataSource dataSource = this.getDataSource();
@@ -131,12 +131,17 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
         return resolvedType;
     }
 
-    public void cacheDataType(@NotNull DBRProgressMonitor monitor)
-    {
+    public void cacheDataType(@NotNull DBRProgressMonitor monitor) {
         // Built-in types are loaded during data source initialization.
-        if (this.dataType == null && this.typeName != null && this.typeSchemaName != null && this.typeModuleName == null
-            && !DB2Constants.SYSTEM_DATATYPE_SCHEMA.equals(this.typeSchemaName) && !monitor.isForceCacheUsage()
-            && this.getDataSource().getContainer().isExtraMetadataReadEnabled() && this.getDataType() == null) {
+        if (this.dataType == null
+            && this.typeName != null
+            && this.typeSchemaName != null
+            && this.typeModuleName == null
+            && !DB2Constants.SYSTEM_DATATYPE_SCHEMA.equals(this.typeSchemaName)
+            && !monitor.isForceCacheUsage()
+            && this.getDataSource().getContainer().isExtraMetadataReadEnabled()
+            && this.getDataType() == null
+        ) {
             try {
                 DB2Schema typeSchema = this.getDataSource().getSchema(monitor, this.typeSchemaName);
                 if (typeSchema != null) {
@@ -165,14 +170,12 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
 
     @NotNull
     @Property(viewable = true, order = 2)
-    public DB2Schema getSchema()
-    {
+    public DB2Schema getSchema() {
         return this.db2Schema;
     }
 
     @Nullable
-    public DB2Module getModule()
-    {
+    public DB2Module getModule() {
         return this.module;
     }
 

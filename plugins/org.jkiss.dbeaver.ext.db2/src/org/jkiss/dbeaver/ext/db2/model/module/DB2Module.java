@@ -153,15 +153,13 @@ public class DB2Module extends DB2SchemaObject implements DBSObjectContainer, DB
 
     @NotNull
     @Override
-    public Collection<DB2Variable> getChildren(@NotNull DBRProgressMonitor monitor) throws DBException
-    {
+    public Collection<DB2Variable> getChildren(@NotNull DBRProgressMonitor monitor) throws DBException {
         return this.getVariables(monitor);
     }
 
     @Nullable
     @Override
-    public DB2Variable getChild(@NotNull DBRProgressMonitor monitor, @NotNull String childName) throws DBException
-    {
+    public DB2Variable getChild(@NotNull DBRProgressMonitor monitor, @NotNull String childName) throws DBException {
         DB2Variable variable = this.variableCache.getObject(monitor, this, childName);
         if (variable != null) {
             variable.cacheDataType(monitor);
@@ -171,14 +169,12 @@ public class DB2Module extends DB2SchemaObject implements DBSObjectContainer, DB
 
     @NotNull
     @Override
-    public Class<DB2Variable> getPrimaryChildType(@Nullable DBRProgressMonitor monitor)
-    {
+    public Class<DB2Variable> getPrimaryChildType(@Nullable DBRProgressMonitor monitor) {
         return DB2Variable.class;
     }
 
     @Override
-    public void cacheStructure(@NotNull DBRProgressMonitor monitor, int scope) throws DBException
-    {
+    public void cacheStructure(@NotNull DBRProgressMonitor monitor, int scope) throws DBException {
         if ((scope & STRUCT_ENTITIES) != 0) {
             this.getVariables(monitor);
         }

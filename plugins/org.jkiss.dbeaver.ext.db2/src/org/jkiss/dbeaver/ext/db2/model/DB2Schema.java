@@ -278,8 +278,7 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
 
     @Nullable
     @Override
-    public Collection<DBSObject> getChildren(@NotNull DBRProgressMonitor monitor) throws DBException
-    {
+    public Collection<DBSObject> getChildren(@NotNull DBRProgressMonitor monitor) throws DBException {
         List<DBSObject> allChildren = new ArrayList<>();
         allChildren.addAll(aliasCache.getAllObjects(monitor, this));
         allChildren.addAll(tableCache.getAllObjects(monitor, this));
@@ -293,9 +292,9 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
         return allChildren;
     }
 
+    @Nullable
     @Override
-    public DBSObject getChild(@NotNull DBRProgressMonitor monitor, @NotNull String childName) throws DBException
-    {
+    public DBSObject getChild(@NotNull DBRProgressMonitor monitor, @NotNull String childName) throws DBException {
         DBSObject child = tableCache.getObject(monitor, this, childName);
         if (child == null) {
             child = aliasCache.getObject(monitor, this, childName);
@@ -316,8 +315,7 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
     }
 
     @Nullable
-    public DB2Variable getVariable(@NotNull DBRProgressMonitor monitor, @NotNull String variableName) throws DBException
-    {
+    public DB2Variable getVariable(@NotNull DBRProgressMonitor monitor, @NotNull String variableName) throws DBException {
         DB2Variable variable = this.variableCache == null ? null : this.variableCache.getObject(monitor, this, variableName);
         if (variable != null) {
             variable.cacheDataType(monitor);
@@ -327,14 +325,12 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
 
     @NotNull
     @Association
-    public Collection<DB2Variable> getVariables(@NotNull DBRProgressMonitor monitor) throws DBException
-    {
+    public Collection<DB2Variable> getVariables(@NotNull DBRProgressMonitor monitor) throws DBException {
         return this.variableCache == null ? List.of() : this.variableCache.getAllObjects(monitor, this);
     }
 
     @Nullable
-    public DBSObjectCache<DB2Schema, DB2Variable> getVariableCache()
-    {
+    public DBSObjectCache<DB2Schema, DB2Variable> getVariableCache() {
         return this.variableCache;
     }
 

@@ -17,6 +17,8 @@
  */
 package org.jkiss.dbeaver.ext.db2.editors;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.db2.model.*;
@@ -260,9 +262,13 @@ public enum DB2ObjectType implements DBSObjectType {
     }),
 
     VARIABLE(DBIcon.TREE_ATTRIBUTE, DB2Variable.class, new ObjectFinder() {
+        @Nullable
         @Override
-        public DB2Variable findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
+        public DB2Variable findObject(
+            @NotNull DBRProgressMonitor monitor,
+            @NotNull DB2Schema schema,
+            @NotNull String objectName
+        ) throws DBException {
             // Variable may be global or from a Module
             DB2Variable variable = schema.getVariable(monitor, objectName);
             if (variable == null && schema.getModuleCache() != null) {

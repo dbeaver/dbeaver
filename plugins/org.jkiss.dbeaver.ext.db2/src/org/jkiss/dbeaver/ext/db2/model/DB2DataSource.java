@@ -583,15 +583,14 @@ public class DB2DataSource extends JDBCDataSource
         return schemaCache.getAllObjects(monitor, this);
     }
 
-    public DB2Schema getSchema(DBRProgressMonitor monitor, String name) throws DBException
-    {
-        return schemaCache.getObject(monitor, this, name);
+    @Nullable
+    public DB2Schema getSchema(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return this.schemaCache.getObject(monitor, this, name);
     }
 
     @NotNull
     @Override
-    public List<DBSObjectContainer> getPublicScopes(@NotNull DBRProgressMonitor monitor) throws DBException
-    {
+    public List<DBSObjectContainer> getPublicScopes(@NotNull DBRProgressMonitor monitor) throws DBException {
         DBRProgressMonitor metadataMonitor = this.getContainer().isExtraMetadataReadEnabled()
             ? monitor
             : new LocalCacheProgressMonitor(monitor);
