@@ -27,7 +27,6 @@ import org.jkiss.dbeaver.ext.db2.model.module.DB2Module;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSTypedObjectEx;
 import org.jkiss.dbeaver.model.struct.rdb.DBSVariable;
@@ -52,7 +51,9 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
     @Nullable
     private volatile DB2DataType dataType;
 
-    private DB2Schema db2Schema;
+    private final DB2Schema db2Schema;
+    @Nullable
+    private final DB2Module module;
 
     private Integer id;
     private String owner;
@@ -68,11 +69,28 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
     // Constructors
     // -----------------------
 
-    public DB2Variable(DBSObject owner, ResultSet dbResult) throws DBException
+    public DB2Variable(@NotNull DB2Schema owner, @NotNull ResultSet dbResult)
+    {
+        this(owner, owner, null, dbResult);
+    }
+
+    public DB2Variable(@NotNull DB2Module owner, @NotNull ResultSet dbResult)
+    {
+        this(owner, owner.getSchema(), owner, dbResult);
+    }
+
+    private DB2Variable(
+        @NotNull DBSObject owner,
+        @NotNull DB2Schema schema,
+        @Nullable DB2Module module,
+        @NotNull ResultSet dbResult
+    )
     {
 
         super(owner, JDBCUtils.safeGetString(dbResult, "VARNAME"), true);
 
+        this.db2Schema = schema;
+        this.module = module;
         this.typeSchemaName = JDBCUtils.safeGetStringTrimmed(dbResult, "TYPESCHEMA");
         this.typeModuleName = JDBCUtils.safeGetStringTrimmed(dbResult, "TYPEMODULENAME");
         this.typeName = JDBCUtils.safeGetString(dbResult, "TYPENAME");
@@ -84,13 +102,6 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
         this.valid = JDBCUtils.safeGetBoolean(dbResult, DB2Constants.SYSCOLUMN_VALID, DB2YesNo.Y.name());
         this.published = JDBCUtils.safeGetBoolean(dbResult, "PUBLISHED", DB2YesNo.Y.name());
         this.remarks = JDBCUtils.safeGetString(dbResult, DB2Constants.SYSCOLUMN_REMARKS);
-
-        if (owner instanceof DB2Module) {
-            db2Schema = ((DB2Module) owner).getSchema();
-        } else {
-            String schemaName = JDBCUtils.safeGetStringTrimmed(dbResult, "VARSCHEMA");
-            this.db2Schema = ((DB2DataSource) owner).getSchema(new VoidProgressMonitor(), schemaName);
-        }
     }
 
     @Nullable
@@ -120,7 +131,7 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
         return resolvedType;
     }
 
-    void cacheDataType(@NotNull DBRProgressMonitor monitor)
+    public void cacheDataType(@NotNull DBRProgressMonitor monitor)
     {
         // Built-in types are loaded during data source initialization.
         if (this.dataType == null && this.typeName != null && this.typeSchemaName != null && this.typeModuleName == null
@@ -152,11 +163,17 @@ public class DB2Variable extends DB2Object<DBSObject> implements DBSVariable, DB
         return name;
     }
 
-    @Nullable
+    @NotNull
     @Property(viewable = true, order = 2)
     public DB2Schema getSchema()
     {
-        return db2Schema;
+        return this.db2Schema;
+    }
+
+    @Nullable
+    public DB2Module getModule()
+    {
+        return this.module;
     }
 
     @Property(viewable = true, order = 3)

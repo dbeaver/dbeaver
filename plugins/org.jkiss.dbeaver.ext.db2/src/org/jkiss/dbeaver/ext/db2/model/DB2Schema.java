@@ -78,6 +78,8 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
     private static final String C_PKG = "SELECT * FROM SYSCAT.PACKAGES WHERE PKGSCHEMA = ? ORDER BY PKGNAME WITH UR";
     private static final String C_XSR = "SELECT * FROM SYSCAT.XSROBJECTS WHERE OBJECTSCHEMA = ? ORDER BY OBJECTNAME WITH UR";
     private static final String C_MOD = "SELECT * FROM SYSCAT.MODULES WHERE MODULESCHEMA = ? AND MODULETYPE <> 'A'  ORDER BY MODULENAME WITH UR";
+    private static final String C_VAR = "SELECT * FROM SYSCAT.VARIABLES WHERE VARSCHEMA = ? ORDER BY VARNAME WITH UR";
+    private static final String C_VAR_97 = "SELECT * FROM SYSCAT.VARIABLES WHERE VARSCHEMA = ? AND VARMODULENAME IS NULL ORDER BY VARNAME WITH UR";
     private static final String C_DTT = "SELECT * FROM SYSCAT.DATATYPES WHERE TYPESCHEMA = ? AND METATYPE <> 'S' ORDER BY TYPENAME WITH UR";
     private static final String C_DTT_97 = "SELECT * FROM SYSCAT.DATATYPES WHERE TYPESCHEMA = ? AND METATYPE <> 'S' AND TYPEMODULENAME IS NULL ORDER BY TYPENAME WITH UR";
 
@@ -98,6 +100,8 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
     private final DB2RoutineCache methodCache = new DB2RoutineCache(DB2RoutineType.M);
     private final DB2RoutineCache procedureCache = new DB2RoutineCache(DB2RoutineType.P);
     private final DBSObjectCache<DB2Schema, DB2DataType> udtCache;
+    @Nullable
+    private final DBSObjectCache<DB2Schema, DB2Variable> variableCache;
     private DBSObjectCache<DB2Schema, DB2Module> moduleCache;
 
     // DB2Table's children
@@ -159,6 +163,9 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
             datatypeSQL = C_DTT;
         }
         this.udtCache = new JDBCObjectSimpleCache<>(DB2DataType.class, datatypeSQL, name);
+        this.variableCache = db2DataSource.isAtLeastV9_5()
+            ? new JDBCObjectSimpleCache<>(DB2Variable.class, db2DataSource.isAtLeastV9_7() ? C_VAR_97 : C_VAR, name)
+            : null;
 
     }
 
@@ -233,6 +240,9 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
         udtCache.clearCache();
         sequenceCache.clearCache();
         aliasCache.clearCache();
+        if (this.variableCache != null) {
+            this.variableCache.clearCache();
+        }
         if (xmlSchemaCache != null) {
             xmlSchemaCache.clearCache();
         }
@@ -276,10 +286,9 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
         allChildren.addAll(viewCache.getAllObjects(monitor, this));
         allChildren.addAll(mqtCache.getAllObjects(monitor, this));
         allChildren.addAll(nicknameCache.getAllObjects(monitor, this));
-        for (DB2Variable variable : this.getDataSource().getVariables(monitor)) {
-            if (this.isVariableInSchema(variable)) {
-                allChildren.add(variable);
-            }
+        allChildren.addAll(this.getVariables(monitor));
+        if (this.moduleCache != null) {
+            allChildren.addAll(this.getModules(monitor));
         }
         return allChildren;
     }
@@ -300,26 +309,33 @@ public class DB2Schema extends DB2GlobalObject implements DBSSchema, DBPRefresha
         if (child == null) {
             child = nicknameCache.getObject(monitor, this, childName);
         }
-        return child == null ? this.getVariable(monitor, childName) : child;
+        if (child == null) {
+            child = this.getVariable(monitor, childName);
+        }
+        return child == null && this.moduleCache != null ? this.getModule(monitor, childName) : child;
     }
 
     @Nullable
     public DB2Variable getVariable(@NotNull DBRProgressMonitor monitor, @NotNull String variableName) throws DBException
     {
-        // The data-source cache contains globals from all schemas; its name index cannot distinguish them.
-        for (DB2Variable variable : this.getDataSource().getVariables(monitor)) {
-            if (variable.getName().equals(variableName) && this.isVariableInSchema(variable)) {
-                variable.cacheDataType(monitor);
-                return variable;
-            }
+        DB2Variable variable = this.variableCache == null ? null : this.variableCache.getObject(monitor, this, variableName);
+        if (variable != null) {
+            variable.cacheDataType(monitor);
         }
-        return null;
+        return variable;
     }
 
-    private boolean isVariableInSchema(@NotNull DB2Variable variable)
+    @NotNull
+    @Association
+    public Collection<DB2Variable> getVariables(@NotNull DBRProgressMonitor monitor) throws DBException
     {
-        DB2Schema schema = variable.getSchema();
-        return schema != null && this.getName().equals(schema.getName());
+        return this.variableCache == null ? List.of() : this.variableCache.getAllObjects(monitor, this);
+    }
+
+    @Nullable
+    public DBSObjectCache<DB2Schema, DB2Variable> getVariableCache()
+    {
+        return this.variableCache;
     }
 
     // -----------------

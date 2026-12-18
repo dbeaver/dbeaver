@@ -19,11 +19,14 @@ package org.jkiss.dbeaver.model.sql;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.db2.DB2SQLDialect;
+import org.jkiss.dbeaver.ext.db2.editors.DB2ObjectType;
+import org.jkiss.dbeaver.ext.db2.manager.DB2VariableManager;
 import org.jkiss.dbeaver.ext.db2.model.DB2DataSource;
 import org.jkiss.dbeaver.ext.db2.model.DB2DataType;
 import org.jkiss.dbeaver.ext.db2.model.DB2ExecutionContext;
 import org.jkiss.dbeaver.ext.db2.model.DB2Schema;
 import org.jkiss.dbeaver.ext.db2.model.DB2Variable;
+import org.jkiss.dbeaver.ext.db2.model.module.DB2Module;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -170,6 +173,8 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
 
         DB2DataSource dataSource = Mockito.mock(DB2DataSource.class);
         Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
+        Mockito.when(dataSource.isAtLeastV9_5()).thenReturn(true);
+        Mockito.when(dataSource.isAtLeastV9_7()).thenReturn(true);
         Mockito.when(dataSource.getName()).thenReturn("TEST_DB");
         DBPDataSourceContainer container = catalogTestContainer();
         Mockito.when(dataSource.getContainer()).thenReturn(container);
@@ -180,8 +185,6 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
         SimpleObjectCache<DB2DataSource, DB2Schema> schemaCache = new SimpleObjectCache<>();
         schemaCache.setCache(List.of(sysibm, app, types));
         Mockito.when(dataSource.getSchemaCache()).thenReturn(schemaCache);
-        Mockito.when(dataSource.getSchema(Mockito.any(), Mockito.eq("SYSIBM"))).thenReturn(sysibm);
-        Mockito.when(dataSource.getSchema(Mockito.any(), Mockito.eq("APP"))).thenReturn(app);
         Mockito.when(dataSource.getChild(Mockito.any(), Mockito.eq("SYSIBM"))).thenReturn(sysibm);
         Mockito.when(dataSource.getChild(Mockito.any(), Mockito.eq("APP"))).thenReturn(app);
         DB2DataType varchar = Mockito.mock(DB2DataType.class);
@@ -197,11 +200,18 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
         Mockito.when(codeType.getDataKind()).thenReturn(DBPDataKind.NUMERIC);
         types.getUdtCache().setCache(List.of(codeType));
 
-        DB2Variable ipAddress = catalogVariable(dataSource, "SYSIBM", "CLIENT_IPADDR", "SYSIBM", "VARCHAR");
-        DB2Variable activeVariable = catalogVariable(dataSource, "APP", "CLIENT_IPADDR", "SYSIBM", "VARCHAR");
-        DB2Variable quotedVariable = catalogVariable(dataSource, "APP", "MixedCase", "SYSIBM", "VARCHAR");
-        DB2Variable typedVariable = catalogVariable(dataSource, "APP", "CODE_VAR", "TYPES", "CODE");
-        DB2Variable unknownVariable = catalogVariable(dataSource, "APP", "UNKNOWN_VAR", "TYPES", "UNKNOWN_TYPE");
+        DB2Variable ipAddress = catalogVariable(sysibm, "CLIENT_IPADDR", "SYSIBM", "VARCHAR");
+        DB2Variable activeVariable = catalogVariable(app, "CLIENT_IPADDR", "SYSIBM", "VARCHAR");
+        DB2Variable quotedVariable = catalogVariable(app, "MixedCase", "SYSIBM", "VARCHAR");
+        DB2Variable typedVariable = catalogVariable(app, "CODE_VAR", "TYPES", "CODE");
+        DB2Variable unknownVariable = catalogVariable(app, "UNKNOWN_VAR", "TYPES", "UNKNOWN_TYPE");
+
+        ResultSet moduleRow = Mockito.mock(ResultSet.class);
+        Mockito.when(moduleRow.getString("MODULENAME")).thenReturn("Settings");
+        DB2Module module = new DB2Module(app, moduleRow);
+        DB2Variable moduleVariable = new DB2Variable(module, catalogVariableRow("MixedCase", "TYPES", "CODE"));
+        app.getModuleCache().setCache(List.of(module));
+        module.getVariableCache().setCache(List.of(moduleVariable));
 
         // Synthetic composite for the shared analyzer; Db2 does not expose row fields through DB2DataType.
         DB2Variable compositeVariable = Mockito.mock(DB2Variable.class, Mockito.withSettings().extraInterfaces(DBSTypedObjectEx2.class));
@@ -218,8 +228,8 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
         Mockito.when(member.getDataKind()).thenReturn(DBPDataKind.STRING);
         Mockito.when(composite.findCompositeMember(Mockito.any(), Mockito.eq("FIELD_NAME"))).thenReturn(member);
         Mockito.when(((DBSTypedObjectEx2) compositeVariable).getTypeDescriptor(Mockito.any())).thenReturn(composite);
-        Mockito.when(dataSource.getVariables(Mockito.any()))
-            .thenReturn(List.of(ipAddress, activeVariable, quotedVariable, typedVariable, unknownVariable, compositeVariable));
+        sysibm.getVariableCache().setCache(List.of(ipAddress));
+        app.getVariableCache().setCache(List.of(activeVariable, quotedVariable, typedVariable, unknownVariable, compositeVariable));
 
         VoidProgressMonitor monitor = new VoidProgressMonitor() {
             @Override
@@ -228,7 +238,8 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
             }
         };
         Assertions.assertEquals(
-            List.of(activeVariable, quotedVariable, typedVariable, unknownVariable, compositeVariable), app.getChildren(monitor));
+            List.of(activeVariable, quotedVariable, typedVariable, unknownVariable, compositeVariable, module), app.getChildren(monitor));
+        Assertions.assertEquals(List.of(moduleVariable), module.getChildren(monitor));
         Assertions.assertNull(app.getVariable(monitor, "MIXEDCASE"));
         Assertions.assertSame(varchar, ipAddress.getDataType());
         Assertions.assertSame(codeType, typedVariable.getDataType());
@@ -242,6 +253,7 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
             "SYSIBM.CLIENT_IPADDR", ipAddress,
             "client_ipaddr", activeVariable,
             "APP.\"MixedCase\"", quotedVariable,
+            "APP.\"Settings\".\"MixedCase\"", moduleVariable,
             "APP.CODE_VAR", typedVariable,
             "APP.UNKNOWN_VAR", unknownVariable
         );
@@ -305,6 +317,21 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
         Assertions.assertSame(lateType, unknownVariable.getDataType());
         Assertions.assertSame(unknownVariable, app.getVariable(metadataMonitor, "UNKNOWN_VAR"));
         Mockito.verify(types).getUDT(Mockito.any(), Mockito.eq("UNKNOWN_TYPE"));
+
+        Assertions.assertSame(activeVariable, DB2ObjectType.VARIABLE.findObject(monitor, app, "CLIENT_IPADDR"));
+        Assertions.assertSame(ipAddress, DB2ObjectType.VARIABLE.findObject(monitor, sysibm, "CLIENT_IPADDR"));
+        DB2VariableManager manager = new DB2VariableManager();
+        Assertions.assertSame(app, quotedVariable.getParentObject());
+        Assertions.assertNull(quotedVariable.getModule());
+        Assertions.assertSame(module, moduleVariable.getModule());
+        Assertions.assertSame(app, moduleVariable.getSchema());
+        Assertions.assertSame(module.getVariableCache(), manager.getObjectsCache(moduleVariable));
+        Assertions.assertSame(app.getVariableCache(), manager.getObjectsCache(quotedVariable));
+        Assertions.assertEquals("DROP VARIABLE APP.\"MixedCase\" RESTRICT", manager.buildDropStatement(quotedVariable));
+        Assertions.assertEquals("ALTER MODULE APP.\"Settings\" DROP VARIABLE \"MixedCase\"", manager.buildDropStatement(moduleVariable));
+        app.refreshObject(monitor);
+        Assertions.assertNull(app.getVariable(monitor, "CLIENT_IPADDR"));
+        Assertions.assertSame(ipAddress, sysibm.getVariable(monitor, "CLIENT_IPADDR"));
     }
 
     @Test
@@ -350,19 +377,23 @@ public class DB2SpecialRegisterTest extends DBeaverUnitTest {
 
     @NotNull
     private static DB2Variable catalogVariable(
-        @NotNull DB2DataSource dataSource,
-        @NotNull String schema,
+        @NotNull DB2Schema schema,
         @NotNull String name,
         @NotNull String typeSchema,
         @NotNull String typeName
-    ) throws SQLException, DBException
+    ) throws SQLException
+    {
+        return new DB2Variable(schema, catalogVariableRow(name, typeSchema, typeName));
+    }
+
+    @NotNull
+    private static ResultSet catalogVariableRow(@NotNull String name, @NotNull String typeSchema, @NotNull String typeName) throws SQLException
     {
         ResultSet row = Mockito.mock(ResultSet.class);
-        Mockito.when(row.getString("VARSCHEMA")).thenReturn(schema);
         Mockito.when(row.getString("VARNAME")).thenReturn(name);
         Mockito.when(row.getString("TYPESCHEMA")).thenReturn(typeSchema);
         Mockito.when(row.getString("TYPENAME")).thenReturn(typeName);
-        return new DB2Variable(dataSource, row);
+        return row;
     }
 
     @Test
