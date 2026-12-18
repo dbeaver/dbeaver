@@ -249,7 +249,7 @@ public class SQLFormatterTokenized implements SQLFormatter {
     }
 
     private void convertEmptyLinesIntoDelimiters(@NotNull List<FormatterToken> argList) {
-        String[] executableCommentPrefixes = formatterCfg.getSyntaxManager().getDialect().getExecutableCommentPrefixes();
+        List<String> executableCommentPrefixes = formatterCfg.getSyntaxManager().getDialect().getExecutableCommentPrefixes();
         DBPDataSource dataSource = formatterCfg.getDataSource();
         batchDelimiterRules = SQLRuleManager.createBatchDelimiterRules(
             formatterCfg.getSyntaxManager(),
@@ -292,7 +292,7 @@ public class SQLFormatterTokenized implements SQLFormatter {
         int emptyLineIndex,
         boolean hasQueryContent,
         int contentEndIndex,
-        @NotNull String[] executableCommentPrefixes
+        @NotNull List<String> executableCommentPrefixes
     ) {
         if (!hasQueryContent) {
             return -1;
@@ -381,7 +381,7 @@ public class SQLFormatterTokenized implements SQLFormatter {
         return -1;
     }
 
-    private static boolean isPlainComment(@NotNull FormatterToken token, @NotNull String[] executableCommentPrefixes) {
+    private static boolean isPlainComment(@NotNull FormatterToken token, @NotNull List<String> executableCommentPrefixes) {
         if (token.getType() != TokenType.COMMENT) {
             return false;
         }

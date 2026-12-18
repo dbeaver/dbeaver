@@ -32,7 +32,7 @@
                         sampleURL="jdbc:athena://Region={region};"
                         defaultPort="444"
                         customEndpoint="true"
-                        description="AWS Athena JDBC driver"
+                        description="%driver.aws_athena_jdbc_amazon.description"
                         category="AWS"
                         webURL="https://docs.aws.amazon.com/athena/latest/ug/connect-with-jdbc.html"
                         databaseDocumentationSuffixURL="Database-driver-Amazon-Athena"
@@ -58,7 +58,7 @@
                     sampleURL="jdbc:athena://AWSRegion={region};"
                     defaultPort="444"
                     customEndpoint="true"
-                    description="Legacy Athena driver (Simba). Relies on AWS SDK 1.x. Use it only if you are experiencing issues with the new driver."
+                    description="%driver.aws_athena_jdbc_legacy.description"
                     category="AWS"
                     webURL="https://docs.aws.amazon.com/athena/latest/ug/connect-with-jdbc.html"
                     propertiesURL="https://s3.amazonaws.com/athena-downloads/drivers/JDBC/SimbaAthenaJDBC-2.0.25.1001/doc/Simba+Athena+JDBC+Connector+Install+and+Configuration+Guide.pdf"
@@ -79,15 +79,15 @@
                 </driver>
 
                 <main-properties drivers="*">
-                    <propertyGroup label="Settings">
-                        <property id="host" label="Host" type="string"/>
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.settings">
+                        <property id="host" label="%org.jkiss.dbeaver.model/common.connection.host" type="string"/>
                     </propertyGroup>
                 </main-properties>
                 <provider-properties drivers="*">
-                    <propertyGroup label="Settings">
-                        <property id="AwsRegion" label="Region" type="string" description="Athena AWS Region" defaultValue="us-west-1" validValues="us-east-1,us-east-2,us-west-1,us-west-2,ca-central-1,eu-central-1,eu-west-1,eu-west-2,eu-west-3,ap-northeast-1,ap-northeast-2,ap-northeast-3,ap-southeast-1,ap-southeast-2,ap-south-1,sa-east-1,cn-north-1,cn-northwest-1"/>
-                        <property id="S3OutputLocation" label="S3 Location" type="string" description="Athena AWS S3 Location"/>
-                        <property id="show-aws-catalogs" label="Show catalogs" type="string" description="To show multiple data catalogs with Athena (for example, when using an external Hive metastore or federated queries)"/>
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.settings">
+                        <property id="AwsRegion" label="%org.jkiss.dbeaver.model/common.connection.region" type="string" description="%connection.property.awsRegion.description" defaultValue="us-west-1" validValues="us-east-1,us-east-2,us-west-1,us-west-2,ca-central-1,eu-central-1,eu-west-1,eu-west-2,eu-west-3,ap-northeast-1,ap-northeast-2,ap-northeast-3,ap-southeast-1,ap-southeast-2,ap-south-1,sa-east-1,cn-north-1,cn-northwest-1"/>
+                        <property id="S3OutputLocation" label="%connection.property.s3OutputLocation.label" type="string" description="%connection.property.s3OutputLocation.description"/>
+                        <property id="show-aws-catalogs" label="%connection.property.showAwsCatalogs.label" type="string" description="%connection.property.showAwsCatalogs.description"/>
                     </propertyGroup>
                 </provider-properties>
             </drivers>

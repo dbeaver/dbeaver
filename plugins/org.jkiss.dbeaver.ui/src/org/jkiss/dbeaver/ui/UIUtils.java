@@ -54,7 +54,6 @@ import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.*;
 import org.eclipse.swt.graphics.*;
-import org.eclipse.swt.internal.DPIUtil;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.layout.RowData;
@@ -325,6 +324,38 @@ public class UIUtils {
         }
     }
 
+    /**
+     * Packs the table using the same fitting rules as a tree. Ratios divide spare space, and the optional
+     * minimum widths (in SWT logical pixels) supplement header widths. Both arrays use column indices.
+     */
+    public static void packColumns(@NotNull Table table, boolean fit, @Nullable float[] ratios, @Nullable int[] minimumWidths) {
+        table.setRedraw(false);
+        GC gc = new GC(table);
+        try {
+            gc.setFont(table.getFont());
+            TableColumn[] columns = table.getColumns();
+            TableColumn sortColumn = table.getSortDirection() == SWT.NONE ? null : table.getSortColumn();
+            int[] widths = new int[columns.length];
+            int[] minimums = new int[columns.length];
+            for (int i = 0; i < columns.length; i++) {
+                TableColumn column = columns[i];
+                column.pack();
+                minimums[i] = getColumnHeaderWidth(gc, column, sortColumn == column);
+                if (minimumWidths != null && i < minimumWidths.length) {
+                    minimums[i] = Math.max(minimums[i], minimumWidths[i]);
+                }
+                widths[i] = Math.max(column.getWidth(), minimums[i]);
+            }
+            fitPackedColumns(widths, minimums, getColumnPackingWidth(table), fit, ratios);
+            for (int i = 0; i < columns.length; i++) {
+                columns[i].setWidth(widths[i]);
+            }
+        } finally {
+            gc.dispose();
+            table.setRedraw(true);
+        }
+    }
+
     public static void packColumns(@NotNull Tree tree) {
         packColumns(tree, false, null);
     }
@@ -341,73 +372,68 @@ public class UIUtils {
                     return;
                 }
             }
-            final TreeColumn[] columns = tree.getColumns();
+            TreeColumn[] columns = tree.getColumns();
             TreeColumn sortColumn = tree.getSortDirection() == SWT.NONE ? null : tree.getSortColumn();
-            for (TreeColumn column : columns) {
+            int[] widths = new int[columns.length];
+            int[] minimums = new int[columns.length];
+            for (int i = 0; i < columns.length; i++) {
+                TreeColumn column = columns[i];
                 column.pack();
-                column.setWidth(Math.max(column.getWidth(), getColumnHeaderWidth(gc, column, sortColumn == column)));
+                minimums[i] = getColumnHeaderWidth(gc, column, sortColumn == column);
+                widths[i] = Math.max(column.getWidth(), minimums[i]);
             }
-
-            Rectangle clientArea = tree.getClientArea();
-            if (clientArea.isEmpty()) {
-                return;
-            }
-            if (RuntimeUtils.isMacOS()) {
-                ScrollBar verticalBar = tree.getVerticalBar();
-                if (verticalBar != null) {
-                    clientArea.width -= verticalBar.getSize().x;
-                }
-            }
-            int totalWidth = 0;
-            for (TreeColumn column : columns) {
-                int colWidth = column.getWidth();
-                if (colWidth > clientArea.width) {
-                    // Too wide column - make it a bit narrower
-                    colWidth = Math.max(clientArea.width, getColumnHeaderWidth(gc, column, sortColumn == column));
-                    column.setWidth(colWidth);
-                }
-                totalWidth += colWidth;
-            }
-            if (fit) {
-                int areaWidth = clientArea.width;
-                //                if (tree.getVerticalBar() != null) {
-                //                    areaWidth -= tree.getVerticalBar().getSize().x;
-                //                }
-                if (totalWidth > areaWidth) {
-                    int extraSpace = totalWidth - areaWidth;
-                    for (TreeColumn tc : columns) {
-                        double ratio = (double) tc.getWidth() / totalWidth;
-                        int newWidth = (int) (tc.getWidth() - extraSpace * ratio);
-                        int minWidth = getColumnHeaderWidth(gc, tc, sortColumn == tc);
-                        if (newWidth < minWidth) {
-                            newWidth = minWidth;
-                        }
-                        tc.setWidth(newWidth);
-                    }
-                } else if (totalWidth < areaWidth) {
-                    float extraSpace = areaWidth - totalWidth;
-                    if (columns.length > 0) {
-                        if (ratios == null || ratios.length < columns.length) {
-                            extraSpace /= columns.length;
-                            extraSpace--;
-                            for (TreeColumn tc : columns) {
-                                tc.setWidth(Math.max(
-                                    (int) (tc.getWidth() + extraSpace),
-                                    getColumnHeaderWidth(gc, tc, sortColumn == tc)
-                                ));
-                            }
-                        } else {
-                            for (int i = 0; i < columns.length; i++) {
-                                TreeColumn tc = columns[i];
-                                tc.setWidth((int) (tc.getWidth() + extraSpace * ratios[i]));
-                            }
-                        }
-                    }
-                }
+            fitPackedColumns(widths, minimums, getColumnPackingWidth(tree), fit, ratios);
+            for (int i = 0; i < columns.length; i++) {
+                columns[i].setWidth(widths[i]);
             }
         } finally {
             gc.dispose();
             tree.setRedraw(true);
+        }
+    }
+
+    private static int getColumnPackingWidth(@NotNull Scrollable control) {
+        Rectangle clientArea = control.getClientArea();
+        if (clientArea.isEmpty()) {
+            return 0;
+        }
+        ScrollBar verticalBar = control.getVerticalBar();
+        return RuntimeUtils.isMacOS() && verticalBar != null
+            ? clientArea.width - verticalBar.getSize().x
+            : clientArea.width;
+    }
+
+    private static void fitPackedColumns(
+        @NotNull int[] widths,
+        @NotNull int[] minimums,
+        int areaWidth,
+        boolean fit,
+        @Nullable float[] ratios
+    ) {
+        if (areaWidth <= 0 || widths.length == 0) {
+            return;
+        }
+        int totalWidth = 0;
+        for (int i = 0; i < widths.length; i++) {
+            widths[i] = Math.max(minimums[i], Math.min(widths[i], areaWidth));
+            totalWidth += widths[i];
+        }
+        if (!fit || totalWidth == areaWidth) {
+            return;
+        }
+        if (totalWidth > areaWidth) {
+            int excess = totalWidth - areaWidth;
+            for (int i = 0; i < widths.length; i++) {
+                double share = (double) widths[i] / totalWidth;
+                widths[i] = Math.max(minimums[i], (int) (widths[i] - excess * share));
+            }
+        } else {
+            float spare = areaWidth - totalWidth;
+            boolean useRatios = ratios != null && ratios.length >= widths.length;
+            for (int i = 0; i < widths.length; i++) {
+                float extra = useRatios ? spare * ratios[i] : spare / widths.length - 1;
+                widths[i] = Math.max(minimums[i], (int) (widths[i] + extra));
+            }
         }
     }
 
@@ -773,8 +799,13 @@ public class UIUtils {
     }
 
     @NotNull
-    public static Label createLabel(@NotNull Composite parent, String label) {
-        Label textLabel = new Label(parent, SWT.NONE);
+    public static Label createLabel(@NotNull Composite parent, @NotNull String label) {
+        return createLabel(parent, label, SWT.NONE);
+    }
+
+    @NotNull
+    public static Label createLabel(@NotNull Composite parent, @NotNull String label, int style) {
+        Label textLabel = new Label(parent, style);
         textLabel.setText(label);
         return textLabel;
     }
@@ -918,16 +949,21 @@ public class UIUtils {
     ) {
         createControlLabel(parent, label);
 
+        Text text = createText(parent, value, style);
+        if (layoutData != null) {
+            text.setLayoutData(layoutData);
+        }
+
+        return text;
+    }
+
+    @NotNull
+    public static Text createText(@NotNull Composite parent, @Nullable String value, int style) {
         Text text = new Text(parent, style);
         fixReadonlyTextBackground(text);
         if (value != null) {
             text.setText(value);
         }
-
-        if (layoutData != null) {
-            text.setLayoutData(layoutData);
-        }
-
         return text;
     }
 
@@ -1401,28 +1437,6 @@ public class UIUtils {
     @NotNull
     public static CustomSashForm createPartDivider(@Nullable IWorkbenchPart workbenchPart, @NotNull Composite parent, int style) {
         return new CustomSashForm(parent, style);
-    }
-
-    /**
-     * Checks the style of the sash.
-     * <p>
-     * This method removes the {@link SWT#SMOOTH} style if the device zoom is not 100%,
-     * addressing the bug in the SWT implementation for Windows that causes the sash to
-     * operate on its bounds in pixels rather than points.
-     * <p>
-     * This method can later be removed when migrated to a newer version of Eclipse that includes a fix for this issue.
-     *
-     * @param style the style of the sash
-     * @return the modified style if necessary
-     * @see <a href="https://github.com/eclipse-platform/eclipse.platform.swt/issues/2329">https://github.com/eclipse-platform/eclipse.platform.swt/issues/2329</a>
-     */
-    public static int checkSashStyle(int style) {
-        // https://github.com/eclipse-platform/eclipse.platform.swt/issues/2329
-        if (DPIUtil.getDeviceZoom() != 100) {
-            return style & ~SWT.SMOOTH;
-        }
-
-        return style;
     }
 
     @NotNull
@@ -1907,6 +1921,22 @@ public class UIUtils {
 
     public static boolean isInDialog(@NotNull Control control) {
         return control.getShell().getData() instanceof Dialog;
+    }
+
+    public static boolean isShellBlocked(@NotNull Shell shell) {
+        for (Shell other : shell.getDisplay().getShells()) {
+            if (!other.isVisible() || isParent(other, shell)) {
+                continue;
+            }
+            if ((other.getStyle() & (SWT.APPLICATION_MODAL | SWT.SYSTEM_MODAL)) != 0) {
+                return true;
+            }
+            Composite parent = other.getParent();
+            if ((other.getStyle() & SWT.PRIMARY_MODAL) != 0 && parent != null && isParent(parent, shell)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean isInWizard(@NotNull Control control) {
@@ -2600,7 +2630,6 @@ public class UIUtils {
 
         gc.fillRectangle(centerX - 2, centerY - 2, size.x + 4, size.y + 4);
         gc.drawText(text, centerX, centerY, true);
-        gc.drawRoundRectangle(centerX - 3, centerY - 3, size.x + 5, size.y + 5, 5, 5);
     }
 
     /**
@@ -2890,11 +2919,23 @@ public class UIUtils {
     }
 
     /**
-     * Creates an {@link ExpandableComposite} that paints a separator on top.
+     * Creates an {@link ExpandableCompositeEx} with the supplied control and expansion styles.
      *
      * @param parent         the parent
      * @param style          the control style (as expected by SWT subclass)
      * @param expansionStyle the style of the expansion widget (see {@link ExpandableComposite})
+     */
+    @NotNull
+    public static ExpandableCompositeEx createExpandableComposite(
+        @NotNull Composite parent,
+        int style,
+        int expansionStyle
+    ) {
+        return new ExpandableCompositeEx(parent, style, expansionStyle);
+    }
+
+    /**
+     * Creates an expandable composite with a separator beside its heading.
      */
     @NotNull
     public static ExpandableCompositeEx createExpandableCompositeWithSeparator(
@@ -2902,7 +2943,7 @@ public class UIUtils {
         int style,
         int expansionStyle
     ) {
-        return new ExpandableCompositeEx(parent, style | SWT.SEPARATOR, expansionStyle);
+        return createExpandableComposite(parent, style | SWT.SEPARATOR, expansionStyle);
     }
 
     /**

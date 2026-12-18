@@ -21,6 +21,34 @@ import org.eclipse.osgi.util.NLS;
 public class UIMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.internal.UIMessages"; //$NON-NLS-1$
 
+    public static String task_error_title;
+    public static String task_error_message;
+    public static String command_execute_error_title;
+    public static String command_execute_error_message;
+    public static String external_program_open_error_title;
+    public static String external_program_open_error_message;
+    public static String file_open_error_title;
+    public static String file_read_error_title;
+    public static String file_read_error_message;
+    public static String container_path_error_title;
+    public static String container_path_error_message;
+    public static String wizard_task_error_title;
+    public static String wizard_task_error_message;
+    public static String wizard_page_switch_error_title;
+    public static String wizard_page_switch_error_message;
+    public static String property_value_error_title;
+    public static String property_value_error_message;
+    public static String file_name_error_title;
+    public static String directory_not_exists_message;
+    public static String devtools_notification_title;
+    public static String devtools_notification_message;
+    public static String devtools_notification_prompt;
+    public static String devtools_notification_minimize_workbench;
+    public static String devtools_warning_title;
+    public static String devtools_redshift_connection_message;
+    public static String devtools_forms_hello_title;
+    public static String devtools_forms_hello_message;
+
     public static String output_label_directory;
 
     public static String pref_page_connections_tool_tip_text_allowed_variables;
@@ -121,7 +149,6 @@ public class UIMessages extends NLS {
     public static String dialog_policy_data_export_msg;
     public static String dialog_policy_data_export_title;
 
-    public static String popup_open_browser_open_external_browser;
 
     public static String dialog_auth_code_title;
     public static String dialog_auth_code_browser_label;
@@ -130,6 +157,7 @@ public class UIMessages extends NLS {
     public static String dialog_auth_code_copy_link_label;
     public static String dialog_oauth_browser_message;
     public static String dialog_oauth_browser_open_label;
+    public static String dialog_oauth_browser_launch_failed;
 
 
     public static String holiday_decorations_disable_label;

@@ -29,8 +29,12 @@ import org.mockito.Answers;
 import org.mockito.Mock;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.List;
 import java.util.stream.IntStream;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.xml.sax.InputSource;
 
 public class DataExporterDbUnitExpertRowTest extends DBeaverUnitTest {
 
@@ -103,6 +107,31 @@ public class DataExporterDbUnitExpertRowTest extends DBeaverUnitTest {
         assertOutputMatches(expectedRow);
     }
 
+    @Test
+    public void attributeNamesKeepLettersOfOtherScripts() throws DBException, IOException {
+        Assertions.assertEquals("    <注文 数量=\"value\"/>", exportWithNames("注文", "数量").get(2));
+    }
+
+    @Test
+    public void attributeNamesStartingWithDigitGetUnderscorePrefix() throws DBException, IOException {
+        Assertions.assertEquals("    <T _1ST=\"value\"/>", exportWithNames("t", "1st").get(2));
+    }
+
+    @Test
+    public void tableNamesNotEncodableInOutputEncodingAreEscaped() throws DBException, IOException {
+        Assertions.assertEquals("    <_ ID=\"value\"/>", exportWithNames("商品", "id", "US-ASCII").get(2));
+    }
+
+    @Test
+    public void upperCaseTableNamesAreCheckedAgainstTheOutputEncoding() throws DBException, IOException {
+        Assertions.assertEquals("    <_ ID=\"value\"/>", exportWithNames("ÿ", "id", "ISO-8859-1").get(2));
+    }
+
+    @Test
+    public void tableNamesStartingWithDigitGetUnderscorePrefix() throws DBException, IOException {
+        Assertions.assertEquals("    <_1ST ID=\"value\"/>", exportWithNames("1st", "id").get(2));
+    }
+
     @BeforeEach
     public void setUp() throws DBException {
         stringWriter = new StringWriter();
@@ -121,6 +150,109 @@ public class DataExporterDbUnitExpertRowTest extends DBeaverUnitTest {
         exporter.exportHeader(session);
         exporter.exportRow(session, resultSet, new Object[]{row});
         exporter.exportFooter(null);
+    }
+
+    @Test
+    public void emptyAttributeNameBecomesUnderscore() throws DBException, IOException {
+        Assertions.assertEquals("    <T _=\"value\"/>", exportWithNames("t", "").get(2));
+    }
+
+    @Test
+    public void upperCaseAttributeNamesAreCheckedAgainstTheOutputEncoding() throws DBException, IOException {
+        // ISO-8859-1 has ÿ but not its upper case Ÿ
+        Assertions.assertEquals("    <T _=\"value\"/>", exportWithNames("t", "ÿ", "ISO-8859-1").get(2));
+    }
+
+    @Test
+    public void collidingAttributeNamesRemainUniqueAndKeepTheirValues() throws Exception {
+        String[] columnNames = {"Gr\u00f6\u00dfe", "ID", "Gr\u00fc\u00dfe", "Gr\u00e5\u00dfe", "Gr_e_2"};
+        String[] values = {"first", "ascii", "second", "third", "natural suffix"};
+
+        String output = exportWithNames(columnNames, values, "US-ASCII", false);
+        var row = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(new InputSource(new StringReader(output)))
+            .getDocumentElement()
+            .getElementsByTagName("TEST_TABLE")
+            .item(0);
+        var attributes = row.getAttributes();
+
+        Assertions.assertEquals(5, attributes.getLength());
+        Assertions.assertEquals("first", attributes.getNamedItem("Gr_e").getNodeValue());
+        Assertions.assertEquals("ascii", attributes.getNamedItem("ID").getNodeValue());
+        Assertions.assertEquals("natural suffix", attributes.getNamedItem("Gr_e_2").getNodeValue());
+        Assertions.assertEquals("second", attributes.getNamedItem("Gr_e_3").getNodeValue());
+        Assertions.assertEquals("third", attributes.getNamedItem("Gr_e_4").getNodeValue());
+        Assertions.assertEquals(output, exportWithNames(columnNames, values, "US-ASCII", false));
+    }
+
+    @Test
+    public void columnNamesRemainUnchangedWithUtf8() throws Exception {
+        String output = exportWithNames(
+            new String[]{"ID", "NAME", "\u540d\u524d"},
+            new String[]{"1", "Ada", "name"},
+            "UTF-8"
+        );
+
+        var row = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(new InputSource(new StringReader(output)))
+            .getDocumentElement()
+            .getElementsByTagName("TEST_TABLE")
+            .item(0);
+        Assertions.assertEquals("1", row.getAttributes().getNamedItem("ID").getNodeValue());
+        Assertions.assertEquals("Ada", row.getAttributes().getNamedItem("NAME").getNodeValue());
+        Assertions.assertEquals("name", row.getAttributes().getNamedItem("\u540d\u524d").getNodeValue());
+    }
+
+    @NotNull
+    private List<String> exportWithNames(@NotNull String table, @NotNull String column) throws DBException, IOException {
+        return exportWithNames(table, column, outputEncoding);
+    }
+
+    @NotNull
+    private List<String> exportWithNames(
+        @NotNull String table,
+        @NotNull String column,
+        @NotNull String encoding
+    ) throws DBException, IOException {
+        return exportWithNames(new String[]{column}, new String[]{"value"}, table, encoding, true).lines().toList();
+    }
+
+    @NotNull
+    private String exportWithNames(
+        @NotNull String[] columns,
+        @NotNull String[] values,
+        @NotNull String encoding
+    ) throws DBException, IOException {
+        return exportWithNames(columns, values, tableName, encoding, true);
+    }
+
+    @NotNull
+    private String exportWithNames(
+        @NotNull String[] columns,
+        @NotNull String[] values,
+        @NotNull String encoding,
+        boolean upperCaseColumnNames
+    ) throws DBException, IOException {
+        return exportWithNames(columns, values, tableName, encoding, upperCaseColumnNames);
+    }
+
+    @NotNull
+    private String exportWithNames(
+        @NotNull String[] columns,
+        @NotNull String[] values,
+        @NotNull String table,
+        @NotNull String encoding,
+        boolean upperCaseColumnNames
+    ) throws DBException, IOException {
+        StringWriter writer = new StringWriter();
+        DataExporterDbUnit dbUnitExporter = new DataExporterDbUnit();
+        dbUnitExporter.init(ExporterTestsUtils.getIStreamDataExporterSiteMockForColumns(
+            table, columns, writer, encoding, upperCaseColumnNames
+        ));
+        dbUnitExporter.exportHeader(session);
+        dbUnitExporter.exportRow(session, resultSet, values);
+        dbUnitExporter.exportFooter(null);
+        return writer.toString();
     }
 
     private void assertOutputMatches(@NotNull String expectedRow) {

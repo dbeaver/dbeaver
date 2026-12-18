@@ -206,7 +206,7 @@ public class AboutBoxDialog extends InformationDialog
         Text versionLabel = new Text(group, SWT.NONE);
         versionLabel.setEditable(false);
         versionLabel.setBackground(background);
-        versionLabel.setText(CoreApplicationMessages.dialog_about_label_version + GeneralUtils.getProductVersion());
+        versionLabel.setText(NLS.bind(CoreApplicationMessages.dialog_about_label_version, GeneralUtils.getProductVersion()));
         gd = new GridData(GridData.FILL_HORIZONTAL);
         gd.horizontalAlignment = GridData.CENTER;
         versionLabel.setLayoutData(gd);

@@ -35,7 +35,7 @@
                         sampleURL="jdbc:bigquery://{host}:{port}"
                         defaultHost="https://www.googleapis.com/bigquery/v2"
                         defaultPort="443"
-                        description="Legacy Google BigQuery driver (Simba)"
+                        description="%driver.google_bigquery_jdbc_simba.description"
                         webURL="https://docs.cloud.google.com/bigquery/docs/reference/odbc-jdbc-drivers"
                         propertiesURL="https://cdn.simba.com/products/BigQuery/doc/JDBC_InstallGuide/"
                         databaseDocumentationSuffixURL="Database-driver-BigQuery"
@@ -63,12 +63,12 @@
                     sampleURL="jdbc:bigquery://{host}:{port}"
                     defaultHost="https://www.googleapis.com/bigquery/v2"
                     defaultPort="443"
-                    description="Google BigQuery driver"
+                    description="%driver.google_bigquery_jdbc.description"
                     webURL="https://docs.cloud.google.com/bigquery/docs/jdbc-for-bigquery"
                     databaseDocumentationSuffixURL="Database-driver-BigQuery"
                     categories="sql,gcp"
                     singleConnection="true">
-                    <file type="jar" path="maven:/com.google.cloud:google-cloud-bigquery-jdbc:RELEASE[1.2.0]" bundle="!drivers.google-bigquery"/>
+                    <file type="jar" path="maven:/com.google.cloud:google-cloud-bigquery-jdbc:RELEASE[1.12.0]" bundle="!drivers.google-bigquery"/>
 
                     <file type="jar" path="drivers/google-bigquery" bundle="drivers.google-bigquery"/>
                     <file type="jar" path="bundle:/org.jkiss.bundle.google-cloud" bundle="drivers.google-bigquery"/>
@@ -82,8 +82,8 @@
                 </driver>
 
                 <provider-properties drivers="*">
-                    <propertyGroup label="Settings">
-                        <property id="AdditionalProjects" label="Additional project(s)" type="string" description="Comma-separated list of projects (optional)"/>
+                    <propertyGroup label="%org.jkiss.dbeaver.model/common.connection.settings">
+                        <property id="AdditionalProjects" label="%org.jkiss.dbeaver.model/common.connection.additionalProjectS" type="string" description="%org.jkiss.dbeaver.model/common.connection.commaSeparatedListOfProjectsOptional"/>
                     </propertyGroup>
                 </provider-properties>
             </drivers>

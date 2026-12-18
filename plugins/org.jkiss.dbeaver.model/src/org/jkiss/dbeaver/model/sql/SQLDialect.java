@@ -73,6 +73,12 @@ public interface SQLDialect {
     String getDialectName();
 
     /**
+     * Rejects statements the dialect cannot execute through a SQL-only tool.
+     */
+    default void validateSQLToolStatement(@NotNull String statement, @NotNull SQLQueryCategory category) throws DBException {
+    }
+
+    /**
      * Retrieves strings used to quote SQL identifiers.
      * This method returns null or empty array if identifier quoting is not supported.
      *
@@ -136,6 +142,10 @@ public interface SQLDialect {
 
     @NotNull
     Collection<String> getFunctions();
+
+    /** Whether a function is registered by this dialect, regardless of identifier case. */
+    boolean isFunction(@NotNull String name);
+
     @NotNull
     Collection<String> getDataTypes(@Nullable DBPDataSource dataSource);
     @Nullable
@@ -333,6 +343,13 @@ public interface SQLDialect {
 
     boolean supportsOrderByIndex();
 
+    /**
+     * Whether generated ascending ORDER BY items must include the ASC keyword.
+     */
+    default boolean requiresExplicitOrderByAsc() {
+        return false;
+    }
+
     boolean supportsNestedComments();
 
     /**
@@ -464,15 +481,10 @@ public interface SQLDialect {
     @Nullable
     String[] getSingleLineComments();
 
-    /**
-     * Prefixes of multi-line comments which are executed as SQL by the database (e.g. {@code /*!} in MySQL).
-     * Such comments are a part of a query, not just a comment.
-     *
-     * @return comment prefixes or an empty array if the dialect has no executable comments
-     */
+    /** Prefixes of comments whose contents the server may execute. */
     @NotNull
-    default String[] getExecutableCommentPrefixes() {
-        return new String[0];
+    default List<String> getExecutableCommentPrefixes() {
+        return List.of();
     }
 
     /**

@@ -3,15 +3,16 @@ Bundle-ManifestVersion: 2
 Bundle-Vendor: DBeaver Corp
 Bundle-Name: DBeaver DataDam Model
 Bundle-SymbolicName: org.jkiss.dbeaver.model.datadam;singleton:=true
-Bundle-Version: 1.0.1.qualifier
-Bundle-Release-Date: 20261130
-Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-Version: 1.0.3.qualifier
+Bundle-Release-Date: 20270104
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ActivationPolicy: lazy
 Export-Package: org.jkiss.dbeaver.model.datadam,
  org.jkiss.dbeaver.model.datadam.ai,
  org.jkiss.dbeaver.model.datadam.auth,
  org.jkiss.dbeaver.model.datadam.auth.desktop,
  org.jkiss.dbeaver.model.datadam.mcp,
+ org.jkiss.dbeaver.model.datadam.mcp.function,
  org.jkiss.dbeaver.model.datadam.rpc,
  org.jkiss.dbeaver.model.datadam.sync,
  org.jkiss.dbeaver.model.datadam.sync.core,

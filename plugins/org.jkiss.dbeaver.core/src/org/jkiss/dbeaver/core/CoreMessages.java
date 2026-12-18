@@ -21,12 +21,43 @@ import org.eclipse.osgi.util.NLS;
 public class CoreMessages extends NLS {
     public static final String BUNDLE_NAME = "org.jkiss.dbeaver.core.CoreResources"; //$NON-NLS-1$
 
+    public static String dialog_export_error_title;
+    public static String dialog_error_title;
+    public static String dialog_project_export_error_message;
+    public static String dialog_project_import_error_message;
+    public static String dialog_scripts_export_error_message;
+    public static String resource_open_error_title;
+    public static String resource_open_external_error_message;
+    public static String resource_open_unknown_error_message;
+    public static String resource_project_missing_title;
+    public static String resource_project_missing_message;
+    public static String actions_navigator_bookmark_connection_message;
+    public static String action_transaction_autocommit_error_message;
+    public static String connection_secrets_error_title;
+    public static String connection_secrets_error_message;
+    public static String pending_transactions_no_active_part_title;
+    public static String pending_transactions_no_active_part_message;
+    public static String external_file_system_not_supported_title;
+    public static String external_file_system_not_supported_message;
+    public static String notification_transaction_committed;
+    public static String notification_transaction_rolled_back;
+    public static String task_transaction_commit_title;
+    public static String task_transaction_rollback_title;
+    public static String notification_agent_title;
+
+    public static String pref_page_ui_language_restart_title;
+    public static String pref_page_ui_language_restart_message;
+    public static String resource_open_remote_confirm_message;
+
     public static String connection_init_confirmation_title;
     public static String connection_init_confirmation_message;
     public static String connection_init_confirmation_connection;
     public static String connection_init_confirmation_url;
     public static String connection_init_confirmation_script;
     public static String connection_init_confirmation_allow;
+    public static String connection_native_confirmation_title;
+    public static String connection_native_confirmation_message;
+    public static String connection_native_confirmation_settings;
 
 
     public static String driver_license_required_title;
@@ -184,8 +215,24 @@ public class CoreMessages extends NLS {
     public static String pref_page_ui_general_group_theme;
     public static String pref_page_ui_general_combo_browser;
     public static String pref_page_ui_general_combo_browser_tip;
-    public static String pref_page_ui_general_check_browser_auth;
-    public static String pref_page_ui_general_check_browser_auth_tip;
+    public static String pref_page_ui_browser_profiles;
+    public static String pref_page_ui_browser_profiles_tip;
+    public static String pref_page_ui_browser_profile_title;
+    public static String pref_page_ui_browser_profile_system;
+    public static String pref_page_ui_browser_profile_embedded;
+    public static String pref_page_ui_browser_profile_default_label;
+    public static String pref_page_ui_browser_profile_unavailable_label;
+    public static String pref_page_ui_browser_profile_edit;
+    public static String pref_page_ui_browser_profile_set_default;
+    public static String pref_page_ui_browser_profile_name;
+    public static String pref_page_ui_browser_profile_executable;
+    public static String pref_page_ui_browser_profile_arguments;
+    public static String pref_page_ui_browser_profile_arguments_tip;
+    public static String pref_page_ui_browser_profile_name_required;
+    public static String pref_page_ui_browser_profile_name_duplicate;
+    public static String pref_page_ui_browser_profile_executable_invalid;
+    public static String pref_page_ui_browser_profile_arguments_invalid;
+    public static String pref_page_ui_browser_profile_save_error;
     public static String pref_page_ui_general_combo_language;
     public static String pref_page_ui_general_combo_timezone;
     public static String pref_page_ui_general_combo_timezone_tip;
@@ -200,6 +247,9 @@ public class CoreMessages extends NLS {
     public static String pref_page_ui_general_disconnect_on_editors_close_tip;
     public static String pref_page_ui_general_group_regional;
     public static String pref_page_ui_general_group_editors;
+    public static String pref_page_editors_file_handler;
+    public static String pref_page_editors_file_action;
+    public static String pref_page_editors_always_ask;
     public static String pref_page_ui_general_link_more_color_and_font_settings;
     public static String pref_page_ui_status_bar;
     public static String pref_page_ui_status_bar_show_breadcrumbs_check_label;
@@ -294,6 +344,16 @@ public class CoreMessages extends NLS {
 
     public static String transaction_log_dialog_header_transaction_log;
 
+    public static String pending_transactions_dialog_title;
+    public static String pending_transactions_dialog_column_connection;
+    public static String pending_transactions_dialog_column_transaction;
+    public static String pending_transactions_dialog_checkbox_show_all_connections;
+    public static String pending_transactions_dialog_checkbox_show_all_connections_tip;
+    public static String pending_transactions_dialog_button_commit;
+    public static String pending_transactions_dialog_button_rollback;
+
+    public static String query_manager_view_label;
+
     // Preference/Properties
 
     public static String transaction_log_dialog_error_connect_to_a_database;
@@ -341,6 +401,14 @@ public class CoreMessages extends NLS {
     public static String toolbar_checkbox_connection_not_readonly_tooltip;
 
     public static String monitor_panel_transaction_monitor_tip;
+    public static String monitor_panel_transaction_monitor_not_available;
+    public static String monitor_panel_transaction_monitor_auto;
+    public static String monitor_panel_transaction_monitor_none;
+    public static String monitor_panel_transaction_monitor_total_statements;
+    public static String monitor_panel_transaction_monitor_modifying_statements;
+    public static String monitor_panel_transaction_monitor_uptime;
+    public static String monitor_panel_transaction_monitor_refresh;
+    public static String monitor_panel_transaction_monitor_extract;
 
     public static String dialog_data_source_synchronize_title;
     public static String dialog_data_source_synchronize_message;

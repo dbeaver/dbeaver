@@ -17,7 +17,9 @@
 package org.jkiss.dbeaver.ui.editors.erd.editor;
 
 import org.eclipse.core.runtime.*;
+import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.draw2d.IFigure;
 import org.eclipse.draw2d.PrintFigureOperation;
 import org.eclipse.draw2d.geometry.Dimension;
@@ -46,6 +48,7 @@ import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.jface.widgets.CompositeFactory;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.graphics.Color;
@@ -173,6 +176,9 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
     private boolean isLoaded;
 
     protected LoadingJob<EntityDiagram> diagramLoadingJob;
+    private boolean attributeRefreshPending;
+    private boolean attributeVisibilityPending;
+    private boolean associationColorRefreshPending;
     private IPropertyChangeListener configPropertyListener;
     private PaletteRoot paletteRoot;
     @Nullable
@@ -875,7 +881,8 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
 
         File outFile = new File(filePath);
         if (outFile.exists()) {
-            if (!UIUtils.confirmAction(shell, "Overwrite file", "File '" + filePath + "' already exists.\nOverwrite?")) {
+            if (!UIUtils.confirmAction(shell, ERDUIMessages.file_overwrite_confirm_title,
+                NLS.bind(ERDUIMessages.file_overwrite_confirm_message, filePath))) {
                 return;
             }
         }
@@ -884,7 +891,7 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
 
         int divPos = filePath.lastIndexOf('.');
         if (divPos == -1) {
-            DBWorkbench.getPlatformUI().showError("ERD export", "No file extension was specified");
+            DBWorkbench.getPlatformUI().showError(ERDUIMessages.erd_export_title, ERDUIMessages.erd_export_no_extension);
             return;
         }
         String ext = filePath.substring(divPos + 1);
@@ -896,7 +903,8 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
             }
         }
         if (targetFormat == null) {
-            DBWorkbench.getPlatformUI().showError("ERD export", "No export format correspond to file extension '" + ext + "'");
+            DBWorkbench.getPlatformUI().showError(ERDUIMessages.erd_export_title,
+                NLS.bind(ERDUIMessages.erd_export_unknown_extension, ext));
             return;
         }
 
@@ -917,7 +925,7 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                 ShellUtils.launchProgram(outFile.getAbsolutePath());
             }
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("ERD export failed", null, e);
+            DBWorkbench.getPlatformUI().showError(ERDUIMessages.erd_export_error_title, null, e);
         }
     }
 
@@ -1306,9 +1314,6 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
             if (diagram != null) {
                 if (defStyle) {
                     diagram.setAttributeVisibility(visibility);
-                    for (ERDEntity entity : diagram.getEntities()) {
-                        entity.reloadAttributes(diagram);
-                    }
                     refreshEntityAndAttributes();
                 } else {
                     for (Object object : ((IStructuredSelection) getGraphicalViewer().getSelection()).toArray()) {
@@ -1329,9 +1334,13 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
 
     private class ConfigPropertyListener implements IPropertyChangeListener {
         @Override
-        public void propertyChange(PropertyChangeEvent event) {
+        public void propertyChange(@NotNull PropertyChangeEvent event) {
+            if (Display.getCurrent() == null) {
+                UIUtils.asyncExec(() -> propertyChange(event));
+                return;
+            }
             GraphicalViewer graphicalViewer = getGraphicalViewer();
-            if (getDiagram() == null) {
+            if (!hasLiveDiagram()) {
                 return;
             }
             if (ERDUIConstants.PREF_GRID_ENABLED.equals(event.getProperty())) {
@@ -1348,12 +1357,7 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                     )
                 );
             } else if (ERDConstants.PREF_ATTR_VISIBILITY.equals(event.getProperty())) {
-                EntityDiagram diagram = getDiagram();
-                ERDAttributeVisibility attrVisibility = CommonUtils.valueOf(
-                    ERDAttributeVisibility.class,
-                    CommonUtils.toString(event.getNewValue())
-                );
-                diagram.setAttributeVisibility(attrVisibility);
+                attributeVisibilityPending = true;
                 refreshEntityAndAttributes();
             } else if (ERDConstants.PREF_ATTR_STYLES.equals(event.getProperty())) {
                 refreshEntityAndAttributes();
@@ -1371,19 +1375,73 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                 setDiagramRouter(defaultRouter);
                 doSave(new NullProgressMonitor());
                 refreshDiagram(true, false);
+            } else if (ERDUIConstants.PREF_DIAGRAM_CHANGE_ARROW_COLORS.equals(event.getProperty())) {
+                refreshAssociationColors();
             } else if (ERDUIConstants.PREF_LOAD_LAZY_DESCRIPTIONS.equals(event.getProperty())) {
                 refreshDiagram(false, true);
             }
         }
     }
 
-    protected void refreshEntityAndAttributes() {
-        if (getDiagram() != null) {
-            getDiagram().getEntities().forEach(entity -> {
-                entity.reloadAttributes(getDiagram());
-            });
+    private boolean hasLiveDiagram() {
+        GraphicalViewer viewer = getGraphicalViewer();
+        Control control = viewer == null ? null : viewer.getControl();
+        return control != null && !control.isDisposed() && getDiagram() != null;
+    }
+
+    protected void addDiagramLoadCompletionListener(@NotNull LoadingJob<EntityDiagram> job) {
+        job.addJobChangeListener(new JobChangeAdapter() {
+            @Override
+            public void done(@NotNull IJobChangeEvent event) {
+                UIUtils.asyncExec(() -> {
+                    if (diagramLoadingJob != job) {
+                        return;
+                    }
+                    diagramLoadingJob = null;
+                    if (!hasLiveDiagram()) {
+                        return;
+                    }
+                    if (attributeRefreshPending) {
+                        refreshEntityAndAttributes();
+                    }
+                    if (associationColorRefreshPending) {
+                        refreshAssociationColors();
+                    }
+                });
+            }
+        });
+    }
+
+    private void refreshAssociationColors() {
+        if (diagramLoadingJob != null) {
+            associationColorRefreshPending = true;
+            return;
         }
-        getGraphicalViewer().getContents().getChildren().forEach(editPart -> {
+        associationColorRefreshPending = false;
+        DiagramPart diagramPart = getDiagramPart();
+        if (diagramPart != null) {
+            diagramPart.refreshAssociationColors();
+        }
+    }
+
+    protected void refreshEntityAndAttributes() {
+        // The loader can clear and repopulate the same entity list in the background.
+        if (diagramLoadingJob != null) {
+            attributeRefreshPending = true;
+            return;
+        }
+        DiagramPart diagramPart = getDiagramPart();
+        if (diagramPart == null) {
+            return;
+        }
+        attributeRefreshPending = false;
+        EntityDiagram diagram = diagramPart.getDiagram();
+        if (attributeVisibilityPending) {
+            attributeVisibilityPending = false;
+            diagram.setAttributeVisibility(ERDAttributeVisibility.getDefaultVisibility(ERDUIActivator.getDefault().getPreferences()));
+        }
+        diagram.getEntities().forEach(entity -> entity.reloadAttributes(diagram));
+        diagramPart.getChildren().forEach(editPart -> {
             if (editPart instanceof EntityPart entityPart) {
                 entityPart.refresh();
             }
@@ -1474,8 +1532,8 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                         );
 
                         DBWorkbench.getPlatformUI().showError(
-                            "Diagram loading errors",
-                            "Error(s) occurred during diagram loading. If these errors are recoverable then fix errors and then refresh/reopen diagram",
+                            ERDUIMessages.erd_diagram_load_error_title,
+                            ERDUIMessages.erd_diagram_load_error_message,
                             status
                         );
                     }
@@ -1497,6 +1555,15 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
      */
     @Nullable
     public EntityDiagram visuallize(@NotNull DBRProgressMonitor monitor, @Nullable EntityDiagram entityDiagram) {
+        return visuallize(monitor, entityDiagram, true);
+    }
+
+    @Nullable
+    protected EntityDiagram visuallize(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable EntityDiagram entityDiagram,
+        boolean preserveVisualSettings
+    ) {
         if (monitor.isCanceled()) {
             return entityDiagram;
         }
@@ -1516,19 +1583,15 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
         } else {
             monitor.worked(1);
         }
-        UIUtils.syncExec(() -> getCommandStack().flush());
         if (entityDiagram != null) {
-            if (entityDiagram.isDirty()) {
-                // Associated connections were changed during the loading process
-                getCommandStack().execute(new MarkDirtyCommand());
-            }
             if (monitor.isCanceled()) {
                 return entityDiagram;
             } else {
                 monitor.worked(1);
             }
             EditPart oldContents = getGraphicalViewer().getContents();
-            if ((oldContents instanceof DiagramPart diagramPart) &&
+            // Reverting a file-backed diagram must retain its saved layout, not the current unsaved positions.
+            if (preserveVisualSettings && (oldContents instanceof DiagramPart diagramPart) &&
                 restoreVisualSettings(diagramPart, entityDiagram)
             ) {
                 entityDiagram.setLayoutManualAllowed(true);
@@ -1539,7 +1602,17 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
             } else {
                 monitor.worked(1);
             }
-            UIUtils.syncExec(() -> getGraphicalViewer().setContents(entityDiagram));
+            UIUtils.syncExec(() -> {
+                if (monitor.isCanceled() || control.isDisposed()) {
+                    return;
+                }
+                getGraphicalViewer().setContents(entityDiagram);
+                getCommandStack().flush();
+                if (entityDiagram.isDirty()) {
+                    // Associated connections were changed during the loading process
+                    getCommandStack().execute(new MarkDirtyCommand());
+                }
+            });
         }
         if (monitor.isCanceled()) {
             return entityDiagram;
@@ -1742,9 +1815,8 @@ public abstract class ERDEditorPart extends GraphicalEditorWithFlyoutPalette
                     }
                     MultiStatus status = new MultiStatus(ERDUIActivator.PLUGIN_ID, 0, messageStatuses.toArray(new IStatus[0]), null, null);
                     DBWorkbench.getPlatformUI().showError(
-                        "VQB Diagram loading errors",
-                        "Error(s) occurred during diagram loading."
-                            + " If these errors are recoverable then fix errors and then refresh/reopen diagram",
+                        ERDUIMessages.erd_vqb_diagram_load_error_title,
+                        ERDUIMessages.erd_diagram_load_error_message,
                         status
                     );
                 }

@@ -22,6 +22,7 @@ import org.eclipse.jface.resource.StringConverter;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.RGB;
+import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.IMemento;
 import org.eclipse.ui.IPersistableElement;
 import org.jkiss.code.NotNull;
@@ -50,6 +51,7 @@ import org.jkiss.dbeaver.ui.UITask;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.ConnectionLostDialog;
 import org.jkiss.dbeaver.ui.editors.internal.EditorsMessages;
+import org.jkiss.dbeaver.ui.workbench.WorkbenchUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
@@ -70,6 +72,8 @@ public class DatabaseLazyEditorInput implements IDatabaseEditorInput, ILazyEdito
     private final String activePageId;
     private final String activeFolderId;
     private final Color connectionColor;
+    @Nullable
+    private String iconLocation;
     private final String dataSourceId;
     private final String inputClass;
     private final boolean canLoadImmediately;
@@ -109,13 +113,13 @@ public class DatabaseLazyEditorInput implements IDatabaseEditorInput, ILazyEdito
     }
 
     DatabaseLazyEditorInput(
-        String nodePath,
-        String nodeName,
-        String activePageId,
-        String activeFolderId,
+        @Nullable String nodePath,
+        @Nullable String nodeName,
+        @Nullable String activePageId,
+        @Nullable String activeFolderId,
         @Nullable Color connectionColor,
-        String dataSourceId,
-        String inputClass,
+        @Nullable String dataSourceId,
+        @Nullable String inputClass,
         @Nullable DBPProject project,
         @Nullable DBPDataSourceContainer dataSourceContainer,
         boolean canLoadImmediately
@@ -138,10 +142,22 @@ public class DatabaseLazyEditorInput implements IDatabaseEditorInput, ILazyEdito
         return false;
     }
 
+    @NotNull
     @Override
     public ImageDescriptor getImageDescriptor()
     {
-        return DBeaverIcons.getImageDescriptor(DBIcon.TYPE_OBJECT);
+        return DBeaverIcons.getImageDescriptor(iconLocation == null ? DBIcon.TYPE_OBJECT : new DBIcon(iconLocation));
+    }
+
+    void restoreIconLocation(@NotNull IEditorSite site) {
+        String cached = WorkbenchUtils.getEditorIconLocation(site);
+        if (cached != null) {
+            iconLocation = cached;
+        }
+    }
+
+    void setIconLocation(@NotNull String iconLocation) {
+        this.iconLocation = iconLocation;
     }
 
     @Override
@@ -283,7 +299,15 @@ public class DatabaseLazyEditorInput implements IDatabaseEditorInput, ILazyEdito
         long connectionStart = System.currentTimeMillis();
         while (!dataSourceContainer.isConnected()) {
             try {
-                dataSourceContainer.connect(monitor, true, true);
+                DBUtils.ConnectionAttempt connection = DBUtils.connectDataSourceIfNeeded(monitor, dataSourceContainer);
+                if (!connection.connected()) {
+                    if (connection.canceled()) {
+                        return unloadInput();
+                    }
+                    if (connection.error() != null) {
+                        throw connection.error();
+                    }
+                }
             } catch (final DBException e) {
                 // Connection error
                 final Integer result = new UITask<Integer>() {
@@ -363,7 +387,7 @@ public class DatabaseLazyEditorInput implements IDatabaseEditorInput, ILazyEdito
     @NotNull
     @Override
     public DatabaseLazyEditorInput unloadInput() {
-        return new DatabaseLazyEditorInput(
+        DatabaseLazyEditorInput input = new DatabaseLazyEditorInput(
             nodePath,
             nodeName,
             activePageId,
@@ -375,6 +399,8 @@ public class DatabaseLazyEditorInput implements IDatabaseEditorInput, ILazyEdito
             dataSourceContainer,
             false
         );
+        input.iconLocation = iconLocation;
+        return input;
     }
 
     @Override
@@ -383,7 +409,7 @@ public class DatabaseLazyEditorInput implements IDatabaseEditorInput, ILazyEdito
     }
 
     @Override
-    public void saveState(IMemento memento) {
+    public void saveState(@NotNull IMemento memento) {
         if (!DBWorkbench.getPlatform().getPreferenceStore().getBoolean(DatabaseEditorPreferences.PROP_SAVE_EDITORS_STATE)) {
             return;
         }

@@ -44,7 +44,7 @@
 
     <extension point="com.dbeaver.ai.prompt">
         <prompt id="sql" label="SQL query generation" icon="icons/sql-generate.svg" class="org.jkiss.dbeaver.model.ai.prompt.AIPromptGenerateSql" description="Generates SQL query by user description in a natural language." uiFunctions="ALL">
-            <uses function="getCurrentScript" instructions="Use getCurrentScript function to get the current script text"/>
+<!--            <uses function="getCurrentScript" instructions="Use getCurrentScript function to get the current script text"/>-->
         </prompt>
     </extension>
 
@@ -56,18 +56,18 @@
         </command>
     </extension>
 
+    <extension point="org.eclipse.core.expressions.propertyTesters">
+        <propertyTester
+            id="org.jkiss.dbeaver.model.ai.enablement"
+            namespace="org.jkiss.dbeaver.model.ai"
+            class="org.jkiss.dbeaver.model.ai.app.config.AIProductConfigFeatureTester"
+            properties="enabledByPolicy"
+            type="java.lang.Object"/>
+    </extension>
+
     <extension point="org.eclipse.core.expressions.definitions">
-        <!-- Enabled by the policy, has precedence over the user's preference -->
         <definition id="org.jkiss.dbeaver.core.ai.completion.enabled.by.policy">
-            <and>
-                <not>
-                    <or>
-                        <test property="org.jkiss.dbeaver.core.global.hasPreference" value="ai.disabled"/>
-                        <test property="org.jkiss.dbeaver.core.global.hasEnvVariable" value="DBEAVER_AI_DISABLED"/>
-                    </or>
-                </not>
-                <test property="org.jkiss.dbeaver.app.config.isFeatureEnabled" value="ai"/>
-            </and>
+            <test property="org.jkiss.dbeaver.model.ai.enabledByPolicy" forcePluginActivation="true"/>
         </definition>
     </extension>
 
@@ -78,8 +78,8 @@
     <extension point="org.jkiss.dbeaver.app.config">
         <feature
             id="ai"
-            label="AI integration"
-            description="Use AI to create and edit queries, answer questions, troubleshoot errors, or explore database objects."
+            label="%feature.ai.label"
+            description="%feature.ai.description"
             enabledByDefault="true"
             enablementTester="org.jkiss.dbeaver.model.ai.app.config.AIProductConfigFeatureTester"
             availabilityTester="org.jkiss.dbeaver.model.ai.app.config.AIProductConfigFeatureTester"/>
@@ -91,8 +91,28 @@
             name="Database schema discovery"
             description="Functions for database schema discovery"/>
 
+        <!-- Catalogs are provided in the database snapshot for AI prompts. -->
+        <function
+            id="listCatalogNames"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
+            name="List catalog names"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            system="true"
+            class="org.jkiss.dbeaver.model.ai.functions.ListCatalogNamesFunction"
+            categoryId="schema.discovery"
+            description="List accessible catalog or database names as comma-separated text. Use a name as catalogName in db_listSchemaNames. If the driver reports no catalog support, omit catalogName."
+            userDescription="Lists catalog/database names available in the current datasource">
+        </function>
+
         <function
             id="listSchemaNames"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
             name="List schema names"
             enabledByDefault="true"
             type="INFORMATION"
@@ -100,12 +120,15 @@
             system="true"
             class="org.jkiss.dbeaver.model.ai.functions.ListSchemaNamesFunction"
             categoryId="schema.discovery"
-            description="Lists schemas available in the current datasource or catalog/database.">
-            <parameter name="catalogName" required="false" type="string" description="Name of catalog/database containing schemas. Leave empty if catalog is not known or not supported by server."/>
+            description="List accessible schema names in the selected database as comma-separated text. Pass the relevant names to db_listTableNames. Skip this step for databases without schemas.">
+            <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Omit for the default."/>
         </function>
 
         <function
             id="listTableNames"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
             name="List table names"
             enabledByDefault="true"
             type="INFORMATION"
@@ -113,13 +136,16 @@
             system="true"
             class="org.jkiss.dbeaver.model.ai.functions.ListTableNamesFunction"
             categoryId="schema.discovery"
-            description="Returns a list of tables available in the current datasource. Call it also to verify whether a table exists.">
-            <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Leave empty if catalog is not known."/>
-            <parameter name="schemaNames" required="false" type="string" description="Comma-separated schema names. Use short name without preceding catalog name. Required if the database supports schemas (take the default schema from the context if unknown). Leave empty only if the database has no schemas."/>
+            description="List qualified table and view names grouped by object type. Narrow large results with schemaNames from db_listSchemaNames. Pass names to db_getTableDetails for column definitions.">
+            <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Omit for the default."/>
+            <parameter name="schemaNames" required="false" type="string" description="Comma-separated names from db_listSchemaNames without catalog prefixes, e.g. public,sales. Omit for databases without schemas."/>
         </function>
 
         <function
             id="getTableDetails"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
             name="Get table details"
             enabledByDefault="true"
             type="INFORMATION"
@@ -127,13 +153,109 @@
             system="true"
             class="org.jkiss.dbeaver.model.ai.functions.GetTableDetailsFunction"
             categoryId="schema.discovery"
-            description="Returns detailed information (columns, constraints, etc) about a specific tables as a DDL. Pass all needed tables in tableNames, do not call it separately for each table. Additional ddl parameters are disabled by default as they may slow down DDL extraction. To ensure that a certain tables exist call tool 'db_listTableNames'.">
-            <parameter name="tableNames" required="true" type="string" description="Comma-separated list of fully qualified table names (with preceding catalog or/and schema names)"/>
-            <parameter name="ddlConstraints" required="false" type="boolean" description="Adds constrains (primary keys, foreign keys) in the DDL. Default: false."/>
-            <parameter name="ddlIndexes" required="false" type="boolean" description="Adds indexes and other storage information in the DDL. Default: false."/>
-            <parameter name="ddlComments" required="false" type="boolean" description="Adds table and column comments in the DDL. Default: false."/>
-            <parameter name="ddlReferences" required="false" type="boolean" description="Adds foreign keys from other referencing tables in the DDL. Default: false."/>
+            description="Get SQL DDL for one or more tables to inspect columns before querying. Request related tables together. Extra metadata can slow extraction.">
+            <parameter name="tableNames" required="true" type="string" description="Qualified names from db_listTableNames, e.g. sales.orders,sales.items."/>
+            <parameter name="ddlConstraints" required="false" type="boolean" defaultValue="false" description="Include keys and constraints."/>
+            <parameter name="ddlIndexes" required="false" type="boolean" defaultValue="false" description="Include indexes."/>
+            <parameter name="ddlComments" required="false" type="boolean" defaultValue="false" description="Include table and column comments."/>
+            <parameter name="ddlReferences" required="false" type="boolean" defaultValue="false" description="Include incoming foreign keys."/>
         </function>
+
+        <category
+            id="advanced.mcp"
+            name="MCP Functions"
+            description="Functions for MCP integration"/>
+
+        <function
+            id="getDatasourceInfo"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
+            name="Get Datasource Info"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            class="org.jkiss.dbeaver.model.ai.functions.GetDatasourceInfoFunction"
+            categoryId="advanced.mcp"
+            description="Get the database product, version and connection details for one datasource from listDatasources. Check these before writing dialect-specific SQL.">
+        </function>
+
+        <category
+            id="execute.sql"
+            name="Execute SQL query"
+            description="Executes various SQL queries"/>
+
+        <!-- SELECT statements may invoke routines with side effects. -->
+        <function
+            id="executeDQL"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="false"
+            name="Execute DQL"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            class="org.jkiss.dbeaver.model.ai.functions.ExecuteDQLFunction"
+            categoryId="execute.sql"
+            defaultAllowMode="ASK"
+            description="Run a read-only SELECT. Returns text (CSV by default), capped at maxRows per query (default 10). Writes are rejected: use db_executeDML for rows, db_executeDDL for schema changes or db_executeDCL for privileges.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="Read-only SQL in the datasource dialect, e.g. SELECT id FROM sales.orders ORDER BY id."/>
+            <parameter name="maxRows" required="false" type="integer" defaultValue="10" description="Positive row limit. Rows beyond this limit are omitted."/>
+            <parameter name="format" type="string" defaultValue="csv" validValuesProvider="org.jkiss.dbeaver.model.ai.functions.AITextExportFormatValueProvider" description="Text export format ID, e.g. csv. Other formats depend on the Dam."/>
+        </function>
+
+        <function
+            id="executeDML"
+            readOnlyHint="false"
+            destructiveHint="true"
+            idempotentHint="false"
+            name="Execute DML"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            class="org.jkiss.dbeaver.model.ai.functions.ExecuteDMLFunction"
+            categoryId="execute.sql"
+            defaultAllowMode="ASK"
+            description="Change rows or call routines within the allowed scope. Returns the affected row count (-1 if unknown). Verify target rows with db_executeDQL before updating or deleting. A failure may leave earlier changes in place; check before retrying.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="INSERT, UPDATE, DELETE, MERGE or CALL in the datasource dialect, e.g. UPDATE sales.orders SET status = 'paid' WHERE id = 42"/>
+        </function>
+
+        <function
+            id="executeDDL"
+            readOnlyHint="false"
+            destructiveHint="true"
+            idempotentHint="false"
+            name="Execute DDL"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            class="org.jkiss.dbeaver.model.ai.functions.ExecuteDDLFunction"
+            categoryId="execute.sql"
+            defaultAllowMode="ASK"
+            description="Change database objects and return the number of statements executed. DROP and TRUNCATE can destroy data. Inspect definitions with db_getTableDetails first. Existing objects and new objects' parent namespaces must be in scope. Opaque routine and trigger bodies require datasource-wide scope. Check for partial changes before retrying.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="CREATE, ALTER, DROP, TRUNCATE, RENAME or COMMENT in the datasource dialect, e.g. CREATE TABLE sales.items (id INTEGER PRIMARY KEY)"/>
+        </function>
+
+        <function
+            id="executeDCL"
+            readOnlyHint="false"
+            destructiveHint="true"
+            idempotentHint="false"
+            name="Execute DCL"
+            enabledByDefault="true"
+            type="INFORMATION"
+            purpose="MCP"
+            class="org.jkiss.dbeaver.model.ai.functions.ExecuteDCLFunction"
+            categoryId="execute.sql"
+            defaultAllowMode="ASK"
+            description="Change privileges or roles and return the number of statements executed. Verify the grantee and object scope first. Global privileges and role changes require datasource-wide scope. Check for partial changes before retrying.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="GRANT or REVOKE in the datasource dialect, e.g. GRANT SELECT ON sales.orders TO analyst"/>
+        </function>
+
     </extension>
 
     <!-- AISyncUnit sync is disabled for now, see pro#9577. Class kept, just not registered. -->

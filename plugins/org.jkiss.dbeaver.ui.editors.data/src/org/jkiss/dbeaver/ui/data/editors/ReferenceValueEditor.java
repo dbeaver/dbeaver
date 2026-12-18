@@ -20,6 +20,7 @@ import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ContributionItem;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.dnd.TextTransfer;
@@ -331,34 +332,34 @@ public class ReferenceValueEditor {
                     labelGroup,
                     "<a>" + refTable.getName() + "</a>",
                     SelectionListener.widgetSelectedAdapter(e -> {
-                            // Open
-                            final IWorkbenchWindow window = valueController.getValueSite().getWorkbenchWindow();
-                            UIUtils.runInUI(window, monitor -> {
-                                DBNDatabaseNode tableNode = DBNUtils.getNodeByObject(
-                                    monitor,
-                                    refTable,
-                                    true
-                                );
-                                if (tableNode != null) {
-                                    NavigatorHandlerObjectOpen.openEntityEditor(tableNode, DatabaseDataEditor.class.getName(), window);
-                                }
-                            });
-                        }));
+                        // Open
+                        final IWorkbenchWindow window = valueController.getValueSite().getWorkbenchWindow();
+                        UIUtils.runInUI(window, monitor -> {
+                            DBNDatabaseNode tableNode = DBNUtils.getNodeByObject(
+                                monitor,
+                                refTable,
+                                true
+                            );
+                            if (tableNode != null) {
+                                NavigatorHandlerObjectOpen.openEntityEditor(tableNode, DatabaseDataEditor.class.getName(), window);
+                            }
+                        });
+                    }));
                 dictLabel.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
 
-                Button hintLabel = UIUtils.createPushButton(
-                    labelGroup,
-                    null,
+                ToolBar configurationToolBar = new ToolBar(labelGroup, SWT.FLAT | SWT.HORIZONTAL);
+                configurationToolBar.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
+                UIUtils.createToolItem(
+                    configurationToolBar,
                     ResultSetMessages.reference_value_editor_define_description_value,
                     UIIcon.CONFIGURATION,
                     SelectionListener.widgetSelectedAdapter(e -> {
-                            EditDictionaryPage editDictionaryPage = new EditDictionaryPage(refTable);
-                            if (editDictionaryPage.edit(parent.getShell())) {
-                                controller.reload(true);
-                            }
-                        })
+                        EditDictionaryPage editDictionaryPage = new EditDictionaryPage(refTable);
+                        if (editDictionaryPage.edit(parent.getShell())) {
+                            controller.reload(true);
+                        }
+                    })
                 );
-                hintLabel.setLayoutData(new GridData(GridData.FILL_HORIZONTAL | GridData.HORIZONTAL_ALIGN_END));
                 UIUtils.installAndUpdateMainFont(labelGroup);
             }
         }
@@ -630,7 +631,7 @@ public class ReferenceValueEditor {
         private final ExceptableFunction<DBSDictionaryAccessor, List<DBDLabelValuePair>, DBException> action;
 
         private SelectorLoaderService(ExceptableFunction<DBSDictionaryAccessor, List<DBDLabelValuePair>, DBException> action) {
-            super(ResultSetMessages.dialog_value_view_job_selector_name + valueController.getValueName() + " possible values");
+            super(NLS.bind(ResultSetMessages.dialog_value_view_job_selector_name, valueController.getValueName()));
             this.action = action;
             actionGoBackward.setEnabled(false);
             actionGoForward.setEnabled(false);

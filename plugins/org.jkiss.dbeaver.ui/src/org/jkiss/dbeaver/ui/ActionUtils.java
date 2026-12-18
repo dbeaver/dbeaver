@@ -34,6 +34,7 @@ import org.eclipse.jface.util.PropertyChangeEvent;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.ISelectionProvider;
 import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
@@ -54,6 +55,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
@@ -85,7 +87,7 @@ public class ActionUtils {
     }
 
     public static CommandContributionItem makeCommandContribution(@NotNull IServiceLocator serviceLocator, @NotNull String commandId, int style) {
-        return new CommandContributionItem(new CommandContributionItemParameter(
+        return createCommandContribution(new CommandContributionItemParameter(
             serviceLocator,
             null,
             commandId,
@@ -102,7 +104,7 @@ public class ActionUtils {
             commandId,
             CommandContributionItem.STYLE_PUSH);
         contributionParameters.parameters = parameters;
-        return new CommandContributionItem(contributionParameters);
+        return createCommandContribution(contributionParameters);
     }
 
     public static CommandContributionItem makeCommandContribution(
@@ -117,7 +119,7 @@ public class ActionUtils {
             commandId,
             style);
         parameters.icon = icon == null ? null : DBeaverIcons.getImageDescriptor(icon);
-        return new CommandContributionItem(parameters);
+        return createCommandContribution(parameters);
     }
 
     public static CommandContributionItem makeCommandContribution(IServiceLocator serviceLocator, String commandId, String name, DBPImage image) {
@@ -211,7 +213,27 @@ public class ActionUtils {
         if (showText) {
             contributionParameters.mode = CommandContributionItem.MODE_FORCE_TEXT;
         }
-        return new CommandContributionItem(contributionParameters);
+        return createCommandContribution(contributionParameters);
+    }
+
+    @NotNull
+    private static CommandContributionItem createCommandContribution(@NotNull CommandContributionItemParameter parameters) {
+        if (parameters.icon == null) {
+            ICommandImageService service = parameters.serviceLocator.getService(ICommandImageService.class);
+            if (service != null) {
+                parameters.icon = service.getImageDescriptor(
+                    parameters.commandId, ICommandImageService.TYPE_DEFAULT, parameters.iconStyle);
+                parameters.disabledIcon = service.getImageDescriptor(
+                    parameters.commandId, ICommandImageService.TYPE_DISABLED, parameters.iconStyle);
+                parameters.hoverIcon = service.getImageDescriptor(
+                    parameters.commandId, ICommandImageService.TYPE_HOVER, parameters.iconStyle);
+            }
+        }
+        // Dynamic menu managers can replace widget contribution data, so theme and track images at their source.
+        parameters.icon = DBeaverIcons.themeDescriptor(parameters.icon);
+        parameters.disabledIcon = DBeaverIcons.themeDescriptor(parameters.disabledIcon);
+        parameters.hoverIcon = DBeaverIcons.themeDescriptor(parameters.hoverIcon);
+        return new CommandContributionItem(parameters);
     }
 
     @NotNull
@@ -450,7 +472,8 @@ public class ActionUtils {
                     }
                 }
             } catch (Exception e) {
-                DBWorkbench.getPlatformUI().showError("Error running command", "Can't execute command '" + commandId + "'", e);
+                DBWorkbench.getPlatformUI().showError(
+                    UIMessages.command_execute_error_title, NLS.bind(UIMessages.command_execute_error_message, commandId), e);
             }
         }
     }

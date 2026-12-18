@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.secret.DBSSecretController;
 
 /**
  * AI engine settings profile
@@ -45,6 +46,7 @@ public class AIConfigurationProfile {
 
     private transient AIEngineDescriptor engineDescriptor;
     private transient JsonObject unavailableProfile;
+    private transient boolean secretsResolved;
 
     public AIConfigurationProfile() {
     }
@@ -100,7 +102,10 @@ public class AIConfigurationProfile {
         return configuration == null ? global : configuration.isGlobal();
     }
 
-    public void setGlobal(boolean global) {
+    public synchronized void setGlobal(boolean global) {
+        if (isGlobal() != global) {
+            secretsResolved = false;
+        }
         this.global = global;
         if (configuration != null) {
             configuration.setGlobal(global);
@@ -142,19 +147,34 @@ public class AIConfigurationProfile {
         return configuration;
     }
 
-    public void setConfiguration(@NotNull AIEngineProperties configuration) {
+    public synchronized void setConfiguration(@NotNull AIEngineProperties configuration) {
         this.configuration = configuration;
         this.global = configuration.isGlobal();
+        secretsResolved = false;
     }
 
     public void saveSecrets() throws DBException {
-        if (configuration != null) {
+        if (AIUserProfileCredentials.isUserProfile(this)) {
+            AIUserProfileCredentials.save(this);
+        } else if (configuration != null) {
             configuration.saveSecrets(this);
         }
     }
 
-    public void resolveSecrets() throws DBException {
-        getConfiguration().resolveSecrets(this);
+    public synchronized void resolveSecrets() throws DBException {
+        if (secretsResolved) {
+            return;
+        }
+        if (AIUserProfileCredentials.isUserProfile(this)) {
+            AIUserProfileCredentials.load(this);
+            secretsResolved = true;
+        } else {
+            boolean secretControllerAvailable = DBSSecretController.getGlobalSecretControllerOrNull() != null;
+            getConfiguration().resolveSecrets(this);
+            // Missing optional secrets can be cached only after secure storage was available.
+            // Otherwise, retry when the session secret controller is initialized.
+            secretsResolved = secretControllerAvailable;
+        }
     }
 
     @Override

@@ -17,7 +17,7 @@
 
 package org.jkiss.dbeaver.model.ai.impl;
 
-import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.ai.engine.*;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
@@ -27,14 +27,14 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.UUID;
 
 class AIAssistantParallelCallsTest {
     @Test
@@ -56,8 +56,8 @@ class AIAssistantParallelCallsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void processesEverySynchronousCall(boolean actions) throws Exception {
+    @CsvSource({"false, false", "true, false", "true, true"})
+    void processesEverySynchronousCall(boolean actions, boolean firstCallFails) throws Exception {
         AIAssistantImpl assistant = Mockito.spy(new AIAssistantImpl(Mockito.mock(DBPWorkspace.class)));
         Mockito.doNothing().when(assistant).checkAiEnablement();
         AIEngineDescriptor descriptor = Mockito.mock(AIEngineDescriptor.class);
@@ -74,7 +74,8 @@ class AIAssistantParallelCallsTest {
         AIFunctionCall first = new AIFunctionCall("tables", Map.of());
         AIFunctionCall second = new AIFunctionCall("views", Map.of());
         AIFunctionType functionType = actions ? AIFunctionType.ACTION : AIFunctionType.INFORMATION;
-        Mockito.doReturn(new AIFunctionResult(functionType, "table result"))
+        DBException failure = firstCallFails ? new DBException("Table lookup failed") : null;
+        Mockito.doReturn(new AIFunctionResult(functionType, "table result", null, failure))
             .when(assistant).callFunction(Mockito.any(), Mockito.eq(first));
         Mockito.doReturn(new AIFunctionResult(functionType, "view result"))
             .when(assistant).callFunction(Mockito.any(), Mockito.eq(second));
@@ -84,13 +85,16 @@ class AIAssistantParallelCallsTest {
 
         AIAssistantResponse response = assistant.generateText(Mockito.mock(DBRProgressMonitor.class), profile,
             Mockito.mock(AIFunctionContext.class), initial.getMessages());
-        Assertions.assertEquals(actions ? "table result\nview result" : "done", response.getText());
+        boolean expectFollowUp = !actions || firstCallFails;
+        Assertions.assertEquals(expectFollowUp ? "done" : "table result\nview result", response.getText());
         ArgumentCaptor<AIEngineRequest> requests = ArgumentCaptor.forClass(AIEngineRequest.class);
-        Mockito.verify(assistant, Mockito.times(actions ? 1 : 2)).requestCompletion(
+        Mockito.verify(assistant, Mockito.times(expectFollowUp ? 2 : 1)).requestCompletion(
             Mockito.eq(engine), Mockito.eq(profile), Mockito.any(), requests.capture());
-        if (!actions) {
-            Assertions.assertEquals(List.of(first, second), requests.getAllValues().getLast().getMessages().stream()
-                .map(AIMessage::getFunctionCall).filter(Objects::nonNull).toList());
+        if (expectFollowUp) {
+            List<AIMessage> results = requests.getAllValues().getLast().getMessages().stream()
+                .filter(message -> message.getRole() == AIMessageType.FUNCTION).toList();
+            Assertions.assertEquals(List.of(first, second), results.stream().map(AIMessage::getFunctionCall).toList());
+            Assertions.assertSame(failure, results.getFirst().getError());
         }
         Mockito.verify(assistant).callFunction(Mockito.any(), Mockito.eq(first));
         Mockito.verify(assistant).callFunction(Mockito.any(), Mockito.eq(second));
@@ -120,10 +124,8 @@ class AIAssistantParallelCallsTest {
         AIConfigurationProfile profile = Mockito.mock(AIConfigurationProfile.class);
         Mockito.when(profile.getEngineDescriptor()).thenReturn(descriptor);
         Mockito.doReturn(engine).when(descriptor).createEngineInstance(profile);
-        AIChatConversation conversation = Mockito.mock(AIChatConversation.class);
-        Mockito.when(conversation.getProfile()).thenReturn(profile);
-        Mockito.when(conversation.isActive()).thenReturn(true);
-        Mockito.when(conversation.getPromptGenerator()).thenReturn(Mockito.mock(AIPromptGenerator.class));
+        AIChatConversation conversation = new AIChatConversation(
+            UUID.randomUUID(), "Inspect database", Mockito.mock(AIPromptGenerator.class), List.of(), null, 0, profile);
         AIChatSession session = Mockito.mock(AIChatSession.class);
         Mockito.when(session.getAssistant()).thenReturn(assistant);
         AIChatResponseConsumer listener = Mockito.mock(AIChatResponseConsumer.class);
@@ -133,11 +135,10 @@ class AIAssistantParallelCallsTest {
             assistant.generateTextStream(Mockito.mock(DBRProgressMonitor.class), session, conversation,
                 new AIChatRequest(null, List.of(AIMessage.userMessage("Inspect database")), null), listener);
         }
-        ArgumentCaptor<AIMessage> confirmation = ArgumentCaptor.forClass(AIMessage.class);
-        Mockito.verify(conversation).addMessage(confirmation.capture());
-        Assertions.assertInstanceOf(AIFunctionCallConfirmation.class, confirmation.getValue().getConfirmation());
+        AIMessage confirmation = conversation.getMessages().getLast().message();
+        Assertions.assertInstanceOf(AIFunctionCallConfirmation.class, confirmation.getConfirmation());
         Assertions.assertEquals(List.of(first, second),
-            ((AIFunctionCallConfirmation) confirmation.getValue().getConfirmation()).getFunctionCalls());
+            ((AIFunctionCallConfirmation) confirmation.getConfirmation()).getFunctionCalls());
         Mockito.verify(listener).complete(Mockito.anyList(), Mockito.eq(false), Mockito.eq(false));
         Mockito.verify(listener, Mockito.never()).error(Mockito.any());
     }

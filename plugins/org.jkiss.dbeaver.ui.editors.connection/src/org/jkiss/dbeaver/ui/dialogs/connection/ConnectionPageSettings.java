@@ -217,7 +217,16 @@ class ConnectionPageSettings extends ActiveWizardPage<ConnectionWizard> implemen
         control.update();
         activateCurrentItem();
         handlersToolbar.setVisible(isNetworkConfigurationEnabled());
-        UIUtils.asyncExec(() -> connectionEditor.activateEditor());
+        UIUtils.asyncExec(() -> {
+            if (control.isDisposed() || !control.isVisible() || !isCurrentPage()
+                || control.getDisplay().getActiveShell() != control.getShell()
+            ) {
+                return;
+            }
+            // Initial activation runs before the dialog opens, so its synchronous focus request can fail.
+            focusCurrentItem();
+            connectionEditor.activateEditor();
+        });
     }
 
     @Override
@@ -380,9 +389,6 @@ class ConnectionPageSettings extends ActiveWizardPage<ConnectionWizard> implemen
                 }
                 tabFolder.setSelection(0);
                 tabFolder.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> activateCurrentItem()));
-                // Set focus to the first tab
-                // Otherwise focus foes into top right control which breaks traverse keys
-                tabFolder.getSelection().getControl().setFocus();
             }
 
             activateCurrentItem();
@@ -856,14 +862,25 @@ class ConnectionPageSettings extends ActiveWizardPage<ConnectionWizard> implemen
                         UIUtils.applyDialogFont(panel);
                         UIUtils.configureScrolledComposite(panel, page.getControl());
                     } catch (Throwable e) {
-                        DBWorkbench.getPlatformUI().showError("Error creating configuration page", null, e);
+                        DBWorkbench.getPlatformUI().showError(UIConnectionMessages.dialog_connection_configuration_page_error, null, e);
                     } finally {
                         panel.setRedraw(true);
                     }
                 }
                 page.setVisible(true);
                 updatePageCompletion();
+                // Hiding the previous tab can move focus to the top-right toolbar on macOS,
+                // leaving no focus control after lazy page creation and breaking Escape traversal.
+                focusCurrentItem();
             }
+        }
+    }
+
+    private void focusCurrentItem() {
+        IDialogPage page = getCurrentSubPage();
+        Control pageControl = page == null ? null : page.getControl();
+        if (pageControl != null && !pageControl.isDisposed() && !pageControl.setFocus()) {
+            tabFolder.forceFocus();
         }
     }
 

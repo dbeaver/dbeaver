@@ -288,7 +288,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                             settings.setContainer(DBUtils.getAdapter(DBSObjectContainer.class, node.getObject()));
                         });
                     } catch (DBException e) {
-                        DBWorkbench.getPlatformUI().showError("Container init failed", null, e);
+                        DBWorkbench.getPlatformUI().showError(DTUIMessages.database_container_init_error_title, null, e);
                     }
                     loadSettings(false);
                     setContainerInfo(node);
@@ -325,7 +325,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             configureButton = UIUtils.createDialogButton(
                 buttonsPanel,
                 DTUIMessages.data_transfer_db_consumer_button_customise,
-                DBIcon.TREE_COLUMNS,
+                null,
                 DTUIMessages.data_transfer_db_consumer_button_customise_description,
                 SelectionListener.widgetSelectedAdapter(selectionEvent -> {
                     DatabaseMappingObject selectedMapping = getSelectedMapping();
@@ -338,10 +338,11 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             previewButton = UIUtils.createDialogButton(
                 buttonsPanel,
                 DTUIMessages.data_transfer_wizard_page_preview_name,
-                UIIcon.SQL_PREVIEW,
+                null,
                 DTUIMessages.data_transfer_wizard_page_preview_description,
                 SelectionListener.widgetSelectedAdapter(e -> {
-                    DBPDataSourceContainer dataSourceContainer = getDatabaseConsumerSettings().getContainer().getDataSource().getContainer();
+                    DBPDataSourceContainer dataSourceContainer = getDatabaseConsumerSettings()
+                        .getContainer().getDataSource().getContainer();
                     if (!dataSourceContainer.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)) {
                         UIUtils.showMessageBox(
                             getShell(),
@@ -365,7 +366,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             mappingRules = UIUtils.createDialogButton(
                 buttonsPanel,
                 DTUIMessages.data_transfer_db_consumer_mapping_rules_button,
-                UIIcon.CONFIGURATION,
+                null,
                 DTUIMessages.data_transfer_db_consumer_mapping_rules_button_tip,
                 SelectionListener.widgetSelectedAdapter(selectionEvent -> updateMappingRules()));
             mappingRules.setEnabled(false);
@@ -699,9 +700,12 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                     String name = CommonUtils.toString(value);
                     DatabaseMappingObject dmo = (DatabaseMappingObject) element;
                     DBPDataSource dataSource = settings.getTargetDataSource(dmo);
+                    boolean keepSourceCase = dmo instanceof DatabaseMappingContainer container
+                        && container.shouldPreserveSourceCase(name);
                     if (!name.equals(DatabaseMappingAttribute.TARGET_NAME_SKIP) && !name.equals(TARGET_NAME_BROWSE)
                         && !isConfigurationRow(dmo)
                         && dataSource != null && !DBUtils.isQuotedIdentifier(dataSource, name)
+                        && !keepSourceCase
                     ) {
                         name = DBObjectNameCaseTransformer.transformName(dataSource, name);
                     }
@@ -712,7 +716,12 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                         false,
                         false
                     );
-                    mappingViewer.update(element, null);
+                    if (dmo instanceof DatabaseMappingAttribute attribute && settings.hasColumnRules()) {
+                        refreshColumnRules(attribute);
+                        mappingViewer.refresh(attribute.getParent());
+                    } else {
+                        mappingViewer.update(element, null);
+                    }
                     mappingViewer.setSelection(mappingViewer.getSelection());
                     updatePageCompletion();
                 }
@@ -853,9 +862,21 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         }
     }
 
+    private void refreshColumnRules(@NotNull DatabaseMappingAttribute attribute) {
+        try {
+            attribute.getParent().refreshColumnRules(new LoggingProgressMonitor(log));
+        } catch (DBException e) {
+            DBWorkbench.getPlatformUI().showError(DTUIMessages.columns_mapping_error_title, null, e);
+        }
+    }
+
     protected void applyMappingSkip(@Nullable Object element) throws DBException {
         if (element instanceof DatabaseMappingAttribute attribute) {
             attribute.setMappingType(DatabaseMappingType.skip);
+            if (getDatabaseConsumerSettings().hasColumnRules()) {
+                refreshColumnRules(attribute);
+                mappingViewer.refresh(attribute.getParent());
+            }
         } else if (element instanceof DatabaseMappingContainer container) {
             container.refreshMappingType(getWizard().getRunnableContext(), DatabaseMappingType.skip, false);
         }
@@ -865,10 +886,14 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         if (element instanceof DatabaseMappingAttribute attribute) {
             attribute.setMappingType(DatabaseMappingType.existing);
             attribute.updateMappingType(new LoggingProgressMonitor(log), false, false);
+            if (getDatabaseConsumerSettings().hasColumnRules()) {
+                refreshColumnRules(attribute);
+            }
         } else if (element instanceof DatabaseMappingContainer container) {
             if (container.getMappingType() == DatabaseMappingType.skip) {
                 for (DatabaseMappingAttribute attribute : container.getAttributeMappings()) {
-                    if (attribute.getMappingType() == DatabaseMappingType.skip) {
+                    if (attribute.getMappingType() == DatabaseMappingType.skip
+                        && !(getDatabaseConsumerSettings().hasColumnRules() && attribute.isManualMapping())) {
                         attribute.setMappingType(DatabaseMappingType.unspecified);
                     }
                 }
@@ -1246,7 +1271,9 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             } else if (name.equals(TARGET_NAME_BROWSE)) {
                 mapExistingTable((DatabaseMappingContainer) mapping);
             } else {
-                name = transformTargetName(name, mapping.getMappingType());
+                boolean skipCaseChanging = mapping instanceof DatabaseMappingContainer container
+                    && container.isSourceNameQuoted();
+                name = transformTargetName(name, mapping.getMappingType(), skipCaseChanging);
                 if (mapping instanceof DatabaseMappingContainer containerMapping) {
                     if (settings.getContainer() != null) {
                         if (setMappingTargetContainer(monitor, containerMapping, settings, name, forceRefresh)) {
@@ -1300,7 +1327,14 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
     ) throws DBException {
         // container's tables
         DBSObjectContainer container = settings.getContainer();
-        String unQuotedNameForSearch = DBUtils.getUnQuotedIdentifier(container.getDataSource(), name);
+        String unquotedName = container.getDataSource().getSQLDialect().getUnquotedIdentifier(name, true);
+        DatabaseMappingType mappingType = containerMapping.getMappingType();
+        // Auto-generated/encoded target names must be decoded. Raw names are used unchanged only
+        // when they come from a resolved target and have not been edited.
+        boolean storedNameIsRaw = (mappingType == DatabaseMappingType.existing
+            || mappingType == DatabaseMappingType.recreate)
+            && containerMapping.getTarget() != null
+            && name.equals(containerMapping.getTargetName());
 
         DBSDataManipulator targetDataContainer = null;
 
@@ -1310,11 +1344,28 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         if (namespaceContainer != null) {
             ns = namespaceContainer.getNamespaceForObjectType(RelationalObjectType.TYPE_TABLE);
             if (ns != null) {
-                DBSObject existingObject = ns.getObjectByName(monitor, unQuotedNameForSearch);
+                String lookupName;
+                DBSObject existingObject;
+                if (storedNameIsRaw) {
+                    // A raw name may literally start and end with the quote delimiter, so resolve it first.
+                    lookupName = name;
+                    existingObject = ns.getObjectByName(monitor, lookupName);
+                    if (!(existingObject instanceof DBSDataManipulator) && !unquotedName.equals(name)) {
+                        DBSObject unquotedObject = ns.getObjectByName(monitor, unquotedName);
+                        if (unquotedObject instanceof DBSDataManipulator || existingObject == null) {
+                            lookupName = unquotedName;
+                            existingObject = unquotedObject;
+                        }
+                    }
+                } else {
+                    lookupName = unquotedName;
+                    existingObject = ns.getObjectByName(monitor, lookupName);
+                }
                 if (existingObject != null) {
                     if (existingObject instanceof DBSDataManipulator) {
                         targetDataContainer = (DBSDataManipulator) existingObject;
                     } else {
+                        containerMapping.setTarget(null);
                         containerMapping.setTargetName(name);
                         containerMapping.refreshMappingType(
                             monitor,
@@ -1322,7 +1373,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                             false,
                             false);
                         mappingErrorMessage =
-                            "Name '" + unQuotedNameForSearch + "' is already used by " + DBUtils.getObjectTypeName(existingObject);
+                            "Name '" + lookupName + "' is already used by " + DBUtils.getObjectTypeName(existingObject);
 
                         UIUtils.asyncExec(() -> mappingViewer.refresh());
                         return true;
@@ -1334,10 +1385,22 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         if (targetDataContainer == null && ns == null) {
             // Without a namespace, search for an existing data manipulator (writable table).
             // A namespace lookup already covers a missing name without loading every child in the container.
+            String primaryName = storedNameIsRaw ? name : unquotedName;
+            String secondaryName = storedNameIsRaw && !unquotedName.equals(name) ? unquotedName : null;
             for (DBSObject child : CommonUtils.safeCollection(container.getChildren(monitor))) {
-                if (child instanceof DBSDataManipulator && unQuotedNameForSearch.equalsIgnoreCase(child.getName())) {
+                if (!(child instanceof DBSDataManipulator)) {
+                    continue;
+                }
+                String childName = child.getName();
+                if (primaryName.equals(childName)) {
                     targetDataContainer = (DBSDataManipulator) child;
                     break;
+                }
+                if (targetDataContainer == null && primaryName.equalsIgnoreCase(childName)) {
+                    targetDataContainer = (DBSDataManipulator) child;
+                }
+                if (secondaryName != null && targetDataContainer == null && secondaryName.equalsIgnoreCase(childName)) {
+                    targetDataContainer = (DBSDataManipulator) child;
                 }
             }
         }
@@ -1470,14 +1533,19 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
     }
 
     private String transformTargetName(String name, @NotNull DatabaseMappingType mappingType) {
+        return transformTargetName(name, mappingType, false);
+    }
+
+    private String transformTargetName(String name, @NotNull DatabaseMappingType mappingType, boolean skipCaseChanging) {
         DBSObjectContainer container = getDatabaseConsumerSettings().getContainer();
         if (container == null || container.getDataSource() == null) {
             return name;
         }
-        if (mappingType == DatabaseMappingType.create) {
-            return DatabaseTransferUtils.getTransformedName(container.getDataSource(), name, false);
-        }
-        return DBObjectNameCaseTransformer.transformName(container.getDataSource(), name);
+        return DatabaseTransferUtils.getTransformedTargetName(
+            container.getDataSource(),
+            name,
+            mappingType,
+            skipCaseChanging);
     }
 
     protected void mapColumnsAndTable(DatabaseMappingContainer mapping) {
