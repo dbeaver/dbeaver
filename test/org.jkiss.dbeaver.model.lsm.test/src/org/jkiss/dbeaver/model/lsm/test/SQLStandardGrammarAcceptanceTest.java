@@ -22,6 +22,7 @@ import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.Trees;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -317,7 +318,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
 
         Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
         Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1));
-        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueReference).size());
+        Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_columnReference).size());
         Assertions.assertEquals(4, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_nonReserved).size());
         Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_generalValueSpecification).isEmpty());
     }
@@ -361,6 +362,290 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     @Test
     void acceptsWithInsideArraySubquery() {
         assertAccepted("SELECT ARRAY(WITH selected AS (SELECT id FROM items) SELECT id FROM selected) AS ids");
+    }
+
+    @Test
+    void distinguishesArrayConstructorsFromPostfixIndexes() {
+        SQLStandardParser parser = makeParser("""
+            SELECT ARRAY[], ARRAY[t.id + 1, NULL][1], ARRAY[[t.id], [t.other_id]],
+                   t.array[2], "array"[3], array, array[1:2]
+            FROM items t
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("ARRAY[]", "ARRAY[t.id+1,NULL]", "ARRAY[[t.id],[t.other_id]]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_arrayValueConstructor).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("[]", "[t.id+1,NULL]", "[[t.id],[t.other_id]]", "[t.id]", "[t.other_id]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_arrayElementList).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("[1]", "[2]", "[3]", "[1:2]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueRefIndexingStep).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("t.id", "t.id", "t.other_id", "t.array", "\"array\"", "array", "array"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_columnReference).stream()
+                .map(ParseTree::getText).toList(), context);
+    }
+
+    @Test
+    void acceptsWindowDeclarationsAndKeepsWindowUsableAsAnIdentifier() {
+        for (String sql : List.of(
+            "SELECT window FROM window window ORDER BY window",
+            "SELECT 1 window FROM items",
+            "SELECT SUM(x) OVER w FROM items WINDOW w AS () QUALIFY SUM(x) OVER w > 0",
+            "SELECT SUM(x) OVER w FROM items QUALIFY SUM(x) OVER w > 0 WINDOW w AS ()"
+        )) {
+            assertAccepted(sql);
+        }
+    }
+
+    @Test
+    void parsesBothOperandsOfParenthesizedBooleanConditions() {
+        for (String condition : List.of(
+            "(o.is_paid OR o.is_shipped)",
+            "(o.is_paid = TRUE OR o.is_shipped = TRUE)",
+            "(o.is_paid = TRUE AND o.is_shipped = TRUE)"
+        )) {
+            SQLStandardParser parser = makeParser("SELECT * FROM orders o WHERE o.status = 'OPEN' AND " +
+                condition + " AND o.region = 'EU'");
+            var tree = parser.sqlQuery();
+            String treeText = tree.toStringTree(parser);
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), treeText);
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), treeText);
+            Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), treeText);
+            Assertions.assertEquals(List.of("o.status", "o.is_paid", "o.is_shipped", "o.region"),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_columnReference).stream()
+                    .map(node -> node.getText()).toList(), treeText);
+        }
+    }
+
+    @Test
+    void distinguishesGroupedValuesTuplesIntervalsAndSubqueries() {
+        SQLStandardParser parser = makeParser("""
+            SELECT (x) DAY, (a, b) = (c, d), (left_ts - right_ts) DAY TO SECOND,
+                   ((SELECT x FROM source)), EXTRACT(YEAR FROM ts), extract(x), -x + y * z,
+                   -EXTRACT(DAY FROM ts) + 1, vendor extension(x), -vendor extension(x),
+                   2 DAY + 1 HOUR, 2 * 3 DAY + 1
+            FROM items
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("(left_ts-right_ts)DAYTOSECOND"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_intervalExpressionBased).stream().map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of(",b", ",d"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_parenthesizedRowTail).stream().map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_scalarSubquery).size(), context);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_extractExpressionBased).size(), context);
+        Assertions.assertEquals(List.of("-EXTRACT(DAYFROMts)+1"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_extractExpressionSignedBased).stream().map(ParseTree::getText).toList(),
+            context);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyWordsWithPropertyBased).size(), context);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyWordsWithPropertySignedBased).size(), context);
+        Assertions.assertEquals(List.of("DAY+1HOUR"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_intervalOperation).stream().map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("*3DAY+1"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_intervalOperation2).stream().map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("extract(x)"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_functionCallExpression).stream().map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("-x+y*z"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueExpressionPrimarySignedBased).stream().map(ParseTree::getText).toList(),
+            context);
+    }
+
+    @Test
+    void distinguishesPredicateContinuationsWithoutConsumingTheOuterBooleanOperator() {
+        SQLStandardParser parser = makeParser("""
+            SELECT a NOT BETWEEN b + 1 AND c * 2 AND d,
+                   a IS NOT DISTINCT FROM b OR c IS NULL,
+                   a NOT IN (1, 2), a = ANY (SELECT x FROM items)
+            FROM items
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("NOTBETWEENb+1ANDc*2"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_betweenPredicate).stream().map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("ISNOTDISTINCTFROMb", "ISNULL"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_isPredicate).stream().map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("ANY(SELECTxFROMitems)"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_quantifiedComparisonPredicate).stream().map(ParseTree::getText).toList(),
+            context);
+    }
+
+    @Test
+    void distinguishesQuantifiedScalarOperandsFromTableSubqueries() {
+        SQLStandardParser parser = makeParser("""
+            SELECT t.id FROM items t
+            WHERE t.id = ANY (ARRAY[t.other_id, 0]) AND t.id <> SOME (t.ids) AND t.id > ALL (make_array(t.id))
+              AND t.id = ANY (SELECT id FROM source)
+              AND t.id <> SOME (SELECT id FROM source)
+              AND t.id > ALL (SELECT id FROM source)
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        var comparisons = Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_quantifiedComparisonPredicate).stream()
+            .map(SQLStandardParser.QuantifiedComparisonPredicateContext.class::cast).toList();
+        Assertions.assertEquals(List.of("ANY", "SOME", "ALL", "ANY", "SOME", "ALL"),
+            comparisons.stream().map(comparison -> comparison.quantifier().getText()).toList(), context);
+        Assertions.assertEquals(List.of("ARRAY[t.other_id,0]", "t.ids", "make_array(t.id)"),
+            comparisons.stream().filter(comparison -> comparison.valueExpression() != null)
+                .map(comparison -> comparison.valueExpression().getText()).toList(), context);
+        Assertions.assertEquals(List.of("(SELECTidFROMsource)", "(SELECTidFROMsource)", "(SELECTidFROMsource)"),
+            comparisons.stream().filter(comparison -> comparison.tableSubquery() != null)
+                .map(comparison -> comparison.tableSubquery().getText()).toList(), context);
+    }
+
+    @Test
+    void retainsQuantifiedArrayWithAnUnfinishedElement() {
+        for (String closingBracket : List.of("]", "")) {
+            String array = "ARRAY[t.id, " + closingBracket;
+            SQLStandardParser parser = makeParser(
+                "SELECT * FROM items t WHERE t.id = ANY (" + array + ") AND t.id > 0 ORDER BY t.id");
+            var tree = parser.sqlQuery();
+            String context = tree.toStringTree(parser);
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+            Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+            Assertions.assertEquals(List.of("ARRAY[t.id," + closingBracket),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_arrayValueConstructor).stream()
+                    .map(ParseTree::getText).toList(), context);
+            Assertions.assertEquals(List.of("ANY(ARRAY[t.id," + closingBracket + ")"),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_quantifiedComparisonPredicate).stream()
+                    .map(ParseTree::getText).toList(), context);
+            Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_rowValuePredicate).stream()
+                .anyMatch(predicate -> predicate.getText().equals("t.id>0")), context);
+            Assertions.assertEquals(List.of("ORDERBYt.id"),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_orderByClause).stream()
+                    .map(ParseTree::getText).toList(), context);
+        }
+    }
+
+    @Test
+    void preservesTruthTestsAfterPredicates() {
+        SQLStandardParser parser = makeParser("""
+            SELECT * FROM items
+            WHERE a = b IS TRUE AND a IN (1, 2) IS NOT TRUE AND c = 1 AND d IS UNKNOWN
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("a=bISTRUE", "aIN(1,2)ISNOTTRUE", "1", "2", "c=1", "dISUNKNOWN"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_rowValuePredicate).stream()
+                .map(ParseTree::getText).toList(), context);
+    }
+
+    @Test
+    void parsesDistinctFromInSelectListAndWhere() {
+        SQLStandardParser parser = makeParser("""
+            SELECT t.id, t.code IS DISTINCT FROM t.other_code AS changed, t.name
+            FROM test_tab t
+            WHERE t.code IS NOT DISTINCT FROM t.other_code
+            """);
+        var tree = parser.sqlQuery();
+        String treeText = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), treeText);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), treeText);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), treeText);
+        Assertions.assertEquals(List.of("t.id", "t.codeISDISTINCTFROMt.other_codeASchanged", "t.name"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_derivedColumn).stream()
+                .map(node -> node.getText()).toList(), treeText);
+        Assertions.assertEquals(List.of("FROMtest_tabt"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_fromClause).stream()
+                .map(node -> node.getText()).toList(), treeText);
+        Assertions.assertEquals(List.of("WHEREt.codeISNOTDISTINCTFROMt.other_code"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_whereClause).stream()
+                .map(node -> node.getText()).toList(), treeText);
+    }
+
+    @Test
+    void parsesAggregateKeepAndWindowFrameOperands() {
+        SQLStandardParser parser = makeParser("""
+            SELECT MAX(t.amount) KEEP (DENSE_RANK LAST ORDER BY t.priority NULLS LAST),
+                   SUM(t.amount) OVER (PARTITION BY t.category ORDER BY t.id
+                      GROUPS BETWEEN (1 + 1) PRECEDING AND CURRENT ROW EXCLUDE TIES)
+            FROM items t
+            """);
+        var tree = parser.sqlQuery();
+        String treeText = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), treeText);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), treeText);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), treeText);
+        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_keepClause).size(), treeText);
+        Assertions.assertEquals(List.of("(1+1)PRECEDING", "CURRENTROW"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_windowFrameBound).stream()
+                .map(node -> node.getText()).toList(), treeText);
+    }
+
+    @Test
+    void parsesComputedArrayIndexesAndSliceBounds() {
+        SQLStandardParser parser = makeParser("""
+            SELECT t.items[t.item_index + 1], t.items[t.first_index + 1 : t.last_index - 1]
+            FROM test_tab t
+            """);
+        var tree = parser.sqlQuery();
+        String treeText = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), treeText);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), treeText);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), treeText);
+        Assertions.assertEquals(List.of("[t.item_index+1]", "[t.first_index+1:t.last_index-1]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueRefIndexingStep).stream()
+                .map(node -> node.getText()).toList(), treeText);
+    }
+
+    @Test
+    void acceptsExistsPredicatesAsSelectListValues() {
+        Map<String, Integer> derivedColumnCounts = Map.of(
+            "SELECT f.title, EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AS has_actor "
+                + "FROM film f WHERE f.rating = 'PG'", 3,
+            "SELECT f.title, NOT EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AS no_actor FROM film f", 3,
+            "SELECT EXISTS(SELECT 1 FROM film_actor) AS has_actor, f.title FROM film f", 3,
+            "SELECT f.title, EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AS has_actor, f. "
+                + "FROM film f", 4,
+            "SELECT IF(EXISTS(SELECT 1 FROM film_actor), 'y', 'n') FROM film f", 2
+        );
+        for (var testCase : derivedColumnCounts.entrySet()) {
+            SQLStandardParser parser = makeParser(testCase.getKey());
+            var tree = parser.sqlQuery();
+            String treeText = tree.toStringTree(parser);
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), treeText);
+            Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), treeText);
+            Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), treeText);
+            Assertions.assertEquals(testCase.getValue(),
+                Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_derivedColumn).size(), treeText);
+            Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_existsPredicate).size(), treeText);
+            Assertions.assertEquals(2, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_fromClause).size(), treeText);
+        }
+    }
+
+    @Test
+    void keepsExistsInSearchConditionsAsPredicates() {
+        for (String sql : List.of(
+            "SELECT f.title FROM film f WHERE EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id)",
+            "SELECT f.title FROM film f WHERE NOT EXISTS(SELECT 1 FROM film_actor fa WHERE fa.film_id = f.film_id) AND f.film_id > 1",
+            "SELECT a.last_name FROM actor a JOIN film f ON EXISTS(SELECT 1 FROM film_actor fa WHERE fa.actor_id = a.actor_id)",
+            "SELECT f.rating FROM film f GROUP BY f.rating HAVING NOT EXISTS(SELECT 1 FROM film_actor)"
+        )) {
+            SQLStandardParser parser = makeParser(sql);
+            var tree = parser.sqlQuery();
+            Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), tree.toStringTree(parser));
+            var existsNodes = Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_existsPredicate);
+            Assertions.assertEquals(1, existsNodes.size(), tree.toStringTree(parser));
+            Assertions.assertTrue(Trees.getAncestors(existsNodes.iterator().next()).stream()
+                .anyMatch(SQLStandardParser.SearchConditionContext.class::isInstance), tree.toStringTree(parser));
+        }
     }
 
     @Test

@@ -48,6 +48,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBValueFormatting;
+import org.jkiss.dbeaver.model.datadam.mcp.DDMcpTrackingFunctionService;
+import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.BaseEditorColors;
@@ -97,6 +99,7 @@ public class DDTrackingView extends ViewPart {
             public boolean select(@NotNull Viewer source, @Nullable Object parentElement, @NotNull Object element) {
                 var event = (DDConnectionMonitor.Event) element;
                 if (filterPattern.isEmpty() || StringUtils.containsIgnoreCase(event.details(), filterPattern)
+                    || event.request() != null && StringUtils.containsIgnoreCase(formatDetailsPreview(event), filterPattern)
                     || event.response() != null && StringUtils.containsIgnoreCase(event.response().body(), filterPattern)
                     || StringUtils.containsIgnoreCase(formatResult(event), filterPattern)
                     || StringUtils.containsIgnoreCase(eventLabel(event.type()), filterPattern)) {
@@ -367,7 +370,12 @@ public class DDTrackingView extends ViewPart {
         if (event.requestId() == 0) {
             return event.details();
         }
-        String operation = event.details().lines().findFirst().orElse("");
+        String operation = event.request() == null ? event.details().lines().findFirst().orElse("") : event.request().operation();
+        if (operation.startsWith(DDMcpTrackingFunctionService.CALL_FUNCTION_PREFIX)) {
+            String functionId = operation.substring(DDMcpTrackingFunctionService.CALL_FUNCTION_PREFIX.length());
+            var function = DDMcpAiFunctionCatalog.getInstance().getFunction(functionId);
+            operation = function == null ? DDTrackingUIMessages.mcp_function : function.getName();
+        }
         var response = event.response();
         String error = response == null ? null : response.error();
         return error == null ? operation : operation + ": " + error.lines().findFirst().orElse("");
