@@ -180,7 +180,8 @@ public class CustomCheckboxCellEditor extends CellEditor implements BooleanStyle
         Object newValue = doGetValue();
         markDirty();
         boolean isValid = isCorrect(newValue);
-        setValueValid(isValid);
+        // Notify editor listeners about the new value (markDirty doesn't do it)
+        valueChanged(isValueValid(), isValid);
         updateCheckVisuals();
 
         //fireApplyEditorValue();

@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.ext.mysql.MySQLUtils;
+import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.DBPOrderedObject;
 import org.jkiss.dbeaver.model.DBPScriptObject;
@@ -30,7 +31,10 @@ import org.jkiss.dbeaver.model.gis.GisAttribute;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.struct.JDBCColumnKeyType;
 import org.jkiss.dbeaver.model.impl.jdbc.struct.JDBCTableColumn;
+import org.jkiss.dbeaver.model.meta.IPropertyCacheValidator;
 import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
+import org.jkiss.dbeaver.model.meta.IPropertyValueValidator;
+import org.jkiss.dbeaver.model.meta.LazyProperty;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -42,6 +46,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -81,6 +86,10 @@ public class MySQLTableColumn
     private String genExpression;
     private long modifiers;
     private Integer srid;
+
+    private boolean histogramLoaded;
+    @Nullable
+    private MySQLColumnHistogram histogram;
 
     private String fullTypeName;
     private List<String> enumValues;
@@ -421,6 +430,124 @@ public class MySQLTableColumn
     @Nullable
     public Integer getSrid() {
         return srid;
+    }
+
+    @Nullable
+    @Property(viewable = true, category = DBConstants.CAT_STATISTICS, order = 110, visibleIf = HistogramSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public Long getHistogramCardinality(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        return stats == null ? null : stats.cardinality();
+    }
+
+    @Nullable
+    @Property(viewable = true, category = DBConstants.CAT_STATISTICS, order = 111, format = "0.00", visibleIf = HistogramSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public Double getHistogramSkew(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        return stats == null ? null : stats.skew();
+    }
+
+    @Nullable
+    @Property(viewable = true, category = DBConstants.CAT_STATISTICS, order = 112, format = "0.##%", visibleIf = HistogramSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public Double getHistogramNullFraction(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        return stats == null ? null : stats.nullFraction();
+    }
+
+    @Nullable
+    @Property(category = DBConstants.CAT_STATISTICS, order = 113, visibleIf = HistogramSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public String getHistogramType(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        return stats == null ? null : stats.type();
+    }
+
+    /**
+     * Buckets created by MySQL and buckets requested, e.g. "3 / 16"
+     */
+    @Nullable
+    @Property(category = DBConstants.CAT_STATISTICS, order = 114, visibleIf = HistogramSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public String getHistogramBuckets(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        if (stats == null) {
+            return null;
+        }
+        return stats.specifiedBuckets() == null
+            ? String.valueOf(stats.bucketCount())
+            : stats.bucketCount() + " / " + stats.specifiedBuckets();
+    }
+
+    @Nullable
+    @Property(category = DBConstants.CAT_STATISTICS, order = 115, format = "0.##%", visibleIf = HistogramSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public Double getHistogramSamplingRate(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        return stats == null ? null : stats.samplingRate();
+    }
+
+    @Nullable
+    @Property(category = DBConstants.CAT_STATISTICS, order = 116, visibleIf = HistogramSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public Date getHistogramLastUpdated(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        return stats == null ? null : stats.lastUpdated();
+    }
+
+    @Nullable
+    @Property(category = DBConstants.CAT_STATISTICS, order = 117, visibleIf = HistogramAutoUpdateSupportedValidator.class)
+    @LazyProperty(cacheValidator = HistogramLoadValidator.class)
+    public Boolean getHistogramAutoUpdate(@NotNull DBRProgressMonitor monitor) {
+        MySQLColumnHistogram stats = getHistogram(monitor);
+        return stats == null ? null : stats.autoUpdate();
+    }
+
+    @Nullable
+    private MySQLColumnHistogram getHistogram(@NotNull DBRProgressMonitor monitor) {
+        if (!histogramLoaded && isPersisted() && getTable() instanceof MySQLTable table) {
+            // Load histograms for all table columns at once
+            table.loadColumnHistograms(monitor);
+        }
+        return histogram;
+    }
+
+    void setHistogram(@Nullable MySQLColumnHistogram histogram) {
+        this.histogram = histogram;
+        this.histogramLoaded = true;
+    }
+
+    void resetHistogram() {
+        this.histogram = null;
+        this.histogramLoaded = false;
+    }
+
+    /**
+     * Histograms exist only for base tables in MySQL 8.0+ (not in MariaDB).
+     */
+    public static class HistogramSupportedValidator implements IPropertyValueValidator<MySQLTableColumn, Object> {
+        @Override
+        public boolean isValidValue(@NotNull MySQLTableColumn object, @Nullable Object value) {
+            return object.getTable() instanceof MySQLTable && object.getDataSource().supportsColumnStatistics();
+        }
+    }
+
+    /**
+     * The auto-update flag exists since MySQL 8.4.
+     */
+    public static class HistogramAutoUpdateSupportedValidator extends HistogramSupportedValidator {
+        @Override
+        public boolean isValidValue(@NotNull MySQLTableColumn object, @Nullable Object value) {
+            return super.isValidValue(object, value) && object.getDataSource().supportsHistogramAutoUpdate();
+        }
+    }
+
+    public static class HistogramLoadValidator implements IPropertyCacheValidator<MySQLTableColumn> {
+        @Override
+        public boolean isPropertyCached(@NotNull MySQLTableColumn object, @NotNull Object propertyId) {
+            return object.histogramLoaded || !object.isPersisted() || !(object.getTable() instanceof MySQLTable);
+        }
     }
 
     public static class CharsetListProvider implements IPropertyValueListProvider<MySQLTableColumn> {
