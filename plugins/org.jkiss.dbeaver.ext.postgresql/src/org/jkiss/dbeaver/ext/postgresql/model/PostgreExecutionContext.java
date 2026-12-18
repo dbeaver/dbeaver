@@ -301,6 +301,14 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
         }
     }
 
+    /**
+     * Isolated contexts (separate editor connections) change the database by reconnecting themselves.
+     * Shared contexts change the data source's active database instead.
+     */
+    public boolean isIsolatedContext() {
+        return isolatedContext;
+    }
+
     public void setIsolatedContext(boolean isolatedContext) {
         this.isolatedContext = isolatedContext;
     }
