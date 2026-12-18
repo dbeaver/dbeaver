@@ -206,12 +206,12 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
 
     /**
      * Returns the index of the ']' closing the optional section that starts at {@code start}
-     * if that section holds a fraction ('f' outside quotes), or -1 otherwise.
+     * if that section holds a fraction ('f' outside quotes) and no nested section, or -1 otherwise.
+     * Enclosing sections are kept, so only the innermost section with the fraction is dropped.
      */
     private static int getFractionSectionEnd(@NotNull String pattern, int start) {
         boolean hasFraction = false;
-        int depth = 0;
-        for (int i = start; i < pattern.length(); i++) {
+        for (int i = start + 1; i < pattern.length(); i++) {
             char c = pattern.charAt(i);
             if (c == '\'') {
                 int end = pattern.indexOf('\'', i + 1);
@@ -222,8 +222,8 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
             } else if (c == 'f') {
                 hasFraction = true;
             } else if (c == '[') {
-                depth++;
-            } else if (c == ']' && --depth == 0) {
+                return -1;
+            } else if (c == ']') {
                 return hasFraction ? i : -1;
             }
         }
