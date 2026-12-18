@@ -22,6 +22,8 @@ import org.eclipse.core.resources.IFile;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.ui.handlers.HandlerUtil;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPObject;
@@ -32,6 +34,7 @@ import org.jkiss.dbeaver.registry.ApplicationPolicyProvider;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.IDataTransferNode;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferConsumer;
+import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferUtils;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferNodeDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferRegistry;
@@ -64,11 +67,12 @@ public class DataImportHandler extends DataTransferHandler {
     }
 
     @Override
-    protected IDataTransferNode<?> adaptTransferNode(Object object)
+    @Nullable
+    protected IDataTransferNode<?> adaptTransferNode(@NotNull Object object)
     {
         final DBSDataManipulator adapted = RuntimeUtils.getObjectAdapter(object, DBSDataManipulator.class);
         if (adapted != null) {
-            return new DatabaseTransferConsumer(adapted);
+            return DatabaseTransferUtils.isValidTargetTable(adapted) ? new DatabaseTransferConsumer(adapted) : null;
         } else {
             IFile file = RuntimeUtils.getObjectAdapter(object, IFile.class);
             if (file != null) {

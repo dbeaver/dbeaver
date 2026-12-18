@@ -109,7 +109,11 @@ public class DataTransferTaskConfigurator implements DBTTaskConfigurator, DBTTas
         }
 
         @Override
-        public void createControl(Composite parent, TaskConfigurationWizard wizard, Runnable propertyChangeListener) {
+        public void createControl(
+            @NotNull Composite parent,
+            @NotNull TaskConfigurationWizard wizard,
+            @NotNull Runnable propertyChangeListener
+        ) {
             dtWizard = (DataTransferWizard) wizard;
             boolean isExport = isExport();
 
@@ -152,8 +156,7 @@ public class DataTransferTaskConfigurator implements DBTTaskConfigurator, DBTTas
                         new Class[]{DBSInstance.class, DBSObjectContainer.class, tableClass},
                         new Class[]{tableClass},
                         null,
-                        isExport ? null : node -> !(node instanceof DBNDatabaseNode databaseNode)
-                            || DataImportPropertyTester.supportsImport(databaseNode.getDataSource()));
+                        isExport ? null : DataImportPropertyTester::isValidTargetNode);
                     if (tables != null) {
                         for (DBNNode node : tables) {
                             if (node instanceof DBNDatabaseNode dbNode) {
