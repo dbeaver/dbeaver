@@ -85,6 +85,10 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
 
     private IContentAssistProcessor completionProcessor;
     private SQLHyperlinkDetector hyperlinkDetector;
+    @Nullable
+    private SQLContentAssistant contentAssistant;
+    @Nullable
+    private SQLEditorPresentationReconciler presentationReconciler;
 
     /**
      * This class implements a single token scanner.
@@ -252,7 +256,7 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
             switch (event.getProperty()) {
                 case SQLPreferenceConstants.ENABLE_AUTO_ACTIVATION:
                     assistant.enableAutoActivation(
-                        SQLEditorUtils.isSQLSyntaxParserApplied(editor.getEditorInput())
+                        SQLEditorUtils.isSQLSyntaxParserApplied(editor)
                         && configStore.getBoolean(SQLPreferenceConstants.ENABLE_AUTO_ACTIVATION)
                     );
                     break;
@@ -271,13 +275,29 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
         editor.getTextViewer().getControl().addDisposeListener(
             e -> configStore.removePropertyChangeListener(prefListener));
 
+        this.contentAssistant = assistant;
         return assistant;
     }
 
     private void configureContentAssistant(DBPPreferenceStore store, SQLContentAssistant assistant) {
-        assistant.enableAutoActivation(store.getBoolean(SQLPreferenceConstants.ENABLE_AUTO_ACTIVATION));
+        assistant.enableAutoActivation(
+            SQLEditorUtils.isSQLSyntaxParserApplied(editor)
+            && store.getBoolean(SQLPreferenceConstants.ENABLE_AUTO_ACTIVATION)
+        );
         assistant.setAutoActivationDelay(store.getInt(SQLPreferenceConstants.AUTO_ACTIVATION_DELAY));
         assistant.setProposalPopupOrientation(IContentAssistant.PROPOSAL_OVERLAY);
+    }
+
+    /**
+     * Re-evaluates auto-activation without reconfiguring the whole source viewer.
+     */
+    void refreshAutoActivation() {
+        if (contentAssistant != null) {
+            contentAssistant.enableAutoActivation(
+                SQLEditorUtils.isSQLSyntaxParserApplied(editor)
+                && editor.getActivePreferenceStore().getBoolean(SQLPreferenceConstants.ENABLE_AUTO_ACTIVATION)
+            );
+        }
     }
 
     @Override
@@ -324,14 +344,18 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
      */
     @Override
     public IPresentationReconciler getPresentationReconciler(ISourceViewer sourceViewer) {
-        // Create a presentation reconciler to handle handle document changes.
-        PresentationReconciler reconciler = new PresentationReconciler();
-        String docPartitioning = getConfiguredDocumentPartitioning(sourceViewer);
-        reconciler.setDocumentPartitioning(docPartitioning);
+        // Create a presentation reconciler to handle document changes.
+        SQLEditorPresentationReconciler reconciler = new SQLEditorPresentationReconciler();
+        reconciler.setDocumentPartitioning(getConfiguredDocumentPartitioning(sourceViewer));
+        configurePresentationReconciler(reconciler);
+        this.presentationReconciler = reconciler;
+        return reconciler;
+    }
 
+    void configurePresentationReconciler(@NotNull PresentationReconciler reconciler) {
         // Add a "damager-repairer" for changes in default text (SQL code).
         addContentTypeDamageRepairer(reconciler, IDocument.DEFAULT_CONTENT_TYPE);
-        
+
         // rule for multiline comments
         // We just need a scanner that does nothing but returns a token with
         // the corresponding text attributes
@@ -339,7 +363,7 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
         // Add a "damager-repairer" for changes within one-line SQL comments.
         addContentTypeDamageRepairer(reconciler, SQLParserPartitions.CONTENT_TYPE_SQL_COMMENT, ThemeConstants.SQL_EDITOR_COLOR_COMMENT);
         SQLEditorBase sqlEditor = this.getSQLEditor();
-        if (SQLEditorUtils.isSQLSyntaxParserApplied(sqlEditor.getEditorInput())) {
+        if (SQLEditorUtils.isSQLSyntaxParserApplied(sqlEditor)) {
             // Add a "damager-repairer" for changes within string literals.
             addContentTypeDamageRepairer(reconciler, SQLParserPartitions.CONTENT_TYPE_SQL_STRING);
             if (sqlEditor.isAdvancedHighlightingEnabled()) {
@@ -357,8 +381,22 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
         }
         // Add a "damager-repairer" for changes within control commands.
         addContentTypeDamageRepairer(reconciler, SQLParserPartitions.CONTENT_TYPE_SQL_CONTROL);
+    }
 
-        return reconciler;
+    void refreshPresentationReconciler(boolean wholeDocument) {
+        SQLEditorPresentationReconciler reconciler = this.presentationReconciler;
+        if (reconciler != null) {
+            reconciler.refresh(this, wholeDocument);
+        }
+    }
+
+    void runWithSuppressedPresentation(@NotNull Runnable runnable) {
+        SQLEditorPresentationReconciler reconciler = this.presentationReconciler;
+        if (reconciler != null) {
+            reconciler.runWithSuppressedPresentation(runnable);
+        } else {
+            runnable.run();
+        }
     }
 
     private void addContentTypeDamageRepairer(@NotNull PresentationReconciler reconciler, @NotNull String contentType) {
@@ -455,17 +493,49 @@ public class SQLEditorSourceViewerConfiguration extends TextSourceViewerConfigur
             new DBeaverHyperLinkDetector()};
     }
 
-    void onDataSourceChange() {
+    void refreshSyntaxContext() {
         contextInformer.refresh(editor.getSyntaxManager());
         ((IHyperlinkDetectorExtension) hyperlinkDetector).dispose();
+    }
+
+    void onDataSourceChange() {
+        refreshSyntaxContext();
         if (reconcilingStrategy != null) {
             reconcilingStrategy.onDataSourceChange();
+        }
+    }
+
+    void onLargeDocumentModeTransition(boolean largeDocument) {
+        if (reconcilingStrategy != null) {
+            if (largeDocument) {
+                reconcilingStrategy.onLargeDocumentModeChanged();
+            } else {
+                reconcilingStrategy.onDataSourceChange();
+            }
+        }
+    }
+
+    void onLargeDocumentEdited() {
+        if (reconcilingStrategy != null) {
+            reconcilingStrategy.onLargeDocumentEdited();
+        }
+    }
+
+    void resetLargeDocumentState() {
+        if (reconcilingStrategy != null) {
+            reconcilingStrategy.resetLargeDocumentState();
         }
     }
 
     void saveFoldingState() {
         if (reconcilingStrategy != null) {
             reconcilingStrategy.saveState();
+        }
+    }
+
+    void dispose() {
+        if (reconcilingStrategy != null) {
+            reconcilingStrategy.dispose();
         }
     }
 

@@ -53,6 +53,7 @@ import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.editors.text.EditorsUI;
+import org.eclipse.ui.editors.text.IStorageDocumentProvider;
 import org.eclipse.ui.internal.dialogs.PropertyDialog;
 import org.eclipse.ui.texteditor.*;
 import org.eclipse.ui.texteditor.spelling.SpellingAnnotation;
@@ -65,6 +66,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.*;
+import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceListener;
@@ -101,9 +103,14 @@ import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.Pair;
 
 import java.io.File;
+import java.nio.charset.Charset;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.ResourceBundle;
+import java.util.TreeMap;
 
 /**
  * SQL Executor
@@ -163,6 +170,12 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
     private SQLSymbolInserter sqlSymbolInserter;
 
     private int lastQueryErrorPosition = -1;
+    private volatile boolean bigDocument;
+    private volatile boolean foldingAvailable = true;
+    private volatile long bigDocumentTransitionGeneration;
+    @Nullable
+    private List<Object> partitionerSignature;
+    private final SQLDocumentSizeTracker documentSizeTracker = new SQLDocumentSizeTracker(this::onBigDocumentChanged);
 
     public SQLEditorBase() {
         super();
@@ -207,9 +220,9 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         ISourceViewer sourceViewer = getSourceViewer();
         if (sourceViewer != null && !sourceViewer.getTextWidget().isDisposed()) {
             refreshMatchingCharacterColor();
+            // Reloading syntax rules also refreshes the presentation reconciler without
+            // resetting undo history or the folding strategy cache.
             reloadSyntaxRules();
-            // Reconfigure to let comments/strings colors to take effect
-            sourceViewer.configure(getSourceViewerConfiguration());
         }
     }
 
@@ -271,11 +284,130 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
     }
 
     public static boolean isBigScript(@Nullable IEditorInput editorInput) {
+        return isBigScript(editorInput, getBigScriptFileLengthBoundary());
+    }
+
+    private static boolean isBigScript(@Nullable IEditorInput editorInput, long boundary) {
         if (editorInput != null) {
             File file = EditorUtils.getLocalFileFromInput(editorInput);
-            return file != null && file.length() > getBigScriptFileLengthBoundary();
+            return file != null && file.length() > boundary;
         }
         return false;
+    }
+
+    /**
+     * Checks whether the editor document is large enough to disable expensive SQL editor services.
+     * Unlike {@link #isBigScript(IEditorInput)}, this also covers SQL consoles and unsaved scripts
+     * which have no associated file.
+     * <p>
+     * When a document is installed it is the only source of truth: the on-disk file size may be stale
+     * (unsaved edits) and must not keep the editor in large-document mode after most of the content is
+     * deleted. {@link #isBigScript(IEditorInput)} is used only while the editor has no document yet.
+     */
+    public boolean isBigDocument() {
+        long boundary = getBigScriptFileLengthBoundary();
+        IDocument document = getDocument();
+        if (document == null) {
+            // The editor is not initialized yet; the only available estimate is the on-disk size.
+            return isBigScript(getEditorInput(), boundary);
+        }
+        Charset charset = documentSizeTracker.getAttachedCharset(document);
+        if (charset == null) {
+            charset = getDocumentCharset();
+        }
+        return documentSizeTracker.isBigDocument(document, charset, boundary);
+    }
+
+    @NotNull
+    private Charset getDocumentCharset() {
+        IEditorInput editorInput = getEditorInput();
+        if (editorInput instanceof StringEditorInput stringInput) {
+            try {
+                return Charset.forName(stringInput.getStorage().getCharset());
+            } catch (Exception e) {
+                log.debug("Error detecting document charset", e);
+            }
+        } else {
+            // Measure file-backed documents with the charset used to load/save them, not with the
+            // platform default, so that the byte length matches the size the file will have.
+            IFile file = EditorUtils.getFileFromInput(editorInput);
+            if (file != null) {
+                try {
+                    return Charset.forName(file.getCharset());
+                } catch (Exception e) {
+                    log.debug("Error detecting file charset", e);
+                }
+            }
+        }
+        // External files have no IFile; use the encoding the installed document provider
+        // loaded the document with before falling back to the default.
+        if (getDocumentProvider() instanceof IStorageDocumentProvider storageProvider) {
+            try {
+                String encoding = storageProvider.getEncoding(editorInput);
+                if (encoding != null) {
+                    return Charset.forName(encoding);
+                }
+            } catch (Exception e) {
+                log.debug("Error detecting document provider charset", e);
+            }
+        }
+        return Charset.forName(GeneralUtils.getDefaultFileEncoding());
+    }
+
+    private void attachBigDocumentListener() {
+        IDocument document = getDocument();
+        documentSizeTracker.attach(document, document != null ? getDocumentCharset() : null);
+        bigDocument = isBigDocument();
+        foldingAvailable = isFoldingEnabled();
+        if (getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration configuration) {
+            configuration.resetLargeDocumentState();
+        }
+        // A pending transition callback belongs to the previous document and must not reconfigure
+        // services of the newly installed one.
+        bigDocumentTransitionGeneration++;
+    }
+
+    private void detachBigDocumentListener() {
+        documentSizeTracker.detach();
+        bigDocumentTransitionGeneration++;
+    }
+
+    private void onBigDocumentChanged() {
+        checkBigDocumentTransition();
+        if ((bigDocument || !foldingAvailable)
+            && getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration configuration) {
+            configuration.onLargeDocumentEdited();
+        }
+    }
+
+    private void checkBigDocumentTransition() {
+        boolean isBig = isBigDocument();
+        if (isBig == bigDocument) {
+            return;
+        }
+        bigDocument = isBig;
+        final long transitionGeneration = ++bigDocumentTransitionGeneration;
+        // Services which are configured eagerly (parser, syntax rules, auto-activation) must be re-applied
+        // when the document crosses the large-document threshold. Defer this because reloading the syntax
+        // rules must not run inside a document change notification.
+        UIUtils.asyncExec(() -> {
+            if (isDisposed() || getDocument() == null
+                || transitionGeneration != bigDocumentTransitionGeneration
+                || isBigDocument() != bigDocument) {
+                // The editor is closing, the document was replaced or the document size crossed the
+                // threshold again; only the callback of the latest transition must do the work.
+                return;
+            }
+            if (occurrencesHighlighter != null) {
+                occurrencesHighlighter.updateInput(getEditorInput());
+            }
+            applyLargeDocumentTransition();
+            refreshAdvancedServices();
+            if (this instanceof SQLEditor sqlEditor) {
+                sqlEditor.refreshEditorIconAndTitle();
+            }
+            SQLEditorUtils.refreshSQLSyntaxParserCommandState();
+        });
     }
 
     static long getBigScriptFileLengthBoundary() {
@@ -295,7 +427,8 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
     }
 
     public boolean isAdvancedHighlightingEnabled() {
-        return this.getActivePreferenceStore().getBoolean(SQLModelPreferences.ADVANCED_HIGHLIGHTING_ENABLE);
+        return !isBigDocument()
+            && this.getActivePreferenceStore().getBoolean(SQLModelPreferences.ADVANCED_HIGHLIGHTING_ENABLE);
     }
 
     private void handleInputChange(IEditorInput input) {
@@ -620,6 +753,10 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         }
 
         super.doSetInput(input);
+        // The pre-switch call above used the new input but the old document. Re-evaluate after the
+        // input switch so occurrence setup sees the document that is actually installed.
+        handleInputChange(getEditorInput());
+        attachBigDocumentListener();
     }
 
     @Override
@@ -631,10 +768,14 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         }
 
         handleInputChange(getEditorInput());
+        // The saved file size may have crossed the large-document threshold.
+        checkBigDocumentTransition();
     }
 
     protected void doTextEditorSave(DBRProgressMonitor monitor) {
         super.doSave(monitor.getNestedMonitor());
+        // Auto-save bypasses doSave(), so the on-disk size must be re-checked here as well.
+        checkBigDocumentTransition();
     }
 
     @Override
@@ -796,7 +937,9 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         SQLEditorSourceViewerConfiguration viewerConfiguration = getViewerConfiguration();
         if (viewerConfiguration != null) {
             viewerConfiguration.saveFoldingState();
+            viewerConfiguration.dispose();
         }
+        detachBigDocumentListener();
 
         super.dispose();
     }
@@ -895,7 +1038,45 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
     }
 
     public void reloadSyntaxRules() {
-        if (SQLEditorUtils.isSQLSyntaxParserApplied(this.getEditorInput()) && this.isAdvancedHighlightingEnabled()) {
+        boolean largeDocument = isBigDocument();
+        refreshParserServices();
+        SQLRuleManager ruleManager = refreshSyntaxRulesAndContext();
+        if (largeDocument) {
+            List<Object> newPartitionerSignature = createPartitionerSignature();
+            if (!hasSyntaxPartitioner()
+                || !Objects.equals(newPartitionerSignature, partitionerSignature)) {
+                refreshSyntaxPartitioner(ruleManager);
+                partitionerSignature = newPartitionerSignature;
+            }
+        } else {
+            refreshSyntaxPartitioner(ruleManager);
+            // Recompute the signature lazily only if the document grows past the large-document threshold.
+            partitionerSignature = null;
+        }
+
+        // Subscribe semantic consumers before reconciliation publishes the refreshed script elements.
+        if (this.backgroundParsingJob != null) {
+            this.backgroundParsingJob.setup();
+        }
+        // Update configuration
+        if (getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration configuration) {
+            configuration.onDataSourceChange();
+            configuration.refreshAutoActivation();
+        }
+        // Update the presentation repairers in place to apply the refreshed syntax rules and
+        // the size-dependent string/quoted repairers without resetting undo history.
+        // For large documents only refresh the visible region to avoid reprocessing the whole document on UI.
+        refreshPresentationReconciler(!largeDocument);
+        final IVerticalRuler verticalRuler = getVerticalRuler();
+        if (verticalRuler != null) {
+            verticalRuler.update();
+        }
+
+        refreshAdvancedServices();
+    }
+
+    private void refreshParserServices() {
+        if (SQLEditorUtils.isSQLSyntaxParserApplied(this) && this.isAdvancedHighlightingEnabled()) {
             if (this.backgroundParsingJob == null) {
                 this.backgroundParsingJob = new SQLBackgroundParsingJob(this);
             }
@@ -916,13 +1097,16 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
             this.semanticMarkersManager.dispose();
             this.semanticMarkersManager = null;
         }
+        this.foldingAvailable = isFoldingEnabled();
+    }
 
-        // Refresh syntax
+    @NotNull
+    private SQLRuleManager refreshSyntaxRulesAndContext() {
         SQLDialect dialect = getSQLDialect();
         IDocument document = getDocument();
         syntaxManager.init(dialect, getActivePreferenceStore());
         SQLRuleManager ruleManager = new SQLRuleManager(syntaxManager);
-        ruleManager.loadRules(getDataSourceContainerForSyntaxRuleReloading(), !SQLEditorUtils.isSQLSyntaxParserApplied(getEditorInput()));
+        ruleManager.loadRules(getDataSourceContainerForSyntaxRuleReloading(), !SQLEditorUtils.isSQLSyntaxParserApplied(this));
         ruleScanner.refreshRules(getDataSourceContainerForSyntaxRuleReloading(), ruleManager, this);
         if (getDataSource() != null) {
             parserContext = new SQLParserContext(getDataSource(), syntaxManager, ruleManager, document != null ? document : new Document());
@@ -934,10 +1118,29 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
                 document != null ? document : new Document()
             );
         }
+        return ruleManager;
+    }
 
+    private void refreshSyntaxPartitioner(@NotNull SQLRuleManager ruleManager) {
+        Runnable refresh = () -> refreshSyntaxPartitionerInternal(ruleManager);
+        SQLEditorSourceViewerConfiguration configuration = getViewerConfiguration();
+        if (isBigDocument() && configuration != null) {
+            configuration.runWithSuppressedPresentation(refresh);
+        } else {
+            refresh.run();
+        }
+    }
+
+    private void refreshSyntaxPartitionerInternal(@NotNull SQLRuleManager ruleManager) {
+        IDocument document = getDocument();
         if (document instanceof IDocumentExtension3) {
             IDocumentPartitioner partitioner = new FastPartitioner(
-                new SQLPartitionScanner(getDataSource(), dialect, ruleManager),
+                new SQLPartitionScanner(
+                    getDataSource(),
+                    getDataSourceContainerForSyntaxRuleReloading(),
+                    getSQLDialect(),
+                    ruleManager
+                ),
                 SQLParserPartitions.SQL_CONTENT_TYPES
             );
             partitioner.connect(document);
@@ -959,39 +1162,107 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
                 }
             }
         }
+    }
 
-        final IVerticalRuler verticalRuler = getVerticalRuler();
+    private boolean hasSyntaxPartitioner() {
+        IDocument document = getDocument();
+        if (!(document instanceof IDocumentExtension3 documentExtension)) {
+            return true;
+        }
+        return documentExtension.getDocumentPartitioner(SQLParserPartitions.SQL_PARTITIONING) != null;
+    }
 
-        /*if (isReadOnly()) {
-            //Color fgColor = ruleScanner.getColor(SQLConstants.CONFIG_COLOR_TEXT);
-            Color bgColor = ruleScanner.getColor(SQLConstants.CONFIG_COLOR_DISABLED);
-            TextViewer textViewer = getTextViewer();
-            if (textViewer != null) {
-                final StyledText textWidget = textViewer.getTextWidget();
-                textWidget.setBackground(bgColor);
-                if (verticalRuler != null && verticalRuler.getControl() != null) {
-                    verticalRuler.getControl().setBackground(bgColor);
-                }
+    @NotNull
+    private List<Object> createPartitionerSignature() {
+        SQLDialect dialect = getSQLDialect();
+        DBPDataSourceContainer container = getDataSourceContainerForSyntaxRuleReloading();
+        Map<String, String> connectionProperties = null;
+        if (container != null) {
+            connectionProperties = copyProviderProperties(container.getConnectionConfiguration());
+        }
+        // Probe with the full rule set so the signature is stable across full/minimal parser modes.
+        SQLRuleManager canonicalRuleManager = new SQLRuleManager(syntaxManager);
+        canonicalRuleManager.loadRules(container, false);
+        return Arrays.asList(
+            container,
+            dialect.getClass().getName(),
+            syntaxManager.getControlCommandPrefix(),
+            syntaxManager.getEscapeChar(),
+            Arrays.deepToString(dialect.getIdentifierQuoteStrings()),
+            Arrays.deepToString(dialect.getStringQuoteStrings()),
+            Arrays.toString(dialect.getSingleLineComments()),
+            String.valueOf(dialect.getMultiLineComments()),
+            connectionProperties,
+            createPartitionProbeSignature(canonicalRuleManager, container)
+        );
+    }
+
+    @Nullable
+    private static Map<String, String> copyProviderProperties(@Nullable DBPConnectionConfiguration configuration) {
+        if (configuration == null || configuration.getProviderProperties() == null) {
+            return null;
+        }
+        return new TreeMap<>(configuration.getProviderProperties());
+    }
+
+    @NotNull
+    private String createPartitionProbeSignature(
+        @NotNull SQLRuleManager ruleManager,
+        @Nullable DBPDataSourceContainer container
+    ) {
+        String probeText = "SELECT 'str', \"quoted\", `backtick`, [bracket], 123; -- line\n"
+            + "/* multi\ncomment */\n$tag$dollar$tag$ $plain$ @set x=y\n";
+        Document probeDocument = new Document(probeText);
+        SQLPartitionScanner scanner = new SQLPartitionScanner(
+            getDataSource(),
+            container,
+            getSQLDialect(),
+            ruleManager
+        );
+        scanner.setRange(probeDocument, 0, probeDocument.getLength());
+        StringBuilder signature = new StringBuilder();
+        try {
+            var token = scanner.nextToken();
+            while (!token.isEOF()) {
+                signature.append(scanner.getTokenOffset())
+                    .append(':')
+                    .append(scanner.getTokenLength())
+                    .append(':')
+                    .append(token.getData())
+                    .append(';');
+                token = scanner.nextToken();
             }
-        }*/
+        } catch (Exception e) {
+            signature.append("error:").append(e.getClass().getName());
+        }
+        return signature.toString();
+    }
 
-        // Subscribe semantic consumers before reconciliation publishes the refreshed script elements.
+    private void applyLargeDocumentTransition() {
+        refreshParserServices();
+        SQLRuleManager ruleManager = refreshSyntaxRulesAndContext();
+        if (!bigDocument || !hasSyntaxPartitioner()) {
+            // The document is now small; rebuild the partitioner so full control-command rules are restored.
+            // On the opposite transition this would scan the whole huge document in the UI thread.
+            refreshSyntaxPartitioner(ruleManager);
+            partitionerSignature = createPartitionerSignature();
+        } else if (partitionerSignature == null) {
+            // Signature was deferred while the document was small; compute it without rebuilding the
+            // already current partitioner.
+            partitionerSignature = createPartitionerSignature();
+        }
         if (this.backgroundParsingJob != null) {
             this.backgroundParsingJob.setup();
         }
-        // Update configuration
-        if (getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration) {
-            ((SQLEditorSourceViewerConfiguration) getSourceViewerConfiguration()).onDataSourceChange();
+        if (getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration configuration) {
+            configuration.refreshSyntaxContext();
+            configuration.refreshAutoActivation();
+            configuration.onLargeDocumentModeTransition(bigDocument);
         }
+        refreshPresentationReconciler(!bigDocument);
+        final IVerticalRuler verticalRuler = getVerticalRuler();
         if (verticalRuler != null) {
             verticalRuler.update();
-        }
-
-        if (this.semanticMarkersManager != null) {
-            this.semanticMarkersManager.refresh();
-        }
-        if (this.outlinePage != null) {
-            this.outlinePage.refresh();
         }
     }
 
@@ -1349,7 +1620,7 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
     }
 
     public boolean isFoldingEnabled() {
-        return SQLEditorUtils.isSQLSyntaxParserApplied(getEditorInput())
+        return SQLEditorUtils.isSQLSyntaxParserApplied(this)
             && DBWorkbench.getPlatform().getPreferenceStore().getBoolean(SQLPreferenceConstants.FOLDING_ENABLED);
     }
 
@@ -1398,6 +1669,7 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
                     annotationModel.removeAllAnnotations();
                     this.reloadSourceViewerConfiguration();
                 }
+                this.foldingAvailable = isFoldingEnabled();
                 return;
             }
             case SQLPreferenceConstants.PROBLEM_MARKERS_ENABLED:
@@ -1419,6 +1691,9 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
             case AbstractDecoratedTextEditorPreferenceConstants.EDITOR_TAB_WIDTH:
             case AbstractDecoratedTextEditorPreferenceConstants.EDITOR_SPACES_FOR_TABS:
                 this.reloadSyntaxRules();
+                return;
+            case SQLPreferenceConstants.SCRIPT_BIG_FILE_LENGTH_BOUNDARY:
+                checkBigDocumentTransition();
                 return;
             case SQLPreferenceConstants.ADVANCED_HIGHLIGHTING_ENABLE:
                 this.reloadSourceViewerConfiguration();
@@ -1444,6 +1719,12 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         SQLEditorSourceViewer sourceViewer = (SQLEditorSourceViewer) this.getSourceViewer();
         sourceViewer.unconfigure();
         sourceViewer.configure(configuration);
+    }
+
+    private void refreshPresentationReconciler(boolean wholeDocument) {
+        if (getSourceViewerConfiguration() instanceof SQLEditorSourceViewerConfiguration configuration) {
+            configuration.refreshPresentationReconciler(wholeDocument);
+        }
     }
 
     void setLastQueryErrorPosition(int lastQueryErrorPosition) {

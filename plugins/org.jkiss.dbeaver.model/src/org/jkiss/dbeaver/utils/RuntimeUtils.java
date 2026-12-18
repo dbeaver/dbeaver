@@ -50,6 +50,11 @@ import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
@@ -273,6 +278,41 @@ public final class RuntimeUtils {
             return Path.of(filePath);
         } catch (URISyntaxException e) {
             throw new IOException("Bad local file path: " + fileURL, e);
+        }
+    }
+
+    /**
+     * Waits for the future to complete while checking the monitor for cancellation.
+     *
+     * @return the future result, or {@code null} if the wait timed out
+     */
+    @Nullable
+    public static <T> T waitForFuture(
+        @NotNull Future<T> future,
+        @NotNull IProgressMonitor monitor,
+        long timeout,
+        @NotNull TimeUnit timeUnit
+    ) throws ExecutionException, InterruptedException {
+        long timeoutNanos = timeUnit.toNanos(Math.max(0L, timeout));
+        long pollNanos = TimeUnit.MILLISECONDS.toNanos(100);
+        long startNanos = System.nanoTime();
+        while (true) {
+            if (monitor.isCanceled()) {
+                throw new CancellationException();
+            }
+            long elapsed = System.nanoTime() - startNanos;
+            long remaining = Math.max(0L, timeoutNanos - elapsed);
+            try {
+                T result = future.get(Math.min(remaining, pollNanos), TimeUnit.NANOSECONDS);
+                if (monitor.isCanceled()) {
+                    throw new CancellationException();
+                }
+                return result;
+            } catch (TimeoutException e) {
+                if (System.nanoTime() - startNanos >= timeoutNanos) {
+                    return null;
+                }
+            }
         }
     }
 
