@@ -55,11 +55,12 @@ public class DDMcpListDatasourcesFunction implements AIFunction {
         if (projectId != null && (!(projectId instanceof String string) || string.isBlank())) {
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, "Invalid projectId");
         }
+        var discovery = connections.discoverConnections((String) projectId);
         List<DDMcpDatasource> datasources = new ArrayList<>();
-        for (DDMcpConnectionCatalog.AvailableConnection available : connections.getAllowedConnections((String) projectId)) {
+        for (var available : discovery.connections()) {
             datasources.add(describeDatasource(available));
         }
-        return new DDMcpListDatasourcesResult(datasources);
+        return new DDMcpListDatasourcesResult(datasources, discovery.lockedProjects());
     }
 
     @NotNull
