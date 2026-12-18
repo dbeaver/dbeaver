@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.model.net.DBWHandlerType;
 import org.jkiss.dbeaver.model.net.DBWNetworkHandler;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
 import org.jkiss.dbeaver.registry.RegistryConstants;
+import org.jkiss.dbeaver.runtime.properties.ObjectAttributeDescriptor;
 import org.jkiss.dbeaver.utils.ExtensionLocalizationUtils;
 import org.jkiss.utils.CommonUtils;
 
@@ -57,7 +58,9 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
     private final int order;
     private final List<String> replacesIDs;
     private NetworkHandlerDescriptor replacedBy;
-    private final DBPPropertyDescriptor[] properties;
+    private final ObjectType propertiesType;
+    @Nullable
+    private DBPPropertyDescriptor[] properties;
     private final boolean isDistributed; // see getter
     private final boolean isDesktop;
 
@@ -82,10 +85,10 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
             .map(re -> re.getAttribute("id"))
             .collect(Collectors.toList());
 
-        this.properties = Arrays.stream(config.getChildren(PropertyDescriptor.TAG_PROPERTY_GROUP))
-            .map(PropertyDescriptor::extractProperties)
-            .flatMap(List<DBPPropertyDescriptor>::stream)
-            .toArray(DBPPropertyDescriptor[]::new);
+        this.propertiesType = new ObjectType(config, "propertiesClass");
+        if (propertiesType.getImplName() == null) {
+            this.properties = PropertyDescriptor.extractPropertyGroups(config);
+        }
     }
 
     @Override
@@ -151,7 +154,12 @@ public class NetworkHandlerDescriptor extends AbstractContextDescriptor implemen
 
     @NotNull
     @Override
-    public DBPPropertyDescriptor[] getHandlerProperties() {
+    public synchronized DBPPropertyDescriptor[] getHandlerProperties() {
+        // Avoid activating handler bundles while the registry is being populated.
+        if (properties == null) {
+            properties = ObjectAttributeDescriptor.extractAnnotations(null, propertiesType.getImplClass(), null, null)
+                .stream().filter(property -> !property.isHidden()).toArray(DBPPropertyDescriptor[]::new);
+        }
         return properties;
     }
 
