@@ -172,6 +172,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         DateTimeFormatterBuilder builder = new DateTimeFormatterBuilder();
         StringBuilder chunk = new StringBuilder();
         int length = pattern.length();
+        int sectionEnd;
         for (int i = 0; i < length; i++) {
             char c = pattern.charAt(i);
             if (c == '\'') {
@@ -185,23 +186,27 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 while (end < length && pattern.charAt(end) == 'f') {
                     end++;
                 }
-                if (!chunk.isEmpty()) {
-                    builder.appendPattern(chunk.toString());
-                    chunk.setLength(0);
-                }
+                flushPattern(builder, chunk);
                 int width = Math.min(end - i, 9);
                 builder.appendFraction(ChronoField.NANO_OF_SECOND, forParse ? 1 : width, forParse ? 9 : width, false);
                 i = end - 1;
-            } else if (c == '[' && skipOptionalFraction && getFractionSectionEnd(pattern, i) > 0) {
-                i = getFractionSectionEnd(pattern, i);
+            } else if (c == '[' && skipOptionalFraction && (sectionEnd = getFractionSectionEnd(pattern, i)) > 0) {
+                // Flush first, so the tokens around the dropped section keep their boundaries
+                flushPattern(builder, chunk);
+                i = sectionEnd;
             } else {
                 chunk.append(c);
             }
         }
+        flushPattern(builder, chunk);
+        return builder.toFormatter();
+    }
+
+    private static void flushPattern(@NotNull DateTimeFormatterBuilder builder, @NotNull StringBuilder chunk) {
         if (!chunk.isEmpty()) {
             builder.appendPattern(chunk.toString());
+            chunk.setLength(0);
         }
-        return builder.toFormatter();
     }
 
     /**

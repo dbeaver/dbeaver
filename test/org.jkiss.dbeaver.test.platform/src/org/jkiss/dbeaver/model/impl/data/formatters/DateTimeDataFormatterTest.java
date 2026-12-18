@@ -89,6 +89,17 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void zeroNanosKeepTokensAroundDroppedSection() throws ParseException {
+        DateTimeDataFormatter quoted = formatter("yyyy-MM-dd HH:mm:ss'A'[.fffffffff]'B'", "UTC");
+        Assertions.assertEquals("2022-12-16 09:09:09AB", quoted.formatValue(dateTime(0)));
+        Assertions.assertEquals("2022-12-16 09:09:09A.080000000B", quoted.formatValue(dateTime(80_000_000)));
+        Assertions.assertEquals(dateTime(0), quoted.parseValue(quoted.formatValue(dateTime(0)), LocalDateTime.class));
+        DateTimeDataFormatter letters = formatter("yyyy-MM-dd HH:mm[.fff]m", "UTC");
+        Assertions.assertEquals("2022-12-16 09:099", letters.formatValue(dateTime(0)));
+        Assertions.assertEquals("2022-12-16 09:09.0809", letters.formatValue(dateTime(80_000_000)));
+    }
+
+    @Test
     public void fractionWidthFollowsPattern() {
         DateTimeDataFormatter millis = formatter("yyyy-MM-dd HH:mm:ss.fff", "UTC");
         Assertions.assertEquals("2022-12-16 09:09:09.080", millis.formatValue(dateTime(80_123_456)));
