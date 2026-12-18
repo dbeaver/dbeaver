@@ -211,8 +211,7 @@ public class SQLQueryJob extends DataSourceJob {
 
     @NotNull
     @Override
-    protected IStatus run(@NotNull DBRProgressMonitor monitor)
-    {
+    protected IStatus run(@NotNull DBRProgressMonitor monitor) {
         RuntimeUtils.setThreadName("SQL script execution");
         statistics = new DBCStatistics();
         hasFetchedRows = false;
@@ -1040,8 +1039,7 @@ public class SQLQueryJob extends DataSourceJob {
             if (updateStatistics) {
                 statistics.addFetchTime(System.currentTimeMillis() - fetchStartTime);
             }
-        }
-        finally {
+        } finally {
             // Remember rows from any query result, including a partially fetched result.
             if (updateStatistics && fetchProgress.getRowCount() > 0) {
                 hasFetchedRows = true;
