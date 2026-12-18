@@ -464,9 +464,8 @@ public abstract class SQLQueryCompletionContext {
                     expectedTypes.add(DBSTable.class);
                     expectedTypes.add(DBSView.class);
                     expectedTypes.add(DBSAlias.class);
-                    if (request.getContext().isSearchProcedures()) {
+                    if (request.getContext().isSuggestFunctionsInFromAndJoin()) {
                         expectedTypes.add(DBSProcedure.class);
-                        expectedTypes.add(DBSPackage.class);
                     }
                     try {
                         this.collectImmediateChildren(
@@ -478,6 +477,11 @@ public abstract class SQLQueryCompletionContext {
                             filterOrNull,
                             items
                         );
+                        // Routines are not part of the container children, but functions may serve as row sources
+                        // (dbeaver/dbeaver#20261)
+                        if (request.getContext().isSuggestFunctionsInFromAndJoin()) {
+                            this.collectProcedures(monitor, request, List.of(container), prefixInfo, filterOrNull, false, items);
+                        }
                     } catch (DBException e) {
                         log.error(e);
                     }
@@ -655,7 +659,7 @@ public abstract class SQLQueryCompletionContext {
                     expectedTypes.add(DBSCatalog.class);
                     expectedTypes.add(DBSTable.class);
                     expectedTypes.add(DBSView.class);
-                    if (request.getContext().isSearchProcedures()) {
+                    if (this.isProceduresCompletionEnabled(request)) {
                         expectedTypes.add(DBSProcedure.class);
                         expectedTypes.add(DBSPackage.class);
                     }
@@ -790,6 +794,12 @@ public abstract class SQLQueryCompletionContext {
                 }
             }
 
+            private boolean isProceduresCompletionEnabled(@NotNull SQLCompletionRequest request) {
+                return syntaxInspectionResult.expectingTableReference()
+                    ? request.getContext().isSuggestFunctionsInFromAndJoin()
+                    : request.getContext().isSearchProcedures();
+            }
+
             /**
              * Provide completion sets to the results list based on the current query symbols origin
              */
@@ -829,9 +839,6 @@ public abstract class SQLQueryCompletionContext {
                                     ),
                                     results
                                 );
-                                if (origin.getObject() instanceof DBSObjectContainer c) {
-                                    prepareProceduresCompletions(monitor, request, contextInfo.getKnownSources(), List.of(c), filterOrNull);
-                                }
                             }
                             case VALUE, FUNCTION -> {
                                 makeFilteredCompletionSet(
@@ -846,8 +853,21 @@ public abstract class SQLQueryCompletionContext {
                                     ),
                                     results
                                 );
-                                if (origin.getObject() instanceof DBSObjectContainer c) {
-                                    prepareProceduresCompletions(monitor, request, contextInfo.getKnownSources(), List.of(c), filterOrNull);
+                                if (isProceduresCompletionEnabled(request) && origin.getObject() instanceof DBSObjectContainer c) {
+                                    makeFilteredCompletionSet(
+                                        filterOrNull,
+                                        prepareProceduresCompletions(
+                                            monitor,
+                                            request,
+                                            contextInfo.getKnownSources(),
+                                            List.of(c),
+                                            filterOrNull,
+                                            false,
+                                            !syntaxInspectionResult.expectingTableReference()
+                                                && request.getContext().isSearchProcedures()
+                                        ),
+                                        results
+                                    );
                                 }
                             }
                             case OBJECT, TABLE, TYPE -> {
@@ -1147,13 +1167,17 @@ public abstract class SQLQueryCompletionContext {
                         ? this.prepareJoinConditionCompletions(monitor, context, filterOrNull)
                         : Collections.emptyList();
 
-                    LinkedList<SQLQueryCompletionItem> procedureItems = this.prepareProceduresCompletions(
-                        monitor,
-                        request,
-                        context.getKnownSources(),
-                        null,
-                        filterOrNull
-                    );
+                    List<SQLQueryCompletionItem> procedureItems = request.getContext().isSearchProcedures()
+                        ? this.prepareProceduresCompletions(
+                            monitor,
+                            request,
+                            context.getKnownSources(),
+                            null,
+                            filterOrNull,
+                            true,
+                            true
+                        )
+                        : Collections.emptyList();
                     LinkedList<SQLQueryCompletionItem> sequenceItems = this.prepareSequencesCompletions(
                         monitor,
                         request,
@@ -1240,7 +1264,9 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull SQLCompletionRequest request,
                 @NotNull SQLQuerySourcesInfoCollection knownSources,
                 @Nullable List<DBSObjectContainer> container,
-                @Nullable SQLQueryWordEntry filterOrNull
+                @Nullable SQLQueryWordEntry filterOrNull,
+                boolean includeBuiltinFunctions,
+                boolean includePackages
             ) {
                 Collection<DBSObjectContainer> objectContainers = container;
                 if (objectContainers == null) {
@@ -1248,8 +1274,18 @@ public abstract class SQLQueryCompletionContext {
                 }
                 LinkedList<SQLQueryCompletionItem> proceduresItems = new LinkedList<>();
                 try {
-                    this.collectProcedures(monitor, request, objectContainers, null, filterOrNull, proceduresItems);
-                    this.collectPackages(monitor, request, knownSources, this.exposedContexts, null, filterOrNull, proceduresItems);
+                    this.collectProcedures(
+                        monitor,
+                        request,
+                        objectContainers,
+                        null,
+                        filterOrNull,
+                        includeBuiltinFunctions,
+                        proceduresItems
+                    );
+                    if (includePackages) {
+                        this.collectPackages(monitor, knownSources, this.exposedContexts, null, filterOrNull, proceduresItems);
+                    }
                 } catch (DBException ex) {
                     log.error(ex);
                 }
@@ -1340,9 +1376,10 @@ public abstract class SQLQueryCompletionContext {
                     try {
                         Collection<DBSObjectContainer> containers = this.obtainDefaultContext(monitor, request);
                         this.collectTables(monitor, knownSources, containers, null, filterOrNull, completions);
-                        // usually we don't want procedures in FROM
-                        //this.collectProcedures(monitor, request, containers, null, filterOrNull, completions);
-                        this.collectPackages(monitor, request, knownSources, this.exposedContexts,  null, filterOrNull, completions);
+                        // Functions may serve as row sources (dbeaver/dbeaver#20261)
+                        if (request.getContext().isSuggestFunctionsInFromAndJoin()) {
+                            this.collectProcedures(monitor, request, containers, null, filterOrNull, false, completions);
+                        }
                     } catch (DBException e) {
                         log.error(e);
                     }
@@ -1381,7 +1418,7 @@ public abstract class SQLQueryCompletionContext {
                     if (request.getContext().isSearchProcedures()
                         && objectTypes.stream().anyMatch(t -> DBSProcedure.class.isAssignableFrom(t.getTypeClass()))
                     ) {
-                        this.collectProcedures(monitor, request, contexts, contextObjext, filterOrNull, completions);
+                        this.collectProcedures(monitor, request, contexts, contextObjext, filterOrNull, true, completions);
                     }
                 } catch (DBException e) {
                     log.error(e);
@@ -1508,24 +1545,21 @@ public abstract class SQLQueryCompletionContext {
 
             private void collectPackages(
                 @NotNull DBRProgressMonitor monitor,
-                @NotNull SQLCompletionRequest request,
                 @NotNull SQLQuerySourcesInfoCollection knownSources,
                 @NotNull Collection<DBSObjectContainer> contexts,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
                 @NotNull LinkedList<SQLQueryCompletionItem> accumulator
             ) throws DBException {
-                if (request.getContext().isSearchProcedures()) {
-                    this.collectImmediateChildren(
-                        monitor,
-                        knownSources,
-                        contexts,
-                        o -> o instanceof DBSProcedureContainer,
-                        contextObjext,
-                        filterOrNull,
-                        accumulator
-                    );
-                }
+                this.collectImmediateChildren(
+                    monitor,
+                    knownSources,
+                    contexts,
+                    o -> o instanceof DBSProcedureContainer,
+                    contextObjext,
+                    filterOrNull,
+                    accumulator
+                );
             }
 
             private void collectProcedures(
@@ -1534,10 +1568,11 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull Collection<DBSObjectContainer> containers,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
+                boolean includeBuiltinFunctions,
                 @NotNull LinkedList<SQLQueryCompletionItem> accumulator
             ) throws DBException {
                 for (DBSObjectContainer container : containers) {
-                    if (request.getContext().isSearchProcedures() && container instanceof DBSProcedureContainer pc
+                    if (container instanceof DBSProcedureContainer pc
                         && request.getContext().getDataSource().getInfo().supportsStoredCode()
                     ) {
                         Collection<? extends DBSProcedure> procedures = pc.getProcedures(monitor);
@@ -1551,7 +1586,7 @@ public abstract class SQLQueryCompletionContext {
                             }
                         }
                     }
-                    if (filterOrNull != null && contextObjext == null) {
+                    if (includeBuiltinFunctions && filterOrNull != null && contextObjext == null) {
                         for (String fname : request.getContext().getDataSource().getSQLDialect().getFunctions()) {
                             SQLQueryWordEntry childName = makeFilterInfo(filterOrNull, fname);
                             int score = childName.matches(filterOrNull, this.searchInsideWords);
