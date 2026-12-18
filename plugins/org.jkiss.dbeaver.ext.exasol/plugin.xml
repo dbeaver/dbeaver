@@ -554,4 +554,14 @@
         </task>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     dataSource="org.jkiss.dbeaver.ext.exasol.model.ExasolDataSource"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"/>
+        <transformer type="FETCH_ALL_TABLE"
+                     dataSource="org.jkiss.dbeaver.ext.exasol.model.ExasolDataSource"
+                     class="org.jkiss.dbeaver.ext.exasol.model.QueryTransformerFetchAll"/>
+    </extension>
+
 </plugin>

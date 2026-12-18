@@ -12,4 +12,10 @@
         </dialect>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.teradata.model.TeradataMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerTop"/>
+    </extension>
+
 </plugin>

@@ -31,15 +31,11 @@ import org.jkiss.dbeaver.ext.mssql.model.ServerType;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPErrorAssistant;
 import org.jkiss.dbeaver.model.DBUtils;
-import org.jkiss.dbeaver.model.exec.DBCQueryTransformProvider;
-import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
-import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
-import org.jkiss.dbeaver.model.impl.sql.QueryTransformerTop;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
@@ -56,7 +52,7 @@ import java.util.Map;
 /**
  * SQLServerMetaModel
  */
-public class SQLServerMetaModel extends GenericMetaModel implements DBCQueryTransformProvider
+public class SQLServerMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(SQLServerMetaModel.class);
 
@@ -290,15 +286,6 @@ public class SQLServerMetaModel extends GenericMetaModel implements DBCQueryTran
     @Override
     public boolean isColumnNotNullByDefault() {
         return true;
-    }
-
-    @Nullable
-    @Override
-    public DBCQueryTransformer createQueryTransformer(@NotNull DBCQueryTransformType type) {
-        if (type == DBCQueryTransformType.RESULT_SET_LIMIT) {
-            return new QueryTransformerTop();
-        }
-        return null;
     }
 
     private String extractSource(

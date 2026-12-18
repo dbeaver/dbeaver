@@ -106,4 +106,10 @@
                  objectType="org.jkiss.dbeaver.ext.hive.model.HiveIndex"/>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.hive.model.HiveMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"/>
+    </extension>
+
 </plugin>

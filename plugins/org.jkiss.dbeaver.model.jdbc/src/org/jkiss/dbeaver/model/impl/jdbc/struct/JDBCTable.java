@@ -295,17 +295,14 @@ public abstract class JDBCTable<DATASOURCE extends DBPDataSource, CONTAINER exte
         long pageSize
     ) {
         try {
-            DBCQueryTransformProvider provider = DBUtils.getAdapter(DBCQueryTransformProvider.class, dataSource);
-            if (provider != null) {
-                DBCQueryTransformer transformer = provider.createQueryTransformer(DBCQueryTransformType.RESULT_SET_LIMIT);
-                if (transformer != null) {
-                    SQLQuery query = new SQLQuery(dataSource, queryText);
-                    if (!(transformer instanceof DBCQueryTransformerExt ext) || ext.isApplicableTo(query)) {
-                        transformer.setParameters(offset, pageSize);
-                        String limitedQuery = transformer.transformQueryString(query);
-                        if (limitedQuery != null && !limitedQuery.equals(queryText)) {
-                            return limitedQuery;
-                        }
+            DBCQueryTransformer transformer = QueryTransformerRegistry.getInstance().create(dataSource, DBCQueryTransformType.RESULT_SET_LIMIT);
+            if (transformer != null) {
+                SQLQuery query = new SQLQuery(dataSource, queryText);
+                if (!(transformer instanceof DBCQueryTransformerExt ext) || ext.isApplicableTo(query)) {
+                    transformer.setParameters(offset, pageSize);
+                    String limitedQuery = transformer.transformQueryString(query);
+                    if (limitedQuery != null && !limitedQuery.equals(queryText)) {
+                        return limitedQuery;
                     }
                 }
             }

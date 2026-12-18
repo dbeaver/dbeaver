@@ -62,4 +62,11 @@
         </datasource>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.databricks.model.DatabricksMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"/>
+    </extension>
+
 </plugin>

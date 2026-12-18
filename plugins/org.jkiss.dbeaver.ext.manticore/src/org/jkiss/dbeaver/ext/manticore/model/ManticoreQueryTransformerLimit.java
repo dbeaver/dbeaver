@@ -32,7 +32,7 @@ import org.jkiss.utils.CommonUtils;
 /**
  * Expands Manticore's retained result window to include the page requested by the shared LIMIT transformer.
  */
-class ManticoreQueryTransformerLimit extends QueryTransformerLimit {
+public class ManticoreQueryTransformerLimit extends QueryTransformerLimit {
     private static final int DEFAULT_MAX_MATCHES = 1000;
 
     private long maxMatches;

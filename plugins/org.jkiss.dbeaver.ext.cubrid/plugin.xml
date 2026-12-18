@@ -255,4 +255,11 @@
             <type name="CLASS"/>
         </provider>
     </extension>
+
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.cubrid.model.meta.CubridMetaModel"
+                     class="org.jkiss.dbeaver.ext.cubrid.model.QueryTransformerLimitCubrid"/>
+    </extension>
+
 </plugin>

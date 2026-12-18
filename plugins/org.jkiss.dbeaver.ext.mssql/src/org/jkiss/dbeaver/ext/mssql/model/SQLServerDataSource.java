@@ -16,10 +16,6 @@
  */
 package org.jkiss.dbeaver.ext.mssql.model;
 
-import net.sf.jsqlparser.expression.NextValExpression;
-import net.sf.jsqlparser.statement.Statement;
-import net.sf.jsqlparser.statement.select.PlainSelect;
-import net.sf.jsqlparser.statement.select.TableFunction;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -42,13 +38,10 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectCache;
 import org.jkiss.dbeaver.model.impl.net.SSLHandlerTrustStoreImpl;
-import org.jkiss.dbeaver.model.impl.sql.QueryTransformerTop;
 import org.jkiss.dbeaver.model.meta.Association;
 import org.jkiss.dbeaver.model.net.DBWHandlerConfiguration;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
-import org.jkiss.dbeaver.model.sql.SQLQuery;
-import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.BeanUtils;
@@ -63,7 +56,7 @@ import java.util.Properties;
 
 public class SQLServerDataSource
     extends JDBCDataSource
-    implements DBSInstanceContainer, DBPObjectStatisticsCollector, DBPAdaptable, DBCQueryTransformProviderExt, DBSVisibilityScopeProvider {
+    implements DBSInstanceContainer, DBPObjectStatisticsCollector, DBPAdaptable, DBSVisibilityScopeProvider {
 
     private static final Log log = Log.getLog(SQLServerDataSource.class);
     private static final String PROP_ENCRYPT_SSL = "encrypt";
@@ -568,14 +561,6 @@ public class SQLServerDataSource
     }
 
     @Override
-    public DBCQueryTransformer createQueryTransformer(@NotNull DBCQueryTransformType type) {
-        if (type == DBCQueryTransformType.RESULT_SET_LIMIT) {
-            return new QueryTransformerTop();
-        }
-        return super.createQueryTransformer(type);
-    }
-
-    @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
         if (adapter == DBSStructureAssistant.class) {
             return adapter.cast(new SQLServerStructureAssistant(this));
@@ -644,52 +629,6 @@ public class SQLServerDataSource
         } finally {
             hasStatistics = true;
         }
-    }
-
-    /**
-     * Returns true if the query targets a table-valued function (TVF), or if the queried table
-     * has a clustered COLUMNSTORE index. In both cases, TOP-based row limit injection is forced:
-     * TVFs require it because SET ROWCOUNT (the fallback) is a session-level setting that also
-     * limits DML inside multi-statement TVFs, causing the function to return fewer rows than
-     * expected before the outer WHERE/ORDER BY is applied. Clustered COLUMNSTORE index tables
-     * require it because they do not support scrollable result sets.
-     */
-    @Override
-    public boolean isForceTransform(DBCSession session, SQLQuery sqlQuery) {
-        try {
-            Statement statement = SQLSemanticProcessor.parseQuery(this.sqlDialect, sqlQuery.getText());
-            if (statement instanceof PlainSelect plainSelect
-                && plainSelect.getFromItem() instanceof TableFunction) {
-                return true;
-            }
-        } catch (DBException e) {
-            log.debug("Could not parse query to check for table-valued function", e);
-        }
-        try {
-            SQLServerTableBase table = SQLServerUtils.getTableFromQuery(session, sqlQuery, this);
-            return table != null && table.isClustered(session.getProgressMonitor());
-        } catch (DBException | SQLException e) {
-            log.debug("Table not found. ", e);
-        }
-        return false;
-    }
-
-    @Override
-    public boolean isLimitApplicableTo(SQLQuery query) {
-        boolean hasNextValExpr = false;
-        try {
-            Statement statement = SQLSemanticProcessor.parseQuery(this.sqlDialect, query.getText());
-            if (statement instanceof PlainSelect plainSelect) {
-                if (plainSelect.getFromItem() == null) {
-                    hasNextValExpr = plainSelect.getSelectItems()
-                        .stream()
-                        .anyMatch(item -> item.getExpression() instanceof NextValExpression);
-                }
-            }
-        } catch (DBCException e) {
-            log.error("Can't parse query " + query.getText(), e);
-        }
-        return !hasNextValExpr;
     }
 
     @NotNull

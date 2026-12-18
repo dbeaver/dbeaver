@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.ext.generic.GenericDataSourceProvider;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPInformationProvider;
 import org.jkiss.dbeaver.model.DBPObject;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 
@@ -32,6 +33,12 @@ public class TiDBLakeDataSourceProvider extends GenericDataSourceProvider<TiDBLa
 
     public TiDBLakeDataSourceProvider() {
         super(TiDBLakeDataSource.class);
+    }
+
+    @NotNull
+    @Override
+    public Class<?> getQueryTransformerMetaModelClass(@NotNull DBPDriver driver) {
+        return TiDBLakeMetaModel.class;
     }
 
     @NotNull

@@ -18,11 +18,13 @@ package org.jkiss.dbeaver.ext.generic;
 
 import org.eclipse.core.runtime.IExtensionRegistry;
 import org.eclipse.core.runtime.Platform;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModelDescriptor;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -85,9 +87,15 @@ public class GenericMetaModelRegistry {
         return metaModels.get(GenericConstants.META_MODEL_STANDARD);
     }
 
-    public GenericMetaModel getMetaModel(DBPDataSourceContainer dataSourceContainer) throws DBException {
+    @NotNull
+    public GenericMetaModel getMetaModel(@NotNull DBPDataSourceContainer dataSourceContainer) throws DBException {
+        return getMetaModelDescriptor(dataSourceContainer.getDriver()).getInstance();
+    }
+
+    @NotNull
+    GenericMetaModelDescriptor getMetaModelDescriptor(@NotNull DBPDriver driver) {
         GenericMetaModelDescriptor metaModel = null;
-        Object metaModelId = dataSourceContainer.getDriver().getDriverParameter(GenericConstants.PARAM_META_MODEL);
+        Object metaModelId = driver.getDriverParameter(GenericConstants.PARAM_META_MODEL);
         if (metaModelId != null && !GenericConstants.META_MODEL_STANDARD.equals(metaModelId)) {
             metaModel = metaModels.get(metaModelId.toString());
             if (metaModel == null) {
@@ -96,11 +104,11 @@ public class GenericMetaModelRegistry {
         }
         if (metaModel == null) {
             // Try to get model by driver class
-            metaModel = metaModels.get(dataSourceContainer.getDriver().getDriverClassName());
+            metaModel = metaModels.get(driver.getDriverClassName());
         }
         if (metaModel == null) {
             metaModel = getStandardMetaModel();
         }
-        return metaModel.getInstance();
+        return metaModel;
     }
 }
