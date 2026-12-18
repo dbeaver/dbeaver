@@ -148,6 +148,7 @@ public class DDMcpProjectDiscoveryTest extends DBeaverUnitTest {
                 function.callFunction(context, Map.of("projectId", "second")).getValue());
             Assertions.assertEquals(1, filtered.datasources().size());
             Assertions.assertEquals("second", filtered.datasources().get(0).projectId());
+            Assertions.assertEquals("connection-second", filtered.datasources().get(0).datasourceId());
             Assertions.assertEquals(0, filtered.lockedProjects());
             Assertions.assertEquals(new DDMcpListDatasourcesResult(List.of(), 0),
                 function.callFunction(context, Map.of("projectId", "unknown")).getValue());

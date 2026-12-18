@@ -17,9 +17,9 @@
             destructiveHint="false"
             idempotentHint="true"
             name="List datasources"
-            description="Lists database connections allowed for DataDam MCP calls. requires_manual_connection means the connection is currently disconnected. Its tools can still try to connect; if they fail, connect in DBeaver and retry. If locked_projects is greater than zero, tell the user in plain language how many password-protected projects are locked. Explain that DBeaver could not check the connections in those projects. Ask the user to unlock the projects in DBeaver and retry. Do not expose the field name or raw JSON unless explicitly requested. Only interpret locked_projects for unfiltered requests."
+            description="List database connections available on the selected Dam. For db_* calls, copy projectId and datasourceId from one entry. If requiresManualConnection is true, the connection is offline. Tools can try to connect; if that fails, connect in DBeaver. If locked_projects is greater than zero, tell the user in plain language how many password-protected projects are locked. Explain that DBeaver could not check the connections in those projects. Ask the user to unlock the projects in DBeaver and retry. Do not expose the field name or raw JSON unless explicitly requested. Only interpret locked_projects for unfiltered requests."
             class="org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListDatasourcesFunction">
-            <parameter name="projectId" type="string" required="false" description="Project ID returned by listProjects"/>
+            <parameter name="projectId" type="string" required="false" description="ID from listProjects. Omit for all projects."/>
         </function>
         <function
             id="listProjects"
@@ -28,7 +28,7 @@
             destructiveHint="false"
             idempotentHint="true"
             name="List projects"
-            description="Lists projects with at least one database connection allowed for DataDam MCP calls. If locked_projects is greater than zero, tell the user in plain language how many password-protected projects are locked. Explain that DBeaver could not check the connections in those projects. Ask the user to unlock the projects in DBeaver and retry. Do not expose the field name or raw JSON unless explicitly requested."
+            description="List projects with MCP connections. Use a project id to filter listDatasources. If locked_projects is greater than zero, tell the user in plain language how many password-protected projects are locked. Explain that DBeaver could not check the connections in those projects. Ask the user to unlock the projects in DBeaver and retry. Do not expose the field name or raw JSON unless explicitly requested."
             class="org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction"/>
     </extension>
 
