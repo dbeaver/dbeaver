@@ -4,11 +4,20 @@
 
     <extension
         point="org.jkiss.dbeaver.dataSourceProvider">
+        <dataSourceType
+            id="wmi"
+            label="WMI"
+            description="Windows Management Instrumentation data"
+            dataSourceInformation="Windows system management and monitoring data"
+            icon="icons/wmi_icon.png"
+            iconBig="icons/wmi_icon_big.png"
+            logoImage="icons/wmi_icon_big.png"/>
         <datasource
             class="org.jkiss.dbeaver.ext.wmi.WMIDataSourceProvider"
             description="WMI connector"
             icon="icons/wmi_icon.png"
             id="wmi"
+            dataSourceType="wmi"
             label="WMI"
             dialect="wmi">
             <tree
@@ -23,9 +32,9 @@
                     </items>
                 </folder-->
                 <!--folder type="org.jkiss.dbeaver.ext.wmi.model.WMIContainer" label="Hierarchy" description="WMI namespace and class hierarchy"-->
-                    <items label="Namespaces" itemLabel="Namespace" path="namespace" property="namespaces" icon="icons/namespace.png" id="Namespace">
+                    <items label="Namespaces" itemLabel="Namespace" path="namespace" property="namespaces" icon="icons/namespace.svg" id="Namespace">
                         <items ref="Namespace"/>
-                        <folder type="org.jkiss.dbeaver.ext.wmi.model.WMIClass" label="Classes" icon="icons/classes.png" description="Classes">
+                        <folder type="org.jkiss.dbeaver.ext.wmi.model.WMIClass" label="Classes" icon="icons/classes.svg" description="Classes">
                             <items label="Classes" itemLabel="Class" path="class" property="classes" icon="icons/class.svg" id="Class">
                                 <folder type="org.jkiss.dbeaver.ext.wmi.model.WMIClassAttribute" label="Properties" icon="#columns" description="Class properties" navigable="false" id="ClassAttributes">
                                     <items label="Properties" itemLabel="Property" path="attribute" property="allAttributes"/>
@@ -35,7 +44,7 @@
                                 </folder>
                             </items>
                         </folder>
-                        <folder type="org.jkiss.dbeaver.ext.wmi.model.WMIClass" label="Associations" icon="icons/associations.png" description="Class Associations">
+                        <folder type="org.jkiss.dbeaver.ext.wmi.model.WMIClass" label="Associations" icon="icons/associations.svg" description="Class Associations">
                             <items label="Associations" itemLabel="Association" path="association" property="associations" icon="icons/association.svg" id="Association">
                                 <items ref="ClassAttributes"/>
                             </items>
@@ -48,9 +57,7 @@
                 <driver
                     id="wmi"
                     label="WMI"
-                    icon="icons/wmi_icon.png"
-                    iconBig="icons/wmi_icon_big.png"
-                    description="WMI Native driver"
+                    description="%driver.wmi.description"
                     class="org.jkiss.wmi.service.WMIServiceNative"
                     customDriverLoader="true"
                     categories="embedded">
@@ -61,23 +68,8 @@
         </datasource>
     </extension>
 
-    <extension point="org.jkiss.dbeaver.dataSourceView">
-        <view
-                id="org.jkiss.dbeaver.ext.wmi.dataSourceWizardView"
-                dataSource="wmi"
-                targetID="org.jkiss.dbeaver.ext.ui.newConnectionWizard"
-                label="%dialog.connection.datasource.header"
-                class="org.jkiss.dbeaver.ext.wmi.views.WMIConnectionPage"
-                icon="icons/wmi_icon.png">
-        </view>
-        <view
-                id="org.jkiss.dbeaver.ext.wmi.dataSourceEditorView"
-                dataSource="wmi"
-                targetID="org.jkiss.dbeaver.ext.ui.editConnectionDialog"
-                label="%dialog.connection.datasource.header"
-                class="org.jkiss.dbeaver.ext.wmi.views.WMIConnectionPage"
-                icon="icons/wmi_icon.png">
-        </view>
+    <extension point="org.jkiss.dbeaver.dataSourceConfigurator">
+        <configurator dataSource="wmi" class="org.jkiss.dbeaver.ext.wmi.views.WMIConnectionPage"/>
     </extension>
 
     <extension point="org.jkiss.dbeaver.objectManager">

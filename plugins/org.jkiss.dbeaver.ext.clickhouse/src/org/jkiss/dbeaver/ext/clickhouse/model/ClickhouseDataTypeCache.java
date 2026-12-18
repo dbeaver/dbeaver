@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,7 +29,10 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -41,22 +44,31 @@ class ClickhouseDataTypeCache extends GenericDataTypeCache {
 
     @Override
     protected void addCustomObjects(@NotNull DBRProgressMonitor monitor, @NotNull GenericStructContainer owner, @NotNull List<GenericDataType> genericDataTypes) {
-        if (DBUtils.findObject(genericDataTypes, "Int128") == null) {
+        // Type lookup is case-insensitive, but ClickHouse also returns case-only aliases.
+        // Use the cache's duplicate preference before generating arrays from the retained scalar types.
+        Map<String, GenericDataType> uniqueTypes = new LinkedHashMap<>();
+        for (GenericDataType type : genericDataTypes) {
+            uniqueTypes.merge(type.getName().toUpperCase(Locale.ROOT), type,
+                (previous, current) -> isValidDuplicateObject(current) ? current : previous);
+        }
+        genericDataTypes.clear();
+        genericDataTypes.addAll(uniqueTypes.values());
+        if (DBUtils.findObject(genericDataTypes, "Int128", true) == null) {
             genericDataTypes.add(new GenericDataType(this.owner, Types.NUMERIC, "Int128", "Int128", false, false, 0, 0, 0));
         }
-        if (DBUtils.findObject(genericDataTypes, "Int256") == null) {
+        if (DBUtils.findObject(genericDataTypes, "Int256", true) == null) {
             genericDataTypes.add(new GenericDataType(this.owner, Types.NUMERIC, "Int256", "Int256", false, false, 0, 0, 0));
         }
-        if (DBUtils.findObject(genericDataTypes, "UInt128") == null) {
+        if (DBUtils.findObject(genericDataTypes, "UInt128", true) == null) {
             genericDataTypes.add(new GenericDataType(this.owner, Types.NUMERIC, "UInt128", "UInt128", false, false, 0, 0, 0));
         }
-        if (DBUtils.findObject(genericDataTypes, "UInt256") == null) {
+        if (DBUtils.findObject(genericDataTypes, "UInt256", true) == null) {
             genericDataTypes.add(new GenericDataType(this.owner, Types.NUMERIC, "UInt256", "UInt256", false, false, 0, 0, 0));
         }
-        if (DBUtils.findObject(genericDataTypes, "Decimal") == null) {
+        if (DBUtils.findObject(genericDataTypes, "Decimal", true) == null) {
             genericDataTypes.add(new GenericDataType(this.owner, Types.DECIMAL, "Decimal", "Decimal", false, false, 0, 0, 0));
         }
-        if (DBUtils.findObject(genericDataTypes, "Bool") == null) {
+        if (DBUtils.findObject(genericDataTypes, "Bool", true) == null) {
             genericDataTypes.add(new GenericDataType(this.owner, Types.BOOLEAN, "Bool", "Bool", false, false, 0, 0, 0));
         }
         // Add array data types
@@ -64,7 +76,7 @@ class ClickhouseDataTypeCache extends GenericDataTypeCache {
             genericDataTypes.add(new GenericDataTypeArray(dt.getParentObject(), Types.ARRAY, "Array(" + dt.getName() + ")", "Array of " + dt.getName(), dt));
         }
         // Driver error - missing data types
-        if (DBUtils.findObject(genericDataTypes, "DateTime64") == null) {
+        if (DBUtils.findObject(genericDataTypes, "DateTime64", true) == null) {
             genericDataTypes.add(new GenericDataType(this.owner, Types.TIMESTAMP, "DateTime64", "DateTime64", false, false, 0, 0, 0));
         }
     }
@@ -188,7 +200,7 @@ class ClickhouseDataTypeCache extends GenericDataTypeCache {
                 dt.name AS NULLABLE,
                 not(dt.case_insensitive)::Boolean AS CASE_SENSITIVE,
                 3 AS SEARCHABLE,
-                not(attrs.c3)::Boolean AS UNSIGNED_ATTRIBUTE,
+                not(ifNull(attrs.c3, false))::Boolean AS UNSIGNED_ATTRIBUTE,
                 false AS FIXED_PREC_SCALE,
                 false AS AUTO_INCREMENT,
                 dt.name AS LOCAL_TYPE_NAME,

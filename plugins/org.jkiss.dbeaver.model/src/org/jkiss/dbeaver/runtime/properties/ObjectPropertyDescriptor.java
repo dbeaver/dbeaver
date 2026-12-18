@@ -20,8 +20,9 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPConditionalProperty;
+import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPPersistedObject;
-import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.AbstractDescriptor;
 import org.jkiss.dbeaver.model.meta.*;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
@@ -47,6 +48,7 @@ import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
+import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 import java.util.stream.Collectors;
 
@@ -181,6 +183,11 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
     public boolean isNumeric() {
         Class<?> propType = getGetter().getReturnType();
         return propType != null && BeanUtils.isNumericType(propType);
+    }
+
+    @Nullable
+    public PropertyConstraints getConstraints() {
+        return PropertyConstraints.from(propInfo);
     }
 
     public boolean isDateTime() {
@@ -421,13 +428,15 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
         return displayFormat;
     }
 
-    public Object readValue(Object object, @Nullable DBRProgressMonitor progressMonitor, boolean formatValue)
-        throws IllegalAccessException, IllegalArgumentException, InvocationTargetException
-    {
+    @Nullable
+    public Object readValue(
+        @Nullable Object object,
+        @Nullable DBRProgressMonitor progressMonitor,
+        boolean formatValue
+    ) throws IllegalAccessException, IllegalArgumentException, InvocationTargetException {
         if (object == null) {
             return null;
         }
-        Object value;
         if (getParent() != null) {
             object = getParent().getGroupObject(object, progressMonitor);
             if (object == null) {
@@ -438,16 +447,6 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
         Method getter = getGetter();
         Object[] params = getter.getParameterCount() > 0 ?
             new Object[getter.getParameterCount()] : null;
-        Object finalObject = object;
-
-
-        InvocationSupplier<Object> readPropertyMethod = () -> {
-            try {
-                return getter.invoke(finalObject, params);
-            } catch (Exception e) {
-                throw new InvocationTargetException(e, e.getMessage());
-            }
-        };
 
         if (isLazy() && params != null) {
             // Lazy (probably cached)
@@ -457,19 +456,18 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
             params[0] = progressMonitor;
         }
         if (progressMonitor != null && isLazy() && object instanceof DBSObject dbsObject) {
-            Object[] finalResult = new Object[1];
-            try {
-                progressMonitor.subTask("Read " + this.getDisplayName());
-                DBExecUtils.tryExecuteRecover(progressMonitor, dbsObject.getDataSource(), param ->
-                    finalResult[0] = readPropertyMethod.get());
-            } catch (Exception e) {
-                throw new InvocationTargetException(e);
+            DBPDataSource dataSource = dbsObject.getDataSource();
+            if (dataSource == null || dataSource.isConnectionRefreshing()) {
+                return null;
             }
-            value = finalResult[0];
-        } else {
-            value = readPropertyMethod.get();
+            DBPDataSourceContainer container = dataSource.getContainer();
+            if (!container.isConnected() || container.getDataSource() != dataSource) {
+                return null;
+            }
+            progressMonitor.subTask("Read " + this.getDisplayName());
         }
 
+        Object value = getter.invoke(object, params);
         if (formatValue) {
             value = formatValue(object, value);
         }
@@ -540,6 +538,17 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
                         // Make list from object
                         value = List.of(value);
                     }
+                }
+            }
+            PropertyConstraints constraints = getConstraints();
+            if (value instanceof Number number && constraints != null) {
+                if (constraints.min() != null && number.doubleValue() < constraints.min()) {
+                    throw new IllegalArgumentException(
+                        "Property '" + getDisplayName() + "' value must be at least " + constraints.min());
+                }
+                if (constraints.max() != null && number.doubleValue() > constraints.max()) {
+                    throw new IllegalArgumentException(
+                        "Property '" + getDisplayName() + "' value must be at most " + constraints.max());
                 }
             }
             setter.invoke(object, value);
@@ -641,8 +650,23 @@ public class ObjectPropertyDescriptor extends ObjectAttributeDescriptor
             try {
                 result = resourceBundle.getString(messageID);
             } catch (Exception e) {
+                Class<?> localizationOwner = propInfo.localizationOwner();
+                if (localizationOwner != void.class) {
+                    Bundle localizationBundle = FrameworkUtil.getBundle(localizationOwner);
+                    if (localizationBundle != null) {
+                        String sharedMessageID = "meta." + localizationOwner.getName() + "." + propertyName + "." + type;
+                        try {
+                            result = getPluginResourceBundle(localizationBundle, localizationOwner, locale)
+                                .getString(sharedMessageID);
+                        } catch (MissingResourceException ignored) {
+                            // A shared owner need not define every description or hint.
+                        }
+                    }
+                }
                 // Try to find the same property in parent classes
-                for (Class<?> parent = getter.getDeclaringClass().getSuperclass(); parent != null && parent != Object.class; parent = parent.getSuperclass()) {
+                for (Class<?> parent = getter.getDeclaringClass().getSuperclass();
+                    result == null && parent != null && parent != Object.class;
+                    parent = parent.getSuperclass()) {
                     try {
                         Method parentGetter = parent.getMethod(getter.getName(), getter.getParameterTypes());
                         Class<?> parentOwner = parentGetter.getDeclaringClass();

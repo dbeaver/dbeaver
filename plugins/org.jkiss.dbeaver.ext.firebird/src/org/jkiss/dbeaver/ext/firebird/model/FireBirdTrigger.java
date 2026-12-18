@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,10 +16,16 @@
  */
 package org.jkiss.dbeaver.ext.firebird.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericTrigger;
 import org.jkiss.dbeaver.model.DBPSystemObject;
 import org.jkiss.dbeaver.model.meta.Property;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+
+import java.util.List;
 
 /**
  * FireBirdTrigger
@@ -38,13 +44,15 @@ public abstract class FireBirdTrigger<OWNER extends DBSObject> extends GenericTr
         this.isSystem = isSystem;
     }
 
+    @Nullable
     public FireBirdTriggerType getType() {
         return type;
     }
 
+    @Nullable
     @Property(viewable = true, editable = true, updatable = false, order = 10)
     public String getTriggerType() {
-        return type.getDisplayName();
+        return type == null ? null : type.getDisplayName();
     }
 
     @Property(viewable = true, editable = true, updatable = false, order = 11)
@@ -55,5 +63,13 @@ public abstract class FireBirdTrigger<OWNER extends DBSObject> extends GenericTr
     @Override
     public boolean isSystem() {
         return isSystem;
+    }
+
+    /**
+     * Objects this trigger depends on, from RDB$DEPENDENCIES
+     */
+    @NotNull
+    public List<FireBirdDependency> getDependencies(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return FireBirdDependency.readDependencies(monitor, this, new int[] {FireBirdDependency.TYPE_TRIGGER}, false);
     }
 }

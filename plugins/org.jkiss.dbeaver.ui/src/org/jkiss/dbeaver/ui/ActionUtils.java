@@ -32,7 +32,9 @@ import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.jface.util.PropertyChangeEvent;
 import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.jface.viewers.ISelectionProvider;
 import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
@@ -53,6 +55,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
@@ -84,7 +87,7 @@ public class ActionUtils {
     }
 
     public static CommandContributionItem makeCommandContribution(@NotNull IServiceLocator serviceLocator, @NotNull String commandId, int style) {
-        return new CommandContributionItem(new CommandContributionItemParameter(
+        return createCommandContribution(new CommandContributionItemParameter(
             serviceLocator,
             null,
             commandId,
@@ -101,7 +104,7 @@ public class ActionUtils {
             commandId,
             CommandContributionItem.STYLE_PUSH);
         contributionParameters.parameters = parameters;
-        return new CommandContributionItem(contributionParameters);
+        return createCommandContribution(contributionParameters);
     }
 
     public static CommandContributionItem makeCommandContribution(
@@ -116,7 +119,7 @@ public class ActionUtils {
             commandId,
             style);
         parameters.icon = icon == null ? null : DBeaverIcons.getImageDescriptor(icon);
-        return new CommandContributionItem(parameters);
+        return createCommandContribution(parameters);
     }
 
     public static CommandContributionItem makeCommandContribution(IServiceLocator serviceLocator, String commandId, String name, DBPImage image) {
@@ -210,7 +213,27 @@ public class ActionUtils {
         if (showText) {
             contributionParameters.mode = CommandContributionItem.MODE_FORCE_TEXT;
         }
-        return new CommandContributionItem(contributionParameters);
+        return createCommandContribution(contributionParameters);
+    }
+
+    @NotNull
+    private static CommandContributionItem createCommandContribution(@NotNull CommandContributionItemParameter parameters) {
+        if (parameters.icon == null) {
+            ICommandImageService service = parameters.serviceLocator.getService(ICommandImageService.class);
+            if (service != null) {
+                parameters.icon = service.getImageDescriptor(
+                    parameters.commandId, ICommandImageService.TYPE_DEFAULT, parameters.iconStyle);
+                parameters.disabledIcon = service.getImageDescriptor(
+                    parameters.commandId, ICommandImageService.TYPE_DISABLED, parameters.iconStyle);
+                parameters.hoverIcon = service.getImageDescriptor(
+                    parameters.commandId, ICommandImageService.TYPE_HOVER, parameters.iconStyle);
+            }
+        }
+        // Dynamic menu managers can replace widget contribution data, so theme and track images at their source.
+        parameters.icon = DBeaverIcons.themeDescriptor(parameters.icon);
+        parameters.disabledIcon = DBeaverIcons.themeDescriptor(parameters.disabledIcon);
+        parameters.hoverIcon = DBeaverIcons.themeDescriptor(parameters.hoverIcon);
+        return new CommandContributionItem(parameters);
     }
 
     @NotNull
@@ -371,22 +394,33 @@ public class ActionUtils {
     }
 
     public static void runCommand(String commandId, ISelection selection, Map<String, Object> parameters, IServiceLocator serviceLocator) {
+        runCommand(commandId, selection, parameters, null, serviceLocator);
+    }
+
+    public static void runCommand(
+        @Nullable String commandId,
+        @Nullable ISelection selection,
+        @Nullable Map<String, Object> parameters,
+        @Nullable Map<String, Object> contextVariables,
+        @NotNull IServiceLocator serviceLocator
+    ) {
         if (commandId != null) {
             try {
                 ICommandService commandService = serviceLocator.getService(ICommandService.class);
                 IHandlerService handlerService = serviceLocator.getService(IHandlerService.class);
                 if (commandService != null) {
                     Command command = commandService.getCommand(commandId);
-                    boolean needContextPatch = false;
+                    boolean needContextPatch = !CommonUtils.isEmpty(contextVariables);
                     if (selection != null) {
                         needContextPatch = true;
                         if (serviceLocator instanceof IWorkbenchPartSite) {
-                            final ISelection curSelection = ((IWorkbenchSite) serviceLocator).getSelectionProvider().getSelection();
+                            final ISelectionProvider selectionProvider = ((IWorkbenchSite) serviceLocator).getSelectionProvider();
+                            final ISelection curSelection = selectionProvider == null ? null : selectionProvider.getSelection();
                             if (curSelection instanceof IStructuredSelection && selection instanceof IStructuredSelection) {
                                 if (((IStructuredSelection) curSelection).size() == ((IStructuredSelection) selection).size() &&
                                     ((IStructuredSelection) curSelection).getFirstElement() == ((IStructuredSelection) selection).getFirstElement()) {
                                     // The same selection
-                                    needContextPatch = false;
+                                    needContextPatch = !CommonUtils.isEmpty(contextVariables);
                                 }
                             }
                         }
@@ -409,14 +443,20 @@ public class ActionUtils {
                         }
                     }
 
-                    if (selection != null && needContextPatch) {
+                    if (needContextPatch) {
                         // Create new eval context
+                        IEvaluationContext parentContext = handlerService.createContextSnapshot(false);
                         IEvaluationContext context = new EvaluationContext(
-                            handlerService.createContextSnapshot(false), selection);
+                            parentContext, selection == null ? parentContext.getDefaultVariable() : selection);
                         if (serviceLocator instanceof IWorkbenchPartSite) {
                             context.addVariable(ISources.ACTIVE_PART_NAME, ((IWorkbenchPartSite) serviceLocator).getPart());
                         }
-                        context.addVariable(ISources.ACTIVE_CURRENT_SELECTION_NAME, selection);
+                        if (selection != null) {
+                            context.addVariable(ISources.ACTIVE_CURRENT_SELECTION_NAME, selection);
+                        }
+                        if (contextVariables != null) {
+                            contextVariables.forEach(context::addVariable);
+                        }
 
                         ParameterizedCommand pc = new ParameterizedCommand(command, parametrization);
                         handlerService.executeCommandInContext(pc, null, context);
@@ -432,7 +472,8 @@ public class ActionUtils {
                     }
                 }
             } catch (Exception e) {
-                DBWorkbench.getPlatformUI().showError("Error running command", "Can't execute command '" + commandId + "'", e);
+                DBWorkbench.getPlatformUI().showError(
+                    UIMessages.command_execute_error_title, NLS.bind(UIMessages.command_execute_error_message, commandId), e);
             }
         }
     }

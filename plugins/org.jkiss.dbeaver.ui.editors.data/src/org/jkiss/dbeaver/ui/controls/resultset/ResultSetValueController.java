@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.controls.resultset;
 
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.ui.IWorkbenchPartSite;
 import org.jkiss.code.NotNull;
@@ -34,6 +35,7 @@ import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.data.IAttributeController;
 import org.jkiss.dbeaver.ui.data.IDataController;
 import org.jkiss.dbeaver.ui.data.IRowController;
@@ -119,15 +121,21 @@ public class ResultSetValueController implements IAttributeController, IRowContr
     public DBSTypedObject getValueType() {
         if (cellLocation.getValuePath() != null) {
             for (ResultSetValuePath.PathItem pathItem : cellLocation.getValuePath().pathItems().reversed()) {
-                if (pathItem instanceof ResultSetValuePath.PathAttributeItem attrItem) {
-                    DBSAttributeBase typedAttr = attrItem.attribute();
-                    if (typedAttr.getDataKind() == DBPDataKind.ARRAY) {
-                        DBSDataType componentType = getComponentType(typedAttr);
+                if (pathItem instanceof ResultSetValuePath.PathAttributeItem(DBSAttributeBase item)) {
+                    if (item.getDataKind() == DBPDataKind.ARRAY) {
+                        DBSDataType componentType = getComponentType(item);
                         if (componentType != null) {
                             return componentType;
                         }
                     } else {
-                        return typedAttr;
+                        if (item instanceof DBDAttributeBinding binding) {
+                            var valueType = binding.getPresentationAttribute();
+                            if (valueType != null) {
+                                return valueType;
+                            }
+                            return binding.getAttribute();
+                        }
+                        return item;
                     }
                 }
             }
@@ -231,15 +239,45 @@ public class ResultSetValueController implements IAttributeController, IRowContr
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The whole cell value is edited here, so the original value is the value stored in the row
+     * change history. Nested values (addressed by a value path or by collection row indexes) have
+     * no counterpart in the committed top-level value and therefore cannot be compared.
+     */
+    @Override
+    @Nullable
+    public Object getOriginalValue() {
+        DBDAttributeBinding attribute = cellLocation.getAttribute();
+        DBDAttributeBinding topAttribute = attribute.getTopParent();
+        if (attribute != topAttribute) {
+            // Editor is opened for a nested attribute
+            return null;
+        }
+        ResultSetValuePath valuePath = cellLocation.getValuePath();
+        if (cellLocation.getRowIndexes() != null || (valuePath != null && valuePath.pathItems().size() > 1)) {
+            // Editor is opened for a subvalue of the top-level attribute
+            return null;
+        }
+        ResultSetRow row = cellLocation.getRow();
+        if (row == null || !row.isChanged(topAttribute)) {
+            return null;
+        }
+        return row.getChange(topAttribute);
+    }
+
     @Override
     public void updateValue(@Nullable Object value, boolean updatePresentation) {
         boolean updated;
         try {
             updated = controller.updateCellValue(
-                cellLocation.getAttribute(), cellLocation.getRow(), cellLocation.getRowIndexes(), value, updatePresentation);
+                cellLocation.getAttribute(), cellLocation.getRow(), cellLocation.getRowIndexes(),
+                cellLocation.getValuePath(), value, updatePresentation);
         } catch (Exception e) {
             UIUtils.asyncExec(() ->
-                DBWorkbench.getPlatformUI().showError("Value update", "Error updating value: " + e.getMessage(), e));
+                DBWorkbench.getPlatformUI().showError(ResultSetMessages.dialog_value_view_dialog_error_updating_title,
+                    NLS.bind(ResultSetMessages.error_update_value_message, e.getMessage()), e));
             return;
         }
         if (updated && updatePresentation) {
@@ -328,7 +366,7 @@ public class ResultSetValueController implements IAttributeController, IRowContr
                     }*/
                 }
             } catch (DBException e) {
-                DBWorkbench.getPlatformUI().showError("Data type resolve", "Error resolving component data type", e);
+                DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_resolve_type_title, ResultSetMessages.error_resolve_type_message, e);
             }
         }
 

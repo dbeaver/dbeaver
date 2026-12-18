@@ -108,16 +108,20 @@ public class QMAIChatStorageInMemory implements AIChatStorage {
                 return; // Conversation found and removed
             }
         }
-        throw new DBException("Conversation not found: " + conversationId);
+        // Empty conversations can exist in the chat session without having been saved to storage.
     }
 
     @Override
-    public void changeConversationProfile(@NotNull String conversationId, @Nullable String profileID, String engineId) throws DBException {
+    public void changeConversationProfile(
+        @NotNull String conversationId,
+        @Nullable String profileID,
+        @Nullable String engineId
+    ) throws DBException {
         for (Map<String, QMAIConversationHistory> sessionConversations : conversations.values()) {
             QMAIConversationHistory chat = sessionConversations.get(conversationId);
             if (chat != null) {
                 chat.setProfileId(profileID);
-                chat.setEngineId(profileID);
+                chat.setEngineId(engineId);
                 return;
             }
         }

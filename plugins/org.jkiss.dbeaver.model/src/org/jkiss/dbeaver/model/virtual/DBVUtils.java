@@ -17,7 +17,6 @@
 package org.jkiss.dbeaver.model.virtual;
 
 import org.apache.commons.jexl3.JexlBuilder;
-import org.apache.commons.jexl3.JexlEngine;
 import org.apache.commons.jexl3.JexlExpression;
 import org.apache.commons.jexl3.introspection.JexlPermissions;
 import org.eclipse.core.runtime.IAdaptable;
@@ -53,6 +52,16 @@ import java.util.*;
 public abstract class DBVUtils {
 
     private static final Log log = Log.getLog(DBVUtils.class);
+
+    // JEXL resolves table and row properties through get(String).
+    private static final JexlPermissions EXPRESSION_PERMISSIONS = JexlPermissions.SECURE.compose("""
+        org.jkiss.dbeaver.model.virtual -{
+            DBVDataContext {
+                +TableInfo { get(); }
+                +RowInfo { get(); }
+            }
+        }
+        """);
 
     // Entities for unmapped attributes (custom queries, pseudo attributes, etc)
     private static final Map<String, DBVEntity> orphanVirtualEntities = new HashMap<>();
@@ -472,8 +481,8 @@ public abstract class DBVUtils {
     }
 
     @NotNull
-    static Map<String, Object> getExpressionNamespaces() {
-        Map<String, Object> nsList = new HashMap<>();
+    static Map<String, Class<?>> getExpressionNamespaces() {
+        Map<String, Class<?>> nsList = new HashMap<>();
 
         for (ExpressionNamespaceDescriptor ns : ExpressionRegistry.getInstance().getExpressionNamespaces()) {
             Class<?> implClass = ns.getImplClass();
@@ -484,14 +493,53 @@ public abstract class DBVUtils {
         return nsList;
     }
 
-    public static JexlExpression parseExpression(String expression) {
-        Map<String, Object> nsList = getExpressionNamespaces();
-        JexlBuilder jexlBuilder = new JexlBuilder().permissions(JexlPermissions.SECURE);
-        jexlBuilder.cache(100);
-        jexlBuilder.namespaces(nsList);
+    @NotNull
+    public static JexlExpression parseExpression(@NotNull String expression) {
+        var namespaces = getExpressionNamespaces();
+        var classes = namespaces.values().toArray(Class<?>[]::new);
+        var permissions = new JexlPermissions.ClassPermissions(EXPRESSION_PERMISSIONS, classes);
 
-        JexlEngine jexlEngine = jexlBuilder.create();
-        return jexlEngine.createExpression(expression);
+        @SuppressWarnings("unchecked")
+        var engine = new JexlBuilder()
+            .permissions(permissions)
+            .namespaces((Map<String, Object>) (Object) namespaces)
+            .cache(100)
+            .create();
+
+        return engine.createExpression(expression);
+    }
+
+    public static boolean shouldSwapVirtualForeignKeyDirection(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull List<DBSEntityAttribute> source,
+        @NotNull List<DBSEntityAttribute> target
+    ) throws DBException {
+        if (source.isEmpty() || target.isEmpty()) {
+            return false;
+        }
+        if (source.size() == 1 && target.size() == 1) {
+            int sourceKeySize = primaryKeySizeContaining(monitor, source.getFirst());
+            if (sourceKeySize > 0) {
+                int targetKeySize = primaryKeySizeContaining(monitor, target.getFirst());
+                if (targetKeySize > 0 && (sourceKeySize == 1) != (targetKeySize == 1)) {
+                    // One column is the whole primary key. The other belongs to the referencing table.
+                    return sourceKeySize == 1;
+                }
+            }
+        }
+        return !isIdentifyingAttributes(monitor, source) && isIdentifyingAttributes(monitor, target);
+    }
+
+    private static int primaryKeySizeContaining(@NotNull DBRProgressMonitor monitor, @NotNull DBSEntityAttribute attribute) throws DBException {
+        for (var constraint : CommonUtils.safeCollection(attribute.getParentObject().getConstraints(monitor))) {
+            if (constraint.getConstraintType() == DBSEntityConstraintType.PRIMARY_KEY && constraint instanceof DBSEntityReferrer key) {
+                var columns = key.getAttributeReferences(monitor);
+                if (columns != null && columns.stream().anyMatch(column -> column.getAttribute() == attribute)) {
+                    return columns.size();
+                }
+            }
+        }
+        return 0;
     }
 
     public static boolean isIdentifyingAttributes(@NotNull DBRProgressMonitor monitor, @NotNull List<DBSEntityAttribute> attributes) throws DBException {

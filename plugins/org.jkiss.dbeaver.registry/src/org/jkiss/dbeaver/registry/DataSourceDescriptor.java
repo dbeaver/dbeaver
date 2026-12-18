@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.registry;
 
+import com.google.gson.JsonParseException;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
@@ -46,7 +47,10 @@ import org.jkiss.dbeaver.model.navigator.DBNBrowseSettings;
 import org.jkiss.dbeaver.model.net.*;
 import org.jkiss.dbeaver.model.preferences.DBPPropertySource;
 import org.jkiss.dbeaver.model.rm.RMProjectType;
-import org.jkiss.dbeaver.model.runtime.*;
+import org.jkiss.dbeaver.model.runtime.AbstractJob;
+import org.jkiss.dbeaver.model.runtime.DBRProcessDescriptor;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.DBRShellCommand;
 import org.jkiss.dbeaver.model.secret.*;
 import org.jkiss.dbeaver.model.sql.SQLDialectMetadata;
 import org.jkiss.dbeaver.model.struct.DBSInstance;
@@ -61,6 +65,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.IVariableResolver;
 import org.jkiss.dbeaver.runtime.properties.ObjectPropertyDescriptor;
 import org.jkiss.dbeaver.runtime.properties.PropertyCollector;
+import org.jkiss.dbeaver.runtime.ui.UIServiceShellCommands;
 import org.jkiss.dbeaver.utils.DataSourceUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
@@ -128,6 +133,8 @@ public class DataSourceDescriptor
     private transient List<DBSSecretValue> availableSharedCredentials;
     @Nullable
     private transient DBSSecretValue selectedSharedCredentials;
+    // Keep revocation state until the connection is closed and its cached credentials can be safely cleared.
+    transient boolean sharedCredentialsRevoked;
 
     private boolean connectionReadOnly;
     private boolean forceUseSingleConnection;
@@ -147,6 +154,8 @@ public class DataSourceDescriptor
     private final Map<String, String> tags;
     @NotNull
     private final Map<String, Object> extensions;
+    @NotNull
+    private final Map<String, Map<Class<?>, Object>> extensionModels = new HashMap<>();
     @Nullable
     private DBPDataSource dataSource;
     @Nullable
@@ -247,6 +256,7 @@ public class DataSourceDescriptor
         this.description = source.description;
         this.savePassword = source.savePassword;
         this.sharedCredentials = source.sharedCredentials;
+        this.sharedCredentialsRevoked = source.sharedCredentialsRevoked;
         this.originalShareCredentials = this.sharedCredentials;
         this.navigatorSettings = new DataSourceNavigatorSettings(source.navigatorSettings);
         if (navigatorSettings.isUserSettings()) {
@@ -262,6 +272,9 @@ public class DataSourceDescriptor
         this.connectionModifyRestrictions = source.connectionModifyRestrictions == null ? null : new ArrayList<>(source.connectionModifyRestrictions);
 
         this.connectionInfo = new DBPConnectionConfiguration(source.connectionInfo);
+        if (sharedCredentialsRevoked) {
+            clearRevokedSharedCredentials();
+        }
         for (Map.Entry<String, FilterMapping> fe : source.filterMap.entrySet()) {
             this.filterMap.put(fe.getKey(), new FilterMapping(fe.getValue()));
         }
@@ -462,14 +475,30 @@ public class DataSourceDescriptor
         return sharedCredentials;
     }
 
+    @Override
+    public boolean isSharedCredentialsRevoked() {
+        return sharedCredentialsRevoked;
+    }
+
     //ignore changed store type
     public void forceSetSharedCredentials(boolean sharedCredentials) {
+        if (sharedCredentials) {
+            sharedCredentialsRevoked = false;
+        }
         this.sharedCredentials = sharedCredentials;
         this.originalShareCredentials = sharedCredentials;
     }
 
     @Override
     public void setSharedCredentials(boolean sharedCredentials) {
+        if (sharedCredentials) {
+            sharedCredentialsRevoked = false;
+        } else if (this.sharedCredentials) {
+            sharedCredentialsRevoked = true;
+            if (!isConnected()) {
+                clearRevokedSharedCredentials();
+            }
+        }
         this.sharedCredentials = sharedCredentials;
     }
 
@@ -532,27 +561,37 @@ public class DataSourceDescriptor
         this.selectedSharedCredentials = null;
         // we need to reset username and password for connection that are not connected to database
         // in some cases, when connection is established, username is needed (e.g. retrieving current user info in Cubrid)
-        if (sharedCredentials && !isConnected()) {
+        if ((sharedCredentials || sharedCredentialsRevoked) && !isConnected()) {
             // For shared credentials reset cache also
-            connectionInfo.setUserName(null);
-            connectionInfo.setUserPassword(null);
+            if (sharedCredentialsRevoked) {
+                clearRevokedSharedCredentials();
+            } else {
+                connectionInfo.setUserName(null);
+                connectionInfo.setUserPassword(null);
+            }
         }
+    }
+
+    private void clearRevokedSharedCredentials() {
+        connectionInfo.setUserName(null);
+        connectionInfo.setUserPassword(null);
+        connectionInfo.setAuthProperties(null);
+        savePassword = false;
+        sharedCredentialsRevoked = false;
     }
 
     @Nullable
     @Override
     public DBPTransactionIsolation getActiveTransactionsIsolation() {
-        if (dataSource != null) {
+        if (dataSource != null && dataSource.hasDefaultInstance()) {
             DBSInstance defaultInstance = dataSource.getDefaultInstance();
-            if (defaultInstance != null) {
-                DBCTransactionManager txnManager = DBUtils.getTransactionManager(DBUtils.getDefaultContext(defaultInstance, false));
-                if (txnManager != null) {
-                    try {
-                        return txnManager.getTransactionIsolation();
-                    } catch (DBCException e) {
-                        log.debug("Can't determine isolation level", e);
-                        return null;
-                    }
+            DBCTransactionManager txnManager = DBUtils.getTransactionManager(DBUtils.getDefaultContext(defaultInstance, false));
+            if (txnManager != null) {
+                try {
+                    return txnManager.getTransactionIsolation();
+                } catch (DBCException e) {
+                    log.debug("Can't determine isolation level", e);
+                    return null;
                 }
             }
         }
@@ -862,13 +901,15 @@ public class DataSourceDescriptor
         try {
             registry.updateDataSource(this, forcePersistSecrets);
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("Datasource update error", "Error updating datasource", e);
+            DBWorkbench.getPlatformUI().showError(
+                RegistryMessages.data_source_update_error_title, RegistryMessages.data_source_update_error_message, e);
             return false;
         }
 
         Throwable lastError = registry.getLastError();
         if (lastError != null) {
-            DBWorkbench.getPlatformUI().showError("Save error", "Error saving datasource configuration", lastError);
+            DBWorkbench.getPlatformUI().showError(
+                RegistryMessages.data_source_save_error_title, RegistryMessages.data_source_save_error_message, lastError);
             return false;
         }
 
@@ -1043,6 +1084,9 @@ public class DataSourceDescriptor
         connecting = true;
         try {
             getDriver().validateFilesPresence(monitor, this);
+            if (monitor.isCanceled()) {
+                return false;
+            }
 
             this.dataSource = openConnectionDetached(monitor, detachedProcess);
             succeeded = this.dataSource != null;
@@ -1200,23 +1244,22 @@ public class DataSourceDescriptor
 
                 openDataSource(monitor, initialize);
 
+                if (monitor.isCanceled()) {
+                    // A driver may return successfully after ignoring interruption during initialization.
+                    // Throw so the connection failure path releases the partially initialized data source.
+                    throw new DBException("Connection has been canceled");
+                }
+
                 if (dataSource != null) {
                     DBPDataSourceInfo info = dataSource.getInfo();
                     log.debug(
-                        """
-                        Connected to a datasource:
-                            id='%s',
-                            databaseProductName='%s',
-                            databaseProductVersion='%s',
-                            driverName='%s',
-                            driverVersion='%s'.
-                        """.formatted(
+                        "Connected to a datasource: id='%s', databaseProductName='%s', databaseProductVersion='%s', driverName='%s', driverVersion='%s'."
+                        .formatted(
                             id,
                             info.getDatabaseProductName(),
                             info.getDatabaseProductVersion(),
                             info.getDriverName(),
-                            info.getDriverVersion()
-                        )
+                            info.getDriverVersion())
                     );
                 } else {
                     log.debug("Connected to datasource with id=" + id);
@@ -1251,7 +1294,9 @@ public class DataSourceDescriptor
             }
             proxyHandler = null;
             // Failed
-            connectFailed = true;
+            if (!CommonUtils.hasCause(e, DBCDriverLicenseException.class)) {
+                connectFailed = true;
+            }
             if (e instanceof DBException) {
                 throw (DBException) e;
             } else {
@@ -1440,7 +1485,10 @@ public class DataSourceDescriptor
         DBPConnectionConfiguration info = getActualConnectionConfiguration();
         DBRShellCommand command = info.getEvent(eventType);
         if (command != null && command.isEnabled()) {
-            ConfirmedShellCommandsManager.getInstance().validateCommandByUser(command, approveByUserAdditionalContext(eventType));
+            UIServiceShellCommands shellCommandsService = DBWorkbench.getService(UIServiceShellCommands.class);
+            if (shellCommandsService != null) {
+                shellCommandsService.validateByUser(command, createApprovalContext(eventType));
+            }
             final DBRProcessDescriptor processDescriptor = new DBRProcessDescriptor(command, getVariablesResolver(true));
 
             monitor.subTask("Execute process " + processDescriptor.getName());
@@ -1484,13 +1532,12 @@ public class DataSourceDescriptor
     }
 
     @NotNull
-    private String approveByUserAdditionalContext(@NotNull DBPConnectionEventType eventType) {
-        return NLS.bind(
-            RegistryMessages.connection_add_shell_cmd_context_description,
-            getProject().getName(),
-            getName(),
-            eventType.getTitle()
-        );
+    private Map<String, String> createApprovalContext(@NotNull DBPConnectionEventType eventType) {
+        Map<String, String> context = new LinkedHashMap<>();
+        context.put(RegistryMessages.connection_add_shell_cmd_context_project, getProject().getName());
+        context.put(RegistryMessages.connection_add_shell_cmd_context_data_source, getName());
+        context.put(RegistryMessages.connection_add_shell_cmd_context_event_type, eventType.getTitle());
+        return context;
     }
 
     @Override
@@ -1711,15 +1758,50 @@ public class DataSourceDescriptor
     @Nullable
     @Override
     public <T> T getExtension(@NotNull String name) {
-        return (T) extensions.get(name);
+        synchronized (extensions) {
+            return (T) extensions.get(name);
+        }
+    }
+
+    @Nullable
+    @Override
+    public <T> T getExtensionModel(@NotNull String extId, @NotNull Class<T> modelType) {
+        synchronized (extensions) {
+            Map<Class<?>, Object> models = extensionModels.computeIfAbsent(extId, key -> new HashMap<>());
+            if (!models.containsKey(modelType)) {
+                T model = null;
+                try {
+                    Object extension = extensions.get(extId);
+                    if (extension instanceof String string) {
+                        // Older datasource serializers flattened extension maps to strings.
+                        extension = JSONUtils.parseMap(JSONUtils.GSON, new StringReader(string));
+                    }
+                    if (extension instanceof Map<?, ?> map) {
+                        model = JSONUtils.convertMapToObject((Map<String, Object>) map, modelType);
+                    }
+                } catch (JsonParseException e) {
+                    log.error("Error loading datasource '" + getName() + "' extension " + extId, e);
+                }
+                models.put(modelType, model);
+            }
+            return modelType.cast(models.get(modelType));
+        }
+    }
+
+    @Override
+    public <T> void setExtensionModel(@NotNull String extId, @Nullable T model) {
+        setExtension(extId, model == null ? null : JSONUtils.convertObjectToMap(model));
     }
 
     @Override
     public void setExtension(@NotNull String name, @Nullable Object value) {
-        if (value == null) {
-            this.extensions.remove(name);
-        } else {
-            this.extensions.put(name, value);
+        synchronized (extensions) {
+            extensionModels.remove(name);
+            if (value == null) {
+                this.extensions.remove(name);
+            } else {
+                this.extensions.put(name, value);
+            }
         }
     }
 
@@ -1728,9 +1810,12 @@ public class DataSourceDescriptor
         return extensions;
     }
 
-    public void setExtensions(Map<String, Object> extensions) {
-        this.extensions.clear();
-        this.extensions.putAll(extensions);
+    public void setExtensions(@NotNull Map<String, Object> extensions) {
+        synchronized (this.extensions) {
+            extensionModels.clear();
+            this.extensions.clear();
+            this.extensions.putAll(extensions);
+        }
     }
 
     @NotNull
@@ -1939,7 +2024,10 @@ public class DataSourceDescriptor
 
         this.description = descriptor.description;
         this.tags.putAll(descriptor.tags);
-        this.extensions.putAll(descriptor.extensions);
+        synchronized (extensions) {
+            this.extensions.putAll(descriptor.extensions);
+            this.extensionModels.clear();
+        }
         this.savePassword = descriptor.savePassword;
         this.connectionReadOnly = descriptor.connectionReadOnly;
         this.forceUseSingleConnection = descriptor.forceUseSingleConnection;
@@ -1956,7 +2044,8 @@ public class DataSourceDescriptor
         if (!(obj instanceof DataSourceDescriptor source)) {
             return false;
         }
-        return isLooselyEqualTo(source) && equalConfiguration(source) && equalInternalConfiguration(source);
+        return isLooselyEqualTo(source) && equalConfiguration(source) && equalNavigation(source) &&
+            equalInternalConfiguration(source);
     }
 
     public boolean isLooselyEqualTo(DataSourceDescriptor source) {
@@ -1983,9 +2072,12 @@ public class DataSourceDescriptor
                 CommonUtils.equalObjects(this.formatterProfile, source.formatterProfile) &&
                 CommonUtils.equalObjects(this.clientHome, source.clientHome) &&
                 CommonUtils.equalObjects(this.lockPasswordHash, source.lockPasswordHash) &&
-                CommonUtils.equalObjects(this.folder, source.folder) &&
                 CommonUtils.equalObjects(this.preferenceStore, source.preferenceStore) &&
                 CommonUtils.equalsContents(this.connectionModifyRestrictions, source.connectionModifyRestrictions);
+    }
+
+    public boolean equalNavigation(DataSourceDescriptor source) {
+        return CommonUtils.equalObjects(this.folder, source.folder);
     }
 
     @NotNull
@@ -2073,7 +2165,7 @@ public class DataSourceDescriptor
             return reqAuthProvider;
         }
         if (getConnectionConfiguration().getAuthModel() instanceof DBAAuthModelExternal<?> authModelExternal) {
-            return authModelExternal.getRequiredExternalAuth(getConnectionConfiguration());
+            return authModelExternal.getRequiredExternalAuth(this, getConnectionConfiguration());
         }
         return CommonUtils.isEmpty(reqAuthProvider) ? null : reqAuthProvider;
     }
@@ -2088,6 +2180,9 @@ public class DataSourceDescriptor
 
         if (networkHandler == null) {
             DBAAuthModel<?> authModel = actualConfig.getAuthModel();
+            if (!authModel.isCredentialsPromptRequired()) {
+                return true;
+            }
             if (authModel.getClass() != AuthModelDatabaseNative.class) {
                 boolean savedPasswordState = dataSourceContainer.isSavePassword();
                 DBPConnectionConfiguration savedConnectionInfo = new DBPConnectionConfiguration(connConfig);
@@ -2099,15 +2194,16 @@ public class DataSourceDescriptor
                 if (actualConfig != connConfig || !dataSourceContainer.isSavePassword()) {
                     dataSourceContainer.resolvedConnectionInfo = promptConnectionInfo;
                 }
-                if (dataSourceContainer.isSavePassword()) {
+                if (!dataSourceContainer.isSavePassword()) {
+                    dataSourceContainer.setConnectionInfo(savedConnectionInfo);
+                    dataSourceContainer.setSavePassword(savedPasswordState);
+                } else if (!dataSourceContainer.isTemporary()) {
+                    // Updating an unregistered test connection would add it to the registry and navigator.
                     try {
                         dataSourceContainer.getRegistry().updateDataSource(dataSourceContainer);
                     } catch (DBException e) {
-                        DBWorkbench.getPlatformUI().showError("Error saving datasource", null, e);
+                        DBWorkbench.getPlatformUI().showError(RegistryMessages.data_source_save_error, null, e);
                     }
-                } else {
-                    dataSourceContainer.setConnectionInfo(savedConnectionInfo);
-                    dataSourceContainer.setSavePassword(savedPasswordState);
                 }
                 return true;
             }
@@ -2166,7 +2262,7 @@ public class DataSourceDescriptor
                 // Update connection properties
                 dataSourceContainer.getRegistry().updateDataSource(dataSourceContainer);
             } catch (DBException e) {
-                DBWorkbench.getPlatformUI().showError("Error saving datasource", null, e);
+                DBWorkbench.getPlatformUI().showError(RegistryMessages.data_source_save_error, null, e);
             }
         }
 
@@ -2212,7 +2308,8 @@ public class DataSourceDescriptor
     public String saveToSecret() {
         Map<String, Object> props = new LinkedHashMap<>();
 
-        if (isSavePassword()) {
+        // Do not convert cached credentials awaiting revocation into a private secret.
+        if (isSavePassword() && !sharedCredentialsRevoked) {
             // Primary props
             if (!CommonUtils.isEmpty(connectionInfo.getUserName())) {
                 props.put(RegistryConstants.ATTR_USER, connectionInfo.getUserName());

@@ -17,17 +17,22 @@
 package org.jkiss.dbeaver.tasks.ui.wizard;
 
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPMessageType;
+import org.jkiss.dbeaver.model.qm.QMTaskExecution;
+import org.jkiss.dbeaver.model.runtime.DBRRunnable;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.task.DBTTask;
 import org.jkiss.dbeaver.model.task.DBTTaskEvent;
 import org.jkiss.dbeaver.model.task.DBTTaskExecutionListener;
+import org.jkiss.dbeaver.model.task.DBTTaskOutputFiles;
+import org.jkiss.dbeaver.model.task.DBTTaskRun;
 import org.jkiss.dbeaver.registry.task.TaskRegistry;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.DBeaverNotifications;
@@ -35,7 +40,9 @@ import org.jkiss.dbeaver.runtime.ui.UIServiceSystemAgent;
 import org.jkiss.dbeaver.tasks.nativetool.AbstractNativeToolSettings;
 import org.jkiss.dbeaver.tasks.ui.internal.TaskUIMessages;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
+import org.jkiss.utils.IOUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
@@ -52,6 +59,7 @@ public class TaskProcessorUI implements DBRRunnableContext, DBTTaskExecutionList
     private boolean started;
     private long timeSincePreviousTask;
     private Throwable error;
+    private QMTaskExecution executionHistory;
 
     public TaskProcessorUI(@NotNull DBRRunnableContext staticContext, @NotNull DBTTask task) {
         this.staticContext = staticContext;
@@ -80,6 +88,23 @@ public class TaskProcessorUI implements DBRRunnableContext, DBTTaskExecutionList
         runTask();
     }
 
+    protected void executeTaskWithHistory(@NotNull DBRRunnable operation) throws DBException {
+        executeTaskWithHistory(null, operation);
+    }
+
+    protected void executeTaskWithHistory(@Nullable DBTTaskRun run, @NotNull DBRRunnable operation) throws DBException {
+        executionHistory = new QMTaskExecution(getTask(), run);
+        try {
+            operation.run();
+        } catch (Throwable e) {
+            executionHistory.recordError(e);
+            throw e;
+        } finally {
+            executionHistory.close();
+            executionHistory = null;
+        }
+    }
+
     @Override
     public void taskStarted(@Nullable DBTTask task) {
         this.started = true;
@@ -96,6 +121,9 @@ public class TaskProcessorUI implements DBRRunnableContext, DBTTaskExecutionList
     ) {
         this.started = false;
         this.error = error;
+        if (executionHistory != null) {
+            executionHistory.recordError(error);
+        }
 
         long elapsedTime = System.currentTimeMillis() - startTime;
 
@@ -118,12 +146,14 @@ public class TaskProcessorUI implements DBRRunnableContext, DBTTaskExecutionList
                 for (DBSObject databaseObject : ((AbstractNativeToolSettings<?>) settings).getDatabaseObjects()) {
                     objects.add(databaseObject.getName());
                 }
-                completeMessage.append("\nObject(s) processed: ").append(String.join(",", objects));
+                completeMessage.append("\n").append(NLS.bind(
+                    TaskUIMessages.task_processor_ui_objects_processed, String.join(",", objects)));
             }
+            String notificationMessage = error == null ? completeMessage.toString() : GeneralUtils.getExceptionMessage(error);
             UIServiceSystemAgent serviceSystemAgent = DBWorkbench.getService(UIServiceSystemAgent.class);
             if (serviceSystemAgent != null && elapsedTime > serviceSystemAgent.getLongOperationTimeout() * 1000) {
                 serviceSystemAgent.notifyAgent(
-                    completeMessage.toString(), !hasErrors ? IStatus.INFO : IStatus.ERROR);
+                    notificationMessage, hasErrors ? IStatus.ERROR : IStatus.INFO);
             }
 
             if (isShowFinalMessage() && !hasErrors) {
@@ -132,15 +162,26 @@ public class TaskProcessorUI implements DBRRunnableContext, DBTTaskExecutionList
                     theTask == null ? this.task.getName() : theTask.getName(),
                     completeMessage.toString(),
                     DBPMessageType.INFORMATION,
-                    () -> TaskRegistry.getInstance().notifyTaskListeners(
-                        new DBTTaskEvent(theTask == null ? this.task : theTask, DBTTaskEvent.Action.TASK_ACTIVATE)));
+                    () -> {
+                        if (settings instanceof DBTTaskOutputFiles outputFiles) {
+                            outputFiles.getOutputFiles().stream()
+                                .filter(file -> IOUtils.isLocalURI(file.toUri()))
+                                .findFirst()
+                                .ifPresent(file -> DBWorkbench.getPlatformUI().showInSystemExplorer(
+                                    file.toAbsolutePath().toString()));
+                        } else {
+                            TaskRegistry.getInstance().notifyTaskListeners(
+                                new DBTTaskEvent(theTask == null ? this.task : theTask, DBTTaskEvent.Action.TASK_ACTIVATE));
+                        }
+                    });
             } else if (error != null && !(error instanceof InterruptedException)) {
                 DBeaverNotifications.showNotification(
                     "task.execute.failure",
                     theTask == null ? this.task.getName() : theTask.getName(),
-                    error.getMessage(),
+                    notificationMessage,
                     DBPMessageType.ERROR,
-                    () -> DBWorkbench.getPlatformUI().showError("Task error", "Task execution failed", error)
+                    () -> DBWorkbench.getPlatformUI().showError(
+                        TaskUIMessages.task_processor_ui_error_title, TaskUIMessages.task_processor_ui_error_message, error)
                 );
             }
         });
@@ -159,9 +200,13 @@ public class TaskProcessorUI implements DBRRunnableContext, DBTTaskExecutionList
     public void run(
         boolean fork,
         boolean cancelable,
-        DBRRunnableWithProgress runnable
+        @NotNull DBRRunnableWithProgress runnable
     ) throws InvocationTargetException, InterruptedException {
-        staticContext.run(fork, cancelable, runnable);
+        if (executionHistory == null) {
+            staticContext.run(fork, cancelable, runnable);
+        } else {
+            executionHistory.run(staticContext, fork, cancelable, runnable);
+        }
     }
 
 }

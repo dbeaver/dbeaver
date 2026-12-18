@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,10 +31,20 @@ import org.jkiss.dbeaver.model.stm.STMTreeNode;
 public class SQLQueryValueSubqueryExpression extends SQLQueryValueExpression {
     @NotNull
     private final SQLQueryRowsSourceModel source;
+    private final boolean scalar;
 
     public SQLQueryValueSubqueryExpression(@NotNull STMTreeNode syntaxNode, @NotNull SQLQueryRowsSourceModel source) {
+        this(syntaxNode, source, true);
+    }
+
+    public SQLQueryValueSubqueryExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryRowsSourceModel source,
+        boolean scalar
+    ) {
         super(syntaxNode, source);
         this.source = source;
+        this.scalar = scalar;
     }
 
     @NotNull
@@ -58,7 +68,10 @@ public class SQLQueryValueSubqueryExpression extends SQLQueryValueExpression {
         @NotNull SQLQueryRowsDataContext context,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        this.source.resolveValueRelations(context, statistics);
-        return SQLQueryExprType.forScalarSubquery(this.source);
+        if (this.source.tryResolveValueRelations(context, statistics) && this.scalar) {
+            return SQLQueryExprType.forScalarSubquery(this.source);
+        } else {
+            return SQLQueryExprType.UNKNOWN;
+        }
     }
 }
