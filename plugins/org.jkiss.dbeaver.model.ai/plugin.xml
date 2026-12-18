@@ -104,7 +104,7 @@
             system="true"
             class="org.jkiss.dbeaver.model.ai.functions.ListCatalogNamesFunction"
             categoryId="schema.discovery"
-            description="Lists catalogs/databases available in the current datasource. 'Catalog' is the same as 'database' in many database servers."
+            description="List accessible catalog or database names as comma-separated text. Use a name as catalogName in db_listSchemaNames. If the driver reports no catalog support, omit catalogName."
             userDescription="Lists catalog/database names available in the current datasource">
         </function>
 
@@ -120,8 +120,8 @@
             system="true"
             class="org.jkiss.dbeaver.model.ai.functions.ListSchemaNamesFunction"
             categoryId="schema.discovery"
-            description="Lists schemas available in the current datasource or catalog/database.">
-            <parameter name="catalogName" required="false" type="string" description="Name of catalog/database containing schemas. Leave empty if catalog is not known or not supported by server."/>
+            description="List accessible schema names in the selected database as comma-separated text. Pass the relevant names to db_listTableNames. Skip this step for databases without schemas.">
+            <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Omit for the default."/>
         </function>
 
         <function
@@ -136,9 +136,9 @@
             system="true"
             class="org.jkiss.dbeaver.model.ai.functions.ListTableNamesFunction"
             categoryId="schema.discovery"
-            description="Returns a list of tables available in the current datasource. Call it also to verify whether a table exists.">
-            <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Leave empty if catalog is not known."/>
-            <parameter name="schemaNames" required="false" type="string" description="Comma-separated schema names. Use short name without preceding catalog name. Required if the database supports schemas (take the default schema from the context if unknown). Leave empty only if the database has no schemas."/>
+            description="List qualified table and view names grouped by object type. Narrow large results with schemaNames from db_listSchemaNames. Pass names to db_getTableDetails for column definitions.">
+            <parameter name="catalogName" required="false" type="string" description="Catalog or database name. Omit for the default."/>
+            <parameter name="schemaNames" required="false" type="string" description="Comma-separated names from db_listSchemaNames without catalog prefixes, e.g. public,sales. Omit for databases without schemas."/>
         </function>
 
         <function
@@ -153,12 +153,12 @@
             system="true"
             class="org.jkiss.dbeaver.model.ai.functions.GetTableDetailsFunction"
             categoryId="schema.discovery"
-            description="Returns detailed information (columns, constraints, etc) about a specific tables as a DDL. Pass all needed tables in tableNames, do not call it separately for each table. Additional ddl parameters are disabled by default as they may slow down DDL extraction. To ensure that a certain tables exist call tool 'db_listTableNames'.">
-            <parameter name="tableNames" required="true" type="string" description="Comma-separated list of fully qualified table names (with preceding catalog or/and schema names)"/>
-            <parameter name="ddlConstraints" required="false" type="boolean" description="Adds constrains (primary keys, foreign keys) in the DDL. Default: false."/>
-            <parameter name="ddlIndexes" required="false" type="boolean" description="Adds indexes and other storage information in the DDL. Default: false."/>
-            <parameter name="ddlComments" required="false" type="boolean" description="Adds table and column comments in the DDL. Default: false."/>
-            <parameter name="ddlReferences" required="false" type="boolean" description="Adds foreign keys from other referencing tables in the DDL. Default: false."/>
+            description="Get SQL DDL for one or more tables to inspect columns before querying. Request related tables together. Extra metadata can slow extraction.">
+            <parameter name="tableNames" required="true" type="string" description="Qualified names from db_listTableNames, e.g. sales.orders,sales.items."/>
+            <parameter name="ddlConstraints" required="false" type="boolean" defaultValue="false" description="Include keys and constraints."/>
+            <parameter name="ddlIndexes" required="false" type="boolean" defaultValue="false" description="Include indexes."/>
+            <parameter name="ddlComments" required="false" type="boolean" defaultValue="false" description="Include table and column comments."/>
+            <parameter name="ddlReferences" required="false" type="boolean" defaultValue="false" description="Include incoming foreign keys."/>
         </function>
 
         <category
@@ -177,7 +177,7 @@
             purpose="MCP"
             class="org.jkiss.dbeaver.model.ai.functions.GetDatasourceInfoFunction"
             categoryId="advanced.mcp"
-            description="Returns information about the current datasource: its type, version, and other relevant details.">
+            description="Get the database product, version and connection details for one datasource from listDatasources. Check these before writing dialect-specific SQL.">
         </function>
 
         <category
@@ -198,11 +198,11 @@
             class="org.jkiss.dbeaver.model.ai.functions.ExecuteDQLFunction"
             categoryId="execute.sql"
             defaultAllowMode="ASK"
-            description="Executes read-only SELECT-like SQL queries and returns the results in the specified format. Use executeDML for data changes and executeDDL for schema changes.">
-            <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the query in. Must be specified if the database supports multiple catalogs."/>
-            <parameter name="sqlQuery" required="true" type="string" description="Read-only SELECT-like SQL query. Use fully qualified table names."/>
-            <parameter name="maxRows" required="false" type="integer" defaultValue="10" description="Maximum number of rows to return"/>
-            <parameter name="format" type="string" defaultValue="csv" validValuesProvider="org.jkiss.dbeaver.model.ai.functions.AITextExportFormatValueProvider" description="Output text format ID"/>
+            description="Run a read-only SELECT. Returns text (CSV by default), capped at maxRows per query (default 10). Writes are rejected: use db_executeDML for rows, db_executeDDL for schema changes or db_executeDCL for privileges.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="Read-only SQL in the datasource dialect, e.g. SELECT id FROM sales.orders ORDER BY id."/>
+            <parameter name="maxRows" required="false" type="integer" defaultValue="10" description="Positive row limit. Rows beyond this limit are omitted."/>
+            <parameter name="format" type="string" defaultValue="csv" validValuesProvider="org.jkiss.dbeaver.model.ai.functions.AITextExportFormatValueProvider" description="Text export format ID, e.g. csv. Other formats depend on the Dam."/>
         </function>
 
         <function
@@ -217,9 +217,9 @@
             class="org.jkiss.dbeaver.model.ai.functions.ExecuteDMLFunction"
             categoryId="execute.sql"
             defaultAllowMode="ASK"
-            description="Executes data manipulation statements, including INSERT, UPDATE, DELETE, MERGE, and CALL. Returns the number of modified rows reported by the driver, or -1 if unavailable. All referenced database objects must be in the allowed scope.">
-            <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the statements in. Must be specified if the database supports multiple catalogs."/>
-            <parameter name="sqlQuery" required="true" type="string" description="DML statements to execute. Use fully qualified table names."/>
+            description="Change rows or call routines within the allowed scope. Returns the affected row count (-1 if unknown). Verify target rows with db_executeDQL before updating or deleting. A failure may leave earlier changes in place; check before retrying.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="INSERT, UPDATE, DELETE, MERGE or CALL in the datasource dialect, e.g. UPDATE sales.orders SET status = 'paid' WHERE id = 42"/>
         </function>
 
         <function
@@ -234,9 +234,9 @@
             class="org.jkiss.dbeaver.model.ai.functions.ExecuteDDLFunction"
             categoryId="execute.sql"
             defaultAllowMode="ASK"
-            description="Executes data definition statements, including CREATE, ALTER, DROP, TRUNCATE, RENAME, and COMMENT. Existing objects and the parent namespace of new objects must be in the allowed scope. Routine and trigger definitions with opaque bodies require datasource-wide scope.">
-            <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the statements in. Must be specified if the database supports multiple catalogs."/>
-            <parameter name="sqlQuery" required="true" type="string" description="DDL statements to execute. Use fully qualified object names."/>
+            description="Change database objects and return the number of statements executed. DROP and TRUNCATE can destroy data. Inspect definitions with db_getTableDetails first. Existing objects and new objects' parent namespaces must be in scope. Opaque routine and trigger bodies require datasource-wide scope. Check for partial changes before retrying.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="CREATE, ALTER, DROP, TRUNCATE, RENAME or COMMENT in the datasource dialect, e.g. CREATE TABLE sales.items (id INTEGER PRIMARY KEY)"/>
         </function>
 
         <function
@@ -251,9 +251,9 @@
             class="org.jkiss.dbeaver.model.ai.functions.ExecuteDCLFunction"
             categoryId="execute.sql"
             defaultAllowMode="ASK"
-            description="Executes data control statements, including GRANT and REVOKE. Object privileges must be in the allowed scope; global privilege and role changes require datasource-wide scope.">
-            <parameter name="catalogName" required="false" type="string" description="Catalog name to execute the statements in. Must be specified if the database supports multiple catalogs."/>
-            <parameter name="sqlQuery" required="true" type="string" description="DCL statements to execute. Use fully qualified object names."/>
+            description="Change privileges or roles and return the number of statements executed. Verify the grantee and object scope first. Global privileges and role changes require datasource-wide scope. Check for partial changes before retrying.">
+            <parameter name="catalogName" required="false" type="string" description="Database name from db_listCatalogNames. Omit for the default."/>
+            <parameter name="sqlQuery" required="true" type="string" description="GRANT or REVOKE in the datasource dialect, e.g. GRANT SELECT ON sales.orders TO analyst"/>
         </function>
 
     </extension>
