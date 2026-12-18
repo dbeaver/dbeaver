@@ -105,7 +105,7 @@ class DDMcpDesktopFunctionServiceTest {
             var service = new DDMcpDesktopFunctionService();
 
             var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(
-                new DDMcpFunctionCall("db_listTableNames", Map.of("project_id", "project", "datasource_id", "connection"))));
+                new DDMcpFunctionCall("db_listTableNames", Map.of("projectId", "project", "datasourceId", "connection"))));
 
             Assertions.assertEquals(DDMcpFunctionErrorCode.FUNCTION_ERROR, error.getCode());
             Assertions.assertEquals("Error initializing tunnel:\nFailed to open SSH tunnel:\ndb.example.invalid", error.getMessage());
