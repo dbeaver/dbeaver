@@ -588,29 +588,49 @@ public class MySQLCatalog implements
             @Nullable MySQLTableBase object,
             @Nullable String objectName
         ) throws SQLException {
-            StringBuilder sql = new StringBuilder("SHOW ");
             MySQLDataSource dataSource = owner.getDataSource();
-            if (session.getMetaData().getDatabaseMajorVersion() > 4) {
-                sql.append("FULL ");
+            boolean includeViewInfo = dataSource.supportsInformationSchema() && !owner.isSystem();
+            StringBuilder sql = new StringBuilder();
+            String tableNameCol;
+            if (includeViewInfo) {
+                // Scope both metadata tables to this catalog. MariaDB can compare distinct view names case-insensitively.
+                sql.append("""
+                    SELECT t.TABLE_NAME, t.TABLE_TYPE, v.IS_UPDATABLE
+                    FROM INFORMATION_SCHEMA.TABLES t
+                    LEFT JOIN INFORMATION_SCHEMA.VIEWS v ON v.TABLE_SCHEMA = ? AND v.TABLE_NAME = t.TABLE_NAME
+                        AND CAST(v.TABLE_NAME AS BINARY) = CAST(t.TABLE_NAME AS BINARY)
+                    WHERE t.TABLE_SCHEMA = ?""");
+                tableNameCol = "t.TABLE_NAME";
+            } else {
+                sql.append("SHOW ");
+                if (session.getMetaData().getDatabaseMajorVersion() > 4) {
+                    sql.append("FULL ");
+                }
+                sql.append("TABLES FROM ").append(DBUtils.getQuotedIdentifier(owner));
+                tableNameCol = DBUtils.getQuotedIdentifier(dataSource, "Tables_in_" + owner.getName());
             }
-            sql.append("TABLES FROM ").append(DBUtils.getQuotedIdentifier(owner));
+            if (includeViewInfo && dataSource.supportsSequences()) {
+                sql.append(" AND t.TABLE_TYPE <> 'SEQUENCE'");
+            }
             if (!session.getDataSource().getContainer().getPreferenceStore().getBoolean(ModelPreferences.META_USE_SERVER_SIDE_FILTERS)) {
                 // Client side filter
                 if (object != null || objectName != null) {
+                    if (includeViewInfo) {
+                        sql.append(" AND ").append(tableNameCol);
+                    }
                     appendTableNameCondition(session, object, objectName, sql, true);
                 }
             } else {
-                String tableNameCol = DBUtils.getQuotedIdentifier(dataSource, "Tables_in_" + owner.getName());
                 if (object != null || objectName != null) {
-                    sql.append(" WHERE ").append(tableNameCol);
+                    sql.append(includeViewInfo ? " AND " : " WHERE ").append(tableNameCol);
                     appendTableNameCondition(session, object, objectName, sql, false);
-                    if (dataSource.supportsSequences()) {
+                    if (!includeViewInfo && dataSource.supportsSequences()) {
                         sql.append(" AND Table_type <> 'SEQUENCE'");
                     }
                 } else {
                     DBSObjectFilter tableFilters = dataSource.getContainer().getEffectiveObjectFilter(MySQLTable.class, owner, true);
                     if (tableFilters != null && !tableFilters.isNotApplicable()) {
-                        sql.append(" WHERE ");
+                        sql.append(includeViewInfo ? " AND " : " WHERE ");
                         if (!CommonUtils.isEmpty(tableFilters.getInclude())) {
                             sql.append("(");
                             boolean hasCond = false;
@@ -634,12 +654,19 @@ public class MySQLCatalog implements
                             }
                             sql.append(")");
                         }
-                    } else if (dataSource.supportsSequences()) {
+                    } else if (!includeViewInfo && dataSource.supportsSequences()) {
                         sql.append(" WHERE Table_type <> 'SEQUENCE'");
                     }
                 }
             }
 
+            if (includeViewInfo) {
+                sql.append(" ORDER BY t.TABLE_NAME");
+                JDBCPreparedStatement statement = session.prepareStatement(sql.toString());
+                statement.setString(1, owner.getName());
+                statement.setString(2, owner.getName());
+                return statement;
+            }
             return session.prepareStatement(sql.toString());
         }
 

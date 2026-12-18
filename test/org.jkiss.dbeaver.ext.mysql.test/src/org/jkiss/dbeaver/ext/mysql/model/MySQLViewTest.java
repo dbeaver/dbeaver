@@ -16,11 +16,34 @@
  */
 package org.jkiss.dbeaver.ext.mysql.model;
 
+import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
 
 public class MySQLViewTest extends DBeaverUnitTest {
+
+    @Test
+    public void viewInsertSupportDoesNotRequireLoadingTheDefinition() throws SQLException {
+        MySQLDataSource dataSource = Mockito.mock(MySQLDataSource.class);
+        Mockito.when(dataSource.supportsInformationSchema()).thenReturn(true);
+        MySQLCatalog catalog = new MySQLCatalog(dataSource, null);
+        ResultSet row = Mockito.mock(ResultSet.class);
+        Mockito.when(row.getString(MySQLConstants.COL_IS_UPDATABLE)).thenReturn("NO", "YES", null);
+        MySQLView readOnly = new MySQLView(catalog, row);
+        Assertions.assertFalse(readOnly.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertFalse(readOnly.getAdditionalInfo().isLoaded());
+        MySQLView writable = new MySQLView(catalog, row);
+        Assertions.assertTrue(writable.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(writable.getAdditionalInfo().isUpdatable());
+        MySQLView unknown = new MySQLView(catalog, row);
+        Assertions.assertTrue(unknown.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+    }
 
     @Test
     public void getViewOptionsClauseWhenDefinerAndSqlSecurityThenAllOptionsKept() {

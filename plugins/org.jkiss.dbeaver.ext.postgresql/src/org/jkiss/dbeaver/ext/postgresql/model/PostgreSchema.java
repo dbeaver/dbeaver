@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreUtils;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCException;
@@ -957,6 +958,11 @@ public class PostgreSchema implements
             StringBuilder sql = new StringBuilder();
             PostgreDataSource dataSource = getDataSource();
             sql.append("SELECT c.oid,c.*,d.description");
+            if (dataSource.getServerType() instanceof PostgreServerPostgreSQL && dataSource.isServerVersionAtLeast(9, 3)) {
+                // Bit 1 << CMD_INSERT includes inserts handled by INSTEAD OF triggers when the second argument is true.
+                sql.append(", CASE WHEN c.relkind = 'v' THEN (pg_catalog.pg_relation_is_updatable(c.oid, true) & 8) <> 0")
+                    .append(" WHEN c.relkind = 'm' THEN false END AS is_insertable");
+            }
             if (dataSource.isServerVersionAtLeast(10, 0)) {
                 sql.append(",pg_catalog.pg_get_expr(c.relpartbound, c.oid) as partition_expr,  pg_catalog.pg_get_partkeydef(c.oid) as partition_key ");
             }

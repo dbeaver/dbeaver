@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
+import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -52,17 +53,23 @@ import java.util.Map;
 public abstract class PostgreViewBase extends PostgreTableReal implements DBSView {
 
     private String source;
+    private boolean insertable = true;
 
     public PostgreViewBase(PostgreSchema catalog)
     {
         super(catalog);
     }
 
-    public PostgreViewBase(
-        PostgreSchema catalog,
-        ResultSet dbResult)
-    {
+    public PostgreViewBase(@NotNull PostgreSchema catalog, @NotNull ResultSet dbResult) {
         super(catalog, dbResult);
+        insertable = !Boolean.FALSE.equals(JDBCUtils.safeGetObject(dbResult, "is_insertable"));
+    }
+
+    @NotNull
+    @Override
+    public String[] getSupportedFeatures() {
+        String[] features = super.getSupportedFeatures();
+        return insertable ? features : ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT);
     }
 
     @NotNull
