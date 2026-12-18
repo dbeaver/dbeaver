@@ -281,6 +281,9 @@ public class CoreMessages extends NLS {
     // EntityEditor
     public static String pref_page_ui_general_show_full_name_in_editor;
     public static String pref_page_ui_general_show_preview_on_save;
+    public static String pref_page_ui_general_group_find_replace;
+    public static String pref_page_ui_general_find_replace_history_size;
+    public static String pref_page_ui_general_find_replace_history_size_tip;
     // DatabaseGeneral
     public static String pref_page_ui_general_label_enable_long_operations;
     public static String pref_page_ui_general_label_enable_long_operations_tip;
