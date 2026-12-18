@@ -1,0 +1,8 @@
+Button[style~='SWT.PUSH'],
+.MPart Button[style~='SWT.PUSH'],
+.MPart Form Button[style~='SWT.PUSH'],
+.MPartStack.active .MPart Form Button[style~='SWT.PUSH'] {
+    /* let Windows draw native dark push buttons instead of custom CSS colors */
+    background-color: unset;
+    color: unset;
+}
