@@ -79,6 +79,7 @@ public class OracleStructureAssistant implements DBSStructureAssistant<OracleExe
             OracleObjectType.INDEX,
             OracleObjectType.PROCEDURE,
             OracleObjectType.SEQUENCE,
+            OracleObjectType.TRIGGER,
             OracleObjectType.SCHEMA
         };
     }

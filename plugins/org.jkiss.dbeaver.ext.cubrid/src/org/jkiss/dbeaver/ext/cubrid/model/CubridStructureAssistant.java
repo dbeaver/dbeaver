@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.cubrid.CubridConstants;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
+import org.jkiss.dbeaver.ext.generic.model.GenericStructureAssistant;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -51,6 +52,20 @@ public class CubridStructureAssistant extends JDBCStructureAssistant<JDBCExecuti
         return dataSource;
     }
 
+    @NotNull
+    @Override
+    public DBSObjectType[] getSupportedObjectTypes() {
+        return new DBSObjectType[] {
+            RelationalObjectType.TYPE_TABLE,
+            RelationalObjectType.TYPE_TRIGGER,
+        };
+    }
+
+    @Override
+    public boolean supportsSearchInDefinitionsFor(@NotNull DBSObjectType objectType) {
+        return objectType == RelationalObjectType.TYPE_TRIGGER;
+    }
+
     @Override
     protected void findObjectsByMask(
         @NotNull JDBCExecutionContext executionContext,
@@ -63,6 +78,14 @@ public class CubridStructureAssistant extends JDBCStructureAssistant<JDBCExecuti
         GenericSchema parentSchema = params.getParentObject() instanceof GenericSchema ? (GenericSchema) params.getParentObject() : null;
         if (objectType == RelationalObjectType.TYPE_TABLE) {
             findTablesByMask(session, parentSchema, params.getMask(), references);
+        } else if (objectType == RelationalObjectType.TYPE_TRIGGER) {
+            GenericStructureAssistant.findTriggersByMask(
+                session.getProgressMonitor(),
+                dataSource,
+                parentSchema != null ? List.of(parentSchema) : dataSource.getSchemas(),
+                params,
+                references
+            );
         }
     }
 

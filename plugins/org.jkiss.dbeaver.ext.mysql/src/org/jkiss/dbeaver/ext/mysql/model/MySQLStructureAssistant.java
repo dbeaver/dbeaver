@@ -66,6 +66,7 @@ public class MySQLStructureAssistant extends JDBCStructureAssistant<MySQLExecuti
             RelationalObjectType.TYPE_CONSTRAINT,
             RelationalObjectType.TYPE_PROCEDURE,
             RelationalObjectType.TYPE_TABLE_COLUMN,
+            RelationalObjectType.TYPE_TRIGGER,
             };
     }
 
@@ -107,6 +108,8 @@ public class MySQLStructureAssistant extends JDBCStructureAssistant<MySQLExecuti
             findProceduresByMask(session, catalog, params, references);
         } else if (objectType == RelationalObjectType.TYPE_TABLE_COLUMN) {
             findTableColumnsByMask(session, catalog, params, references);
+        } else if (objectType == RelationalObjectType.TYPE_TRIGGER) {
+            findTriggersByMask(session, catalog, params, references);
         }
     }
 
@@ -356,6 +359,58 @@ public class MySQLStructureAssistant extends JDBCStructureAssistant<MySQLExecuti
         }
     }
 
+    private void findTriggersByMask(
+        @NotNull JDBCSession session,
+        @Nullable MySQLCatalog catalog,
+        @NotNull ObjectsSearchParams params,
+        @NotNull List<DBSObjectReference> objects
+    ) throws SQLException {
+        if (!dataSource.supportsInformationSchema()) {
+            return;
+        }
+        DBRProgressMonitor monitor = session.getProgressMonitor();
+
+        MySQLQueryBuilder queryParams = new MySQLQueryBuilder(
+            MySQLConstants.COL_TRIGGER_NAME,
+            MySQLConstants.COL_TRIGGER_SCHEMA + "," + MySQLConstants.COL_TRIGGER_NAME,
+            MySQLConstants.META_TABLE_TRIGGERS
+        );
+        if (catalog != null) {
+            queryParams.setSchemaColumnName(MySQLConstants.COL_TRIGGER_SCHEMA);
+        }
+        queryParams.setMaxResults(params.getMaxResults() - objects.size());
+        queryParams.setCaseSensitive(params.isCaseSensitive());
+        if (params.isSearchInDefinitions()) {
+            queryParams.setDefinitionColumnName(MySQLConstants.COL_TRIGGER_ACTION_STATEMENT);
+        }
+        String sql = queryParams.build();
+
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
+            fillParameters(dbStat, params, catalog, false, true);
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (!monitor.isCanceled() && dbResult.next()) {
+                    final String catalogName = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_TRIGGER_SCHEMA);
+                    final String triggerName = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_TRIGGER_NAME);
+                    objects.add(new AbstractObjectReference<>(triggerName, dataSource.getCatalog(catalogName), null, MySQLTrigger.class, RelationalObjectType.TYPE_TRIGGER) {
+                        @NotNull
+                        @Override
+                        public DBSObject resolveObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+                            MySQLCatalog triggerCatalog = catalog != null ? catalog : dataSource.getCatalog(catalogName);
+                            if (triggerCatalog == null) {
+                                throw new DBException("Trigger catalog '" + catalogName + "' not found");
+                            }
+                            MySQLTrigger trigger = triggerCatalog.getTrigger(monitor, triggerName);
+                            if (trigger == null) {
+                                throw new DBException("Trigger '" + triggerName + "' not found in catalog '" + triggerCatalog.getName() + "'");
+                            }
+                            return trigger;
+                        }
+                    });
+                }
+            }
+        }
+    }
+
     private static void fillParameters(
         @NotNull JDBCPreparedStatement statement,
         @NotNull ObjectsSearchParams params,
@@ -388,6 +443,8 @@ public class MySQLStructureAssistant extends JDBCStructureAssistant<MySQLExecuti
 
     @Override
     public boolean supportsSearchInDefinitionsFor(@NotNull DBSObjectType objectType) {
-        return objectType == RelationalObjectType.TYPE_PROCEDURE || objectType == RelationalObjectType.TYPE_TABLE_COLUMN;
+        return objectType == RelationalObjectType.TYPE_PROCEDURE
+            || objectType == RelationalObjectType.TYPE_TABLE_COLUMN
+            || objectType == RelationalObjectType.TYPE_TRIGGER;
     }
 }

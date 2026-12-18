@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -139,6 +139,8 @@ public enum SQLServerObjectType implements DBSObjectType {
         } else if (SQLServerSynonym.class.isAssignableFrom(theClass)) {
             SQLServerSynonym synonym = schema.getSynonym(monitor, objectName);
             return synonym;
+        } else if (SQLServerTableTrigger.class.isAssignableFrom(theClass)) {
+            return schema.getTriggerCache().getObject(monitor, schema, objectName);
         } else {
             log.debug("Unsupported object for SQL Server search: " + name());
             return null;

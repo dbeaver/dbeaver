@@ -74,6 +74,7 @@ public class SQLServerStructureAssistant implements DBSStructureAssistant<SQLSer
             SQLServerObjectType.FT,
             SQLServerObjectType.FS,
             SQLServerObjectType.X,
+            SQLServerObjectType.TR,
             };
     }
 
@@ -85,7 +86,8 @@ public class SQLServerStructureAssistant implements DBSStructureAssistant<SQLSer
             RelationalObjectType.TYPE_VIEW,
             SQLServerObjectType.SN,
             RelationalObjectType.TYPE_PROCEDURE,
-            SQLServerObjectType.SCHEMA
+            SQLServerObjectType.SCHEMA,
+            RelationalObjectType.TYPE_TRIGGER
         };
     }
 
@@ -199,6 +201,8 @@ public class SQLServerStructureAssistant implements DBSStructureAssistant<SQLSer
                 supObjectTypes.addAll(SQLServerObjectType.getTypesForClass(SQLServerTableForeignKey.class));
             } else if (objectType == RelationalObjectType.TYPE_VIEW) {
                 supObjectTypes.addAll(SQLServerObjectType.getTypesForClass(SQLServerView.class));
+            } else if (objectType == RelationalObjectType.TYPE_TRIGGER) {
+                supObjectTypes.addAll(SQLServerObjectType.getTypesForClass(SQLServerTableTrigger.class));
             }
         }
         if (supObjectTypes.isEmpty()) {
@@ -214,9 +218,11 @@ public class SQLServerStructureAssistant implements DBSStructureAssistant<SQLSer
         }
         boolean hasMask = !CommonUtils.isEmpty(params.getMask()) && !params.getMask().equals("%");
 
-        StringBuilder sqlBuilder = new StringBuilder("SELECT TOP %d schema_id, name, type FROM %s o");
+        StringBuilder sqlBuilder = new StringBuilder("SELECT TOP %d o.schema_id, o.name, o.type FROM %s o");
         if (params.isSearchInComments()) {
-            sqlBuilder.append(" LEFT JOIN sys.extended_properties ep ON ((o.parent_object_id = 0 AND ep.minor_id = 0 AND o.object_id = ep.major_id) OR (o.parent_object_id <> 0 AND ep.minor_id = o.parent_object_id AND ep.major_id = o.object_id)) ");
+            sqlBuilder.append(" LEFT JOIN sys.extended_properties ep ON ((o.parent_object_id = 0 AND ep.minor_id = 0 AND o.object_id = ep.major_id) OR (o.parent_object_id <> 0 AND ep.minor_id = o.parent_object_id AND ep.major_id = o.object_id)"
+                // Trigger comments are stored on the trigger itself, not on its parent table
+                + " OR (o.type = '" + SQLServerObjectType.TR.getTypeID() + "' AND ep.minor_id = 0 AND ep.major_id = o.object_id)) ");
         }
         sqlBuilder.append(" WHERE o.type IN (").append(objectTypeClause).append(") ");
         if (hasMask) {

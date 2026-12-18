@@ -26,11 +26,13 @@ import org.jkiss.dbeaver.model.struct.DBSStructureAssistant;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 import java.util.Collections;
+import java.util.List;
 
 public class PostgreStructureAssistantTest extends DBeaverUnitTest {
     @Test
@@ -80,5 +82,61 @@ public class PostgreStructureAssistantTest extends DBeaverUnitTest {
         Mockito.verify(defaultContext, Mockito.never()).openSession(
             ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.anyString()
         );
+    }
+
+    @Test
+    public void triggerSearchMatchesNameOnly() throws Exception {
+        String sql = searchTriggers(false);
+        Assertions.assertTrue(sql.contains("pg_catalog.pg_trigger t"));
+        Assertions.assertTrue(sql.contains("NOT t.tgisinternal"));
+        Assertions.assertTrue(sql.contains("t.tgname ILIKE ?"));
+        Assertions.assertFalse(sql.contains("pg_get_triggerdef"));
+    }
+
+    @Test
+    public void triggerSearchInDefinitionsIncludesTriggerFunctionSource() throws Exception {
+        String sql = searchTriggers(true);
+        Assertions.assertTrue(sql.contains("t.tgname ILIKE ?"));
+        Assertions.assertTrue(sql.contains("pg_catalog.pg_get_triggerdef(t.oid) || ' ' || COALESCE(p.prosrc, '') ILIKE ?"));
+    }
+
+    private String searchTriggers(boolean searchInDefinitions) throws Exception {
+        PostgreDataSource dataSource = Mockito.mock(PostgreDataSource.class, Mockito.RETURNS_DEEP_STUBS);
+        PostgreDatabase database = Mockito.mock(PostgreDatabase.class);
+        PostgreExecutionContext context = Mockito.mock(PostgreExecutionContext.class);
+        JDBCSession session = Mockito.mock(JDBCSession.class);
+        JDBCPreparedStatement statement = Mockito.mock(JDBCPreparedStatement.class);
+        JDBCResultSet resultSet = Mockito.mock(JDBCResultSet.class);
+
+        Mockito.when(dataSource.getServerType().supportsTriggers()).thenReturn(true);
+        Mockito.when(dataSource.isServerVersionAtLeast(9, 0)).thenReturn(true);
+        Mockito.when(context.getDataSource()).thenReturn(dataSource);
+        Mockito.when(context.getDefaultCatalog()).thenReturn(database);
+        Mockito.when(database.getDataSource()).thenReturn(dataSource);
+        Mockito.when(database.getDatabase()).thenReturn(database);
+        Mockito.when(context.openSession(
+            ArgumentMatchers.eq(monitor), ArgumentMatchers.eq(DBCExecutionPurpose.META), ArgumentMatchers.anyString()
+        ))
+            .thenReturn(session);
+        Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
+        Mockito.when(session.prepareStatement(ArgumentMatchers.anyString())).thenReturn(statement);
+        Mockito.when(statement.executeQuery()).thenReturn(resultSet);
+
+        DBSStructureAssistant.ObjectsSearchParams params = new DBSStructureAssistant.ObjectsSearchParams(
+            new DBSObjectType[] {RelationalObjectType.TYPE_TRIGGER}, "%audit%"
+        );
+        params.setParentObject(database);
+        params.setGlobalSearch(true);
+        params.setSearchInDefinitions(searchInDefinitions);
+
+        Assertions.assertEquals(
+            List.of(), new PostgreStructureAssistant(dataSource).findObjectsByMask(monitor, context, params)
+        );
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(session).prepareStatement(sql.capture());
+        Mockito.verify(statement).setString(1, "%audit%");
+        Mockito.verify(statement, searchInDefinitions ? Mockito.times(1) : Mockito.never()).setString(2, "%audit%");
+        return sql.getValue();
     }
 }

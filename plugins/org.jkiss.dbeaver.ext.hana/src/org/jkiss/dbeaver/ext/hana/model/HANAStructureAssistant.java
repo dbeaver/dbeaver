@@ -64,8 +64,14 @@ public class HANAStructureAssistant extends JDBCStructureAssistant<JDBCExecution
             HANAObjectType.SYNONYM,
             HANAObjectType.SCHEMA,
             RelationalObjectType.TYPE_TABLE_COLUMN,
-            RelationalObjectType.TYPE_VIEW_COLUMN, 
+            RelationalObjectType.TYPE_VIEW_COLUMN,
+            RelationalObjectType.TYPE_TRIGGER,
        };
+    }
+
+    @Override
+    public boolean supportsSearchInDefinitionsFor(@NotNull DBSObjectType objectType) {
+        return objectType == RelationalObjectType.TYPE_TRIGGER;
     }
 
     @NotNull
@@ -139,6 +145,15 @@ public class HANAStructureAssistant extends JDBCStructureAssistant<JDBCExecution
             }
             if (ArrayUtils.contains(objectTypes, RelationalObjectType.TYPE_VIEW_COLUMN)) {
                 findViewColumnsByMask(session, parentSchema, params, result);
+            }
+            if (ArrayUtils.contains(objectTypes, RelationalObjectType.TYPE_TRIGGER) && result.size() < params.getMaxResults()) {
+                GenericStructureAssistant.findTriggersByMask(
+                    monitor,
+                    dataSource,
+                    parentSchema != null ? List.of(parentSchema) : dataSource.getSchemas(),
+                    params,
+                    result
+                );
             }
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, dataSource);
