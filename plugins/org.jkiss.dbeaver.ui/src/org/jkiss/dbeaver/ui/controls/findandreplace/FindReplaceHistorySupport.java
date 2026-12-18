@@ -39,6 +39,8 @@ import java.lang.reflect.Field;
  * There is no API to change that size, so the private size field of the Eclipse stores is raised by reflection
  * as soon as the focus enters one of the Eclipse find/replace controls (that is before anything is written).
  */
+// Reflective access to the private Eclipse HistoryStore fields is the purpose of this class (see above)
+@SuppressWarnings("PMD.AvoidAccessibilityAlteration")
 public final class FindReplaceHistorySupport {
 
     private static final Log log = Log.getLog(FindReplaceHistorySupport.class);
