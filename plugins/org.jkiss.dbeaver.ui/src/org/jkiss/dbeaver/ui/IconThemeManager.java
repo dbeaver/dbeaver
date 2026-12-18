@@ -19,14 +19,16 @@ package org.jkiss.dbeaver.ui;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.e4.core.services.events.IEventBroker;
 import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
-import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
+import org.eclipse.e4.ui.model.application.MApplication;
+import org.eclipse.e4.ui.model.application.ui.MElementContainer;
+import org.eclipse.e4.ui.model.application.ui.MUIElement;
 import org.eclipse.e4.ui.model.application.ui.MUILabel;
-import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
+import org.eclipse.e4.ui.model.application.ui.basic.MTrimBar;
+import org.eclipse.e4.ui.model.application.ui.basic.MTrimmedWindow;
+import org.eclipse.e4.ui.model.application.ui.basic.MWindow;
 import org.eclipse.e4.ui.workbench.IPresentationEngine;
-import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.jface.action.ActionContributionItem;
-import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.SubContributionItem;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.preference.PreferenceConverter;
@@ -39,7 +41,26 @@ import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.RGB;
-import org.eclipse.swt.widgets.*;
+import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Listener;
+import org.eclipse.swt.widgets.Menu;
+import org.eclipse.swt.widgets.MenuItem;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Table;
+import org.eclipse.swt.widgets.TableItem;
+import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
+import org.eclipse.swt.widgets.Tree;
+import org.eclipse.swt.widgets.TreeItem;
+import org.eclipse.ui.IWorkbench;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchPart;
+import org.eclipse.ui.IWorkbenchPartReference;
+import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.internal.WorkbenchPlugin;
 import org.eclipse.ui.internal.themes.WorkbenchThemeManager;
@@ -57,6 +78,8 @@ import org.osgi.service.event.EventHandler;
 
 import java.io.IOException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,7 +89,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
- * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
+ * Keeps the icon palette in sync with the theme. Icons are themed when they are created, so a palette change
+ * renders the trim bars again and replaces the icons of open views and editors.
  */
 public final class IconThemeManager {
     private static final String MENU_BAR_SHOW_LISTENER = IconThemeManager.class.getName() + ".menuBarShowListener";
@@ -82,11 +106,10 @@ public final class IconThemeManager {
         BaseThemeSettings.ICON_DANGER,
         BaseThemeSettings.ICON_BACKGROUND);
     private static final Map<Image, DBPImage> trackedImages = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<Image, Map<String, Boolean>> originalImages = new WeakHashMap<>();
     private static final AtomicBoolean initializationPending = new AtomicBoolean();
     private static volatile Map<String, String> palette = Map.of();
     private static volatile boolean initialized;
-    private static boolean refreshPending;
+    private static boolean renderPending;
 
     private IconThemeManager() {
     }
@@ -112,10 +135,10 @@ public final class IconThemeManager {
         updateColorDefaults();
         updatePalette();
         IEventBroker broker = PlatformUI.getWorkbench().getService(IEventBroker.class);
-        EventHandler themeListener = event -> scheduleRefresh(display);
+        EventHandler themeListener = event -> paletteChanged(display);
         EventHandler registryListener = event -> {
             updateColorDefaults();
-            scheduleRefresh(display);
+            paletteChanged(display);
         };
         if (broker != null) {
             broker.subscribe(IThemeEngine.Events.THEME_CHANGED, themeListener);
@@ -124,50 +147,21 @@ public final class IconThemeManager {
         IPropertyChangeListener colorListener = event -> {
             if (event.getProperty().startsWith("org.jkiss.dbeaver.ui.icons.")
                 || IThemeManager.CHANGE_CURRENT_THEME.equals(event.getProperty())) {
-                scheduleRefresh(display);
+                paletteChanged(display);
             }
         };
         var themeManager = PlatformUI.getWorkbench().getThemeManager();
         themeManager.addPropertyChangeListener(colorListener);
-        // Eclipse renderers can assign new images after the theme notification (or when a menu opens).
+        // Cocoa draws the menu bar in the system appearance, which can differ from the workbench theme.
         Listener showListener = event -> {
-            if (event.widget instanceof Menu menu) {
-                // Cocoa opens a native tracking loop. Apply the fill to lazy contributions before Show returns.
-                if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
-                    if (menu.getData(MENU_BAR_SHOW_LISTENER) == null) {
-                        menu.addListener(SWT.Show, e -> refreshMenu(menu));
-                        menu.setData(MENU_BAR_SHOW_LISTENER, Boolean.TRUE);
-                    }
-                } else {
-                    refreshMenu(menu);
-                }
-                // Menu contributions can be populated by Show listeners after this display filter.
-                display.asyncExec(() -> refreshMenu(menu));
-            } else if (event.widget instanceof Control control) {
-                refreshControl(control);
+            if (event.widget instanceof Menu menu && RuntimeUtils.isMacOS() && isMenuBar(menu)
+                && menu.getData(MENU_BAR_SHOW_LISTENER) == null) {
+                // Cocoa opens a native tracking loop. Apply the palette to lazy contributions before Show returns.
+                menu.addListener(SWT.Show, e -> refreshMenu(menu));
+                menu.setData(MENU_BAR_SHOW_LISTENER, Boolean.TRUE);
             }
         };
         display.addFilter(SWT.Show, showListener);
-        // Do not enumerate virtual items: getItems() can materialize an entire result set.
-        Listener paintListener = event -> {
-            if (event.widget.isDisposed()) {
-                return;
-            }
-            if (event.widget instanceof Tree tree && (tree.getStyle() & SWT.VIRTUAL) != 0) {
-                refreshVisibleTreeItems(tree);
-            } else if (event.widget instanceof Table table && (table.getStyle() & SWT.VIRTUAL) != 0) {
-                int count = table.getClientArea().height / Math.max(1, table.getItemHeight()) + 1;
-                int end = Math.min(table.getItemCount(), table.getTopIndex() + count);
-                for (int i = table.getTopIndex(); i < end; i++) {
-                    refreshTableItem(table.getItem(i), Math.max(1, table.getColumnCount()));
-                }
-            } else if (event.widget instanceof ToolBar toolbar) {
-                refreshToolbarIcons(toolbar);
-            } else if (event.widget instanceof CTabFolder folder) {
-                refreshTabIcons(folder);
-            }
-        };
-        display.addFilter(SWT.Paint, paintListener);
         display.disposeExec(() -> {
             if (broker != null) {
                 broker.unsubscribe(themeListener);
@@ -175,13 +169,10 @@ public final class IconThemeManager {
             }
             themeManager.removePropertyChangeListener(colorListener);
             display.removeFilter(SWT.Show, showListener);
-            display.removeFilter(SWT.Paint, paintListener);
             DBeaverIcons.disposeCachedImages();
             trackedImages.clear();
-            originalImages.clear();
             initialized = false;
         });
-        scheduleRefresh(display);
     }
 
     @NotNull
@@ -245,29 +236,211 @@ public final class IconThemeManager {
         }
     }
 
-    private static void scheduleRefresh(@NotNull Display display) {
+    private static void paletteChanged(@NotNull Display display) {
         if (display.isDisposed()) {
             return;
         }
         if (Display.getCurrent() != display) {
-            display.asyncExec(() -> scheduleRefresh(display));
+            display.asyncExec(() -> paletteChanged(display));
             return;
         }
-        if (!refreshPending) {
-            refreshPending = true;
-            display.asyncExec(() -> {
-                refreshPending = false;
-                if (!display.isDisposed() && PlatformUI.isWorkbenchRunning()) {
-                    updatePalette();
-                    for (Shell shell : display.getShells()) {
-                        if (!shell.isDisposed()) {
-                            refreshMenu(shell.getMenuBar());
-                            refreshControl(shell);
+        Map<String, String> previous = palette;
+        updatePalette();
+        if (!previous.equals(palette) && !renderPending) {
+            renderPending = true;
+            display.asyncExec(() -> applyPalette(display));
+        }
+    }
+
+    /**
+     * Renders the trim bars again, so their icons are loaded in the new palette, and replaces the icons of open parts,
+     * which keep their state such as result sets, running queries and tree expansion.
+     */
+    private static void applyPalette(@NotNull Display display) {
+        if (display.isDisposed() || !PlatformUI.isWorkbenchRunning()) {
+            renderPending = false;
+            return;
+        }
+        // Rendering parts again under an open dialog, such as the preference dialog, can dispose its parent.
+        boolean modal = Arrays.stream(display.getShells()).anyMatch(shell -> !shell.isDisposed() && shell.isVisible()
+            && (shell.getStyle() & (SWT.APPLICATION_MODAL | SWT.PRIMARY_MODAL | SWT.SYSTEM_MODAL)) != 0);
+        if (modal) {
+            display.timerExec(500, () -> applyPalette(display));
+            return;
+        }
+        renderPending = false;
+        IWorkbench workbench = PlatformUI.getWorkbench();
+        MApplication application = workbench.getService(MApplication.class);
+        for (MWindow window : List.copyOf(application.getChildren())) {
+            if (window.getWidget() == null) {
+                continue;
+            }
+            // Trim bars hold no session state, and their command icons are loaded again in the new palette.
+            if (window instanceof MTrimmedWindow trimmedWindow) {
+                for (MTrimBar trimBar : List.copyOf(trimmedWindow.getTrimBars())) {
+                    if (trimBar.getWidget() != null) {
+                        renderAgain(trimBar);
+                    }
+                }
+            }
+            if (window.getWidget() instanceof Shell shell) {
+                refreshShellImages(shell);
+            }
+        }
+        for (IWorkbenchWindow window : workbench.getWorkbenchWindows()) {
+            for (IWorkbenchPage page : window.getPages()) {
+                List<IWorkbenchPartReference> references = new ArrayList<>(List.of(page.getViewReferences()));
+                references.addAll(List.of(page.getEditorReferences()));
+                for (IWorkbenchPartReference reference : references) {
+                    IWorkbenchPart workbenchPart = reference.getPart(false);
+                    if (workbenchPart == null) {
+                        continue;
+                    }
+                    if (workbenchPart instanceof IIconThemeAware aware) {
+                        aware.refreshIcons();
+                    }
+                    MPart part = workbenchPart.getSite().getService(MPart.class);
+                    if (part != null && part.getWidget() instanceof Control control) {
+                        refreshControl(control);
+                        refreshPartTab(part, control);
+                    }
+                }
+            }
+            if (window.getShell().getMenuBar() != null) {
+                refreshMenu(window.getShell().getMenuBar());
+            }
+        }
+    }
+
+    private static void renderAgain(@NotNull MUIElement element) {
+        MElementContainer<MUIElement> parent = element.getParent();
+        MUIElement selected = parent == null ? null : parent.getSelectedElement();
+        element.setToBeRendered(false);
+        element.setToBeRendered(true);
+        if (parent != null && selected != null && selected.isToBeRendered()) {
+            parent.setSelectedElement(selected);
+        }
+    }
+
+    private static void refreshShellImages(@NotNull Shell shell) {
+        Image[] images = shell.getImages();
+        boolean changed = false;
+        for (int i = 0; i < images.length; i++) {
+            Image image = refreshedImage(images[i]);
+            changed |= image != images[i];
+            images[i] = image;
+        }
+        if (changed) {
+            shell.setImages(images);
+        }
+    }
+
+    private static void refreshPartTab(@NotNull MPart part, @NotNull Control control) {
+        for (Composite parent = control.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof CTabFolder folder) {
+                for (CTabItem item : folder.getItems()) {
+                    if (item.getData(E4_MODEL_ELEMENT) == part) {
+                        Image image = refreshedImage(item.getImage());
+                        if (image != item.getImage()) {
+                            item.setImage(image);
+                            part.getTransientData().put(IPresentationEngine.OVERRIDE_ICON_IMAGE_KEY, image);
                         }
                     }
                 }
-            });
+                return;
+            }
         }
+    }
+
+    /**
+     * Replaces the icons inside a part that stays open across a palette change.
+     */
+    private static void refreshControl(@NotNull Control control) {
+        if (control.isDisposed()) {
+            return;
+        }
+        switch (control) {
+            case Label label when isTracked(label.getImage()) -> label.setImage(refreshedImage(label.getImage()));
+            case Button button when isTracked(button.getImage()) -> button.setImage(refreshedImage(button.getImage()));
+            case VerticalButton button when isTracked(button.getImage()) -> button.setImage(refreshedImage(button.getImage()));
+            case CLabel label when isTracked(label.getImage()) -> label.setImage(refreshedImage(label.getImage()));
+            case ToolBar toolbar -> {
+                for (ToolItem item : toolbar.getItems()) {
+                    Image image = refreshedToolImage(item);
+                    if (image != item.getImage()) {
+                        item.setImage(image);
+                        // Let SWT derive the disabled image from the new one.
+                        item.setDisabledImage(null);
+                    }
+                }
+            }
+            case CTabFolder folder -> {
+                for (CTabItem item : folder.getItems()) {
+                    if (isTracked(item.getImage())) {
+                        item.setImage(refreshedImage(item.getImage()));
+                    }
+                }
+            }
+            case Tree tree -> {
+                // Do not enumerate virtual items: getItems() can materialize an entire result set.
+                for (TreeItem item : (tree.getStyle() & SWT.VIRTUAL) == 0 ? tree.getItems() : new TreeItem[0]) {
+                    refreshTreeItem(item, Math.max(1, tree.getColumnCount()));
+                }
+                tree.redraw();
+            }
+            case Table table when (table.getStyle() & SWT.VIRTUAL) == 0 -> {
+                for (TableItem item : table.getItems()) {
+                    for (int index = 0; index < Math.max(1, table.getColumnCount()); index++) {
+                        if (isTracked(item.getImage(index))) {
+                            item.setImage(index, refreshedImage(item.getImage(index)));
+                        }
+                    }
+                }
+            }
+            default -> {
+            }
+        }
+        if (control instanceof Composite composite) {
+            for (Control child : composite.getChildren()) {
+                refreshControl(child);
+            }
+        }
+    }
+
+    @Nullable
+    private static Image refreshedToolImage(@NotNull ToolItem item) {
+        Image image = refreshedImage(item.getImage());
+        if (image != item.getImage()) {
+            return image;
+        }
+        // Command icons are loaded by Eclipse, not by DBeaverIcons, so look them up by their contribution.
+        Object contribution = item.getData();
+        while (contribution instanceof SubContributionItem sub) {
+            contribution = sub.getInnerItem();
+        }
+        String location = null;
+        if (contribution instanceof ActionContributionItem actionItem) {
+            location = getIconLocation(actionItem.getAction().getImageDescriptor());
+        } else if (contribution instanceof CommandContributionItem commandItem) {
+            location = getIconLocation(commandItem.getData().icon);
+        }
+        Image themed = SVGUtils.isThemeableSvg(location) ? DBeaverIcons.getImageByLocation(location) : null;
+        return themed == null ? image : themed;
+    }
+
+    private static void refreshTreeItem(@NotNull TreeItem item, int columns) {
+        for (int index = 0; index < columns; index++) {
+            if (isTracked(item.getImage(index))) {
+                item.setImage(index, refreshedImage(item.getImage(index)));
+            }
+        }
+        for (TreeItem child : item.getItems()) {
+            refreshTreeItem(child, columns);
+        }
+    }
+
+    private static boolean isTracked(@Nullable Image image) {
+        return image != null && trackedImages.containsKey(image);
     }
 
     @Nullable
@@ -280,80 +453,23 @@ public final class IconThemeManager {
     }
 
     @Nullable
-    private static Image refreshedModelImage(@NotNull Widget widget, @Nullable Image image) {
-        Image refreshed = refreshedImage(image);
-        if (image == null || image.isDisposed()) {
-            return refreshed;
+    private static String getMenuItemIconLocation(@NotNull MenuItem item) {
+        if (item.getData(E4_MODEL_ELEMENT) instanceof MUILabel label && label.getIconURI() != null) {
+            return label.getIconURI();
         }
-        Object model = widget.getData(E4_MODEL_ELEMENT);
-        if (model == null && widget instanceof ToolItem) {
-            // Eclipse TrimStack stores minimized view models as the item's unnamed data.
-            model = widget.getData();
+        Object contribution = item.getData();
+        while (contribution instanceof SubContributionItem sub) {
+            contribution = sub.getInnerItem();
         }
-        if (model instanceof MPlaceholder placeholder) {
-            model = placeholder.getRef();
+        if (contribution instanceof ActionContributionItem actionItem) {
+            var action = actionItem.getAction();
+            ImageDescriptor descriptor = action.getHoverImageDescriptor();
+            return getIconLocation(descriptor == null ? action.getImageDescriptor() : descriptor);
         }
-        String location = null;
-        if (model instanceof MPart part) {
-            location = part.getIconURI();
-            if (location == null) {
-                EModelService service = PlatformUI.getWorkbench().getService(EModelService.class);
-                MPartDescriptor descriptor = service == null ? null : service.getPartDescriptor(part.getElementId());
-                location = descriptor == null ? null : descriptor.getIconURI();
-            }
-            Object override = part.getTransientData().get(IPresentationEngine.OVERRIDE_ICON_IMAGE_KEY);
-            if (override != null) {
-                if (override != image) {
-                    return refreshed;
-                }
-                if (refreshed == image && (!SVGUtils.isThemeableSvg(location) || !matchesOriginalIcon(image, location))) {
-                    return image;
-                }
-                if (refreshed == image) {
-                    refreshed = DBeaverIcons.getImageByLocation(location);
-                }
-                if (refreshed != null && refreshed != image) {
-                    part.getTransientData().put(IPresentationEngine.OVERRIDE_ICON_IMAGE_KEY, refreshed);
-                }
-                return refreshed == null ? image : refreshed;
-            }
-        } else if (model instanceof MUILabel label) {
-            location = label.getIconURI();
+        if (contribution instanceof CommandContributionItem commandItem) {
+            return getIconLocation(commandItem.getData().icon);
         }
-        Object contributionData = widget.getData();
-        while (contributionData instanceof SubContributionItem contribution) {
-            contributionData = contribution.getInnerItem();
-        }
-        if (location == null && contributionData instanceof ActionContributionItem contribution) {
-            var action = contribution.getAction();
-            // JFace prefers the hover descriptor for menu items, but the regular descriptor for toolbars.
-            ImageDescriptor descriptor = widget instanceof MenuItem ? action.getHoverImageDescriptor() : null;
-            location = getIconLocation(descriptor == null ? action.getImageDescriptor() : descriptor);
-        }
-        if (location == null && contributionData instanceof CommandContributionItem contribution) {
-            ImageDescriptor descriptor = contribution.getData().icon;
-            location = getIconLocation(descriptor);
-            // getData() exposes the contributed icon, not a handler's later override. Prefer
-            // checking JFace's shared image before comparing pixels across SWT render paths.
-            if (refreshed == image && SVGUtils.isThemeableSvg(location)
-                && JFaceResources.getResources(widget.getDisplay()).find(descriptor) != image
-                && !matchesOriginalIcon(image, location)) {
-                return image;
-            }
-        }
-        if (location == null && widget instanceof MenuItem item) {
-            // JFace stores the manager on the submenu, even when its header has no contribution data.
-            Menu submenu = item.getMenu();
-            if (submenu != null && !submenu.isDisposed()
-                && submenu.getData(MenuManager.MANAGER_KEY) instanceof MenuManager manager) {
-                location = getIconLocation(manager.getImageDescriptor());
-            }
-        }
-        if (refreshed != image || !SVGUtils.isThemeableSvg(location)) {
-            return refreshed;
-        }
-        Image themed = DBeaverIcons.getImageByLocation(location);
-        return themed == null ? image : themed;
+        return null;
     }
 
     @Nullable
@@ -363,179 +479,10 @@ public final class IconThemeManager {
         if (descriptor instanceof IAdaptable adaptable) {
             URL url = adaptable.getAdapter(URL.class);
             if (url != null) {
-                return url.toExternalForm();
+                return ThemedIconURLModifier.originalLocation(url.toExternalForm());
             }
         }
         return null;
-    }
-
-    private static void refreshControl(@NotNull Control control) {
-        if (control.isDisposed()) {
-            return;
-        }
-        if (control instanceof Shell shell) {
-            Image[] images = shell.getImages();
-            boolean changed = false;
-            for (int i = 0; i < images.length; i++) {
-                Image image = refreshedImage(images[i]);
-                if (image != images[i]) {
-                    images[i] = image;
-                    changed = true;
-                }
-            }
-            if (changed) {
-                shell.setImages(images);
-            }
-        } else if (control instanceof Label label) {
-            Image image = refreshedImage(label.getImage());
-            if (image != label.getImage()) {
-                label.setImage(image);
-            }
-        } else if (control instanceof Button button) {
-            Image image = refreshedImage(button.getImage());
-            if (image != button.getImage()) {
-                button.setImage(image);
-            }
-        } else if (control instanceof VerticalButton button) {
-            Image image = refreshedImage(button.getImage());
-            if (image != button.getImage()) {
-                button.setImage(image);
-            }
-        } else if (control instanceof CLabel label) {
-            Image image = refreshedImage(label.getImage());
-            if (image != label.getImage()) {
-                label.setImage(image);
-            }
-        } else if (control instanceof ToolBar toolbar) {
-            refreshToolbarIcons(toolbar);
-        } else if (control instanceof TabFolder folder) {
-            for (TabItem item : folder.getItems()) {
-                Image image = refreshedImage(item.getImage());
-                if (image != item.getImage()) {
-                    item.setImage(image);
-                }
-            }
-        } else if (control instanceof CTabFolder folder) {
-            refreshTabIcons(folder);
-        } else if (control instanceof Tree tree) {
-            for (TreeColumn column : tree.getColumns()) {
-                Image image = refreshedImage(column.getImage());
-                if (image != column.getImage()) {
-                    column.setImage(image);
-                }
-            }
-            if ((tree.getStyle() & SWT.VIRTUAL) == 0) {
-                for (TreeItem item : tree.getItems()) {
-                    refreshTreeItem(item, Math.max(1, tree.getColumnCount()), true);
-                }
-            } else {
-                tree.redraw();
-            }
-        } else if (control instanceof Table table) {
-            for (TableColumn column : table.getColumns()) {
-                Image image = refreshedImage(column.getImage());
-                if (image != column.getImage()) {
-                    column.setImage(image);
-                }
-            }
-            if ((table.getStyle() & SWT.VIRTUAL) == 0) {
-                for (TableItem item : table.getItems()) {
-                    refreshTableItem(item, Math.max(1, table.getColumnCount()));
-                }
-            } else {
-                table.redraw();
-            }
-        }
-        refreshMenu(control.getMenu());
-        if (control instanceof Composite composite) {
-            for (Control child : composite.getChildren()) {
-                refreshControl(child);
-            }
-        }
-    }
-
-    private static void refreshToolbarIcons(@NotNull ToolBar toolbar) {
-        for (ToolItem item : toolbar.getItems()) {
-            Image image = refreshedModelImage(item, item.getImage());
-            boolean imageChanged = image != item.getImage();
-            if (imageChanged) {
-                item.setImage(image);
-            }
-            image = refreshedImage(item.getHotImage());
-            if (image != item.getHotImage()) {
-                item.setHotImage(image);
-            }
-            image = item.getDisabledImage();
-            if (imageChanged && image != null && !trackedImages.containsKey(image)) {
-                // Eclipse-generated disabled images are untracked. Let SWT derive them from the themed image.
-                image = null;
-            } else {
-                image = refreshedImage(image);
-            }
-            if (image != item.getDisabledImage()) {
-                item.setDisabledImage(image);
-            }
-        }
-    }
-
-    private static void refreshTabIcons(@NotNull CTabFolder folder) {
-        for (CTabItem item : folder.getItems()) {
-            Image image = refreshedModelImage(item, item.getImage());
-            if (image != item.getImage()) {
-                item.setImage(image);
-            }
-        }
-    }
-
-    private static void refreshTableItem(@NotNull TableItem item, int columns) {
-        for (int index = 0; index < columns; index++) {
-            Image image = refreshedImage(item.getImage(index));
-            if (image != item.getImage(index)) {
-                item.setImage(index, image);
-            }
-        }
-    }
-
-    private static boolean matchesOriginalIcon(@NotNull Image image, @NotNull String location) {
-        return originalImages.computeIfAbsent(image, key -> new LinkedHashMap<>())
-            .computeIfAbsent(location, key -> SVGUtils.matchesOriginalIcon(image, key));
-    }
-
-    private static void refreshVisibleTreeItems(@NotNull Tree tree) {
-        int rows = tree.getClientArea().height / Math.max(1, tree.getItemHeight()) + 1;
-        TreeItem item = tree.getTopItem();
-        for (int row = 0; item != null && row < rows; row++) {
-            refreshTreeItem(item, Math.max(1, tree.getColumnCount()), false);
-            if (item.getExpanded() && item.getItemCount() > 0) {
-                item = item.getItem(0);
-                continue;
-            }
-            // Walk only the visible branch; never ask a virtual tree for all of its children.
-            while (item != null) {
-                TreeItem parent = item.getParentItem();
-                int next = (parent == null ? tree.indexOf(item) : parent.indexOf(item)) + 1;
-                int count = parent == null ? tree.getItemCount() : parent.getItemCount();
-                if (next < count) {
-                    item = parent == null ? tree.getItem(next) : parent.getItem(next);
-                    break;
-                }
-                item = parent;
-            }
-        }
-    }
-
-    private static void refreshTreeItem(@NotNull TreeItem item, int columns, boolean recursive) {
-        for (int index = 0; index < columns; index++) {
-            Image image = refreshedImage(item.getImage(index));
-            if (image != item.getImage(index)) {
-                item.setImage(index, image);
-            }
-        }
-        if (recursive) {
-            for (TreeItem child : item.getItems()) {
-                refreshTreeItem(child, columns, true);
-            }
-        }
     }
 
     private static void refreshMenu(@Nullable Menu menu) {
@@ -554,13 +501,20 @@ public final class IconThemeManager {
     }
 
     private static void refreshMenuItemIcon(@NotNull MenuItem item, @Nullable Map<String, String> menuPalette) {
-        Image original = item.getImage();
-        Image image = refreshedModelImage(item, original);
-        if (menuPalette != null && image != null && trackedImages.get(image) instanceof DBIcon icon) {
-            image = menuBarImage(icon, menuPalette, image);
+        Image image = item.getImage();
+        if (image == null || image.isDisposed()) {
+            return;
         }
-        if (image != original) {
-            item.setImage(image);
+        DBPImage icon = trackedImages.get(image);
+        if (icon == null) {
+            String location = getMenuItemIconLocation(item);
+            icon = SVGUtils.isThemeableSvg(location) ? new DBIcon(location) : null;
+        }
+        if (icon instanceof DBIcon dbIcon) {
+            Image themed = menuPalette == null ? DBeaverIcons.getImage(dbIcon) : menuBarImage(dbIcon, menuPalette, image);
+            if (themed != image) {
+                item.setImage(themed);
+            }
         }
     }
 
