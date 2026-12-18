@@ -23,9 +23,13 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
+import org.jkiss.dbeaver.model.datadam.sync.DDSyncChange;
 import org.jkiss.dbeaver.model.datadam.sync.core.DDShareClient;
+import org.jkiss.dbeaver.model.datadam.sync.core.PreparedFiles;
+import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProject;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncBindingStore;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding;
+import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncSnapshot;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -37,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -93,6 +98,53 @@ class DDProjectManagerTest {
         Assertions.assertThrows(DBException.class, () -> manager.deleteAccountProjects(accountId));
 
         Mockito.verify(workspace, Mockito.never()).deleteProject(Mockito.any());
+    }
+
+    @Test
+    void storesNamesInAnExistingBindingWithoutChangingItsRevision() throws Exception {
+        DBPProject project = project("local", UUID.randomUUID());
+        Path bindingFile = DDProjectSyncBindingStore.getBindingFile(project);
+        var syncProject = new DDProject(bindingFile, Mockito.mock(DDProjectSyncService.class));
+        DDProjectSyncLocalBinding original = syncProject.getBinding(project);
+        Assertions.assertNotNull(original);
+        Assertions.assertNull(original.projectNames());
+
+        var names = new DDProjectSyncLocalBinding.ProjectNames("server", "server (2)");
+        syncProject.updateProjectNames(project, names);
+
+        DDProjectSyncLocalBinding updated = syncProject.getBinding(project);
+        Assertions.assertNotNull(updated);
+        Assertions.assertEquals(names, updated.projectNames());
+        Assertions.assertEquals(original.lastSyncedRevision(), updated.lastSyncedRevision());
+        Assertions.assertEquals(original.lastSyncTime(), updated.lastSyncTime());
+        Assertions.assertEquals(original.remoteProjectId(), updated.remoteProjectId());
+        Assertions.assertEquals(original.accountId(), updated.accountId());
+        Assertions.assertEquals(original.unitIds(), updated.unitIds());
+    }
+
+    @Test
+    void preservesNamesWhenFilesAreSynchronized() throws Exception {
+        DBPProject project = project("local", UUID.randomUUID());
+        var service = Mockito.mock(DDProjectSyncService.class);
+        var syncProject = new DDProject(DDProjectSyncBindingStore.getBindingFile(project), service);
+        var names = new DDProjectSyncLocalBinding.ProjectNames("server", "server (2)");
+        syncProject.updateProjectNames(project, names);
+        DDProjectSyncLocalBinding binding = syncProject.getBinding(project);
+        Assertions.assertNotNull(binding);
+        DDSharedProjectRevision nextRevision = new DDSharedProjectRevision(
+            UUID.randomUUID(), UUID.randomUUID(), LocalDateTime.now(), "new-fingerprint");
+        Mockito.when(service.getProjectSyncSnapshot(Mockito.eq(project), Mockito.any())).thenAnswer(invocation ->
+            new DDProjectSyncSnapshot(invocation.getArgument(1), nextRevision,
+                new PreparedFiles(Map.of(), "new-fingerprint"), DDSyncChange.SERVER));
+        Mockito.when(service.pullFiles(Mockito.eq(project), Mockito.any(), Mockito.eq(nextRevision)))
+            .thenReturn(nextRevision);
+
+        Assertions.assertEquals(ProjectStatus.UP_TO_DATE, syncProject.synchronize(project));
+
+        DDProjectSyncLocalBinding updated = syncProject.getBinding(project);
+        Assertions.assertNotNull(updated);
+        Assertions.assertEquals(names, updated.projectNames());
+        Assertions.assertEquals(nextRevision, updated.lastSyncedRevision());
     }
 
     @NotNull

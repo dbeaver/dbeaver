@@ -138,6 +138,21 @@ public class DDProjectManager {
         );
     }
 
+    @Nullable
+    public DDProjectSyncLocalBinding.ProjectNames getProjectNames(@NotNull DBPProject project) throws DBException {
+        DDProjectSyncLocalBinding binding = getAccountBinding(project);
+        return binding == null ? null : binding.projectNames();
+    }
+
+    public void updateProjectNames(
+        @NotNull DBPProject project, @NotNull DDProjectSyncLocalBinding.ProjectNames projectNames
+    ) throws DBException {
+        if (getAccountBinding(project) == null) {
+            throw new DBException("Project is not bound to the current DataDam account: " + project.getName());
+        }
+        getOrCreate(project).updateProjectNames(project, projectNames);
+    }
+
     @NotNull
     public BindingStatus getBindingStatus(@NotNull DBPProject project) throws DBException {
         if (project.getWorkspace().getProject(project.getName()) != project) {

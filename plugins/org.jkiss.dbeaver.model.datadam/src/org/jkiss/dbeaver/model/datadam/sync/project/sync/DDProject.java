@@ -83,7 +83,7 @@ public class DDProject {
                 DDProjectSyncLocalBinding binding = snapshot.binding();
                 bindingStore.save(new DDProjectSyncLocalBinding(
                     binding.remoteProjectId(), binding.accountId(), binding.lastSyncedRevision(), binding.unitIds(),
-                    LocalDateTime.now()));
+                    LocalDateTime.now(), binding.projectNames()));
                 yield ProjectStatus.UP_TO_DATE;
             }
             case LOCAL -> transfer(
@@ -120,6 +120,18 @@ public class DDProject {
         bindingStore.delete();
     }
 
+    public synchronized void updateProjectNames(
+        @NotNull DBPProject project, @NotNull DDProjectSyncLocalBinding.ProjectNames projectNames
+    ) throws DBException {
+        DDProjectSyncLocalBinding binding = getBinding(project);
+        if (binding == null) {
+            throw new DBException("Project is not bound to DataDam: " + project.getName());
+        }
+        bindingStore.save(new DDProjectSyncLocalBinding(
+            binding.remoteProjectId(), binding.accountId(), binding.lastSyncedRevision(), binding.unitIds(),
+            binding.lastSyncTime(), projectNames));
+    }
+
     @NotNull
     public synchronized ProjectStatus resolveConflict(
         @NotNull DBPProject project,
@@ -145,7 +157,8 @@ public class DDProject {
         DDProjectSyncLocalBinding current = snapshot.binding();
         DDSharedProjectRevision revision = operation.apply(snapshot);
         bindingStore.save(new DDProjectSyncLocalBinding(
-            current.remoteProjectId(), current.accountId(), revision, current.unitIds(), LocalDateTime.now()));
+            current.remoteProjectId(), current.accountId(), revision, current.unitIds(), LocalDateTime.now(),
+            current.projectNames()));
         return ProjectStatus.UP_TO_DATE;
     }
 

@@ -107,6 +107,10 @@ public final class DDProjectSyncBindingStore {
                 throw new DBException("Invalid DataDam project binding");
             }
         }
+        DDProjectSyncLocalBinding.ProjectNames names = binding.projectNames();
+        if (names != null && (CommonUtils.isEmpty(names.serverName()) || CommonUtils.isEmpty(names.appliedLocalName()))) {
+            throw new DBException("Invalid DataDam project binding");
+        }
     }
 
 }
