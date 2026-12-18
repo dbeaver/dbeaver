@@ -2923,12 +2923,7 @@ public class ResultSetViewer extends Viewer
         if (resetOldRows) {
             UIUtils.syncExec(undoRedoManager::clear);
         }
-        ResultSetRow[] selectedRecordsRows = resetOldRows ? null : getSelectedRecordsRows();
-        boolean orderReapplied = model.appendData(monitor, rows, resetOldRows);
-        if (orderReapplied) {
-            // Client-side reordering changes visual numbers, so the record-mode selection must follow its rows
-            remapSelectedRecords(selectedRecordsRows);
-        }
+        model.appendData(monitor, rows, resetOldRows);
 
         UIUtils.asyncExec(() -> {
             String message = NLS.bind(ResultSetMessages.controls_resultset_viewer_status_rows_size, model.getRowCount(),
@@ -2937,6 +2932,20 @@ public class ResultSetViewer extends Viewer
             setStatusDetails(message);
             updateEditControls();
         });
+    }
+
+    /**
+     * Refreshes the presentation after a new data segment was appended.
+     * Must run on the display thread, so that the reordering and the selection remapping
+     * are not interleaved with user navigation.
+     */
+    void refreshAppendedData() {
+        ResultSetRow[] selectedRecordsRows = getSelectedRecordsRows();
+        if (model.reapplyLocalOrdering()) {
+            // Client-side reordering changes visual numbers, so the record-mode selection must follow its rows
+            remapSelectedRecords(selectedRecordsRows);
+        }
+        getActivePresentation().refreshData(false, true, true);
     }
 
     @Override

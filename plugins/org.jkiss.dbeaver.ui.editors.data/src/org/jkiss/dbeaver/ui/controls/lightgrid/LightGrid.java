@@ -133,34 +133,30 @@ public abstract class LightGrid extends Canvas {
     }
 
     static class RowLocation {
-        int[] location;
+        private final Object rootElement;
+        private final int[] path;
 
         public RowLocation(IGridRow row) {
-            if (row.getParent() == null) {
-                this.location = new int[] { row.getRelativeIndex() };
-            } else {
-                this.location = new int[row.getLevel() + 1];
-                int index = this.location.length - 1;
-                for (IGridRow r = row; r != null; r = r.getParent()) {
-                    this.location[index--] = r.getRelativeIndex();
-                }
-            }
+            // Row positions change when the rows are reordered, so identify the row by its root object and nested path
+            this.rootElement = getRootRow(row).getElement();
+            this.path = getRowPath(row);
         }
 
         @Override
         public boolean equals(Object obj) {
-            return obj instanceof RowLocation rowLocation &&
-                Arrays.equals(this.location, rowLocation.location);
+            return obj instanceof RowLocation rowLocation
+                && this.rootElement == rowLocation.rootElement
+                && Arrays.equals(this.path, rowLocation.path);
         }
 
         @Override
         public int hashCode() {
-            return Arrays.hashCode(this.location);
+            return System.identityHashCode(this.rootElement) * 31 + Arrays.hashCode(this.path);
         }
 
         @Override
         public String toString() {
-            return Arrays.toString(this.location);
+            return Arrays.toString(this.path);
         }
     }
 
