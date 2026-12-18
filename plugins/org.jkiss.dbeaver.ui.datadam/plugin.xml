@@ -42,6 +42,11 @@
         </factory>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.service">
+        <service name="org.jkiss.dbeaver.runtime.ui.UIServiceProjectRename"
+                 class="org.jkiss.dbeaver.ui.datadam.project.DDProjectRenameService"/>
+    </extension>
+
     <extension point="org.eclipse.ui.decorators">
         <decorator
             id="org.jkiss.dbeaver.ui.datadam.project.decorator"
