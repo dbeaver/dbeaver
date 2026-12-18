@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,8 +19,7 @@ package org.jkiss.dbeaver.ui.controls.resultset;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.MouseAdapter;
 import org.eclipse.swt.events.MouseEvent;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
@@ -52,6 +51,7 @@ class StatusLabel extends ConComposite {
     private final Label statusText;
     private DBPMessageType messageType;
     private final ToolItem detailsIcon;
+    private String statusDetails = "";
 
     public StatusLabel(@NotNull Composite parent, int style, @Nullable final IResultSetController viewer) {
         super(parent);
@@ -69,21 +69,19 @@ class StatusLabel extends ConComposite {
         detailsIcon.setImage(DBeaverIcons.getImage(UIIcon.DOTS_BUTTON));
         tb.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
 
-        detailsIcon.addSelectionListener(new SelectionAdapter() {
-            @Override
-            public void widgetSelected(SelectionEvent e) {
-                showDetails();
-            }
-        });
+        detailsIcon.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> showDetails()));
 
         statusText = new Label(this, SWT.NONE);
+        statusText.setCursor(getDisplay().getSystemCursor(SWT.CURSOR_HAND));
         CSSUtils.markConnectionTypeColor(statusText);
         GridData gd = new GridData(GridData.FILL_HORIZONTAL);
         statusText.setLayoutData(gd);
         statusText.addMouseListener(new MouseAdapter() {
             @Override
-            public void mouseDoubleClick(MouseEvent e) {
-                showDetails();
+            public void mouseUp(@NotNull MouseEvent e) {
+                if (e.button == 1) {
+                    showDetails();
+                }
             }
         });
 
@@ -104,7 +102,7 @@ class StatusLabel extends ConComposite {
             }
             StatusDetailsDialog dialog = new StatusDetailsDialog(
                 viewer.getSite().getShell(),
-                getMessage(),
+                statusDetails,
                 errorList
             );
             dialog.open();
@@ -115,11 +113,11 @@ class StatusLabel extends ConComposite {
         this.setStatus(message, DBPMessageType.INFORMATION);
     }
 
-    public void setStatusTooltip(String message) {
-        this.statusText.setToolTipText(message);
+    public void setStatusDetails(@NotNull String message) {
+        this.statusDetails = message;
     }
 
-    public void setStatus(String message, DBPMessageType messageType) {
+    public void setStatus(@Nullable String message, @NotNull DBPMessageType messageType) {
         if (statusText.isDisposed()) {
             return;
         }
@@ -134,6 +132,7 @@ class StatusLabel extends ConComposite {
         if (message == null) {
             message = "???"; //$NON-NLS-1$
         }
+        statusDetails = message;
         if (statusIcon != null) {
             detailsIcon.setImage(DBeaverIcons.getImage(statusIcon));
         } else {

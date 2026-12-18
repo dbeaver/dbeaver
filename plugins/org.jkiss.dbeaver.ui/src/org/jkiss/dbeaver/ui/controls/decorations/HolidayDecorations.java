@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,30 +24,46 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.services.IDisposable;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.internal.UIMessages;
+import org.jkiss.dbeaver.utils.PrefUtils;
 
-import java.awt.*;
 import java.time.LocalDate;
 
 /**
  * This class is responsible for drawing various random decorations over a control.
  * <p>
  * Currently, it only provides winter decorations, such as snowflakes.
+ * <p>
+ * Decorations may be turned off either in the preferences or, if the control they are
+ * installed on provides such an option, right on the control itself.
  *
- * @see #install(Control)
+ * @see #install(Control, Runnable)
  * @see #isEnabled()
  */
 public class HolidayDecorations implements IDisposable {
     public static final String PREF_UI_SHOW_HOLIDAY_DECORATIONS = "ui.show.holiday.decorations"; //$NON-NLS-1$
 
-    private static final boolean ENABLED = isEnabled0();
+    private static final String DECORATIONS_KEY = HolidayDecorations.class.getName();
+    // Target roughly 30 FPS without rounding into a slower Windows timer interval.
+    private static final int FRAME_DELAY_MILLIS = 30;
+    private static final int PAUSED_POLL_DELAY_MILLIS = 250;
 
+    private static boolean enabled = isEnabled0();
+
+    private final Control control;
     private final Painter painter;
-    private double frameTime;
+    private final DecorationsToggle toggle;
+    private final Runnable onDisable;
+    private final AnimationClock clock = new AnimationClock();
 
-    private HolidayDecorations(@NotNull Control control) {
+    private HolidayDecorations(@NotNull Control control, @Nullable Runnable onDisable) {
+        this.control = control;
         this.painter = new SnowflakePainter(control.getDisplay());
+        this.onDisable = onDisable;
+        this.toggle = onDisable == null ? null : new DecorationsToggle(control, this::disable);
 
         final Listener listener = event -> {
             switch (event.type) {
@@ -60,53 +76,53 @@ public class HolidayDecorations implements IDisposable {
         control.addListener(SWT.Resize, listener);
         control.addListener(SWT.Paint, listener);
         control.addListener(SWT.Dispose, listener);
+        reset(control.getSize());
     }
 
     public static boolean install(@NotNull Control control) {
+        return install(control, null);
+    }
+
+    public static boolean install(@NotNull Control control, @Nullable Runnable onDisable) {
         if (!isEnabled()) {
             return false;
         }
+        // Perspective switches can install decorations on the same control again.
+        if (control.getData(DECORATIONS_KEY) != null) {
+            return true;
+        }
 
-        // Is there any better way to obtain display's refresh rate?
-        final GraphicsEnvironment environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
-        final GraphicsDevice device = environment.getDefaultScreenDevice();
-        final int refreshRate = 1000 / Math.max(device.getDisplayMode().getRefreshRate(), 60);
-
-        final HolidayDecorations decorations = new HolidayDecorations(control);
-        final Display display = Display.getCurrent();
+        final HolidayDecorations decorations = new HolidayDecorations(control, onDisable);
+        control.setData(DECORATIONS_KEY, decorations);
+        final Display display = control.getDisplay();
 
         final Runnable timer = new Runnable() {
             @Override
             public void run() {
-                if (control.isDisposed()) {
+                if (control.isDisposed() || !isEnabled()) {
+                    return;
+                }
+
+                if (!control.isVisible() || control.getShell().getMinimized()) {
+                    decorations.clock.pause();
+                    display.timerExec(PAUSED_POLL_DELAY_MILLIS, this);
                     return;
                 }
 
                 decorations.update(control.getSize());
-
-                if (control.isVisible()) {
-                    display.asyncExec(() -> {
-                        if (!control.isDisposed()) {
-                            control.redraw();
-                        }
-                    });
-
-                    display.timerExec(refreshRate, this);
-                } else {
-                    // Throttle a bit
-                    display.timerExec(refreshRate * 10, this);
-                }
+                control.redraw();
+                display.timerExec(FRAME_DELAY_MILLIS, this);
             }
         };
 
-        display.timerExec(refreshRate, timer);
+        display.timerExec(FRAME_DELAY_MILLIS, timer);
         UIUtils.enableDoubleBuffering(control);
 
         return true;
     }
 
     public static boolean isEnabled() {
-        return ENABLED;
+        return enabled;
     }
 
     private static boolean isEnabled0() {
@@ -127,8 +143,37 @@ public class HolidayDecorations implements IDisposable {
         painter.dispose();
     }
 
+    private void disable() {
+        var store = DBWorkbench.getPlatform().getPreferenceStore();
+        store.setValue(PREF_UI_SHOW_HOLIDAY_DECORATIONS, false);
+        PrefUtils.savePreferenceStore(store);
+
+        enabled = false;
+        dispose();
+
+        if (onDisable != null) {
+            onDisable.run();
+        }
+
+        control.redraw();
+        UIUtils.showMessageBox(
+            control.getShell(),
+            UIMessages.holiday_decorations_disabled_title,
+            UIMessages.holiday_decorations_disabled_message,
+            SWT.ICON_INFORMATION
+        );
+    }
+
     private void paint(@NotNull GC gc) {
+        if (!isEnabled()) {
+            return;
+        }
+
         painter.paint(gc);
+
+        if (toggle != null) {
+            toggle.paint(gc);
+        }
     }
 
     private void reset(@NotNull Point size) {
@@ -136,7 +181,7 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        frameTime = System.currentTimeMillis() / 1000.0;
+        clock.pause();
         painter.reset(size.x, size.y);
     }
 
@@ -145,10 +190,7 @@ public class HolidayDecorations implements IDisposable {
             return;
         }
 
-        double currentTime = System.currentTimeMillis() / 1000.0;
-        double deltaTime = currentTime - frameTime;
-
-        frameTime = currentTime;
+        double deltaTime = clock.advance(System.nanoTime());
         painter.update(size.x, size.y, deltaTime);
     }
 }

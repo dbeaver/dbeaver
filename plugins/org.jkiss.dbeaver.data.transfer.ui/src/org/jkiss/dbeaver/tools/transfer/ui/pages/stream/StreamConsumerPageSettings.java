@@ -19,8 +19,7 @@ package org.jkiss.dbeaver.tools.transfer.ui.pages.stream;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.preference.PreferenceDialog;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
@@ -30,6 +29,7 @@ import org.eclipse.ui.dialogs.PreferencesUtil;
 import org.eclipse.ui.forms.events.ExpansionAdapter;
 import org.eclipse.ui.forms.events.ExpansionEvent;
 import org.eclipse.ui.forms.widgets.ExpandableComposite;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPDataFormatterRegistry;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
@@ -51,6 +51,7 @@ import org.jkiss.dbeaver.ui.properties.PropertyTreeViewer;
 public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
 
     private static final Log log = Log.getLog(StreamConsumerPageSettings.class);
+    private static final String ADVANCED_SETTINGS_STATE_KEY = StreamConsumerPageSettings.class.getName() + ".advancedSettings";
 
     private static final int EXTRACT_LOB_SKIP = 0;
     private static final int EXTRACT_LOB_FILES = 1;
@@ -70,14 +71,14 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
     private ValueFormatSelector valueFormatSelector;
 
     public StreamConsumerPageSettings() {
-        super(DTMessages.data_transfer_wizard_settings_name);
+        super(DTUIMessages.data_transfer_wizard_settings_name);
         setTitle(DTUIMessages.stream_consumer_page_settings_title);
         setDescription(DTUIMessages.stream_consumer_page_settings_description);
         setPageComplete(false);
     }
 
     @Override
-    public void createControl(Composite parent) {
+    public void createControl(@NotNull Composite parent) {
 
         DBPDataFormatterRegistry dataFormatterRegistry = DBPPlatformDesktop.getInstance().getDataFormatterRegistry();
 
@@ -96,15 +97,16 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
         {
             final ExpandableCompositeEx generalExpander = new ExpandableCompositeEx(
                 composite,
-                ExpandableComposite.CLIENT_INDENT | SWT.SEPARATOR,
+                SWT.NONE,
                 ExpandableComposite.TWISTIE
             );
+            generalExpander.setPersistenceKey(ADVANCED_SETTINGS_STATE_KEY);
             generalExpander.setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, false));
             generalExpander.setText(UIConnectionMessages.dialog_connection_advanced_settings);
             generalExpander.setFont(BaseThemeSettings.instance.baseFontBold);
             generalExpander.addExpansionListener(new ExpansionAdapter() {
                 @Override
-                public void expansionStateChanged(ExpansionEvent e) {
+                public void expansionStateChanged(@NotNull ExpansionEvent e) {
                     UIUtils.resizeShell(parent.getShell());
                 }
             });
@@ -119,24 +121,19 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
                 GridData gd = new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING);
                 gd.horizontalSpan = 3;
                 formatProfilesCombo.setLayoutData(gd);
-                formatProfilesCombo.addSelectionListener(new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
+                formatProfilesCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                         if (formatProfilesCombo.getSelectionIndex() > 0) {
                             settings.setFormatterProfile(
                                 dataFormatterRegistry.getCustomProfile(UIUtils.getComboSelection(formatProfilesCombo)));
                         } else {
                             settings.setFormatterProfile(null);
                         }
-                    }
-                });
+                    }));
 
                 Button editProfileButton = UIUtils.createDialogButton(
                     generalSettings,
-                    DTMessages.data_transfer_wizard_settings_button_edit,
-                    new SelectionAdapter() {
-                        @Override
-                        public void widgetSelected(SelectionEvent e) {
+                    DTUIMessages.data_transfer_wizard_settings_button_edit,
+                    SelectionListener.widgetSelectedAdapter(e -> {
                             PreferenceDialog propDialog = PreferencesUtil.createPropertyDialogOn(
                                 getShell(),
                                 dataFormatterRegistry,
@@ -148,8 +145,7 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
                                 propDialog.open();
                                 reloadFormatProfiles();
                             }
-                        }
-                    }
+                        })
                 );
                 editProfileButton.setEnabled(true);
 
@@ -164,20 +160,17 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
                 binariesPanel.setLayoutData(gd);
                 lobExtractType = new Combo(binariesPanel, SWT.DROP_DOWN | SWT.READ_ONLY);
                 lobExtractType.setItems(
-                    DTMessages.data_transfer_wizard_settings_binaries_item_set_to_null,
-                    DTMessages.data_transfer_wizard_settings_binaries_item_save_to_file,
-                    DTMessages.data_transfer_wizard_settings_binaries_item_inline);
-                lobExtractType.addSelectionListener(new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
+                    DTUIMessages.data_transfer_wizard_settings_binaries_item_set_to_null,
+                    DTUIMessages.data_transfer_wizard_settings_binaries_item_save_to_file,
+                    DTUIMessages.data_transfer_wizard_settings_binaries_item_inline);
+                lobExtractType.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                         switch (lobExtractType.getSelectionIndex()) {
                             case EXTRACT_LOB_SKIP: settings.setLobExtractType(StreamConsumerSettings.LobExtractType.SKIP); break;
                             case EXTRACT_LOB_FILES: settings.setLobExtractType(StreamConsumerSettings.LobExtractType.FILES); break;
                             case EXTRACT_LOB_INLINE: settings.setLobExtractType(StreamConsumerSettings.LobExtractType.INLINE); break;
                         }
                         updatePageCompletion();
-                    }
-                });
+                    }));
 
                 lobEncodingLabel = UIUtils.createControlLabel(binariesPanel, DTMessages.data_transfer_wizard_settings_label_encoding);
                 lobEncodingCombo = new Combo(binariesPanel, SWT.DROP_DOWN | SWT.READ_ONLY);
@@ -186,26 +179,19 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
                     "Hex", //$NON-NLS-1$
                     "Binary", //$NON-NLS-1$
                     "Native"); //$NON-NLS-1$
-                lobEncodingCombo.addSelectionListener(new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
+                lobEncodingCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                         switch (lobEncodingCombo.getSelectionIndex()) {
                             case LOB_ENCODING_BASE64: settings.setLobEncoding(StreamConsumerSettings.LobEncoding.BASE64); break;
                             case LOB_ENCODING_HEX: settings.setLobEncoding(StreamConsumerSettings.LobEncoding.HEX); break;
                             case LOB_ENCODING_BINARY: settings.setLobEncoding(StreamConsumerSettings.LobEncoding.BINARY); break;
                             case LOB_ENCODING_NATIVE: settings.setLobEncoding(StreamConsumerSettings.LobEncoding.NATIVE); break;
                         }
-                    }
-                });
+                    }));
 
                 valueFormatSelector = new ValueFormatSelector(generalSettings);
                 valueFormatSelector.select(settings.getValueFormat());
-                valueFormatSelector.getCombo().addSelectionListener(new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
-                        settings.setValueFormat(valueFormatSelector.getSelection());
-                    }
-                });
+                valueFormatSelector.getCombo().addSelectionListener(SelectionListener.widgetSelectedAdapter(e ->
+                    settings.setValueFormat(valueFormatSelector.getSelection())));
                 valueFormatSelector.getCombo().setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, false, 4, 1));
             }
         }
@@ -230,7 +216,7 @@ public class StreamConsumerPageSettings extends DataTransferPageNodeSettings {
     {
         DBPDataFormatterRegistry registry = DBPPlatformDesktop.getInstance().getDataFormatterRegistry();
         formatProfilesCombo.removeAll();
-        formatProfilesCombo.add(DTMessages.data_transfer_wizard_settings_listbox_formatting_item_default);
+        formatProfilesCombo.add(DTUIMessages.data_transfer_wizard_settings_listbox_formatting_item_default);
         for (DBDDataFormatterProfile profile : registry.getCustomProfiles()) {
             formatProfilesCombo.add(profile.getProfileName());
         }

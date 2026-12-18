@@ -21,6 +21,103 @@ import org.eclipse.osgi.util.NLS;
 public class ResultSetMessages extends NLS {
     public static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages"; //$NON-NLS-1$
 
+    public static String controls_resultset_filter_saved_message;
+    public static String error_activate_presentation_title;
+    public static String error_apply_changes_title;
+    public static String error_bad_filter_title;
+    public static String error_cell_editor_message;
+    public static String error_cell_editor_title;
+    public static String error_copy_as_title;
+    public static String error_copy_value_message;
+    public static String error_copy_value_title;
+    public static String error_create_panel;
+    public static String error_data_formats_message;
+    public static String error_data_formats_title;
+    public static String error_data_title;
+    public static String error_duplicate_constraint;
+    public static String error_edit_cell_title;
+    public static String error_edit_value;
+    public static String error_empty_data_title;
+    public static String error_execute_query_message;
+    public static String error_execute_query_title;
+    public static String error_extract_value_message;
+    public static String error_extract_value_title;
+    public static String error_file_message;
+    public static String error_file_title;
+    public static String error_generate_changes_script;
+    public static String error_generate_script_message;
+    public static String error_generate_script_title;
+    public static String error_hint_message;
+    public static String error_hint_title;
+    public static String error_insert_uuid_message;
+    public static String error_insert_uuid_title;
+    public static String error_instantiate_presentation;
+    public static String error_load_content_file;
+    public static String error_load_content_file_message;
+    public static String error_load_content_message;
+    public static String error_load_content_title;
+    public static String error_navigate_null;
+    public static String error_navigator_node_not_found;
+    public static String error_no_active_connection;
+    public static String error_no_printers_message;
+    public static String error_no_printers_title;
+    public static String error_null_raw_value;
+    public static String error_object_info_message;
+    public static String error_object_info_title;
+    public static String error_open_app_file;
+    public static String error_open_app_title;
+    public static String error_open_content_editor;
+    public static String error_open_content_title;
+    public static String error_open_file_message;
+    public static String error_open_in_title;
+    public static String error_open_link_title;
+    public static String error_open_value_message;
+    public static String error_open_value_unexpected;
+    public static String error_paste_multiple_ranges;
+    public static String error_read_content_message;
+    public static String error_read_content_title;
+    public static String error_read_data_title;
+    public static String error_refresh_content_editor;
+    public static String error_refresh_grouping_message;
+    public static String error_replace_cell_value;
+    public static String error_report_message;
+    public static String error_report_title;
+    public static String error_resolve_type_message;
+    public static String error_resolve_type_title;
+    public static String error_restore_cell_message;
+    public static String error_save_changes_message;
+    public static String error_save_content_database;
+    public static String error_save_content_file;
+    public static String error_save_filter_title;
+    public static String error_save_null_value;
+    public static String error_save_value_message;
+    public static String error_save_value_title;
+    public static String error_set_filter_message;
+    public static String error_set_filter_title;
+    public static String error_show_panel_title;
+    public static String error_smart_commit_message;
+    public static String error_smart_commit_title;
+    public static String error_sql_panel_message;
+    public static String error_sql_panel_title;
+    public static String error_stream_editor_message;
+    public static String error_stream_editor_title;
+    public static String error_switch_presentation_message;
+    public static String error_switch_presentation_title;
+    public static String error_synchronize_data_message;
+    public static String error_table_references_message;
+    public static String error_table_references_title;
+    public static String error_target_not_data_container;
+    public static String error_transform_message;
+    public static String error_transform_title;
+    public static String error_update_value_message;
+    public static String error_value_panel_title;
+    public static String error_viewer_detached;
+    public static String error_virtual_key_title;
+
+    public static String controls_resultset_reset_colors_confirm_message;
+    public static String virtual_column_delete_confirm_title;
+    public static String virtual_column_delete_confirm_message;
+
     public static String confirm_modifying_query_message;
     public static String confirm_modifying_query_title;
 
@@ -70,7 +167,6 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_viewer_action_show_filter_panel;
     public static String controls_resultset_viewer_action_open_value_editor_column_readonly;
     public static String controls_resultset_viewer_action_edit;
-    public static String controls_resultset_viewer_action_order_filter;
     public static String controls_resultset_viewer_action_order;
     public static String controls_resultset_viewer_action_filter;
     public static String controls_resultset_viewer_action_reset_all_colors;
@@ -81,8 +177,6 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_viewer_action_filter_value;
     public static String controls_resultset_viewer_action_filter_input;
     public static String controls_resultset_viewer_action_filter_remove;
-    public static String controls_resultset_viewer_action_custom_filter;
-    public static String controls_resultset_viewer_action_column_view;
     public static String controls_resultset_viewer_action_logical_structure;
     public static String controls_resultset_viewer_action_view_format;
     public static String controls_resultset_viewer_action_view_hints;
@@ -95,16 +189,14 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_viewer_action_panels;
     public static String controls_resultset_viewer_action_options;
     public static String controls_resultset_viewer_add_new_row_context_name;
-    public static String controls_resultset_viewer_dialog_status_title;
-    public static String controls_resultset_check_autocommit_state;
-    public static String controls_resultset_viewer_job_update;
     public static String controls_resultset_viewer_action_navigate;
     public static String controls_resultset_viewer_action_layout;
-    public static String controls_resultset_viewer_monitor_aply_changes;
     public static String controls_resultset_viewer_status_inserted_;
+    public static String controls_resultset_viewer_status_save_zero_rows;
     public static String controls_resultset_viewer_status_empty;
     public static String controls_resultset_viewer_status_no_data;
     public static String controls_resultset_viewer_status_row;
+    public static String controls_resultset_viewer_row_header;
     public static String controls_resultset_viewer_status_rows_fetched;
     public static String controls_resultset_viewer_status_rows_updated;
     public static String controls_resultset_viewer_status_rows_size;
@@ -112,7 +204,6 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_viewer_status_rows_time_fetch;
     public static String controls_resultset_viewer_status_rows_time_long;
     public static String controls_resultset_viewer_status_rows_time_fetch_long;
-    public static String controls_resultset_viewer_value;
     public static String controls_resultset_viewer_calculate_row_count;
     public static String controls_resultset_viewer_pin_column;
     public static String controls_resultset_viewer_pin_columns;
@@ -120,6 +211,8 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_viewer_unpin_columns;
     public static String controls_resultset_viewer_hide_column_x;
     public static String controls_resultset_viewer_hide_columns_x;
+    public static String controls_resultset_viewer_hide_null_columns;
+    public static String controls_resultset_viewer_hide_empty_string_columns;
     public static String controls_resultset_viewer_hide_columns_error_title;
     public static String controls_resultset_viewer_hide_columnss_error_text;
     public static String controls_resultset_viewer_show_hidden_columns;
@@ -132,20 +225,13 @@ public class ResultSetMessages extends NLS {
     public static String controls_resultset_ref_menu_references;
     public static String controls_resultset_ref_menu_no_associations;
     public static String controls_resultset_ref_menu_associations;
-
-    public static String controls_resultset_results_read_only;
     public static String controls_resultset_results_read_only_status;
     public static String controls_resultset_results_edit_key;
 
     public static String controls_rs_pump_job_context_name;
     public static String controls_rs_pump_job_name;
-
-    public static String controls_resultset_edit_save;
-    public static String controls_resultset_edit_cancel;
-    public static String controls_resultset_edit_script;
     public static String controls_resultset_edit_logical_structure;
     public static String controls_resultset_config_panels;
-    public static String controls_resultset_config_record;
 
     public static String sql_editor_resultset_filter_panel_text_enter_sql_to_filter;
     public static String sql_editor_resultset_filter_panel_text_enter_filter_not_support;
@@ -153,7 +239,6 @@ public class ResultSetMessages extends NLS {
     public static String sql_editor_resultset_filter_panel_label;
     public static String sql_editor_resultset_filter_panel_btn_open_console;
     public static String sql_editor_resultset_filter_panel_control_no_data;
-    public static String sql_editor_resultset_filter_panel_control_execute_to_see_result;
     public static String sql_editor_resultset_filter_panel_show_sql_label;
 
     public static String actions_name_color_by;
@@ -182,7 +267,6 @@ public class ResultSetMessages extends NLS {
     public static String model_jdbc_could_not_save_content_to_file_;
     public static String model_jdbc_load_from_file_;
     public static String model_jdbc_save_to_file_;
-    public static String model_jdbc_set_to_current_time;
     public static String model_jdbc_unsupported_content_value_type_;
 
     public static String dialog_row_colors_title;
@@ -199,15 +283,11 @@ public class ResultSetMessages extends NLS {
     public static String dialog_row_colors_group_settings_background_color_label;
     public static String dialog_row_colors_group_settings_foreground_color_label;
     public static String dialog_row_colors_group_settings_tip;
-    public static String dialog_row_colors_error_message_title;
-    public static String dialog_row_colors_error_message_text;
 
     public static String dialog_value_view_button_cancel;
     public static String dialog_value_view_button_sat_null;
-    public static String dialog_value_view_button_save;
     public static String dialog_value_view_column_description;
     public static String dialog_value_view_column_value;
-    public static String dialog_value_view_context_name;
     public static String dialog_value_view_dialog_error_updating_message;
     public static String dialog_value_view_dialog_error_updating_title;
 
@@ -219,6 +299,7 @@ public class ResultSetMessages extends NLS {
 
     public static String dialog_filter_value_edit_title;
     public static String dialog_filter_value_edit_label_choose_values;
+    public static String dialog_filter_value_edit_dialog_title;
     public static String dialog_filter_value_edit_label_define_description;
     public static String dialog_filter_value_edit_text_hint;
     public static String dialog_filter_value_edit_table_value_label;
@@ -279,6 +360,8 @@ public class ResultSetMessages extends NLS {
     public static String pref_page_content_editor_checkbox_string_editor_for_datetime;
     public static String pref_page_content_editor_checkbox_string_editor_for_datetime_tip;
     public static String pref_page_content_editor_group_editing;
+    public static String pref_page_content_editor_group_history;
+    public static String pref_page_content_editor_label_undo_history_size;
     public static String pref_page_content_editor_checkbox_keys_always_use_all_columns;
     public static String pref_page_content_editor_checkbox_disable_editing_if_key_missing;
     public static String pref_page_content_editor_checkbox_new_rows_after;
@@ -287,7 +370,6 @@ public class ResultSetMessages extends NLS {
     public static String pref_page_content_editor_checkbox_use_navigator_filters_tip;
     public static String pref_page_content_editor_group_content;
     public static String pref_page_content_editor_label_max_text_length;
-    public static String pref_page_content_editor_group_hex;
     public static String pref_page_content_editor_hex_encoding;
     public static String pref_page_content_editor_ui_show_errors_in_dialog;
     public static String pref_page_content_editor_ui_show_errors_in_dialog_tip;
@@ -339,14 +421,12 @@ public class ResultSetMessages extends NLS {
     public static String dialog_save_script_button_delete_deep_cascade;
     public static String dialog_save_script_button_delete_deep_cascade_tip;
     public static String dialog_save_script_button_bar_button_execute;
-    public static String dialog_save_script_button_bar_button_copy;
 
     //Preference/Properties
     // ResultSetsMain
     public static String pref_page_database_resultsets_label_filter_force_subselect;
     public static String pref_page_database_resultsets_label_filter_force_subselect_tip;
     public static String pref_page_database_resultsets_group_binary;
-    public static String pref_page_database_resultsets_label_binary_use_strings;
     public static String pref_page_database_resultsets_label_binary_presentation;
     public static String pref_page_database_resultsets_label_binary_editor_type;
     public static String pref_page_database_resultsets_label_binary_strings_max_length;
@@ -363,16 +443,9 @@ public class ResultSetMessages extends NLS {
     public static String pref_page_database_resultsets_label_order_policy;
     public static String pref_page_database_resultsets_label_order_policy_tip;
     public static String pref_page_database_resultsets_label_fetch_size;
-    public static String pref_page_database_resultsets_label_read_metadata;
-    public static String pref_page_database_resultsets_label_read_references;
     public static String pref_page_database_resultsets_group_string;
     public static String pref_page_database_resultsets_checkbox_string_use_editor;
     public static String pref_page_database_resultsets_checkbox_string_use_editor_tip;
-    public static String pref_page_database_resultsets_label_replace_nulls_to_default;
-    public static String pref_page_database_resultsets_label_replace_nulls_to_default_tip;
-
-    public static String pref_page_database_resultsets_label_read_metadata_tip;
-    public static String pref_page_database_resultsets_label_read_references_tip;
     public static String pref_page_database_resultsets_label_fetch_size_tip;
 
     public static String pref_page_content_cache_clob;
@@ -380,7 +453,6 @@ public class ResultSetMessages extends NLS {
     public static String pref_page_database_general_label_cache_max_size;
     public static String pref_page_database_general_checkbox_keep_cursor;
     public static String pref_page_database_general_group_queries;
-    public static String pref_page_database_general_group_transactions;
     public static String pref_page_database_general_label_max_lob_length;
     public static String pref_page_database_general_label_result_set_max_size;
     public static String pref_page_database_general_label_result_set_cancel_timeout;
@@ -440,8 +512,6 @@ public class ResultSetMessages extends NLS {
     public static String panel_editor_text_encoding_title;
     public static String panel_editor_text_content_limitation_lbl;
 
-    public static String error_part_button_go_to_error;
-
     public static String grouping_panel_sorting_action_unsorted;
     public static String grouping_panel_sorting_action_descending;
     public static String grouping_panel_sorting_action_ascending;
@@ -455,8 +525,6 @@ public class ResultSetMessages extends NLS {
     public static String grouping_panel_function_panel_custom_label;
     public static String grouping_panel_column_panel_title;
     public static String grouping_panel_column_panel_custom_label;
-
-    public static String refs_label;
     public static String refs_no_refs_text;
     public static String refs_open_target;
     public static String refs_open_target_tip;
@@ -473,7 +541,6 @@ public class ResultSetMessages extends NLS {
     public static String aggregate_columns_value_text;
     public static String aggreagate_columns_group_by_column_text;
     public static String aggreagate_columns_toggle_aggregation_text;
-    public static String aggregate_columns_add_function_text;
     public static String aggregate_columns_remove_function_text;
     public static String aggregate_columns_reset_text;
     public static String aggregate_columns_copy_value_text;
@@ -498,6 +565,7 @@ public class ResultSetMessages extends NLS {
     public static String copy_special_hint_for_hotkey;
 
     public static String filter_panel_filters_history_text;
+    public static String filter_panel_manage_filters;
     public static String filter_panel_expand_panel_text;
 
     public static String generate_ddl_by_result_set_name;
@@ -510,14 +578,40 @@ public class ResultSetMessages extends NLS {
 
 
     public static String reference_value_editor_value_label;
-    public static String reference_value_editor_current_page_value;
-    public static String reference_value_editor_current_pagination_value;
     public static String reference_value_editor_define_description_value;
     public static String reference_value_editor_search_hint_value;
 
     public static String find_and_replace_overlay_label;
     public static String find_and_replace_overlay_tooltip;
     public static String find_and_replace_find_all_tooltip;
+
+    public static String dialog_filter_value_edit_column_value;
+    public static String dialog_filter_value_edit_column_description;
+    public static String dialog_filter_value_edit_column_description_tip;
+    public static String dialog_filter_value_edit_select_none;
+    public static String dialog_filter_value_edit_clear_all;
+    public static String dialog_value_view_title;
+    public static String dialog_value_view_column_info_hide;
+    public static String dialog_value_view_column_info_show;
+    public static String dialog_text_view_tab_text;
+    public static String dialog_text_view_tab_hex;
+    public static String dialog_text_view_length;
+    public static String dialog_save_preview_title;
+    public static String dialog_save_preview_rows_added;
+    public static String dialog_save_preview_rows_changed;
+    public static String dialog_save_preview_rows_deleted;
+    public static String dialog_save_preview_message;
+    public static String dialog_save_preview_delete_cascade;
+    public static String dialog_save_preview_delete_cascade_tip;
+    public static String dialog_save_preview_deep_cascade;
+    public static String dialog_save_preview_deep_cascade_tip;
+    public static String dialog_save_preview_do_not_show_again;
+    public static String dialog_save_preview_do_not_show_again_tip;
+    public static String editor_datetime_set_current;
+    public static String dialog_grouping_config_title;
+    public static String dialog_policy_data_copy_title;
+    public static String dialog_policy_data_copy_msg;
+    public static String dialog_policy_data_edit_msg;
 
     static {
         // initialize resource bundle

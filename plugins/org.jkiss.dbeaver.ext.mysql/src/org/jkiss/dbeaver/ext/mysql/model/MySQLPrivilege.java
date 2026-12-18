@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.access.DBAPrivilege;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
@@ -86,6 +87,20 @@ public class MySQLPrivilege implements DBAPrivilege
     public Kind getKind()
     {
         return kind;
+    }
+
+    /**
+     * MariaDB allows granting EVENT on a database, although SHOW PRIVILEGES reports its context as "Server Admin".
+     * MySQL supports EVENT only at the global level.
+     */
+    public boolean isApplicableToDatabase()
+    {
+        if (kind != Kind.ADMIN) {
+            return true;
+        }
+        return dataSource != null
+            && dataSource.isMariaDB()
+            && name.equalsIgnoreCase(MySQLConstants.PRIVILEGE_EVENT_NAME);
     }
 
     @NotNull

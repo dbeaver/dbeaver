@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryExprType;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
@@ -37,7 +39,15 @@ public class SQLQueryValueFlattenedExpression extends SQLQueryValueExpression {
         @NotNull STMTreeNode syntaxNode,
         @NotNull List<SQLQueryValueExpression> operands
     ) {
-        super(syntaxNode, operands.toArray(SQLQueryValueExpression[]::new));
+        this(syntaxNode, operands, null);
+    }
+
+    public SQLQueryValueFlattenedExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull List<SQLQueryValueExpression> operands,
+        @Nullable SQLQueryLexicalScope operandScope
+    ) {
+        super(syntaxNode.getRealInterval(), syntaxNode, operandScope, operands.toArray(SQLQueryValueExpression[]::new));
         this.operands = operands;
     }
 

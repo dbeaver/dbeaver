@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPKeywordType;
@@ -25,9 +26,18 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.data.formatters.BinaryFormatterHexString;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameter;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameterKind;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
 
 public class FireBirdSQLDialect extends GenericSQLDialect {
 
@@ -42,7 +52,7 @@ public class FireBirdSQLDialect extends GenericSQLDialect {
     };
 
     private static final String[] DDL_KEYWORDS = new String[]{
-        "CREATE", "ALTER", "DROP", "EXECUTE", "RECREATE", "COMMENT"
+        "CREATE", "ALTER", "DROP", "RECREATE", "COMMENT"
     };
 
     // Firebird-specific keywords not covered by JDBC metadata or the generic dialect.
@@ -253,6 +263,44 @@ public class FireBirdSQLDialect extends GenericSQLDialect {
 
     @NotNull
     @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return DialectFeatures.INSTANCE;
+    }
+
+    private static class DialectFeatures extends AbstractSQLDialectFeatures {
+        static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @NotNull
+        @Override
+        public Set<String> getSignatureModifierKeywords() {
+            return Set.of();
+        }
+
+        @NotNull
+        @Override
+        public ProceduralSyntaxFamily getProceduralSyntaxFamily() {
+            return ProceduralSyntaxFamily.FIREBIRD_PSQL;
+        }
+
+        @NotNull
+        @Override
+        public TrailingSelectIntoSupport getTrailingSelectIntoSupport() {
+            return TrailingSelectIntoSupport.PROCEDURAL;
+        }
+
+        /** PSQL declarations precede the BEGIN block and belong to the surrounding module.
+         *
+         * @see <a href="https://firebirdsql.org/file/documentation/chunk/en/refdocs/fblangref40/fblangref40-psql.html">PSQL module body</a>
+         */
+        @NotNull
+        @Override
+        public LocalVariableVisibility getLocalVariableVisibility(@NotNull SQLDialectFeatures.LocalVariableKind kind) {
+            return LocalVariableVisibility.PROGRAM;
+        }
+    }
+
+    @NotNull
+    @Override
     public String[] getDDLKeywords() {
         return DDL_KEYWORDS;
     }
@@ -297,9 +345,34 @@ public class FireBirdSQLDialect extends GenericSQLDialect {
         return super.validIdentifierPart(c, quoted) || c == '$';
     }
 
+    @NotNull
     @Override
-    protected String getStoredProcedureCallInitialClause(DBSProcedure proc) {
+    protected String getStoredProcedureCallInitialClause(@NotNull DBSProcedure proc) {
         return "select * from " + proc.getFullyQualifiedName(DBPEvaluationContext.DML);
+    }
+
+    @Override
+    public void generateStoredProcedureCall(
+        @NotNull StringBuilder sql,
+        @NotNull DBSProcedure proc,
+        @Nullable Collection<? extends DBSProcedureParameter> parameters,
+        boolean castParams
+    ) {
+        if (proc.getProcedureType() != DBSProcedureType.PROCEDURE) {
+            super.generateStoredProcedureCall(sql, proc, parameters, castParams);
+            return;
+        }
+        List<? extends DBSProcedureParameter> inputParameters = CommonUtils.safeCollection(parameters).stream()
+            .filter(parameter -> parameter.getParameterKind() == DBSProcedureParameterKind.IN)
+            .toList();
+        String initialClause = parameters instanceof FireBirdProcedure.ProcedureParameters snapshot && snapshot.isExecutable()
+            ? "execute procedure " + proc.getFullyQualifiedName(DBPEvaluationContext.DML)
+            : getStoredProcedureCallInitialClause(proc);
+        if (inputParameters.isEmpty()) {
+            sql.append(initialClause).append(";\n\n");
+        } else {
+            super.generateStoredProcedureCall(sql, proc, inputParameters, castParams, initialClause);
+        }
     }
 
     @Override

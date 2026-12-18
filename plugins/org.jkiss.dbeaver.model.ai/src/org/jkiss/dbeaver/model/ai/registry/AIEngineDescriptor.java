@@ -37,6 +37,7 @@ public class AIEngineDescriptor extends AbstractDescriptor {
     private final DBPImage icon;
     private final ObjectType objectType;
     private final ObjectType propertiesType;
+    private final boolean promoted;
     private final boolean supportsFunctions;
     private final boolean providesMetadata;
 
@@ -46,6 +47,7 @@ public class AIEngineDescriptor extends AbstractDescriptor {
         this.id = contributorConfig.getAttribute("id");
         this.icon = iconToImage(contributorConfig.getAttribute(RegistryConstants.ATTR_ICON));
         this.objectType = new ObjectType(contributorConfig, RegistryConstants.ATTR_CLASS);
+        this.promoted = CommonUtils.toBoolean(contributorConfig.getAttribute("promoted"));
         this.supportsFunctions = CommonUtils.toBoolean(contributorConfig.getAttribute("supportsFunctions"));
         this.propertiesType = new ObjectType(contributorConfig, "properties");
         this.providesMetadata = CommonUtils.toBoolean(contributorConfig.getAttribute("providesMetadata"), true);
@@ -80,6 +82,10 @@ public class AIEngineDescriptor extends AbstractDescriptor {
         return CommonUtils.toBoolean(contributorConfig.getAttribute("default"));
     }
 
+    public boolean isPromoted() {
+        return promoted;
+    }
+
     /**
      * Indicates whether the engine provides model metadata such as context window size.
      *
@@ -111,6 +117,7 @@ public class AIEngineDescriptor extends AbstractDescriptor {
 
     @NotNull
     public AIEngine<?> createEngineInstance(@NotNull AIConfigurationProfile profile) throws DBException {
+        profile.resolveSecrets();
         return createEngineInstance(profile.getConfiguration());
     }
 

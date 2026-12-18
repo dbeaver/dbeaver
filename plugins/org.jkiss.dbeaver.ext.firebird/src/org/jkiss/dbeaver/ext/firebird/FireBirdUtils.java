@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +18,10 @@
 package org.jkiss.dbeaver.ext.firebird;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdColumnDomain;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdProcedureParameter;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTrigger;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTriggerType;
@@ -57,6 +59,7 @@ public class FireBirdUtils {
     {
         try (JDBCSession session = DBUtils.openMetaSession(monitor, procedure, "Load procedure source code")) {
             String source = "";
+            Boolean sqlSecurity = null;
             if (procedure.getProcedureType() == DBSProcedureType.PROCEDURE) {
                 DatabaseMetaData fbMetaData = session.getOriginal().getMetaData();
                 source = (String) fbMetaData.getClass().getMethod("getProcedureSourceCode", String.class).invoke(fbMetaData, procedure.getName());
@@ -64,13 +67,22 @@ public class FireBirdUtils {
                     return null;
                 }
             } else if (procedure.getDataSource().isServerVersionAtLeast(3, 0)) {
-                String sql = "SELECT RDB$FUNCTION_SOURCE FROM RDB$FUNCTIONS WHERE RDB$FUNCTION_NAME =?";
+                boolean supportsSqlSecurity = procedure.getDataSource().isServerVersionAtLeast(4, 0);
+                String sql = "SELECT RDB$FUNCTION_SOURCE" +
+                    (supportsSqlSecurity ? ", RDB$SQL_SECURITY" : "") +
+                    " FROM RDB$FUNCTIONS WHERE RDB$FUNCTION_NAME =?";
                 try (JDBCPreparedStatement dbStat = session.prepareStatement(sql))
                 {
                     dbStat.setString(1, procedure.getName());
                     try (JDBCResultSet dbResult = dbStat.executeQuery()) {
                         if (dbResult.nextRow()) {
-                            source =  JDBCUtils.safeGetString(dbResult, 1);
+                            source = JDBCUtils.safeGetString(dbResult, 1);
+                            if (supportsSqlSecurity) {
+                                sqlSecurity = JDBCUtils.safeGetBoolean(dbResult, 2);
+                                if (dbResult.wasNull()) {
+                                    sqlSecurity = null;
+                                }
+                            }
                         }
                     }
                 }
@@ -78,7 +90,11 @@ public class FireBirdUtils {
                 return null;
             }
 
-            return getProcedureSourceWithHeader(monitor, procedure, source);
+            if (CommonUtils.isEmpty(source)) {
+                return null;
+            }
+
+            return getProcedureSourceWithHeader(monitor, procedure, source, sqlSecurity);
         } catch (SQLException e) {
             throw new DBException("Can't read source code of procedure '" + procedure.getName() + "'", e);
         } catch (Exception e) {
@@ -125,7 +141,12 @@ public class FireBirdUtils {
         }
     }
 
-    private static String getProcedureSourceWithHeader(DBRProgressMonitor monitor, GenericProcedure procedure, String source) throws DBException {
+    private static String getProcedureSourceWithHeader(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull GenericProcedure procedure,
+        @NotNull String source,
+        @Nullable Boolean sqlSecurity
+    ) throws DBException {
         StringBuilder sql = new StringBuilder();
         boolean isFunction = procedure.getProcedureType() == DBSProcedureType.FUNCTION;
         sql.append("CREATE OR ALTER ");
@@ -207,6 +228,10 @@ public class FireBirdUtils {
             }
         }
 
+        if (sqlSecurity != null) {
+            sql.append("SQL SECURITY ").append(sqlSecurity ? "DEFINER" : "INVOKER").append("\n");
+        }
+
         sql.append("AS\n").append(source);
 
         return sql.toString();
@@ -282,15 +307,22 @@ public class FireBirdUtils {
         return sql.toString();
     }
 
-    public static String getTriggerSourceWithHeader(DBRProgressMonitor monitor, FireBirdTrigger trigger, String source) throws DBException {
+    @NotNull
+    public static String getTriggerSourceWithHeader(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull FireBirdTrigger trigger,
+        @NotNull String source
+    ) throws DBException {
         StringBuilder sql = new StringBuilder();
-        sql.append("CREATE TRIGGER ").append(trigger.getName()).append(" ");
+        sql.append("CREATE TRIGGER ").append(trigger.getName());
         FireBirdTriggerType type = trigger.getType();
-        if (type.isDbEvent()) {
-            sql.append(type.getDisplayName());
-        } else if (trigger.getTable() != null) {
-            sql.append("FOR ").append(DBUtils.getQuotedIdentifier(trigger.getTable()));
+        if (type != null && type.isDbEvent()) {
             sql.append(" ").append(type.getDisplayName());
+        } else if (trigger.getTable() != null) {
+            sql.append(" FOR ").append(DBUtils.getQuotedIdentifier(trigger.getTable()));
+            if (type != null) {
+                sql.append(" ").append(type.getDisplayName());
+            }
         }
         sql.append("\n").append(source);
 
@@ -311,6 +343,14 @@ public class FireBirdUtils {
 
     private static Pattern VERSION_PATTERN = Pattern.compile(".+\\-V([0-9]+\\.[0-9]+\\.[0-9]+).+");
 
+    /**
+     * Collation declared on the column itself (DOMAIN_NAME COLLATE X) and the FROM clause over RDB$RELATION_FIELDS RF.
+     * A column collation is stored in RDB$RELATION_FIELDS, its character set comes from the column's domain.
+     */
+    private static final String COLUMN_COLLATION_SELECT = "CO.RDB$COLLATION_NAME FROM RDB$RELATION_FIELDS RF\n" +
+        "LEFT JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME=RF.RDB$FIELD_SOURCE\n" +
+        "LEFT JOIN RDB$COLLATIONS CO ON CO.RDB$CHARACTER_SET_ID=F.RDB$CHARACTER_SET_ID AND CO.RDB$COLLATION_ID=RF.RDB$COLLATION_ID";
+
     public static Version getFireBirdServerVersion(DBPDataSource dataSource) {
         String versionInfo = dataSource.getInfo().getDatabaseProductVersion();
         Matcher matcher = VERSION_PATTERN.matcher(versionInfo);
@@ -320,27 +360,51 @@ public class FireBirdUtils {
         return new Version(0, 0, 0);
     }
 
-    public static Map<String, String> readColumnDomainTypes(DBRProgressMonitor monitor, GenericTableBase table) throws DBException {
+    @NotNull
+    public static Map<String, FireBirdColumnDomain> readColumnDomains(@NotNull DBRProgressMonitor monitor, @NotNull GenericTableBase table) throws DBException {
         try (JDBCSession session = DBUtils.openMetaSession(monitor, table, "Read column domain type")) {
-            // Read metadata
-            try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT RF.RDB$FIELD_NAME,RF.RDB$FIELD_SOURCE FROM RDB$RELATION_FIELDS RF WHERE RF.RDB$RELATION_NAME=?")) {
-                dbStat.setString(1, table.getName());
-                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                    Map<String, String> dtMap = new HashMap<>();
-                    while (dbResult.next()) {
-                        String columnName = JDBCUtils.safeGetStringTrimmed(dbResult, 1);
-                        String domainTypeName = JDBCUtils.safeGetStringTrimmed(dbResult, 2);
-                        if (!CommonUtils.isEmpty(columnName) && !CommonUtils.isEmpty(domainTypeName)) {
-                            dtMap.put(columnName, domainTypeName);
-                        }
-                    }
-                    return dtMap;
-                }
-            }
-
+            return readColumnDomains(session, table);
         } catch (SQLException ex) {
             throw new DBException("Error reading column domain types for " + table.getName(), ex);
         }
+    }
 
+    @NotNull
+    public static Map<String, FireBirdColumnDomain> readColumnDomains(@NotNull JDBCSession session, @NotNull GenericTableBase table) throws SQLException {
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT RF.RDB$FIELD_NAME,RF.RDB$FIELD_SOURCE," + COLUMN_COLLATION_SELECT + " WHERE RF.RDB$RELATION_NAME=?")) {
+            dbStat.setString(1, table.getName());
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                Map<String, FireBirdColumnDomain> dtMap = new HashMap<>();
+                while (dbResult.next()) {
+                    String columnName = JDBCUtils.safeGetStringTrimmed(dbResult, 1);
+                    String domainTypeName = JDBCUtils.safeGetStringTrimmed(dbResult, 2);
+                    if (!CommonUtils.isEmpty(columnName) && !CommonUtils.isEmpty(domainTypeName)) {
+                        dtMap.put(columnName, new FireBirdColumnDomain(domainTypeName, JDBCUtils.safeGetStringTrimmed(dbResult, 3)));
+                    }
+                }
+                return dtMap;
+            }
+        }
+    }
+
+    @NotNull
+    public static Map<String, Map<String, FireBirdColumnDomain>> readAllColumnDomains(@NotNull JDBCSession session) throws SQLException {
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT RF.RDB$RELATION_NAME,RF.RDB$FIELD_NAME,RF.RDB$FIELD_SOURCE," + COLUMN_COLLATION_SELECT)) {
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                Map<String, Map<String, FireBirdColumnDomain>> domainsByTable = new HashMap<>();
+                while (dbResult.next()) {
+                    String tableName = JDBCUtils.safeGetStringTrimmed(dbResult, 1);
+                    String columnName = JDBCUtils.safeGetStringTrimmed(dbResult, 2);
+                    String domainTypeName = JDBCUtils.safeGetStringTrimmed(dbResult, 3);
+                    if (!CommonUtils.isEmpty(tableName) && !CommonUtils.isEmpty(columnName) && !CommonUtils.isEmpty(domainTypeName)) {
+                        domainsByTable.computeIfAbsent(tableName, key -> new HashMap<>())
+                            .put(columnName, new FireBirdColumnDomain(domainTypeName, JDBCUtils.safeGetStringTrimmed(dbResult, 4)));
+                    }
+                }
+                return domainsByTable;
+            }
+        }
     }
 }

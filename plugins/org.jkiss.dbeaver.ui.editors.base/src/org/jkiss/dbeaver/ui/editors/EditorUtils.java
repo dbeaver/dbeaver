@@ -18,15 +18,13 @@ package org.jkiss.dbeaver.ui.editors;
 
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
-import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IStorage;
+import org.eclipse.core.resources.*;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.events.FocusEvent;
 import org.eclipse.swt.events.FocusListener;
 import org.eclipse.swt.widgets.Control;
@@ -44,10 +42,7 @@ import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.exec.*;
-import org.jkiss.dbeaver.model.file.FileOpenHandler;
-import org.jkiss.dbeaver.model.file.FileTypeAction;
-import org.jkiss.dbeaver.model.file.FileTypeHandlerDescriptor;
-import org.jkiss.dbeaver.model.file.FileTypeHandlerRegistry;
+import org.jkiss.dbeaver.model.file.*;
 import org.jkiss.dbeaver.model.navigator.fs.DBNPathBase;
 import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -62,6 +57,7 @@ import org.jkiss.dbeaver.ui.actions.ConnectionCommands;
 import org.jkiss.dbeaver.ui.editors.file.FileActionSelectorDialog;
 import org.jkiss.dbeaver.ui.editors.internal.EditorsMessages;
 import org.jkiss.dbeaver.utils.ContentUtils;
+import org.jkiss.dbeaver.utils.PrefUtils;
 import org.jkiss.dbeaver.utils.ResourceUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
@@ -142,8 +138,14 @@ public class EditorUtils {
             if (file != null) {
                 return file;
             }
-        } else if (editorInput instanceof IURIEditorInput) {
-            // Most likely it is an external file
+        } else if (editorInput instanceof IURIEditorInput uriInput) {
+            // File-store inputs can refer to workspace files, including linked resources.
+            IFile[] files = ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(uriInput.getURI());
+            for (IFile file : files) {
+                if (file.exists()) {
+                    return file;
+                }
+            }
             return null;
         }
         // Try to get path input adapter (works for external files)
@@ -235,11 +237,11 @@ public class EditorUtils {
     // Datasource <-> resource manipulations
 
     @Nullable
-    public static Object getResourceProperty(@NotNull RCPProject project, @NotNull IResource resource, @NotNull String propName) {
+    public static String getResourceProperty(@NotNull RCPProject project, @NotNull IResource resource, @NotNull String propName) {
         return project.getResourceProperty(project.getResourcePath(resource), propName);
     }
 
-    public static void setResourceProperty(@NotNull RCPProject project, @NotNull IResource resource, @NotNull String propName, @Nullable Object value) {
+    public static void setResourceProperty(@NotNull RCPProject project, @NotNull IResource resource, @NotNull String propName, @Nullable String value) {
         project.setResourceProperty(project.getResourcePath(resource), propName, value);
     }
 
@@ -284,17 +286,24 @@ public class EditorUtils {
                 if (localFile != null) {
                     final DBPExternalFileManager efManager = DBPPlatformDesktop.getInstance().getExternalFileManager();
                     String dataSourceId = (String) efManager.getFileProperty(localFile, PROP_SQL_DATA_SOURCE_ID);
-                    String projectName = (String) efManager.getFileProperty(localFile, PROP_SQL_PROJECT_ID);
-                    if (CommonUtils.isEmpty(dataSourceId) || CommonUtils.isEmpty(projectName)) {
+                    String projectId = (String) efManager.getFileProperty(localFile, PROP_SQL_PROJECT_ID);
+                    if (CommonUtils.isEmpty(dataSourceId) || CommonUtils.isEmpty(projectId)) {
                         return null;
                     }
-                    final IProject project = DBPPlatformDesktop.getInstance().getWorkspace().getEclipseWorkspace().getRoot().getProject(projectName);
-                    if (project == null || !project.exists()) {
-                        log.error("Can't locate project '" + projectName + "' in workspace");
+                    DBPProject projectMeta = DBWorkbench.getPlatform().getWorkspace().getProjectById(projectId);
+                    if (projectMeta == null) {
+                        // External file metadata created by older versions contains the Eclipse project name.
+                        final IProject project = DBPPlatformDesktop.getInstance().getWorkspace().getEclipseWorkspace()
+                            .getRoot().getProject(projectId);
+                        if (project.exists()) {
+                            projectMeta = DBPPlatformDesktop.getInstance().getWorkspace().getProject(project);
+                        }
+                    }
+                    if (projectMeta == null) {
+                        log.error("Can't locate project '" + projectId + "' in workspace");
                         return null;
                     }
-                    DBPProject projectMeta = DBPPlatformDesktop.getInstance().getWorkspace().getProject(project);
-                    return projectMeta == null || (!forceRegistryLoad && !projectMeta.isRegistryLoaded()) ?
+                    return !forceRegistryLoad && !projectMeta.isRegistryLoaded() ?
                         null :
                         projectMeta.getDataSourceRegistry().getDataSource(dataSourceId);
 
@@ -354,11 +363,16 @@ public class EditorUtils {
         }
         RCPProject projectMeta = DBPPlatformDesktop.getInstance().getWorkspace().getProject(file.getProject());
         if (projectMeta != null) {
-            Object dataSourceId = getResourceProperty(projectMeta, file, DBConstants.PROP_RESOURCE_DEFAULT_DATASOURCE);
-            if (dataSourceId != null && (forceRegistryLoad || projectMeta.isRegistryLoaded())) {
-                DBPDataSourceContainer dataSource = projectMeta.getDataSourceRegistry().getDataSource(dataSourceId.toString());
+            String dataSourceId = getResourceProperty(projectMeta, file, DBConstants.PROP_RESOURCE_DEFAULT_DATASOURCE);
+            String dataSourceProjectId = getResourceProperty(projectMeta, file, DBConstants.PROP_RESOURCE_DEFAULT_PROJECT_ID);
+            DBPProject dataSourceProject = CommonUtils.isEmpty(dataSourceProjectId) ?
+                projectMeta : DBWorkbench.getPlatform().getWorkspace().getProjectById(dataSourceProjectId);
+            if (dataSourceId != null && dataSourceProject != null &&
+                (forceRegistryLoad || dataSourceProject.isRegistryLoaded())) {
+                DBPDataSourceContainer dataSource = dataSourceProject.getDataSourceRegistry().getDataSource(dataSourceId);
                 if (dataSource == null) {
-                    log.debug("Datasource " + dataSourceId + " not found in project " + projectMeta.getName() + " (" + file.getFullPath().toString() + ")");
+                    log.trace("Datasource " + dataSourceId + " not found in project " + dataSourceProject.getName() +
+                        " (" + file.getFullPath() + ")");
                 }
                 return dataSource;
             } else {
@@ -431,7 +445,7 @@ public class EditorUtils {
         efManager.setFileProperty(
             localFile,
             PROP_SQL_PROJECT_ID,
-            dataSourceContainer == null ? null : dataSourceContainer.getRegistry().getProject().getName());
+            dataSourceContainer == null ? null : dataSourceContainer.getRegistry().getProject().getId());
         String dataSourceId = dataSourceContainer == null ? null : dataSourceContainer.getId();
         efManager.setFileProperty(
             localFile,
@@ -455,16 +469,28 @@ public class EditorUtils {
         String dataSourceId = dataSourceContainer == null ? null : dataSourceContainer.getId();
 
         String resourcePath = projectMeta.getResourcePath(file);
-        projectMeta.setResourceProperty(resourcePath, DBConstants.PROP_RESOURCE_DEFAULT_DATASOURCE, dataSourceId);
+        Map<String, String> oldProperties = projectMeta.getResourceProperties(resourcePath);
+        Map<String, String> newProperties = oldProperties == null ?
+            new LinkedHashMap<>() : new LinkedHashMap<>(oldProperties);
+        if (dataSourceContainer == null) {
+            newProperties.remove(DBConstants.PROP_RESOURCE_DEFAULT_PROJECT_ID);
+            newProperties.remove(DBConstants.PROP_RESOURCE_DEFAULT_DATASOURCE);
+        } else {
+            newProperties.put(DBConstants.PROP_RESOURCE_DEFAULT_PROJECT_ID, dataSourceContainer.getProject().getId());
+            newProperties.put(DBConstants.PROP_RESOURCE_DEFAULT_DATASOURCE, dataSourceId);
+        }
         if (!isDefaultContextSettings(context)) {
             String defaultCatalogName = getDefaultCatalogName(context);
             if (!CommonUtils.isEmpty(defaultCatalogName)) {
-                projectMeta.setResourceProperty(resourcePath, PROP_CONTEXT_DEFAULT_CATALOG, defaultCatalogName);
+                newProperties.put(PROP_CONTEXT_DEFAULT_CATALOG, defaultCatalogName);
             }
             String defaultSchemaName = getDefaultSchemaName(context);
             if (!CommonUtils.isEmpty(defaultSchemaName)) {
-                projectMeta.setResourceProperty(resourcePath, PROP_CONTEXT_DEFAULT_SCHEMA, defaultSchemaName);
+                newProperties.put(PROP_CONTEXT_DEFAULT_SCHEMA, defaultSchemaName);
             }
+        }
+        if (!newProperties.equals(oldProperties)) {
+            projectMeta.setResourceProperties(resourcePath, newProperties);
         }
     }
 
@@ -656,7 +682,7 @@ public class EditorUtils {
     }
 
     public static List<Path> openExternalFiles(@NotNull String[] fileNames, @Nullable DBPDataSourceContainer currentContainer) {
-        log.debug("Open external file(s) [" + Arrays.toString(fileNames) + "]");
+        log.debug("Open external file(s) " + Arrays.toString(fileNames));
         List<Path> openedFiles = new ArrayList<>();
         Stream<String> fileNameStream = Arrays.stream(fileNames);
         if (RuntimeUtils.isMacOS()) {
@@ -676,7 +702,7 @@ public class EditorUtils {
         boolean databaseOnly,
         @Nullable DBNPathBase sourceNode
     ) {
-        log.debug("Open external file(s) [" + Arrays.toString(filePaths) + "]");
+        log.debug("Open external file(s) " + Arrays.toString(filePaths));
         List<Path> openedFiles = new ArrayList<>();
         return openFileEditors(filePaths, currentContainer, openedFiles, databaseOnly, sourceNode);
     }
@@ -703,7 +729,9 @@ public class EditorUtils {
                 filesByHandler.computeIfAbsent(handler, d -> new ArrayList<>()).add(path);
                 openedFiles.add(path);
             } else {
-                DBWorkbench.getPlatformUI().showError("Open file", "Can't open '" + path + "': file doesn't exist");
+                DBWorkbench.getPlatformUI().showError(
+                    EditorsMessages.editor_open_file_title,
+                    NLS.bind(EditorsMessages.editor_open_file_not_found, path));
             }
         }
         return filesByHandler;
@@ -732,7 +760,9 @@ public class EditorUtils {
                     filesByExtension.computeIfAbsent(extension, d -> new ArrayList<>()).add(path);
                 }
             } else {
-                DBWorkbench.getPlatformUI().showError("Open file", "Can't open '" + path + "': file doesn't exist");
+                DBWorkbench.getPlatformUI().showError(
+                    EditorsMessages.editor_open_file_title,
+                    NLS.bind(EditorsMessages.editor_open_file_not_found, path));
             }
         }
         return filesByExtension;
@@ -745,39 +775,58 @@ public class EditorUtils {
         boolean databaseOnly,
         @Nullable DBNPathBase sourceNode
     ) {
+        return openFileEditors(fileNames, currentContainer, openedFiles, databaseOnly, sourceNode, null);
+    }
+
+    public static boolean openFileEditors(
+        @NotNull Path[] fileNames,
+        @Nullable DBPDataSourceContainer currentContainer,
+        @NotNull List<Path> openedFiles,
+        boolean databaseOnly,
+        @Nullable DBNPathBase sourceNode,
+        @Nullable FileTypeAction requestedAction
+    ) {
+        if (sourceNode != null && sourceNode.isDirectory()) {
+            return false;
+        }
         Map<FileTypeHandlerDescriptor, List<Path>> filesByHandler = getHandlerFiles(fileNames, openedFiles, databaseOnly);
         for (Map.Entry<FileTypeHandlerDescriptor, List<Path>> entry : filesByHandler.entrySet()) {
             FileTypeHandlerDescriptor handler = entry.getKey();
             List<Path> pathList = entry.getValue();
-            boolean allRemote = pathList.stream().noneMatch(IOUtils::isLocalPath);
 
             try {
+                if (handler == null) {
+                    return false;
+                }
                 for (int i = 0; i < pathList.size(); i++) {
                     Path path = pathList.get(i);
                     if (!IOUtils.isLocalPath(path)) {
-                        if (handler == null || Files.isDirectory(path)) {
+                        if (Files.isDirectory(path)) {
                             return false;
                         } else if (!handler.supportsRemoteFiles()) {
                             pathList.set(i, copyRemoteFileToTempDir(path));
                         }
                     }
                 }
-
-
                 FileOpenHandler fileOpenHandler = handler.createHandler();
-
                 if (sourceNode != null) {
                     fileOpenHandler.setSourceNode(sourceNode);
                 }
-
-                Set<FileTypeAction> actions = fileOpenHandler.supportedActions();
-                FileTypeAction selectedAction = getFileTypeActionWithDialog(actions, !allRemote);
-
-                if (selectedAction != null) {
-                    fileOpenHandler.openFiles(pathList, currentContainer, selectedAction);
+                List<FileTypeAction> actions = FileOpenPreferences.getAvailableActions(
+                    fileOpenHandler.supportedActions());
+                if (requestedAction != null && !actions.contains(requestedAction)) {
+                    return false;
                 }
+                FileTypeAction selectedAction = requestedAction == null
+                    ? getFileTypeActionWithDialog(handler, actions) : requestedAction;
+                if (selectedAction == null) {
+                    continue;
+                }
+                fileOpenHandler.openFiles(pathList, currentContainer, selectedAction);
             } catch (DBException e) {
-                DBWorkbench.getPlatformUI().showError("Open file error", "Can't open file '" + pathList + "'", e);
+                DBWorkbench.getPlatformUI().showError(
+                    EditorsMessages.editor_open_file_error_title,
+                    NLS.bind(EditorsMessages.editor_open_file_error_message, pathList), e);
             }
         }
         return true;
@@ -785,18 +834,25 @@ public class EditorUtils {
 
 
     @Nullable
-    private static FileTypeAction getFileTypeActionWithDialog(@NotNull Set<FileTypeAction> actions, boolean hasLocalFiles) {
-        List<FileTypeAction> actionList = new ArrayList<>(actions.stream()
-            .sorted()
-            .toList());
-        if (hasLocalFiles) {
-            actionList.remove(FileTypeAction.EXTERNAL_EDITOR);
+    private static FileTypeAction getFileTypeActionWithDialog(
+        @NotNull FileTypeHandlerDescriptor handler,
+        @NotNull List<FileTypeAction> actionList
+    ) {
+        var store = DBWorkbench.getPlatform().getPreferenceStore();
+        var preferences = new FileOpenPreferences(store, handler);
+        FileTypeAction savedAction = preferences.getSavedAction(actionList);
+        if (savedAction != null) {
+            return savedAction;
         }
         FileTypeAction selectedAction = null;
         if (actionList.size() > 1 && UIUtils.getActiveWorkbenchShell() != null) {
             FileActionSelectorDialog dialog = new FileActionSelectorDialog(UIUtils.getActiveWorkbenchShell(), actionList);
             if (dialog.open() == IDialogConstants.OK_ID) {
                 selectedAction = dialog.getSelectedAction();
+                if (dialog.isRememberAction() && selectedAction != null) {
+                    preferences.setSavedAction(selectedAction);
+                    PrefUtils.savePreferenceStore(store);
+                }
             }
         } else if (actionList.size() == 1) {
             selectedAction = actionList.getFirst();

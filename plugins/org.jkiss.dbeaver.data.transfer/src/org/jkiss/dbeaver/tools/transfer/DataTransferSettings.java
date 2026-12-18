@@ -31,7 +31,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBStructUtils;
 import org.jkiss.dbeaver.model.task.DBTTask;
 import org.jkiss.dbeaver.model.task.DBTTaskInfoCollector;
-import org.jkiss.dbeaver.model.task.DBTTaskSettings;
+import org.jkiss.dbeaver.model.task.DBTTaskOutputFiles;
 import org.jkiss.dbeaver.model.task.DBTaskUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferProducer;
@@ -40,16 +40,18 @@ import org.jkiss.dbeaver.tools.transfer.registry.DataTransferNodeDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferRegistry;
 import org.jkiss.dbeaver.tools.transfer.serialize.SerializerContext;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Path;
 import java.util.*;
 
 /**
  * DataTransferSettings
  */
-public class DataTransferSettings implements DBTTaskSettings {
+public class DataTransferSettings implements DBTTaskOutputFiles {
     private static final Log log = Log.getLog(DataTransferSettings.class);
 
     public static final int DEFAULT_THREADS_NUM = 1;
@@ -78,6 +80,8 @@ public class DataTransferSettings implements DBTTaskSettings {
     private int maxJobCount = DEFAULT_THREADS_NUM;
 
     private transient boolean nodeSettingsLoaded = false;
+    // preserve edited settings when switching formats, but load newly selected nodes
+    private final Set<DataTransferNodeDescriptor> loadedNodeSettings = new HashSet<>();
 
     private transient int curPipeNum = 0;
 
@@ -196,6 +200,11 @@ public class DataTransferSettings implements DBTTaskSettings {
             return savedSettings;
         }
         return taskSettings;
+    }
+
+    public boolean isNewDatabaseTransfer() {
+        return !nodeUpdateRestricted && !isTaskRunning && producer != null
+            && DatabaseTransferProducer.class.isAssignableFrom(producer.getNodeClass());
     }
 
     public boolean isPipeChangeRestricted() {
@@ -426,11 +435,13 @@ public class DataTransferSettings implements DBTTaskSettings {
     }
 
     public boolean isNodeSettingsLoaded() {
-        return nodeSettingsLoaded;
+        return nodeSettingsLoaded &&
+            (producer == null || loadedNodeSettings.contains(producer)) &&
+            (consumer == null || loadedNodeSettings.contains(consumer));
     }
 
     public void loadNodeSettings(@NotNull DBRProgressMonitor monitor) {
-        if (nodeSettingsLoaded) {
+        if (isNodeSettingsLoaded()) {
             return;
         }
 
@@ -454,7 +465,7 @@ public class DataTransferSettings implements DBTTaskSettings {
     }
 
     private void loadNodeSettings(@NotNull MonitorRunnableContext runnableContext, @Nullable DataTransferNodeDescriptor node) {
-        if (node == null) {
+        if (node == null || loadedNodeSettings.contains(node)) {
             return;
         }
 
@@ -464,6 +475,7 @@ public class DataTransferSettings implements DBTTaskSettings {
         if (settings != null && rawSettings != null) {
             settings.loadSettings(runnableContext, this, rawSettings);
         }
+        loadedNodeSettings.add(node);
     }
 
     public boolean isConsumerOptional() {
@@ -492,6 +504,20 @@ public class DataTransferSettings implements DBTTaskSettings {
     @Nullable
     public Map<String, Object> getNodeSettingsMap(@NotNull DataTransferNodeDescriptor node) {
         return JSONUtils.getObject(configurationMap, node.getNodeClass().getSimpleName());
+    }
+
+    public void saveNodeSettings(@NotNull DataTransferNodeDescriptor node, @NotNull Map<String, Object> nodeSection) {
+        if (!loadedNodeSettings.contains(node)) {
+            Map<String, Object> rawSettings = getNodeSettingsMap(node);
+            if (rawSettings != null) {
+                nodeSection.putAll(rawSettings);
+            }
+            return;
+        }
+        IDataTransferSettings settings = getNodeSettings(node);
+        if (settings != null) {
+            settings.saveSettings(nodeSection);
+        }
     }
 
     @Nullable
@@ -544,6 +570,17 @@ public class DataTransferSettings implements DBTTaskSettings {
     @NotNull
     public List<DataTransferPipe> getDataPipes() {
         return dataPipes;
+    }
+
+    @NotNull
+    @Override
+    public List<Path> getOutputFiles() {
+        return getDataPipes().stream()
+            .map(DataTransferPipe::getConsumer)
+            .filter(StreamTransferConsumer.class::isInstance)
+            .map(StreamTransferConsumer.class::cast)
+            .flatMap(consumer -> consumer.getOutputFiles().stream())
+            .toList();
     }
 
     public void sortDataPipes(@NotNull DBRProgressMonitor monitor) {
@@ -660,6 +697,7 @@ public class DataTransferSettings implements DBTTaskSettings {
         @Nullable DataTransferProcessorDescriptor processor,
         boolean rewrite
     ) {
+        nodeSettingsLoaded = false;
         this.consumer = consumer;
         this.processor = processor;
         if (consumer != null && processor != null) {
@@ -687,6 +725,7 @@ public class DataTransferSettings implements DBTTaskSettings {
     }
 
     public void selectProducer(DataTransferNodeDescriptor producer, DataTransferProcessorDescriptor processor, boolean rewrite) {
+        nodeSettingsLoaded = false;
         this.producer = producer;
         this.processor = processor;
         if (producer != null && processor != null) {

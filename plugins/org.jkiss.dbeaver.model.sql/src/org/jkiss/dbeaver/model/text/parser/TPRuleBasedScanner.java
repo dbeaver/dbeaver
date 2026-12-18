@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,10 @@ package org.jkiss.dbeaver.model.text.parser;
 import org.eclipse.core.runtime.Assert;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.sql.parser.rules.SQLDelimiterRule;
+import org.jkiss.dbeaver.model.text.TextUtils;
 
 
 /**
@@ -102,28 +104,28 @@ public class TPRuleBasedScanner implements TPCharacterScanner, TPTokenScanner, T
     }
 
     @Override
-    public void setRange(final IDocument document, int offset, int length) {
+    public void setRange(@NotNull final IDocument document, int offset, int length) {
         Assert.isLegal(document != null);
-        final int documentLength = document.getLength();
+        int documentLength = document.getLength();
+        int rangeLength = Math.min(length, documentLength - offset);
+        this.checkRange(offset, rangeLength, documentLength);
+        this.setRangeWithEnd(document, offset, offset + rangeLength);
+    }
 
-        // Sometimes we have length longer than document length
-        while (offset + length > documentLength) {
-            length--;
-        }
-        checkRange(offset, length, documentLength);
+    protected final void setRangeWithEnd(@NotNull IDocument document, int offset, int end) {
+        this.fRangeEnd = end;
 
-        fDocument = document;
-        fOffset = offset;
-        fColumn = UNDEFINED;
-        fRangeEnd = offset + length;
+        this.fDocument = document;
+        this.fOffset = offset;
+        this.fColumn = UNDEFINED;
 
-        String[] delimiters = fDocument.getLegalLineDelimiters();
-        fDelimiters = new char[delimiters.length][];
+        String[] delimiters = document.getLegalLineDelimiters();
+        this.fDelimiters = new char[delimiters.length][];
         for (int i = 0; i < delimiters.length; i++)
-            fDelimiters[i] = delimiters[i].toCharArray();
+            this.fDelimiters[i] = delimiters[i].toCharArray();
 
-        if (fDefaultReturnToken == null)
-            fDefaultReturnToken = TPTokenAbstract.UNDEFINED;
+        if (this.fDefaultReturnToken == null)
+            this.fDefaultReturnToken = TPTokenAbstract.UNDEFINED;
     }
 
     /**
@@ -141,6 +143,10 @@ public class TPRuleBasedScanner implements TPCharacterScanner, TPTokenScanner, T
         Assert.isLegal(offset + length <= documentLength);
     }
 
+    protected int getRangeEnd() {
+        return this.fRangeEnd;
+    }
+
     @Override
     public int getTokenOffset() {
         return fTokenOffset;
@@ -148,35 +154,51 @@ public class TPRuleBasedScanner implements TPCharacterScanner, TPTokenScanner, T
 
     @Override
     public int getTokenLength() {
-        if (fOffset < fRangeEnd)
-            return fOffset - getTokenOffset();
-        return fRangeEnd - getTokenOffset();
+        return this.getTokenEndOffset() - this.getTokenOffset();
     }
 
     /**
      * Returns offset of the next token or the end offset of the range to be scanned
      */
     public int getTokenEndOffset() {
-        return Math.min(fOffset, fRangeEnd);
+        return Math.min(this.fOffset, this.getRangeEnd());
     }
 
     @Override
     public int getColumn() {
         if (fColumn == UNDEFINED) {
             try {
-                int line = fDocument.getLineOfOffset(fOffset);
-                int start = fDocument.getLineOffset(line);
-
-                fColumn = fOffset - start;
+                this.fColumn = this.getColumnAt(this.fDocument, this.fOffset);
             } catch (BadLocationException ex) {
             }
         }
         return fColumn;
     }
 
+    protected int getColumnAt(@NotNull IDocument document, int offset) throws BadLocationException {
+        return offset - document.getLineOffset(document.getLineOfOffset(offset));
+    }
+
+    @Override
+    public boolean hasOnlyWhitespaceBeforeOnLine() {
+        return TextUtils.hasOnlyWhitespaceBeforeOnLine(this.fDocument, this.fOffset);
+    }
+
     @Override
     public int getOffset() {
         return fOffset;
+    }
+
+    public boolean isRangeEndAtLineEnd() {
+        if (fRangeEnd >= fDocument.getLength()) {
+            return true;
+        }
+        try {
+            char ch = fDocument.getChar(fRangeEnd);
+            return ch == '\r' || ch == '\n';
+        } catch (BadLocationException e) {
+            return false;
+        }
     }
 
     @Override
@@ -215,7 +237,7 @@ public class TPRuleBasedScanner implements TPCharacterScanner, TPTokenScanner, T
 
         try {
 
-            if (fOffset < fRangeEnd) {
+            if (this.fOffset < this.getRangeEnd()) {
                 try {
                     return fDocument.getChar(fOffset);
                 } catch (BadLocationException e) {

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.ui.editors.erd.part.EntityPart;
 import org.jkiss.dbeaver.utils.ListNode;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 
 public class ERDHighlightingManager {
@@ -43,18 +44,35 @@ public class ERDHighlightingManager {
     // we are removing entry somewhere in the middle of the highlighting stack, so reference identity is required,
     // which Color class does not follow, as it supports by-value equivalence
     private static final class HighlightingEntry {
-        public final Color color;
+        @NotNull
+        private final Supplier<Color> colorResolver;
 
-        public HighlightingEntry(@NotNull Color color) {
-            this.color = color;
+        HighlightingEntry(@NotNull Supplier<Color> colorResolver) {
+            this.colorResolver = colorResolver;
         }
+
+        @NotNull
+        private Color getColor() {
+            return colorResolver.get();
+        }
+    }
+
+    @NotNull
+    private static Supplier<Color> toColorResolver(@NotNull Color color) {
+        if (color == ERDThemeSettings.instance.fkHighlightColor) {
+            return () -> ERDThemeSettings.instance.fkHighlightColor;
+        }
+        if (color == ERDThemeSettings.instance.searchHighlightColor) {
+            return () -> ERDThemeSettings.instance.searchHighlightColor;
+        }
+        return () -> color;
     }
 
     private final class PartHighlighter {
         @NotNull
         private final IFigure part;
         @NotNull
-        private final Color originalColor;
+        private Color originalColor;
         private final boolean originalOpaque;
         @NotNull
         private final LinkedList<HighlightingEntry> highlightings = new LinkedList<>();
@@ -78,9 +96,9 @@ public class ERDHighlightingManager {
                 } else {
                     if (part instanceof ERDConnection connection) {
                         connection.setSelected(true);
-                        part.setForegroundColor(highlightings.getLast().color);
+                        part.setForegroundColor(highlightings.getLast().getColor());
                     } else {
-                        part.setBackgroundColor(highlightings.getLast().color);
+                        part.setBackgroundColor(highlightings.getLast().getColor());
                     }
                     part.setOpaque(true);
                 }
@@ -93,9 +111,23 @@ public class ERDHighlightingManager {
             }
         }
 
+        private void restoreOriginalColor() {
+            if (part instanceof Connection) {
+                part.setForegroundColor(originalColor);
+            } else {
+                part.setBackgroundColor(originalColor);
+            }
+            part.setOpaque(originalOpaque);
+        }
+
+        private void rebaseThemeColor() {
+            originalColor = part instanceof Connection ? part.getForegroundColor() : part.getBackgroundColor();
+            refresh();
+        }
+
         @NotNull
-        public ERDHighlightingHandle highlight(@NotNull Color color) {
-            HighlightingEntry entry = new HighlightingEntry(color);
+        public ERDHighlightingHandle highlight(@NotNull Supplier<Color> colorResolver) {
+            HighlightingEntry entry = new HighlightingEntry(colorResolver);
             highlightings.addLast(entry);
             this.refresh();
             
@@ -112,7 +144,30 @@ public class ERDHighlightingManager {
 
     @NotNull
     public ERDHighlightingHandle highlight(@NotNull IFigure part, @NotNull Color color) {
-        return highlightedParts.computeIfAbsent(part, PartHighlighter::new).highlight(color);
+        return highlight(part, toColorResolver(color));
+    }
+
+    @NotNull
+    private ERDHighlightingHandle highlight(@NotNull IFigure part, @NotNull Supplier<Color> colorResolver) {
+        return highlightedParts.computeIfAbsent(part, PartHighlighter::new).highlight(colorResolver);
+    }
+
+    public void restoreOriginalColors() {
+        highlightedParts.values().forEach(PartHighlighter::restoreOriginalColor);
+    }
+
+    public void setConnectionColor(@NotNull Connection connection, @NotNull Color color) {
+        PartHighlighter highlighter = highlightedParts.get(connection);
+        if (highlighter == null) {
+            connection.setForegroundColor(color);
+        } else {
+            highlighter.originalColor = color;
+            highlighter.refresh();
+        }
+    }
+
+    public void reapplyHighlights() {
+        highlightedParts.values().forEach(PartHighlighter::rebaseThemeColor);
     }
 
     @Nullable
@@ -179,6 +234,14 @@ public class ERDHighlightingManager {
         @NotNull AssociationPart associationPart,
         @NotNull Color color
     ) {
+        return highlightRelatedAttributes(associationPart, toColorResolver(color));
+    }
+
+    @Nullable
+    private ListNode<ERDHighlightingHandle> highlightRelatedAttributes(
+        @NotNull AssociationPart associationPart,
+        @NotNull Supplier<Color> colorResolver
+    ) {
         ListNode<ERDHighlightingHandle> highlightings = null;
         EntityPart sourceEntityPart = null;
         if (associationPart.getSource() instanceof EntityPart entityPartFromSource) {
@@ -190,11 +253,11 @@ public class ERDHighlightingManager {
             sourceEntityPart,
             associationPart.getAssociation().getSourceAttributes());
         for (AttributePart attrPart : sourcePartAttributes) {
-            highlightings = ListNode.push(highlightings, highlight(attrPart.getFigure(), color));
+            highlightings = ListNode.push(highlightings, highlight(attrPart.getFigure(), colorResolver));
         }
         if (associationPart.getSource() instanceof EntityPart entityPart) {
             for (AttributePart attrPart : getEntityAttributes(entityPart, associationPart.getAssociation().getSourceAttributes())) {
-                highlightings = ListNode.push(highlightings, this.highlight(attrPart.getFigure(), color));
+                highlightings = ListNode.push(highlightings, highlight(attrPart.getFigure(), colorResolver));
             }
         }
 
@@ -208,12 +271,12 @@ public class ERDHighlightingManager {
             targetEntityPart,
             associationPart.getAssociation().getTargetAttributes());
         for (AttributePart attrPart : targetPartAttributes) {
-            highlightings = ListNode.push(highlightings, highlight(attrPart.getFigure(), color));
+            highlightings = ListNode.push(highlightings, highlight(attrPart.getFigure(), colorResolver));
         }
 
         if (associationPart.getTarget() instanceof EntityPart entityPart) {
             for (AttributePart attrPart : getEntityAttributes(entityPart, associationPart.getAssociation().getTargetAttributes())) {
-                highlightings = ListNode.push(highlightings, this.highlight(attrPart.getFigure(), color));
+                highlightings = ListNode.push(highlightings, highlight(attrPart.getFigure(), colorResolver));
             }
         }
         return highlightings;
@@ -233,10 +296,28 @@ public class ERDHighlightingManager {
         @NotNull AssociationPart associationPart,
         @NotNull Color color
     ) {
+        return highlightAssociation(highlightings, associationPart, toColorResolver(color));
+    }
+
+    @Nullable
+    public ERDHighlightingHandle highlightSelectedAssociation(
+        @NotNull AssociationPart associationPart,
+        @NotNull Supplier<Color> colorResolver
+    ) {
+        ListNode<ERDHighlightingHandle> highlightings = highlightRelatedAttributes(associationPart, colorResolver);
+        return makeHighlightingGroupHandle(highlightAssociation(highlightings, associationPart, colorResolver));
+    }
+
+    @Nullable
+    private ListNode<ERDHighlightingHandle> highlightAssociation(
+        @Nullable ListNode<ERDHighlightingHandle> highlightings,
+        @NotNull AssociationPart associationPart,
+        @NotNull Supplier<Color> colorResolver
+    ) {
         if (associationPart.getConnectionFigure() instanceof ERDConnection erdConnection) {
             erdConnection.setSelected(!erdConnection.isSelected());
         }
-        highlightings = ListNode.push(highlightings, this.highlight(associationPart.getFigure(), color));
+        highlightings = ListNode.push(highlightings, highlight(associationPart.getFigure(), colorResolver));
         return highlightings;
     }
 

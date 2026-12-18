@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,9 +21,20 @@ import org.eclipse.osgi.util.NLS;
 public class SSHUIMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.net.ssh.SSHUIMessages"; //$NON-NLS-1$
 
+    public static String ssh_configuration_title;
+    public static String ssh_configuration_load_error;
+    public static String ssh_error_title;
+    public static String ssh_host_delete_title;
+    public static String ssh_host_delete_message;
+    public static String ssh_hosts_delete_all_title;
+    public static String ssh_hosts_delete_all_message;
+    public static String ssh_hosts_delete_all_keep;
+    public static String ssh_hosts_delete_all_delete;
+
     public static String model_ssh_configurator_group_settings;
     public static String model_ssh_configurator_group_advanced;
     public static String model_ssh_configurator_checkbox_save_pass;
+    public static String model_ssh_configurator_checkbox_use_jump_server;
     public static String model_ssh_configurator_combo_auth_method;
     public static String model_ssh_configurator_combo_password;
     public static String model_ssh_configurator_combo_pub_key;
@@ -66,6 +77,10 @@ public class SSHUIMessages extends NLS {
 
     public static String model_ssh_dialog_edit_private_key;
     public static String model_ssh_dialog_set_private_key;
+
+    public static String model_ssh_configurator_label_agent_sock_path;
+    public static String model_ssh_configurator_label_agent_sock_path_description;
+    public static String model_ssh_configurator_dialog_choose_agent_sock;
 
     public static String jsch_remote_host_identifier_changed_warning_title;
 

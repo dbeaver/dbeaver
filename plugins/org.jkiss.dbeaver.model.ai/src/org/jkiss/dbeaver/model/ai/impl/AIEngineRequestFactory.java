@@ -47,7 +47,7 @@ public class AIEngineRequestFactory {
 
     private final TokenCounter tokenCounter;
 
-    protected record RequestFunctions(
+    public record RequestFunctions(
         @NotNull Collection<AIFunctionDescriptor> autoFunctions,
         @NotNull Collection<AIFunctionDescriptor> supportedFunctions
     ) {
@@ -69,6 +69,9 @@ public class AIEngineRequestFactory {
         @NotNull AIFunctionContext functionContext,
         @NotNull List<AIMessage> messages
     ) throws DBException {
+        if (messages.stream().anyMatch(message -> !message.getImages().isEmpty()) && !engine.supportsImageInput(monitor)) {
+            throw new DBException("The selected AI model does not support images. Select a model with image input support.");
+        }
         AIPromptGenerator promptGenerator = functionContext.getPrompt();
         AIDatabaseContext databaseContext = functionContext.getContext();
         String systemPrompt = promptGenerator.build(assistant, databaseContext);
@@ -108,11 +111,11 @@ public class AIEngineRequestFactory {
         if (databaseContext != null && dbSnapshotTokenBudget > 0) {
             AIDatabaseSnapshotService databaseSnapshotService = new AIDatabaseSnapshotService();
 
-            boolean functionsEnabled = isFunctionsEnabled(assistant, profile);
+            boolean supportsFunctions = assistant.isFunctionSupported(profile);
             AIDatabaseSnapshotService.TokenBoundedStringBuilder dbSnapshotBuilder = databaseSnapshotService.createDbSnapshot(
                 monitor,
                 databaseContext,
-                functionsEnabled,
+                supportsFunctions,
                 dbSnapshotTokenBudget
             );
             if (dbSnapshotBuilder != null) {
@@ -130,12 +133,14 @@ public class AIEngineRequestFactory {
 
         // Truncate chat to fit the window
 
+        Map<AIImageAttachment, Integer> imageTokenCounts = new IdentityHashMap<>();
         ChatTruncator chatTruncator = ChatTruncator.builder()
             .maxTokens(maxContextWindowSize)
             .reserveForSystem(systemPromptTokenBudget)
             .reserveForReply(REPLY_TOKEN_RESERVE)
             .reserveForOverhead(OVERHEAD_TOKEN_RESERVE)
             .tokenCounter(tokenCounter)
+            .imageTokenCounter(image -> imageTokenCounts.computeIfAbsent(image, engine::estimateImageTokens))
             .build();
 
         List<AIMessage> allMessages = new ArrayList<>(1 + messages.size());
@@ -151,15 +156,6 @@ public class AIEngineRequestFactory {
         return request;
     }
 
-    private boolean isFunctionsEnabled(@NotNull AIAssistant assistant, @NotNull AIConfigurationProfile profile) throws DBException {
-        if (!assistant.isFunctionSupported(profile)) {
-            return false;
-        }
-        AIToolboxManager toolboxManager = assistant.getToolboxManager();
-        AIFunctionSettings functionSettings = toolboxManager.getFunctionSettings();
-        return profile.getEngineDescriptor().isSupportsFunctions() && functionSettings.isFunctionsEnabled();
-    }
-
     @NotNull
     protected RequestFunctions determineRequestTools(
         @NotNull AIAssistant assistant,
@@ -167,7 +163,7 @@ public class AIEngineRequestFactory {
         @NotNull AIFunctionContext functionContext,
         long userMessageCount
     ) throws DBException {
-        if (!isFunctionsEnabled(assistant, profile)) {
+        if (!assistant.isFunctionSupported(profile)) {
             return new RequestFunctions();
         }
         AIToolboxManager toolboxManager = assistant.getToolboxManager();

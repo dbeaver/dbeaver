@@ -32,12 +32,14 @@ import org.jkiss.dbeaver.tools.transfer.internal.DTActivator;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferAttributeTransformerDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferRegistry;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamDataImporterColumnInfo;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamEntityMapping;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -49,14 +51,19 @@ public class DatabaseMappingAttribute implements DatabaseMappingObject {
 
     public static final String TARGET_NAME_SKIP = "[skip]";
 
+    // collation names are bare identifiers, anything else would break the generated DDL
+    private static final Pattern COLLATION_NAME_PATTERN = Pattern.compile("\\w+");
+
     private final DatabaseMappingContainer parent;
     @Nullable
     private final DBSAttributeBase source;
     @Nullable
     private DBSEntityAttribute target;
+    private boolean manualMapping;
     private String targetName;
     private String targetType;
     private String targetTypeWithModifiers;
+    private String targetCollation;
     private DatabaseMappingType mappingType;
     private DataTransferAttributeTransformerDescriptor transformer;
     private final Map<String, Object> transformerProperties = new LinkedHashMap<>();
@@ -77,9 +84,11 @@ public class DatabaseMappingAttribute implements DatabaseMappingObject {
         this.parent = parent;
         this.source = attribute.source;
         this.target = attribute.target;
+        this.manualMapping = attribute.manualMapping;
         this.targetName = attribute.targetName;
         this.targetType = attribute.targetType;
         this.targetTypeWithModifiers = attribute.targetTypeWithModifiers;
+        this.targetCollation = attribute.targetCollation;
         this.mappingType = attribute.mappingType;
     }
 
@@ -144,13 +153,43 @@ public class DatabaseMappingAttribute implements DatabaseMappingObject {
         return mappingType;
     }
 
-    public void setMappingType(DatabaseMappingType mappingType) {
+    public void setMappingType(@NotNull DatabaseMappingType mappingType) {
+        manualMapping = mappingType != DatabaseMappingType.unspecified;
         this.mappingType = mappingType;
         switch (mappingType) {
             case create:
                 targetName = getSourceLabelOrName(getSource(), true, false);
                 break;
         }
+    }
+
+    public boolean isManualMapping() {
+        return manualMapping;
+    }
+
+    @Nullable
+    String getRuleTargetName() {
+        return source == null ? null : parent.getSettings().getColumnRenames().get(getSourceAttributeName(source));
+    }
+
+    void resetAutomaticMapping(@Nullable String name) {
+        target = null;
+        targetName = name;
+        mappingType = DatabaseMappingType.unspecified;
+    }
+
+    void skipAutomaticMapping() {
+        target = null;
+        mappingType = DatabaseMappingType.skip;
+    }
+
+    @NotNull
+    String getMappedColumnName() {
+        if (target != null) {
+            return target.getName();
+        }
+        DBPDataSource dataSource = parent.getSettings().getTargetDataSource(this);
+        return dataSource == null ? getTargetName() : DBUtils.getUnQuotedIdentifier(dataSource, getTargetName());
     }
 
     public void updateMappingType(DBRProgressMonitor monitor, boolean forceRefresh, boolean updateAttributesNames) throws DBException {
@@ -363,6 +402,57 @@ public class DatabaseMappingAttribute implements DatabaseMappingObject {
         this.targetTypeWithModifiers = targetTypeWithModifiers;
     }
 
+    @Nullable
+    public DBSCollationProvider getTargetCollationProvider() {
+        DBSObjectContainer container = parent == null ? null : parent.getSettings().getContainer();
+        if (container instanceof DBSCollationProvider provider) {
+            return provider;
+        }
+        return DBUtils.getParentOfType(DBSCollationProvider.class, container);
+    }
+
+    /** False for numeric, binary and other types which can't carry a collation */
+    public boolean isCollationApplicable() {
+        DBSCollationProvider provider = getTargetCollationProvider();
+        if (provider == null) {
+            return false;
+        }
+        String typeName = getTargetType(parent.getSettings().getTargetDataSource(this), false);
+        return !CommonUtils.isEmpty(typeName) && provider.isCollatableType(typeName);
+    }
+
+    /**
+     * Collation to set on the created attribute, null when it must inherit the target default.
+     * An explicit choice wins over the source collation, but both are validated the same way:
+     * the target type must be collatable and the server must know the collation.
+     */
+    @Nullable
+    public String getTargetCollation(@NotNull DBRProgressMonitor monitor) {
+        if (!isCollationApplicable()) {
+            return null;
+        }
+        // empty explicit value means the user asked for the target default
+        String collation = targetCollation != null ? targetCollation : getSourceCollation();
+        if (CommonUtils.isEmpty(collation) || !COLLATION_NAME_PATTERN.matcher(collation).matches()) {
+            return null;
+        }
+        DBSCollationProvider provider = getTargetCollationProvider();
+        return provider != null && provider.isCollationSupported(monitor, collation) ? collation : null;
+    }
+
+    public void setTargetCollation(@Nullable String targetCollation) {
+        this.targetCollation = targetCollation;
+    }
+
+    @Nullable
+    private String getSourceCollation() {
+        DBSAttributeBase sourceAttr = source;
+        if (sourceAttr instanceof DBDAttributeBinding binding) {
+            sourceAttr = binding.getEntityAttribute();
+        }
+        return sourceAttr instanceof DBSAttributeCollation collationAttr ? collationAttr.getCollationName() : null;
+    }
+
     public DataTransferAttributeTransformerDescriptor getTransformer() {
         return transformer;
     }
@@ -385,7 +475,13 @@ public class DatabaseMappingAttribute implements DatabaseMappingObject {
     }
 
     void saveSettings(Map<String, Object> settings) {
-        if (targetName != null) {
+        // Recompute automatic matches from the current target schema on every task run.
+        boolean saveResolvedMapping = manualMapping || !parent.getSettings().hasColumnRules()
+            || parent.getSource() instanceof StreamEntityMapping;
+        if (!(parent.getSource() instanceof StreamEntityMapping)) {
+            settings.put("manualMapping", manualMapping);
+        }
+        if (saveResolvedMapping && targetName != null) {
             settings.put("targetName", targetName);
         }
         if (targetType != null) {
@@ -394,26 +490,37 @@ public class DatabaseMappingAttribute implements DatabaseMappingObject {
         if (targetTypeWithModifiers != null) {
             settings.put("targetTypeWithModifiers", targetTypeWithModifiers);
         }
-        if (mappingType != null) {
+        if (targetCollation != null) {
+            settings.put("targetCollation", targetCollation);
+        }
+        if (saveResolvedMapping && mappingType != null) {
             settings.put("mappingType", mappingType.name());
-
-            if (transformer != null) {
-                settings.put("transformer", transformer.getId());
-                settings.put("transformerProperties", new LinkedHashMap<>(transformerProperties));
-                settings.put("transformerPropertiesNames", String.join(",", transformerProperties.keySet()));
-            }
+        }
+        if (transformer != null) {
+            settings.put("transformer", transformer.getId());
+            settings.put("transformerProperties", new LinkedHashMap<>(transformerProperties));
+            settings.put("transformerPropertiesNames", String.join(",", transformerProperties.keySet()));
         }
     }
 
     public void loadSettings(Map<String, Object> settings) {
-        targetName = CommonUtils.toString(settings.get("targetName"));
+        String automaticName = targetName;
+        targetName = CommonUtils.toString(settings.get("targetName"), automaticName);
+        // Older tasks saved resolved mappings without recording which ones the user edited.
+        manualMapping = CommonUtils.getBoolean(settings.get("manualMapping"),
+            DatabaseMappingType.skip.name().equals(settings.get("mappingType"))
+                || (CommonUtils.isNotEmpty(targetName) && !targetName.equals(automaticName)));
         targetType = CommonUtils.toString(settings.get("targetType"));
         targetTypeWithModifiers = CommonUtils.toString(settings.get("targetTypeWithModifiers"));
+        targetCollation = settings.containsKey("targetCollation")
+            ? CommonUtils.toString(settings.get("targetCollation"))
+            : null;
         if (settings.get("mappingType") != null) {
             try {
                 DatabaseMappingType newMappingType = DatabaseMappingType.valueOf((String) settings.get("mappingType"));
 
                 if (!CommonUtils.isEmpty(targetName)) {
+                    target = null;
                     DBSDataManipulator targetEntity = parent.getTarget();
                     if (targetEntity instanceof DBSEntity dbsEntity) {
                         if (dbsEntity.getDataSource() != null) {

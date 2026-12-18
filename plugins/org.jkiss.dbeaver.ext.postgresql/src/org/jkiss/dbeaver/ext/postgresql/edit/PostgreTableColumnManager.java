@@ -22,8 +22,6 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreUtils;
 import org.jkiss.dbeaver.ext.postgresql.model.*;
-import org.jkiss.dbeaver.ext.postgresql.model.data.type.PostgreTypeHandler;
-import org.jkiss.dbeaver.ext.postgresql.model.data.type.PostgreTypeHandlerProvider;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.edit.DBECommandContext;
 import org.jkiss.dbeaver.model.edit.DBECommandWithOptions;
@@ -57,12 +55,7 @@ public class PostgreTableColumnManager extends SQLTableColumnManager<PostgreTabl
 
         final PostgreDataType dataType = column.getDataType();
         if (dataType != null) {
-            sql.append(dataType.getFullyQualifiedName(DBPEvaluationContext.DDL));
-
-            final PostgreTypeHandler handler = PostgreTypeHandlerProvider.getTypeHandler(dataType);
-            if (handler != null) {
-                sql.append(handler.getTypeModifiersString(dataType, column.getTypeMod()));
-            }
+            sql.append(PostgreUtils.getFullTypeName(dataType, column.getTypeMod()));
         } else {
             sql.append(column.getTypeName());
         }
@@ -243,7 +236,9 @@ public class PostgreTableColumnManager extends SQLTableColumnManager<PostgreTabl
             " ALTER COLUMN " + DBUtils.getQuotedIdentifier(column) + " ";
         final String fullTypeName = column.getFullTypeName();
         String typeClause = fullTypeName;
-        if (column.getDataSource().getServerType().supportsAlterTableColumnWithUSING()) {
+        // PostgreSQL doesn't support USING clause when altering column type of a foreign table
+        if (!(table instanceof PostgreTableForeign)
+            && column.getDataSource().getServerType().supportsAlterTableColumnWithUSING()) {
             typeClause += " USING ";
             typeClause += column.getDataSource().getSQLDialect().getTypeCastClause(column, DBUtils.getQuotedIdentifier(column), true);
             typeClause += "::" + fullTypeName;

@@ -33,8 +33,10 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * A SashForm that allows hide/restore controls on sash.
@@ -82,7 +84,7 @@ public class CustomSashForm extends SashForm {
         }
     }
 
-    public static final Color DEFAULT_BORDER_COLOR = new Color(153, 180, 209, 255);
+    public static final Color DEFAULT_BORDER_COLOR = Display.getDefault().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW);
 
 
     public interface ICustomSashFormListener {
@@ -125,11 +127,15 @@ public class CustomSashForm extends SashForm {
 
     private static final Listener selectionFixFilterListener = e -> {
         if (e.widget instanceof Sash s && !s.isDisposed() && s.getParent() instanceof CustomSashForm p) {
+            SashInfo sashInfo = p.currentSashInfo;
+            if (sashInfo == null || sashInfo.sash != s || sashInfo.sashLocs == null) {
+                return;
+            }
             Point pt = s.toControl(e.display.getCursorLocation());
             int x = pt.x;
             int y = pt.y;
-            for (int i = 0; i < p.currentSashInfo.sashLocs.length; i++) {
-                int[] locs = p.currentSashInfo.sashLocs[i];
+            for (int i = 0; i < sashInfo.sashLocs.length; i++) {
+                int[] locs = sashInfo.sashLocs[i];
                 boolean vertical = p.getOrientation() == SWT.VERTICAL;
                 int loc = vertical ? x : y;
                 int locIndex = vertical ? X_INDEX : Y_INDEX;
@@ -318,13 +324,15 @@ public class CustomSashForm extends SashForm {
         if (newSash == null) {
             // We have no sashes at all.
             // Sashes are created by sash layout
-            // If SashForm is created an layouted before actual panel become visible
+            // If SashForm is created as layouted before actual panel become visible
             // then we cannot customize sash.
             // Dirty hack - we try to re-layout in async hoping that it'll be ok
             if (children.length > 1 && getData("lazyLayout") == null) {
                 UIUtils.asyncExec(() -> {
-                    setData("lazyLayout", true);
-                    layout(changed);
+                    if (!isDisposed()) {
+                        setData("lazyLayout", true);
+                        layout(changed);
+                    }
                 });
             }
             return;
@@ -789,14 +797,12 @@ public class CustomSashForm extends SashForm {
 
             gc.drawLine(0,  sashDim / 2, leftArrowPos, sashDim / 2);
             gc.drawLine(rightArrowPos,  sashDim / 2, s.x - 1, sashDim / 2);
-            gc.drawRoundRectangle(leftArrowPos, 0, rightArrowPos - leftArrowPos, sashDim - 1, 3, 3);
         } else {
             int topArrowPos = sashLocs[0][3] - ARROW_MARGIN;
             int bottomArrowPos = sashLocs[lastLocIndex][3] + sashLocs[lastLocIndex][4] + ARROW_MARGIN * 3;
 
             gc.drawLine(sashDim / 2, 0, sashDim / 2, topArrowPos);
             gc.drawLine(sashDim / 2, bottomArrowPos, sashDim / 2, s.y - 1);
-            gc.drawRoundRectangle(0, topArrowPos, sashDim - 1, bottomArrowPos - topArrowPos, 3, 3);
         }
     }
 

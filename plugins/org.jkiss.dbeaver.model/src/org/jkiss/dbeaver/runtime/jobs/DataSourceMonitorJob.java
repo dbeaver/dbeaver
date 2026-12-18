@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,9 +17,11 @@
 package org.jkiss.dbeaver.runtime.jobs;
 
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
+import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
@@ -37,6 +39,7 @@ import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.qm.QMTransactionState;
 import org.jkiss.dbeaver.model.qm.QMUtils;
@@ -132,6 +135,9 @@ public class DataSourceMonitorJob extends AbstractJob {
     }
 
     private void invalidateSleptConnections(DBRProgressMonitor monitor) {
+        if (Platform.inDevelopmentMode()) {
+            return;
+        }
         log.debug("System awake detected. Reinitialize all remote connections.");
 
         Set<DBPDataSource> invalidated = new HashSet<>();
@@ -369,7 +375,7 @@ public class DataSourceMonitorJob extends AbstractJob {
         DBeaverNotifications.showNotification(
             dataSource,
             DBeaverNotifications.NT_DISCONNECT_IDLE,
-            "Connection '" + dataSource.getContainer().getName() + "' has been closed after long idle period",
+            NLS.bind(ModelMessages.notification_disconnect_idle, dataSource.getContainer().getName()),
             DBPMessageType.ERROR
         );
     }

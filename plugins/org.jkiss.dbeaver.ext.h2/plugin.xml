@@ -8,10 +8,25 @@
     </extension>
 
     <extension point="org.jkiss.dbeaver.dataSourceProvider">
+        <dataSourceType
+            id="h2gis"
+            label="H2GIS"
+            description="H2GIS database"
+            dataSourceInformation="Lightweight embedded relational database"
+            icon="icons/h2gis_icon.png"
+            iconBig="icons/h2gis_icon_big.png"/>
+        <dataSourceType
+            id="h2"
+            label="H2"
+            description="H2 database"
+            dataSourceInformation="Open-source, lightweight RDBMS written in Java"
+            icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon.png"
+            iconBig="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon_big.png"/>
         <datasource
                 class="org.jkiss.dbeaver.ext.h2.H2DataSourceProvider"
                 description="H2"
                 id="h2"
+                dataSourceType="h2"
                 parent="generic"
                 label="H2"
                 icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon.png"
@@ -28,14 +43,12 @@
                 <driver
                         id="h2_server"
                         label="H2 Server"
-                        icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon.png"
-                        iconBig="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon_big.png"
                         category="H2"
                         class="org.h2.Driver"
                         sampleURL="jdbc:h2:tcp://{host}[:{port}]/{database}"
                         defaultPort="9092"
                         webURL="https://www.h2database.com/"
-                        description="H2 Server"
+                        description="%driver.h2_server.description"
                         categories="sql"
                         dialect="h2">
 
@@ -54,15 +67,13 @@
                 </driver>
                 <driver
                         id="h2_embedded"
-                        label="H2 Embedded"
-                        icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon.png"
-                        iconBig="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon_big.png"
+                        label="H2 Embedded (legacy)"
                         category="H2"
                         class="org.h2.Driver"
                         sampleURL="jdbc:h2:{file}"
                         webURL="https://www.h2database.com/"
                         embedded="true"
-                        description="H2 Embedded"
+                        description="%driver.h2_embedded.description"
                         categories="sql,embedded"
                         dialect="h2">
                     <replace provider="generic" driver="h2_embedded"/>
@@ -82,14 +93,12 @@
                 <driver
                         id="h2_embedded_v2"
                         label="H2 Embedded V.2.1"
-                        icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon.png"
-                        iconBig="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon_big.png"
                         category="H2"
                         class="org.h2.Driver"
                         sampleURL="jdbc:h2:{file}"
                         webURL="https://www.h2database.com/"
                         embedded="true"
-                        description="H2 Embedded V.2.1"
+                        description="%driver.h2_embedded_v2.description"
                         categories="sql,embedded"
                         dialect="h2">
 
@@ -109,15 +118,13 @@
                 </driver>
                 <driver
                     id="h2_embedded_v3"
-                    label="H2 Embedded V.2.4+"
-                    icon="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon.png"
-                    iconBig="platform:/plugin/org.jkiss.dbeaver.ext.generic/icons/h2_icon_big.png"
+                    label="H2 Embedded"
                     category="H2"
                     class="org.h2.Driver"
                     sampleURL="jdbc:h2:{file}"
                     webURL="https://www.h2database.com/"
                     embedded="true"
-                    description="H2 Embedded V.2.4+ (binary format v3)"
+                    description="%driver.h2_embedded_v3.description"
                     categories="sql,embedded"
                     dialect="h2">
 
@@ -141,6 +148,7 @@
                 class="org.jkiss.dbeaver.ext.h2gis.H2GISDataSourceProvider"
                 description="H2GIS datasource"
                 id="h2gis"
+                dataSourceType="h2gis"
                 parent="generic"
                 label="H2GIS"
                 icon="icons/h2gis_icon.png"
@@ -150,14 +158,12 @@
                 <driver
                         id="h2gis_embedded"
                         label="H2GIS Embedded"
-                        icon="icons/h2gis_icon.png"
-                        iconBig="icons/h2gis_icon_big.png"
                         category="H2"
                         class="org.h2.Driver"
                         sampleURL="jdbc:h2:{file}"
                         webURL="http://www.h2gis.org/"
                         embedded="true"
-                        description="H2GIS Embedded"
+                        description="%driver.h2gis_embedded.description"
                         categories="spatial,sql,embedded">
 
                     <file type="jar" path="maven:/org.orbisgis:h2gis:RELEASE"/>
@@ -173,14 +179,12 @@
                 <driver
                         id="h2gis_server"
                         label="H2GIS Server"
-                        icon="icons/h2gis_icon.png"
-                        iconBig="icons/h2gis_icon_big.png"
                         category="H2"
                         class="org.h2.Driver"
                         sampleURL="jdbc:h2:tcp://{host}[:{port}]/{database}"
                         defaultPort="9092"
                         webURL="http://www.h2gis.org/"
-                        description="H2GIS Server"
+                        description="%driver.h2gis_server.description"
                         categories="spatial,sql,server">
 
                     <file type="jar" path="maven:/org.orbisgis:h2gis:RELEASE"/>

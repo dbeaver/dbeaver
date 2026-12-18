@@ -154,8 +154,10 @@ public class SQLQueryTranslator implements SQLTranslator {
 
             var columnDefinitions = createTable.getColumnDefinitions();
             for (ColumnDefinition cd : columnDefinitions) {
-                defChanged |= translateColumnDataType(cd, extendedDialect, targetDialect);
-                defChanged |= translateColumnSpecs(createTable.getTable(), cd, targetDialect, extendedDialect, extraQueries, postExtraQueries);
+                defChanged |= translateColumnDataType(cd, extendedDialect);
+                defChanged |= translateColumnSpecs(
+                    createTable.getTable(), cd, targetDialect, extendedDialect, extraQueries, postExtraQueries
+                );
             }
             if (extendedDialect != null &&
                 !extendedDialect.supportsNoActionIndex() &&
@@ -186,7 +188,7 @@ public class SQLQueryTranslator implements SQLTranslator {
                     }
 
                     for (ColumnDefinition columnDataType : columnDataTypeList) {
-                        defChanged |= translateColumnDataType(columnDataType, extendedDialect, targetDialect);
+                        defChanged |= translateColumnDataType(columnDataType, extendedDialect);
                     }
                 }
             }
@@ -196,7 +198,7 @@ public class SQLQueryTranslator implements SQLTranslator {
                     sqlTranslateContext.getSyntaxManager(),
                     statement.toString());
 
-            query.setText(newQueryText);
+            query.setText(newQueryText, true);
 
             extraQueries.add(query);
             extraQueries.addAll(postExtraQueries);
@@ -207,7 +209,10 @@ public class SQLQueryTranslator implements SQLTranslator {
         return extraQueries;
     }
 
-    private boolean translateColumnDataType(ColumnDefinition cd, SQLDialectDDLExtension extendedDialect, SQLDialect targetDialect) {
+    private boolean translateColumnDataType(
+        @NotNull ColumnDefinition cd,
+        @Nullable SQLDialectDDLExtension extendedDialect
+    ) {
         String newDataType = null;
         var colDataType = cd.getColDataType() != null
             ? cd.getColDataType().getDataType().toUpperCase(Locale.ENGLISH)
@@ -242,7 +247,9 @@ public class SQLQueryTranslator implements SQLTranslator {
             }
             case "SET" -> {
                 if (extendedDialect != null && !extendedDialect.supportsAlterColumnSet()) {
-                    newDataType = "";
+                    // JSqlParser represents SET in ALTER COLUMN SET NULL as a data type.
+                    cd.setColDataType(null);
+                    return true;
                 }
             }
             case "NVARCHAR" -> {
