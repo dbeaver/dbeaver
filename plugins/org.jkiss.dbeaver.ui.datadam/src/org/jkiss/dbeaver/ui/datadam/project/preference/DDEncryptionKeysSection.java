@@ -116,8 +116,6 @@ final class DDEncryptionKeysSection {
     private DDRemoteDamChannelStatus loadedConnection;
     @Nullable
     private UUID displayedAccountId;
-    @Nullable
-    private DBDamKeyBundleService.BundleState displayedBundle;
 
     DDEncryptionKeysSection(
         @NotNull Composite parent,
@@ -221,15 +219,11 @@ final class DDEncryptionKeysSection {
         }
         refreshRegistrationWarning();
         UUID accountId = keyBundles.getAccountId();
-        var bundle = keyBundles.getBundle();
         if (!active || !Objects.equals(displayedAccountId, accountId)) {
             accountInfo = null;
-        }
-        if (!active || !Objects.equals(displayedAccountId, accountId) || !Objects.equals(displayedBundle, bundle)) {
             serverKeysPresent = null;
         }
         displayedAccountId = accountId;
-        displayedBundle = bundle;
         var connection = active && session != null ? session.getChannel().getStatus() : null;
         // Token, key bundle and connection notifications can all arrive for the same handshake.
         if (connection != null && loadedConnection == connection) {
