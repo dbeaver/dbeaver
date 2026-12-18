@@ -255,6 +255,15 @@ public class DDProjectManager {
         }
     }
 
+    @Nullable
+    public DDSharedProject getRemoteProject(@NotNull UUID projectId) throws DBException {
+        try {
+            return client.getProject(projectId);
+        } catch (DDShareException e) {
+            throw new DBException("Error reading DataDam project: " + projectId, e);
+        }
+    }
+
     @NotNull
     public ProjectRevisions getProjectRevisions(
         @NotNull DBPProject project, @Nullable LocalDateTime startTime, @Nullable LocalDateTime endTime
