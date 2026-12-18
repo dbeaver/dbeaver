@@ -17,7 +17,7 @@
             destructiveHint="false"
             idempotentHint="true"
             name="List datasources"
-            description="List MCP connections. For db_* calls, copy projectId and datasourceId from one entry. If requiresManualConnection is true, the connection is offline. Tools can try to connect; if that fails, connect in DBeaver."
+            description="List database connections available on the selected Dam. For db_* calls, copy projectId and datasourceId from one entry. If requiresManualConnection is true, the connection is offline. Tools can try to connect; if that fails, connect in DBeaver."
             class="org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListDatasourcesFunction">
             <parameter name="projectId" type="string" required="false" description="ID from listProjects. Omit for all projects."/>
         </function>
