@@ -119,6 +119,7 @@ public class SQLQueryJob extends DataSourceJob {
     private Throwable lastError = null;
 
     private DBCStatistics statistics;
+    private boolean hasFetchedRows;
     private int fetchResultSetNumber;
     private int resultSetNumber;
     private SQLScriptElement lastGoodQuery;
@@ -214,6 +215,7 @@ public class SQLQueryJob extends DataSourceJob {
     {
         RuntimeUtils.setThreadName("SQL script execution");
         statistics = new DBCStatistics();
+        hasFetchedRows = false;
         skipConfirmation = false;
         if (queryNum == queries.size()) {
             queryNum = 0;
@@ -890,7 +892,7 @@ public class SQLQueryJob extends DataSourceJob {
             case ALWAYS:
                 return true;
             case NEVER:
-                return resultSetNumber <= 0 || statistics.getRowsFetched() <= 0;
+                return !hasFetchedRows;
             case FOR_MULTIPLE_QUERIES:
                 if (resultSetNumber <= 0 || statistics.getRowsUpdated() >= 0) {
                     // If there are no results or we have updated some rows, always display statistics
@@ -1040,6 +1042,10 @@ public class SQLQueryJob extends DataSourceJob {
             }
         }
         finally {
+            // Remember rows from any query result, including a partially fetched result.
+            if (updateStatistics && fetchProgress.getRowCount() > 0) {
+                hasFetchedRows = true;
+            }
             if (!keepCursor) {
                 try {
                     resultSet.close();
@@ -1117,6 +1123,7 @@ public class SQLQueryJob extends DataSourceJob {
         query.reset();
 
         statistics = new DBCStatistics();
+        hasFetchedRows = false;
         resultSetNumber = resultNumber;
         //session.getProgressMonitor().beginTask(CommonUtils.truncateString(query.getText(), 512), 1);
         session.getProgressMonitor().subTask(CommonUtils.truncateString(query.getText(), 512));
