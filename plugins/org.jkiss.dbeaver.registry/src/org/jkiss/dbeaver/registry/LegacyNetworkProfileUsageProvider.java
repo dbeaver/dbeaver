@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.net.DBWNetworkProfileUsageProvider;
+import org.jkiss.dbeaver.model.rm.ProjectConnections;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;

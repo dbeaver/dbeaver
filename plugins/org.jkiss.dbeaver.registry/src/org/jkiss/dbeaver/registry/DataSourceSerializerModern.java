@@ -1006,8 +1006,11 @@ public class DataSourceSerializerModern<T extends DataSourceDescriptor> implemen
         }
     }
 
+    /**
+     * Reads a persisted datasource configuration without initializing its registry.
+     */
     @Nullable
-    static Map<String, Object> readConfiguration(
+    public static Map<String, Object> readConfiguration(
         @NotNull DBPProject project,
         @NotNull DBPDataSourceConfigurationStorage configurationStorage,
         @NotNull DataSourceConfigurationManager configurationManager,
