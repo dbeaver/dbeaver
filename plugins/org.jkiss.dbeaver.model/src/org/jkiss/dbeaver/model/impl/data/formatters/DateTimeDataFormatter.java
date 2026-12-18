@@ -161,7 +161,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
      * number without leading zeros, so every run of 'f' becomes a fixed-width fraction.
      *
      * @param skipOptionalFraction drop optional sections holding 'f', as ExtendedDateFormat does for zero nanos
-     * @param forParse accept a fraction of 1 to 9 digits
+     * @param forParse accept a fraction of 1 to 9 digits, unless another field follows it directly
      */
     @NotNull
     private static DateTimeFormatter buildJavaTimeFormatter(
@@ -188,7 +188,9 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 }
                 flushPattern(builder, chunk);
                 int width = Math.min(end - i, 9);
-                builder.appendFraction(ChronoField.NANO_OF_SECOND, forParse ? 1 : width, forParse ? 9 : width, false);
+                // A field right after the fraction needs its digits, so the fraction keeps its width then
+                boolean flexible = forParse && !isFollowedByField(pattern, end);
+                builder.appendFraction(ChronoField.NANO_OF_SECOND, flexible ? 1 : width, flexible ? 9 : width, false);
                 i = end - 1;
             } else if (c == '[' && skipOptionalFraction && (sectionEnd = getFractionSectionEnd(pattern, i)) > 0) {
                 // Flush first, so the tokens around the dropped section keep their boundaries
@@ -207,6 +209,19 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
             builder.appendPattern(chunk.toString());
             chunk.setLength(0);
         }
+    }
+
+    /**
+     * Tells whether a pattern letter comes right after {@code index}, skipping optional section brackets.
+     */
+    private static boolean isFollowedByField(@NotNull String pattern, int index) {
+        for (int i = index; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c != '[' && c != ']') {
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+            }
+        }
+        return false;
     }
 
     /**

@@ -120,6 +120,16 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void fractionFollowedByFieldRoundTrips() throws ParseException {
+        DateTimeDataFormatter adjacent = formatter("yyyy-MM-dd HH:mm.fffss", "UTC");
+        Assertions.assertEquals("2022-12-16 09:09.08009", adjacent.formatValue(dateTime(80_000_000)));
+        Assertions.assertEquals(dateTime(80_000_000), adjacent.parseValue("2022-12-16 09:09.08009", LocalDateTime.class));
+        DateTimeDataFormatter optional = formatter("yyyy-MM-dd HH:mm[.fff]ss", "UTC");
+        Assertions.assertEquals(dateTime(80_000_000), optional.parseValue("2022-12-16 09:09.08009", LocalDateTime.class));
+        Assertions.assertEquals(dateTime(0), optional.parseValue("2022-12-16 09:0909", LocalDateTime.class));
+    }
+
+    @Test
     public void patternsWithoutFractionAreUnchanged() {
         LocalDateTime value = dateTime(80_123_456);
         for (String pattern : new String[]{"yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss"}) {
