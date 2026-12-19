@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.tools.transfer.stream;
 
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -140,6 +141,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
     private Map<String, Object> processorProperties;
     private StringWriter outputBuffer;
     private boolean initialized = false;
+    private boolean fileConflictCanceled;
     private boolean firstRow = true;
     private TransferParameters parameters;
 
@@ -353,7 +355,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         return lobDirectory.resolve(name + fileExt); //$NON-NLS-1$ //$NON-NLS-2$
     }
 
-    private void initExporter(DBCSession session) throws DBCException {
+    private void initExporter(@NotNull DBCSession session) throws DBCException {
         if (settings.getFormatterProfile() != null && session instanceof DBDFormatSettingsExt) {
             ((DBDFormatSettingsExt)session).setDataFormatterProfile(settings.getFormatterProfile());
         }
@@ -364,7 +366,6 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
             boolean outputClipboard = settings.isOutputClipboard();
             if (parameters.exportToStream == null && (parameters.isBinary || !outputClipboard)) {
                 outputFile = makeOutputFile(session.getProgressMonitor());
-                outputFiles.add(outputFile);
             } else {
                 outputFile = null;
             }
@@ -373,14 +374,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 this.outputBuffer = new StringWriter(2048);
                 this.writer = new PrintWriter(this.outputBuffer, true);
             } else {
-                try {
-                    openOutputStreams(session.getProgressMonitor());
-                } finally {
-                    if (outputFile != null) {
-                        // Conflict resolution may rename the file; keep the recorded path in sync.
-                        outputFiles.set(outputFiles.size() - 1, outputFile);
-                    }
-                }
+                openOutputStreams(session.getProgressMonitor());
             }
         } catch (IOException e) {
             try {
@@ -416,7 +410,11 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         closeOutputStreams();
     }
     
-    private DataFileConflictBehavior prepareDataFileConflictBehavior(String fileName) {
+    @NotNull
+    private DataFileConflictBehavior prepareDataFileConflictBehavior(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String fileName
+    ) {
         DataFileConflictBehavior behavior = runtimeParameters.dataFileConflictBehavior;
         
         if (behavior == DataFileConflictBehavior.ASK) {
@@ -434,11 +432,10 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                 ),
                 forAllLabels, runtimeParameters.dataFileConflictPreviousChoice, 2
             );
-            if (response.choiceIndex > 2) {
-                throw new RuntimeException("User cancel during existing file resolution for data " + fileName);
-            }
-            if (response.choiceIndex < 0) {
-                throw new RuntimeException("Data file name conflict behavior is not specified while " + fileName + " already exists");
+            if (response.choiceIndex < 0 || response.choiceIndex > 2) {
+                fileConflictCanceled = true;
+                monitor.getNestedMonitor().setCanceled(true);
+                throw new OperationCanceledException();
             }
             behavior = new DataFileConflictBehavior[] {
                 DataFileConflictBehavior.APPEND,
@@ -478,7 +475,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         return behavior;
     }
     
-    private void openOutputStreams(DBRProgressMonitor monitor) throws IOException {
+    private void openOutputStreams(@NotNull DBRProgressMonitor monitor) throws IOException {
         final boolean truncate;
         OutputStream stream;
         if (parameters.exportToStream != null) {
@@ -486,7 +483,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         } else {
             boolean fileExists = Files.exists(outputFile);
             if (fileExists && !Files.isDirectory(outputFile)) {
-                DataFileConflictBehavior behavior = prepareDataFileConflictBehavior(outputFile.getFileName().toString());
+                DataFileConflictBehavior behavior = prepareDataFileConflictBehavior(monitor, outputFile.getFileName().toString());
                 switch (behavior) {
                     case APPEND -> truncate = false;
                     case PATCHNAME -> {
@@ -512,6 +509,8 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
                     (truncate ? StandardOpenOption.TRUNCATE_EXISTING : StandardOpenOption.APPEND)
                 );
             }
+            // Failed export cleanup must only see files opened after conflict resolution.
+            outputFiles.add(outputFile);
         }
 
         this.outputStream = new BufferedOutputStream(stream, OUT_FILE_BUFFER_SIZE);
@@ -578,17 +577,13 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         }
     }
 
-    private void createNewOutFile(DBRProgressMonitor monitor) throws IOException {
+    private void createNewOutFile(@NotNull DBRProgressMonitor monitor) throws IOException {
         closeOutputStreams();
 
         bytesWritten = 0;
         multiFileNumber++;
         outputFile = makeOutputFile(monitor);
-        outputFiles.add(outputFile);
-
         openOutputStreams(monitor);
-        // The same rename can happen when opening a split file.
-        outputFiles.set(outputFiles.size() - 1, outputFile);
     }
 
     @Override
@@ -609,6 +604,7 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
         this.processorProperties.put(StreamConsumerSettings.PROP_LOB_ENCODING, settings.getLobEncoding().name());
         this.project = project;
         this.initialized = false;
+        this.fileConflictCanceled = false;
         this.firstRow = true;
         this.multiFileNumber = 0;
         this.bytesWritten = 0;
@@ -757,6 +753,10 @@ public class StreamTransferConsumer implements IDataTransferConsumer<StreamConsu
 
     public boolean isBeforeFirstRow() {
         return firstRow;
+    }
+
+    public boolean isFileConflictCanceled() {
+        return fileConflictCanceled;
     }
 
     @NotNull
