@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -40,7 +40,6 @@ import java.util.Locale;
 public class NumberInlineEditor extends BaseValueEditor<Text> {
 
     private static final Log log = Log.getLog(NumberInlineEditor.class);
-    private static final int MAX_NUMBER_LENGTH = 100;
 
     // Disable numbers verification. Life is complicated, sometimes numbers aren't actually "classic" numbers
     private static final boolean VALIDATE_NUMBER_INPUT = false;
@@ -62,7 +61,6 @@ public class NumberInlineEditor extends BaseValueEditor<Text> {
         final boolean inline = valueController.getEditType() == IValueController.EditType.INLINE;
         final Text editor = new Text(valueController.getEditPlaceholder(), inline ? SWT.BORDER : SWT.MULTI);
         editor.setEditable(!valueController.isReadOnly());
-        editor.setTextLimit(MAX_NUMBER_LENGTH);
         if (VALIDATE_NUMBER_INPUT) {
             Object curValue = valueController.getValue();
             Class<?> type = curValue instanceof Number ?
