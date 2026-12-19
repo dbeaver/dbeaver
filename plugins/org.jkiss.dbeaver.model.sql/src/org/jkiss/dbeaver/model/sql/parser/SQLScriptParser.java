@@ -243,7 +243,13 @@ public class SQLScriptParser {
                     // that block is not preceded by the prefix e.g 'AS', because in many dialects
                     // there's no direct header block terminators
                     // like 'BEGIN ... END' but 'DECLARE ... BEGIN ... END'
-                    if (curBlock != null && curBlock.isHeader) {
+                    String beginTokenText = document.get(tokenOffset, tokenLength);
+                    // CASE is an expression or a searched CASE statement, not the
+                    // executable section. Keep DECLARE/PACKAGE open so a semicolon
+                    // inside the cursor or the assignment does not end the block
+                    // (issue 43435). BEGIN and LOOP still close the header.
+                    if (curBlock != null && curBlock.isHeader
+                        && !SQLConstants.KEYWORD_CASE.equalsIgnoreCase(beginTokenText)) {
                         if (curBlock.isPredicateHeaderBlock || !ArrayUtils.containsIgnoreCase(
                             dialect.getInnerBlockPrefixes(),
                             lastKeyword
@@ -252,7 +258,7 @@ public class SQLScriptParser {
                         }
                     }
                     curBlock = new ScriptBlockInfo(curBlock, false);
-                    curBlock.beginToken = document.get(tokenOffset, tokenLength);
+                    curBlock.beginToken = beginTokenText;
                     hasBlocks = true;
                 } else if (tokenType == SQLTokenType.T_BLOCK_END) {
                     if (curBlock != null) {

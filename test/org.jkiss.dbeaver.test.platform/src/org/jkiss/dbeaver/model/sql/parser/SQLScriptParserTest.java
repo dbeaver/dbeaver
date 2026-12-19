@@ -725,6 +725,50 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
         );
     }
 
+    /**
+     * Issue 43435.
+     * CASE inside a DECLARE section is an expression, not the executable BEGIN.
+     * Ctrl+Enter must keep the anonymous block together through its final END.
+     */
+    @Test
+    public void parseOracleDeclareCaseDoesNotEndAtCursorSemicolon() throws DBException {
+        String cursorBlock =
+            "DECLARE\n" +
+                "    CURSOR c_test IS\n" +
+                "        SELECT CASE WHEN 1 = 1 THEN 'Y' ELSE 'N' END AS x\n" +
+                "        FROM DUAL;\n" +
+                "    l_x VARCHAR2(1);\n" +
+                "BEGIN\n" +
+                "    OPEN c_test;\n" +
+                "    FETCH c_test INTO l_x;\n" +
+                "    CLOSE c_test;\n" +
+                "    dbms_output.put_line(l_x);\n" +
+                "END;";
+        String assignmentBlock =
+            "DECLARE\n" +
+                "    l_x VARCHAR2(1) := CASE WHEN 1 = 1 THEN 'Y' ELSE 'N' END;\n" +
+                "BEGIN\n" +
+                "    dbms_output.put_line(l_x);\n" +
+                "END;";
+        assertParse(ORACLE_DIALECT_NAME, new String[] {
+            cursorBlock,
+            "SELECT 1 FROM DUAL;",
+            null,
+        });
+        assertParse(ORACLE_DIALECT_NAME, new String[] {
+            assignmentBlock,
+            "SELECT 1 FROM DUAL;",
+            null,
+        });
+
+        String script = cursorBlock + "SELECT 1 FROM DUAL;";
+        SQLParserContext context = createParserContext(setDialect(ORACLE_DIALECT_NAME), script);
+        SQLScriptElement element = SQLScriptParser.extractQueryAtPos(context, script.indexOf("OPEN c_test"), false);
+        Assertions.assertNotNull(element);
+        Assertions.assertEquals(cursorBlock.trim(), element.getText().trim());
+        Assertions.assertFalse(element.getText().contains("SELECT 1"));
+    }
+
     @Test
     public void parseCurrentControlCommandsCursorHead() throws DBException {
         String query = """
