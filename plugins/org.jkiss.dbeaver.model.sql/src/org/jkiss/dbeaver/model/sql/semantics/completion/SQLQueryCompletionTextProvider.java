@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLTableAliasInsertMode;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionAnalyzer;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionContext;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionRequest;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbol;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
@@ -42,6 +43,7 @@ import org.jkiss.utils.CommonUtils;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -126,7 +128,12 @@ public class SQLQueryCompletionTextProvider implements SQLQueryCompletionItemVis
     @NotNull
     @Override
     public String visitGlobalPseudoColumn(@NotNull SQLGlobalPseudoColumnCompletionItem pseudoColumn) {
-        return this.convertCaseIfNeeded(pseudoColumn.columnInfo.symbol.getName());
+        String name = pseudoColumn.columnInfo.symbol.getName();
+        return switch (this.request.getContext().getInsertCase()) {
+            case SQLCompletionContext.PROPOSAL_CASE_UPPER -> name.toUpperCase(Locale.ROOT);
+            case SQLCompletionContext.PROPOSAL_CASE_LOWER -> name.toLowerCase(Locale.ROOT);
+            default -> this.request.getContext().getSyntaxManager().getKeywordCase().transform(name);
+        };
     }
 
     @NotNull
