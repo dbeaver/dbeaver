@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.ext.postgresql.model;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -85,6 +87,33 @@ public class PostgreTablePartitionTest extends DBeaverUnitTest {
         Assertions.assertSame(partition, subPartition.getPartitionParent());
         Assertions.assertSame(parentTable, partition.getParentTable());
         assertPathEndsWith(DBUtils.getObjectPath(subPartition, true), testSchema, parentTable, partition, subPartition);
+    }
+
+    @Test
+    public void partitionedPartitionRetainsItsBoundAndKey() throws Exception {
+        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(row.getString("relkind")).thenReturn("p");
+        Mockito.when(row.getBoolean("relispartition")).thenReturn(true);
+        Mockito.when(row.getString("partition_expr")).thenReturn("FOR VALUES FROM (1) TO (10)");
+        Mockito.when(row.getString("partition_key")).thenReturn("HASH (id)");
+
+        PostgreTableBase table = testSchema.getTableCache().fetchObject(Mockito.mock(JDBCSession.class), testSchema, row);
+
+        PostgreTablePartition partition = Assertions.assertInstanceOf(PostgreTablePartition.class, table);
+        Assertions.assertEquals("FOR VALUES FROM (1) TO (10)", partition.getPartitionExpression());
+        Assertions.assertEquals("HASH (id)", partition.getPartitionKey());
+        Assertions.assertTrue(partition.hasPartitions());
+    }
+
+    @Test
+    public void rootPartitionedTableRemainsRegular() throws Exception {
+        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(row.getString("relkind")).thenReturn("p");
+        Mockito.when(row.getBoolean("relispartition")).thenReturn(false);
+
+        PostgreTableBase table = testSchema.getTableCache().fetchObject(Mockito.mock(JDBCSession.class), testSchema, row);
+
+        Assertions.assertInstanceOf(PostgreTableRegular.class, table);
     }
 
     private PostgreTablePartition createSchemaPartition(String name) {
