@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPScriptObject;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -81,9 +82,20 @@ public class MySQLTableIndexDDLTest extends DBeaverUnitTest {
         Assertions.assertEquals(unique, findIndexDefinition(ddl, "uq"));
     }
 
+    // Mockito's subclass in OSGi cannot intercept the package-private method across class loaders.
+    public abstract static class TestTable extends MySQLTable {
+        protected TestTable(@NotNull MySQLCatalog catalog) {
+            super(catalog);
+        }
+
+        @Nullable
+        @Override
+        public abstract String getIndexDefinition(@NotNull DBRProgressMonitor monitor, @NotNull String indexName) throws DBException;
+    }
+
     @NotNull
     private static MySQLTable createTable() {
-        MySQLTable table = Mockito.mock(MySQLTable.class);
+        MySQLTable table = Mockito.mock(TestTable.class);
         MySQLDataSource dataSource = Mockito.mock(MySQLDataSource.class);
         Mockito.when(dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
         Mockito.when(table.getDataSource()).thenReturn(dataSource);
