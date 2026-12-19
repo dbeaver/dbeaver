@@ -41,6 +41,7 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
     private final List<DDSharedProjectEvent> pendingEvents = new ArrayList<>();
     private State state = State.STOPPED;
     private boolean syncRunning;
+    private boolean syncRequested;
     private CompletableFuture<Shell> waitingForShell;
 
     private enum State {
@@ -58,7 +59,21 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
         }
         state = State.SYNCHRONIZING;
         log.debug("Started DataDam project stream sync");
-        if (!syncRunning) {
+        if (syncRunning) {
+            syncRequested = true;
+        } else {
+            startSynchronization();
+        }
+    }
+
+    public synchronized void requestSynchronization() {
+        if (state == State.STOPPED) {
+            return;
+        }
+        state = State.SYNCHRONIZING;
+        if (syncRunning) {
+            syncRequested = true;
+        } else {
             startSynchronization();
         }
     }
@@ -69,6 +84,7 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
             log.debug("Stopped DataDam project stream sync");
         }
         state = State.STOPPED;
+        syncRequested = false;
         pendingEvents.clear();
         if (waitingForShell != null) {
             waitingForShell.cancel(false);
@@ -139,6 +155,11 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
     private synchronized void synchronizationFinished() {
         syncRunning = false;
         if (state == State.STOPPED) {
+            return;
+        }
+        if (syncRequested) {
+            syncRequested = false;
+            startSynchronization();
             return;
         }
         state = State.LISTENING;

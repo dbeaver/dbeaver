@@ -17,14 +17,18 @@
 package org.jkiss.dbeaver.model.impl;
 
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.eclipse.core.runtime.InvalidRegistryObjectException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPConditionalProperty;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
+import org.jkiss.dbeaver.model.DBPNamedObjectLocalized;
+import org.jkiss.dbeaver.model.DBPObjectWithDescriptionLocalized;
 import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
+import org.jkiss.dbeaver.utils.ExtensionLocalizationUtils;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
@@ -37,7 +41,8 @@ import java.util.List;
 /**
  * PropertyDescriptor
  */
-public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValueListProvider<Object>, DBPNamedObject2, DBPConditionalProperty {
+public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValueListProvider<Object>, DBPNamedObject2,
+    DBPConditionalProperty, DBPNamedObjectLocalized, DBPObjectWithDescriptionLocalized {
 
     public static final String CURRENT_DATE_STRING_VAR_PREFIX = "${now as ";
 
@@ -92,6 +97,8 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
     private final String description;
     private final String hint;
     private final String category;
+    @Nullable
+    private final transient IConfigurationElement configurationElement;
     private transient Class<?> type;
     private PropertyType propertyType;
     private final boolean required;
@@ -129,7 +136,7 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
     protected static String getPropertyCategory(IConfigurationElement config) {
         String category = NAME_UNDEFINED;
         if (TAG_PROPERTY_GROUP.equals(config.getName())) {
-            category = config.getAttribute(ATTR_LABEL);
+            category = ExtensionLocalizationUtils.readDisplayAttribute(config, ATTR_LABEL, null);
             if (CommonUtils.isEmpty(category)) {
                 category = NAME_UNDEFINED;
             }
@@ -148,6 +155,7 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
         Object[] validValues)
     {
         this.category = category;
+        this.configurationElement = null;
         this.id = id;
         this.name = name;
         this.description = description;
@@ -164,12 +172,13 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
 
     public PropertyDescriptor(String category, IConfigurationElement config) {
         this.category = category;
+        this.configurationElement = config;
         this.id = config.getAttribute(ATTR_ID);
-        this.name = config.getAttribute(ATTR_LABEL);
+        this.name = ExtensionLocalizationUtils.readDisplayAttribute(config, ATTR_LABEL, null);
         if (CommonUtils.isEmpty(this.name)) {
             this.name = CommonUtils.toString(this.id);
         }
-        this.description = config.getAttribute(ATTR_DESCRIPTION);
+        this.description = ExtensionLocalizationUtils.readDisplayAttribute(config, ATTR_DESCRIPTION, null);
         this.hint = config.getAttribute(ATTR_HINT);
         this.required = CommonUtils.getBoolean(config.getAttribute(ATTR_REQUIRED));
         this.desktop = CommonUtils.getBoolean(config.getAttribute(ATTR_DESKTOP), false);
@@ -220,6 +229,7 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
 
     public PropertyDescriptor(String category, @NotNull String id, String name, String description, Class<?> type, boolean required, Object defaultValue, String[] validValues, boolean editable) {
         this.category = category;
+        this.configurationElement = null;
         this.id = id;
         this.name = name;
         this.description = description;
@@ -255,6 +265,23 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
         return category;
     }
 
+    @Nullable
+    public String getLocalizedCategory(@NotNull String locale) {
+        try {
+            if (configurationElement != null &&
+                configurationElement.getParent() instanceof IConfigurationElement group &&
+                TAG_PROPERTY_GROUP.equals(group.getName())) {
+                String localizedCategory = ExtensionLocalizationUtils.readDisplayAttribute(group, ATTR_LABEL, locale);
+                if (!CommonUtils.isEmpty(localizedCategory)) {
+                    return localizedCategory;
+                }
+            }
+        } catch (InvalidRegistryObjectException e) {
+            // The contribution may have been removed since the descriptor was created.
+        }
+        return getCategory();
+    }
+
     @NotNull
     @Override
     public String getId() {
@@ -267,9 +294,35 @@ public class PropertyDescriptor implements DBPPropertyDescriptor, IPropertyValue
         return name;
     }
 
+    @NotNull
+    @Override
+    public String getLocalizedName(@NotNull String locale) {
+        String localizedName = getLocalizedAttribute(ATTR_LABEL, locale);
+        return CommonUtils.isEmpty(localizedName) ? getDisplayName() : localizedName;
+    }
+
     @Override
     public String getDescription() {
         return description;
+    }
+
+    @Nullable
+    @Override
+    public String getLocalizedDescription(@NotNull String locale) {
+        String localizedDescription = getLocalizedAttribute(ATTR_DESCRIPTION, locale);
+        return localizedDescription == null ? getDescription() : localizedDescription;
+    }
+
+    @Nullable
+    private String getLocalizedAttribute(@NotNull String attribute, @NotNull String locale) {
+        try {
+            if (configurationElement != null) {
+                return ExtensionLocalizationUtils.readDisplayAttribute(configurationElement, attribute, locale);
+            }
+        } catch (InvalidRegistryObjectException e) {
+            // The contribution may have been removed since the descriptor was created.
+        }
+        return null;
     }
 
     @Override

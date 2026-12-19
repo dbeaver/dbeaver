@@ -59,6 +59,8 @@ public class DBeaverNotificationPopup extends AbstractWorkbenchNotificationPopup
         Shell shell = window == null ? null : window.getShell();
         if (shell != null && !shell.isDisposed() && shell.isVisible() && !shell.getMinimized()) {
             setParentShell(shell);
+            // The parent keeps the popup above the workbench without covering other applications.
+            setShellStyle(getShellStyle() & ~SWT.ON_TOP);
         }
     }
 
