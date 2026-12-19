@@ -397,6 +397,11 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             }
         });
 
+        // The companion panels copy the text background, so style their source before styling them.
+        CSSUtils.applyStyles(filtersText);
+        CSSUtils.applyStyles(filterComposite);
+        filterComposite.setBackground(filtersText.getBackground());
+
         enablePanelControls(false);
 
         this.addDisposeListener(e -> {
@@ -889,17 +894,8 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         @NotNull
         @Override
         public Control getOriginWidget() {
-            // This is a kind of hack.
-            // Because filters text is activated after some panels it is not initialized
-            // when active object panel styles are applying. So it background is always system default on init stage.
-            // So we take filters text background from the main ResultSetViewer
-            IResultSetContainer parentContainer = viewer.getContainer().getParentContainer();
-            if (parentContainer != null && parentContainer.getResultSetController() instanceof ResultSetViewer rsv
-                && rsv.getFiltersPanel() != null
-            ) {
-                return rsv.getFiltersPanel().filtersText;
-            }
-            return filtersText;
+            // CSS can run while the companion panels are constructed, before the text control exists.
+            return filtersText == null ? ResultSetFilterPanel.this : filtersText;
         }
 
         protected void paintPanel(PaintEvent e) {
@@ -1034,7 +1030,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
                     e.x + e.width - 4, e.y + e.height - 4);
             }
 
-            e.gc.setForeground(e.gc.getDevice().getSystemColor(SWT.COLOR_DARK_GREEN));
+            e.gc.setForeground(ResultSetThemeSettings.instance.dataPanelForegroundColor);
             e.gc.setClipping(e.x, e.y, e.width - 8, e.height);
 
             int textOffset = 2;

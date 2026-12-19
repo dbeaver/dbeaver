@@ -202,6 +202,11 @@ public class DataTransferSettings implements DBTTaskOutputFiles {
         return taskSettings;
     }
 
+    public boolean isNewDatabaseTransfer() {
+        return !nodeUpdateRestricted && !isTaskRunning && producer != null
+            && DatabaseTransferProducer.class.isAssignableFrom(producer.getNodeClass());
+    }
+
     public boolean isPipeChangeRestricted() {
         return pipeChangeRestricted;
     }

@@ -193,6 +193,8 @@ public class UIIcon {
     public static final DBIcon OBJ_REMOVE = new DBIcon("object_remove", "misc/object_remove.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon OBJ_REFRESH = new DBIcon("object_refresh", "misc/object_refresh.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon OBJ_LAYOUT = new DBIcon("layout", "misc/layout.svg"); //$NON-NLS-1$ //$NON-NLS-2$
+    public static final DBIcon LAYOUT_BELOW = new DBIcon("sql/results_below.svg"); //$NON-NLS-1$
+    public static final DBIcon LAYOUT_RIGHT = new DBIcon("sql/results_right.svg"); //$NON-NLS-1$
 
     public static final DBIcon GROUP = new DBIcon("group", "misc/group.svg"); //$NON-NLS-1$ //$NON-NLS-2$
     public static final DBIcon UNGROUP = new DBIcon("ungroup", "misc/ungroup.svg"); //$NON-NLS-1$ //$NON-NLS-2$

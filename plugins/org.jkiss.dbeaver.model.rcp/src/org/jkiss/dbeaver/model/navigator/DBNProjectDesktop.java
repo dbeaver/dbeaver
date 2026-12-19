@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,9 +25,11 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
+import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.ui.UIServiceProjectRename;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
 import java.util.List;
@@ -100,6 +102,25 @@ public class DBNProjectDesktop extends DBNProject {
             }
         } catch (Exception e) {
             throw new DBException("Can't rename project: " + e.getMessage(), e);
+        }
+        notifyProjectRenamed(project, newName);
+    }
+
+    private void notifyProjectRenamed(@NotNull RCPProject project, @NotNull String newName) throws DBException {
+        if (DBWorkbench.isDistributed()) {
+            return;
+        }
+        UIServiceProjectRename service = DBWorkbench.findService(UIServiceProjectRename.class);
+        if (service != null) {
+            DBPProject renamedProject = project.getWorkspace().getProject(newName);
+            if (renamedProject == null) {
+                throw new DBException("Project was renamed locally, but the new project could not be found: " + newName);
+            }
+            try {
+                service.afterRename(renamedProject);
+            } catch (DBException e) {
+                throw new DBException("Project was renamed locally, but its remote name could not be updated", e);
+            }
         }
     }
 

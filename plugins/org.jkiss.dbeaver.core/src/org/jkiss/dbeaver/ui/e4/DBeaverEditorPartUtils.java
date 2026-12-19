@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -46,6 +46,22 @@ public final class DBeaverEditorPartUtils {
     private static final WeakHashMap<Object, DBPDataSourceContainer> cache = new WeakHashMap<>();
 
     private DBeaverEditorPartUtils() {
+    }
+
+    @Nullable
+    static IEditorPart getEditorPart(@NotNull MPart part) {
+        if (part.getObject() instanceof CompatibilityEditor editor) {
+            return editor.getEditor();
+        } else if (part.getTransientData().get(IWorkbenchPartReference.class.getName()) instanceof IEditorReference ref) {
+            return ref.getEditor(false);
+        }
+        return null;
+    }
+
+    static boolean isEditorUninitialized(@NotNull MPart part) {
+        // Painting must not restore the editor or its input: either may prompt for credentials.
+        // A live editor has already been activated, even if its input was unloaded on disconnect.
+        return getEditorPart(part) == null && CompatibilityEditor.MODEL_ELEMENT_ID.equals(part.getElementId());
     }
 
     /**

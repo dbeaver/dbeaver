@@ -21,6 +21,8 @@ import org.eclipse.osgi.util.NLS;
 public class DDConnectionMessages extends NLS {
     public static String token_unavailable;
     public static String token_failed;
+    public static String dam_secret_failed;
+    public static String dam_registration_rejected;
     public static String connect_failed;
     public static String send_failed;
     public static String incoming_queue_full;

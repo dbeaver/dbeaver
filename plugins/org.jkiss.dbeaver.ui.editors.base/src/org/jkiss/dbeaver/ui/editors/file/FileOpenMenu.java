@@ -70,7 +70,7 @@ public class FileOpenMenu {
             return;
         }
         var store = DBWorkbench.getPlatform().getPreferenceStore();
-        var preferences = new FileOpenPreferences(store, handler.getId());
+        var preferences = new FileOpenPreferences(store, handler);
         FileTypeAction savedAction = preferences.getSavedAction(actions);
         MenuManager menu = new MenuManager(EditorsMessages.file_open_as);
         for (FileTypeAction action : actions) {

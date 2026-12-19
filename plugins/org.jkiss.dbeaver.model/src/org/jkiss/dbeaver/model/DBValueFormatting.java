@@ -263,10 +263,10 @@ public final class DBValueFormatting {
                 try {
                     return date.getTime();
                 } catch (NumberFormatException e) {
-                    return (int) (date.getTime()/1000);
+                    return Math.toIntExact(date.getTime() / 1000);
                 }
             } else if (hintType == Integer.class) {
-                return (int) (date.getTime()/1000);
+                return Math.toIntExact(date.getTime() / 1000);
             } else if (hintType == Float.class) {
                 return Long.valueOf(date.getTime()).floatValue();
             } else if (hintType == Double.class) {
@@ -274,6 +274,8 @@ public final class DBValueFormatting {
             } else {
                 return new BigDecimal(date.getTime());
             }
+        } catch (ArithmeticException e) {
+            throw new DBCException("Date " + date + " does not fit in a 32-bit Unix timestamp", e);
         } catch (NumberFormatException e) {
             try {
                 return formatter.parseValue(date.toString(), hintType);
