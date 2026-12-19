@@ -48,10 +48,14 @@ import org.eclipse.ui.menus.CommandContributionItem;
 import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.controls.VerticalButton;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.osgi.service.event.EventHandler;
 
+import java.io.IOException;
 import java.net.URL;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -65,6 +69,7 @@ import java.util.function.Function;
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
 public final class IconThemeManager {
+    private static final String MENU_BAR_SHOW_LISTENER = IconThemeManager.class.getName() + ".menuBarShowListener";
     private static final String E4_MODEL_ELEMENT = "modelElement";
     private static final List<String> ICON_COLOR_IDS = List.of(
         BaseThemeSettings.ICON_DEFAULT,
@@ -127,7 +132,15 @@ public final class IconThemeManager {
         // Eclipse renderers can assign new images after the theme notification (or when a menu opens).
         Listener showListener = event -> {
             if (event.widget instanceof Menu menu) {
-                refreshMenu(menu);
+                // Cocoa opens a native tracking loop. Apply the fill to lazy contributions before Show returns.
+                if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
+                    if (menu.getData(MENU_BAR_SHOW_LISTENER) == null) {
+                        menu.addListener(SWT.Show, e -> refreshMenu(menu));
+                        menu.setData(MENU_BAR_SHOW_LISTENER, Boolean.TRUE);
+                    }
+                } else {
+                    refreshMenu(menu);
+                }
                 // Menu contributions can be populated by Show listeners after this display filter.
                 display.asyncExec(() -> refreshMenu(menu));
             } else if (event.widget instanceof Control control) {
@@ -529,17 +542,75 @@ public final class IconThemeManager {
         if (menu == null || menu.isDisposed()) {
             return;
         }
+        String fill = getMenuBarFill(menu);
         for (MenuItem item : menu.getItems()) {
-            refreshMenuItemIcon(item);
+            refreshMenuItemIcon(item, fill);
             refreshMenu(item.getMenu());
         }
     }
 
     public static void refreshMenuItemIcon(@NotNull MenuItem item) {
+        refreshMenuItemIcon(item, getMenuBarFill(item.getParent()));
+    }
+
+    private static void refreshMenuItemIcon(@NotNull MenuItem item, @Nullable String fill) {
         Image original = item.getImage();
         Image image = refreshedModelImage(item, original);
+        if (fill != null && image != null && trackedImages.get(image) instanceof DBIcon icon) {
+            image = menuBarImage(icon, fill, image);
+        }
         if (image != original) {
             item.setImage(image);
         }
+    }
+
+    @Nullable
+    private static String getMenuBarFill(@NotNull Menu menu) {
+        if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
+            boolean systemDark = Display.isSystemDarkTheme();
+            if (systemDark != UIStyles.isDarkTheme()) {
+                RGB background = systemDark ? UIStyles.getDarkMenuIconBackground()
+                    : UIUtils.getColorRegistry().getRGB(BaseThemeSettings.ICON_BACKGROUND + ".source");
+                if (background != null) {
+                    return SVGUtils.toHex(background);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isMenuBar(@NotNull Menu menu) {
+        while (menu.getParentMenu() != null) {
+            menu = menu.getParentMenu();
+        }
+        return (menu.getStyle() & SWT.BAR) != 0;
+    }
+
+    @NotNull
+    private static Image menuBarImage(@NotNull DBIcon icon, @NotNull String fill, @NotNull Image fallback) {
+        // Render the original SVG at the requested zoom. Only its background paint differs from the workbench.
+        var registry = JFaceResources.getImageRegistry();
+        String key = IconThemeManager.class.getName() + ".menuBar:" + icon.getLocation() + palette + fill;
+        Image image = registry.get(key);
+        if (image != null) {
+            return image;
+        }
+        var colors = new LinkedHashMap<>(palette);
+        RGB source = UIUtils.getColorRegistry().getRGB(BaseThemeSettings.ICON_BACKGROUND + ".source");
+        if (source == null) {
+            return fallback;
+        }
+        colors.put(SVGUtils.toHex(source), fill);
+        try {
+            image = SVGUtils.createThemedDescriptor(icon.getLocation(), () -> colors).createImage(false);
+            if (image != null) {
+                registry.put(key, image);
+                trackImage(image, icon);
+                return image;
+            }
+        } catch (IOException e) {
+            Log.getLog(IconThemeManager.class).debug("Cannot load menu bar icon " + icon.getLocation(), e);
+        }
+        return fallback;
     }
 }
