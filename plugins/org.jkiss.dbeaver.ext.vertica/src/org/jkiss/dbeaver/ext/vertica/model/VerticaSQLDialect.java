@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,8 +35,22 @@ import org.jkiss.dbeaver.model.text.parser.TPRuleProvider;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Set;
 
 public class VerticaSQLDialect extends GenericSQLDialect implements TPRuleProvider {
+
+    private static final Set<String> CATALOG_RELATIONS = Set.of(
+        "all_tables", "tables", "views", "columns", "view_columns", "comments", "schemata", "sequences",
+        "system_tables", "table_constraints", "constraint_columns", "projections", "projection_columns",
+        "user_functions", "odbc_columns"
+    );
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "v_catalog".equalsIgnoreCase(namespace) && CATALOG_RELATIONS.contains(name.toLowerCase(Locale.ROOT))
+            || "v_monitor".equalsIgnoreCase(namespace) && "column_storage".equalsIgnoreCase(name);
+    }
 
     private static final String[][] VERTICA_BEGIN_END_BLOCK = new String[][]{
             {SQLConstants.BLOCK_BEGIN, SQLConstants.BLOCK_END},

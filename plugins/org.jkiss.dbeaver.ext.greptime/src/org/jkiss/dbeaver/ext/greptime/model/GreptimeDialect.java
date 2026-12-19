@@ -22,6 +22,11 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 
 public class GreptimeDialect extends GenericSQLDialect {
 
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return isInformationSchemaTableOrColumn(namespace, name);
+    }
+
     public GreptimeDialect() {
         super("GreptimeDB", "greptime");
     }

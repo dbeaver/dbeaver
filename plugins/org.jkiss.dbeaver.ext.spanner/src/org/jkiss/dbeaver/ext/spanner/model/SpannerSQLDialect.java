@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,12 +16,19 @@
  */
 package org.jkiss.dbeaver.ext.spanner.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 
 /**
  * Spanner dialect
  */
 public class SpannerSQLDialect extends GenericSQLDialect {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return INFORMATION_SCHEMA.equals(namespace);
+    }
+
     public SpannerSQLDialect() {
         super("Spanner", "spanner");
     }

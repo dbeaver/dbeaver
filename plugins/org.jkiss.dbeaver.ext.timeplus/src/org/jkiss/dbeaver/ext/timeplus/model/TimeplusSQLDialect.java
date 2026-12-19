@@ -31,6 +31,11 @@ import java.util.Map;
 
 public class TimeplusSQLDialect extends GenericSQLDialect {
 
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "system".equals(namespace) && "tables".equals(name);
+    }
+
     // JDBC type metadata lacks the standard aliases and useful numeric precision. Generic
     // matching would choose int8 for INTEGER/BIGINT simply because it is the first integer type.
     private static final Map<String, String> NUMERIC_TYPE_MAPPING = Map.of(

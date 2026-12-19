@@ -43,6 +43,11 @@ import java.util.Set;
 
 public class SnowflakeSQLDialect extends GenericSQLDialect implements TPRuleProvider {
 
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return INFORMATION_SCHEMA.equals(namespace);
+    }
+
     private static class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
 

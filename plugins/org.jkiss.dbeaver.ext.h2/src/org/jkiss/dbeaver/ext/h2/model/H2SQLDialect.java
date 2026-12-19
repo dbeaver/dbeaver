@@ -31,6 +31,11 @@ import org.jkiss.dbeaver.model.sql.SQLScriptVariableScope;
  */
 public class H2SQLDialect extends GenericSQLDialect {
 
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return INFORMATION_SCHEMA.equals(namespace);
+    }
+
     @NotNull
     @Override
     public SQLDialectFeatures getDialectFeatures() {

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -40,6 +40,8 @@ public class GenericSQLDialect extends JDBCSQLDialect {
 
     public static final String GENERIC_DIALECT_ID = "generic";
 
+    protected static final String INFORMATION_SCHEMA = "INFORMATION_SCHEMA";
+
     private static final String[] EXEC_KEYWORDS =  { "EXEC", "CALL" };
 
     private String[] scriptDelimiters;
@@ -66,6 +68,17 @@ public class GenericSQLDialect extends JDBCSQLDialect {
 
     protected GenericSQLDialect(String name, String id) {
         super(name, id);
+    }
+
+    protected static boolean isInformationSchemaTableOrColumn(@NotNull String namespace, @NotNull String name) {
+        return INFORMATION_SCHEMA.equalsIgnoreCase(namespace)
+            && ("tables".equalsIgnoreCase(name) || "columns".equalsIgnoreCase(name));
+    }
+
+    @Override
+    public boolean requiresSystemCatalogMetadata() {
+        // A dedicated dialect's naming rules must be authoritative even when it extends GenericSQLDialect.
+        return getClass() == GenericSQLDialect.class;
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

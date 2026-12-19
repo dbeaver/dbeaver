@@ -22,6 +22,18 @@ import org.junit.jupiter.api.Test;
 
 public class ClickhouseDialectTest extends DBeaverUnitTest {
     @Test
+    public void recognizesSystemCatalogRelations() {
+        ClickhouseSQLDialect dialect = new ClickhouseSQLDialect();
+        Assertions.assertFalse(dialect.requiresSystemCatalogMetadata());
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "tables"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "columns"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("information_schema", "tables"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("system", "query_log"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("SYSTEM", "tables"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("default", "tables"));
+    }
+
+    @Test
     public void quoteStatusStringTest() {
         final ClickhouseSQLDialect dialect = new ClickhouseSQLDialect();
 

@@ -28,7 +28,21 @@ import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
+import java.util.Set;
+
 public class DB2ZOSSQLDialect extends GenericSQLDialect {
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "SYSTABLES", "SYSCOLUMNS", "SYSVIEWS", "SYSINDEXES", "SYSKEYS", "SYSRELS", "SYSFOREIGNKEYS",
+        "SYSROUTINES", "SYSPARMS", "SYSSEQUENCES", "SYSCHECKS", "SYSTABCONST", "SYSDATABASE",
+        "SYSTABLESPACE"
+    );
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "SYSIBM".equals(namespace) && SYSTEM_RELATIONS.contains(name);
+    }
+
     private static final String[][] BEGIN_END_BLOCK = new String[][]{
         {SQLConstants.BLOCK_BEGIN, SQLConstants.BLOCK_END},
         {SQLConstants.KEYWORD_CASE, SQLConstants.BLOCK_END}

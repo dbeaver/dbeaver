@@ -29,8 +29,15 @@ import org.jkiss.dbeaver.model.text.parser.TPRuleProvider;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.List;
+import java.util.Locale;
 
 public final class DuckDBSQLDialect extends GenericSQLDialect implements TPRuleProvider {
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return DuckMetaModel.SYSTEM_SCHEMA_NAMES.contains(namespace.toLowerCase(Locale.ROOT));
+    }
+
     private static final List<String> DUCKDB_KEYWORDS = List.of(
         "INSTALL",
         "LOAD"

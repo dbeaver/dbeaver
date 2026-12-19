@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,11 +25,21 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 
 import java.util.Arrays;
+import java.util.Set;
 
 /**
  * @author Shengkai Bai
  */
 public class DamengSQLDialect extends GenericSQLDialect {
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "SYSOBJECTS", "SYSINDEXES", "SYSTABLECOMMENTS", "SYSCOLUMNCOMMENTS"
+    );
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "SYS".equals(namespace) && SYSTEM_RELATIONS.contains(name);
+    }
 
     private static final String[] EXEC_KEYWORDS = new String[]{"CALL"};
 

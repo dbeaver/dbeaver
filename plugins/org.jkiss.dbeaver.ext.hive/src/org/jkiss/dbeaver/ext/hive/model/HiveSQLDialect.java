@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.hive.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -24,6 +25,13 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import java.util.Arrays;
 
 public class HiveSQLDialect extends GenericSQLDialect {
+
+    private boolean supportsInformationSchema;
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return supportsInformationSchema && isInformationSchemaTableOrColumn(namespace, name);
+    }
 
     private static final String[][] DEFAULT_QUOTE_STRINGS = {{"`", "`"}};
 
@@ -108,6 +116,7 @@ public class HiveSQLDialect extends GenericSQLDialect {
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {
         super.initDriverSettings(session, dataSource, metaData);
+        supportsInformationSchema = dataSource.isServerVersionAtLeast(3, 0);
         for (String keyword : NON_RESERVED_KEYWORDS) {
             removeSQLKeyword(keyword);
         }
