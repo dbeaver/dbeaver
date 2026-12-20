@@ -53,6 +53,7 @@ public class ResultSetModel implements DBDResultSetModel {
     // Attributes
     private DBDAttributeBinding[] attributes = new DBDAttributeBinding[0];
     private List<DBDAttributeBinding> visibleAttributes = new ArrayList<>();
+    private final Set<String> navigatorHiddenAttributeNames = new HashSet<>();
     private DBDAttributeBinding documentAttribute = null;
     private DBDDataFilter dataFilter;
     private DBSEntity singleSourceEntity;
@@ -841,19 +842,61 @@ public class ResultSetModel implements DBDResultSetModel {
     void resetMetaData() {
         this.attributes = new DBDAttributeBinding[0];
         this.visibleAttributes.clear();
+        this.navigatorHiddenAttributeNames.clear();
         this.documentAttribute = null;
         this.singleSourceEntity = null;
     }
 
-    void updateDataFilter() {
-        // Init data filter
-        if (metadataChanged) {
-            this.dataFilter = createDataFilter();
-        } else {
-            DBDDataFilter prevFilter = dataFilter;
-            this.dataFilter = createDataFilter();
-            updateDataFilter(prevFilter, false);
+    @NotNull
+    private Set<String> getNavigatorHiddenAttributeNames() {
+        Set<String> names = new HashSet<>();
+        DBSObjectFilter columnFilter = getNavigatorColumnFilter();
+
+        if (columnFilter != null) {
+            for (DBDAttributeBinding attribute : attributes) {
+                if (!columnFilter.matches(attribute.getName())) {
+                    names.add(attribute.getName());
+                }
+            }
         }
+
+        return names;
+    }
+
+    void updateDataFilter() {
+        DBDDataFilter prevFilter = dataFilter;
+        this.dataFilter = createDataFilter();
+
+        Set<String> currentNavigatorHiddenNames = getNavigatorHiddenAttributeNames();
+
+        if (!metadataChanged) {
+            updateDataFilter(prevFilter, false);
+
+            if (executionSource != null &&
+                executionSource.getDataContainer() instanceof DBSEntity &&
+                !navigatorHiddenAttributeNames.equals(currentNavigatorHiddenNames))
+            {
+                // Apply navigator filter changes without losing unrelated visual settings.
+                for (DBDAttributeBinding attribute : attributes) {
+                    if (!DBDAttributeConstraint.isVisibleByDefault(attribute)) {
+                        continue;
+                    }
+
+                    String name = attribute.getName();
+                    boolean wasHidden = navigatorHiddenAttributeNames.contains(name);
+                    boolean isHidden = currentNavigatorHiddenNames.contains(name);
+
+                    if (wasHidden != isHidden) {
+                        setAttributeVisibility(attribute, !isHidden);
+                    }
+                }
+
+                visibleAttributes.sort(POSITION_SORTER);
+            }
+        }
+
+        navigatorHiddenAttributeNames.clear();
+        navigatorHiddenAttributeNames.addAll(currentNavigatorHiddenNames);
     }
 
     public void setData(@NotNull DBRProgressMonitor monitor, @NotNull List<Object[]> rows) {
@@ -1305,23 +1348,27 @@ public class ResultSetModel implements DBDResultSetModel {
         }
     }
 
-    private void fillVisibleAttributes() {
-        this.visibleAttributes.clear();
-
-        boolean entityDataView = executionSource != null && executionSource.getDataContainer() instanceof DBSEntity;
-
-        DBSObjectFilter columnFilter = null;
-        if (entityDataView) {
-            // Detect column filter
-            DBSEntity entity = (DBSEntity) executionSource.getDataContainer();
+    @Nullable
+    private DBSObjectFilter getNavigatorColumnFilter() {
+        if (executionSource != null &&
+            executionSource.getDataContainer() instanceof DBSEntity entity)
+        {
             DBPDataSourceContainer container = entity.getDataSource().getContainer();
             if (container.getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_SET_USE_NAVIGATOR_FILTERS) && attributes.length > 0) {
                 DBSEntityAttribute entityAttribute = attributes[0].getEntityAttribute();
                 if (entityAttribute != null) {
-                    columnFilter = container.getObjectFilter(entityAttribute.getClass(), entity, false);
+                    return container.getObjectFilter(entityAttribute.getClass(), entity, false);
                 }
             }
         }
+        return null;
+    }
+
+    private void fillVisibleAttributes() {
+        this.visibleAttributes.clear();
+
+        boolean entityDataView = executionSource != null && executionSource.getDataContainer() instanceof DBSEntity;
+        DBSObjectFilter columnFilter = getNavigatorColumnFilter();
 
         // Filter pseudo attributes if we query single entity
         for (DBDAttributeBinding binding : this.attributes) {
