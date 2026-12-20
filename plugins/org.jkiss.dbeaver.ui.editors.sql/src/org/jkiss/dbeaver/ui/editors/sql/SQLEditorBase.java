@@ -750,6 +750,13 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
         return super.getAdapter(required);
     }
 
+    /**
+     * Selects and reveals the text range without changing keyboard focus.
+     */
+    public final void selectAndRevealWithoutFocus(int offset, int length) {
+        super.selectAndReveal(offset, length);
+    }
+
     @NotNull
     public IContentOutlinePage getOverviewOutlinePage() {
         if ((outlinePage == null || outlinePage.getControl() == null || outlinePage.getControl().isDisposed())) {

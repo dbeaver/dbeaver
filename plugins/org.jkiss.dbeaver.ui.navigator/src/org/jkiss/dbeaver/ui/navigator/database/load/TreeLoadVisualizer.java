@@ -41,7 +41,7 @@ public class TreeLoadVisualizer implements ILoadVisualizer<Object[]> {
     private final TreeNodeSpecial placeHolder;
     private final AbstractTreeViewer viewer;
 
-    public TreeLoadVisualizer(AbstractTreeViewer viewer, TreeNodeSpecial placeHolder, DBNNode parent) {
+    public TreeLoadVisualizer(@NotNull AbstractTreeViewer viewer, @NotNull TreeNodeSpecial placeHolder, @NotNull DBNNode parent) {
         this.viewer = viewer;
         this.placeHolder = placeHolder;
         this.parent = parent;
@@ -55,7 +55,7 @@ public class TreeLoadVisualizer implements ILoadVisualizer<Object[]> {
 
     @Override
     public boolean isCompleted() {
-        return placeHolder.isDisposed() || viewer.testFindItem(parent) == null;
+        return placeHolder.isDisposed() || viewer.getControl().isDisposed() || viewer.testFindItem(parent) == null;
     }
 
     @Override
@@ -66,37 +66,37 @@ public class TreeLoadVisualizer implements ILoadVisualizer<Object[]> {
     @Override
     public void completeLoading(@Nullable Object[] children) {
         final Control viewerControl = viewer.getControl();
-        if (viewerControl.isDisposed()) {
-            return;
-        }
         try {
+            if (viewerControl.isDisposed()) {
+                return;
+            }
             viewerControl.setRedraw(false);
 
-            {
-                if (children == null) {
-                    // Some error occurred. In good case children must be at least an empty array
-                    viewer.collapseToLevel(parent, AbstractTreeViewer.ALL_LEVELS);
-                }
+            if (children == null) {
+                // Errors and cancellations have no result, unlike a successful empty load.
+                viewer.collapseToLevel(parent, AbstractTreeViewer.ALL_LEVELS);
+            }
 
-                TreeItem item = (TreeItem) viewer.testFindItem(placeHolder);
-                if (item != null && !item.isDisposed()) {
-                    if ((item.getParentItem() == null || !item.getParentItem().isDisposed()) || this.parent instanceof IWorkspaceRoot) {
-                        viewer.remove(placeHolder);
-                    }
-                }
+            boolean hasChildren = !ArrayUtils.isEmpty(children) && !parent.isDisposed();
+            boolean refreshInPlace = hasChildren && viewer.testFindItem(parent) instanceof TreeItem item && !item.isDisposed();
+            if (refreshInPlace) {
+                // Let JFace reuse the placeholder row. Removing the last child first can collapse the item on GTK.
+                viewer.refresh(parent);
+            }
 
-                if (!ArrayUtils.isEmpty(children)) {
-                    boolean isEmpty = false;
-                    if (viewerControl instanceof Tree) {
-                        isEmpty = ((Tree) viewerControl).getItemCount() == 0;
-                    } else if (viewerControl instanceof Table) {
-                        isEmpty = ((Table) viewerControl).getItemCount() == 0;
-                    }
-                    if (isEmpty) {
-                        viewer.setInput(viewer.getInput());
-                    } else {
-                        viewer.refresh(parent);
-                    }
+            if (viewerControl.isDisposed()) {
+                return;
+            }
+            removeLoadingPlaceholder();
+
+            if (hasChildren && !refreshInPlace && !viewerControl.isDisposed()) {
+                // A hidden root may not have a parent item to refresh.
+                boolean isEmpty = viewerControl instanceof Tree tree && tree.getItemCount() == 0
+                    || viewerControl instanceof Table table && table.getItemCount() == 0;
+                if (isEmpty) {
+                    viewer.setInput(viewer.getInput());
+                } else {
+                    viewer.refresh(parent);
                 }
             }
         } finally {
@@ -107,7 +107,17 @@ public class TreeLoadVisualizer implements ILoadVisualizer<Object[]> {
         }
     }
 
-    public static Object[] expandChildren(AbstractTreeViewer viewer, TreeLoadService service) {
+    private void removeLoadingPlaceholder() {
+        if (viewer.testFindItem(placeHolder) instanceof TreeItem item && !item.isDisposed()) {
+            TreeItem parentItem = item.getParentItem();
+            if (parentItem == null || !parentItem.isDisposed() || parent instanceof IWorkspaceRoot) {
+                viewer.remove(placeHolder);
+            }
+        }
+    }
+
+    @NotNull
+    public static Object[] expandChildren(@NotNull AbstractTreeViewer viewer, @NotNull TreeLoadService service) {
         DBNNode parent = service.getParentNode();
         TreeNodeSpecial placeHolder = TreeNodeChildrenLoading.createLoadingPlaceHolder(parent);
         if (TreeNodeChildrenLoading.canBeginLoading(parent)) {

@@ -250,7 +250,7 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                 IRegion textRange = node.getTextRange();
                 if (textRange != null) {
                     currentSelectionSyncOp = SelectionSyncOperation.TO_EDITOR;
-                    this.editor.selectAndReveal(textRange.getOffset(), textRange.getLength());
+                    this.editor.selectAndRevealWithoutFocus(textRange.getOffset(), textRange.getLength());
                     currentSelectionSyncOp = SelectionSyncOperation.NONE;
                 }
             }
