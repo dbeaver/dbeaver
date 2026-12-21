@@ -320,6 +320,16 @@ public class ResultSetModel implements DBDResultSetModel {
     public void setAttributeVisibility(@NotNull DBDAttributeBinding attribute, boolean visible) {
         DBDAttributeConstraint constraint = dataFilter.getConstraint(attribute);
         if (constraint != null && constraint.isVisible() != visible) {
+            if (attribute.getParentObject() == null || attribute.getParentObject() == documentAttribute) {
+                navigatorHiddenPreviouslyVisibleNames.remove(attribute.getName());
+            }
+            setAttributeVisibilityInternal(attribute, visible);
+        }
+    }
+
+    private void setAttributeVisibilityInternal(@NotNull DBDAttributeBinding attribute, boolean visible) {
+        DBDAttributeConstraint constraint = dataFilter.getConstraint(attribute);
+        if (constraint != null && constraint.isVisible() != visible) {
             constraint.setVisible(visible);
             if (attribute.getParentObject() == null || attribute.getParentObject() == documentAttribute) {
                 if (visible) {
@@ -906,12 +916,11 @@ public class ResultSetModel implements DBDResultSetModel {
                             navigatorHiddenPreviouslyVisibleNames.add(name);
                         }
 
-                        setAttributeVisibility(attribute, false);
+                        setAttributeVisibilityInternal(attribute, false);
                     } else if (wasHidden && !isHidden) {
-                        setAttributeVisibility(
-                            attribute,
-                            navigatorHiddenPreviouslyVisibleNames.remove(name)
-                        );
+                        if (navigatorHiddenPreviouslyVisibleNames.remove(name)) {
+                            setAttributeVisibilityInternal(attribute, true);
+                        }
                     }
                 }
 
@@ -1202,6 +1211,17 @@ public class ResultSetModel implements DBDResultSetModel {
      * @return true if visible attributes were changed. Spreadsheet has to be refreshed
      */
     boolean setDataFilter(@NotNull DBDDataFilter dataFilter) {
+        for (DBDAttributeBinding attribute : attributes) {
+            if (navigatorHiddenPreviouslyVisibleNames.contains(attribute.getName())) {
+                DBDAttributeConstraint previousConstraint = this.dataFilter.getConstraint(attribute, true);
+                DBDAttributeConstraint newConstraint = dataFilter.getConstraint(attribute, true);
+                if (previousConstraint != null && newConstraint != null &&
+                    previousConstraint.isVisible() != newConstraint.isVisible())
+                {
+                    navigatorHiddenPreviouslyVisibleNames.remove(attribute.getName());
+                }
+            }
+        }
         this.dataFilter = dataFilter;
         // Check if filter misses some attributes
         List<DBDAttributeConstraint> newConstraints = new ArrayList<>();
