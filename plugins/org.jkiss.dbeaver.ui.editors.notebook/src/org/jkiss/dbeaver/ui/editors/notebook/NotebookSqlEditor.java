@@ -28,7 +28,6 @@ import org.eclipse.swt.widgets.Event;
 import org.eclipse.ui.PartInitException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.sql.parser.SQLRuleManager;
@@ -56,7 +55,7 @@ final class NotebookSqlEditor {
 
     NotebookSqlEditor(@NotNull NotebookEditor host, @NotNull Composite owner) {
         this.host = host;
-        context = selectedContext();
+        context = host.getExecutionContext();
         reloadPreviewRules();
         NotebookTheme.onChange(owner, this::reloadPreviewRules);
         owner.addDisposeListener(event -> {
@@ -244,7 +243,7 @@ final class NotebookSqlEditor {
     }
 
     void refreshConnection() {
-        var selected = selectedContext();
+        var selected = host.getExecutionContext();
         if (selected != context) {
             context = selected;
             reloadPreviewRules();
@@ -253,11 +252,5 @@ final class NotebookSqlEditor {
                 editor.getTextViewer().invalidateTextPresentation();
             }
         }
-    }
-
-    @Nullable
-    private DBCExecutionContext selectedContext() {
-        var selected = host.selectedConnection();
-        return selected == null || !selected.isConnected() ? null : DBUtils.getDefaultContext(selected.getDataSource(), false);
     }
 }

@@ -34,7 +34,6 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
-import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.DBDDataFilter;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
@@ -151,7 +150,7 @@ final class NotebookResult extends Composite implements IResultSetContainer {
         @NotNull DBPDataSourceContainer selected,
         @NotNull String sql
     ) {
-        var execution = selected.isConnected() ? DBUtils.getDefaultContext(selected.getDataSource(), false) : null;
+        var execution = host.getExecutionContext();
         if (execution == null) {
             setStatus(SQLEditorMessages.editors_sql_error_cant_obtain_session, true);
             return;

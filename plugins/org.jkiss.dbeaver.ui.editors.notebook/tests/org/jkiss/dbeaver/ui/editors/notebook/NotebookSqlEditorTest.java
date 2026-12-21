@@ -32,6 +32,8 @@ import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.ui.IStartup;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.commands.ICommandService;
+import org.eclipse.ui.handlers.IHandlerService;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBeaverPreferences;
 import org.jkiss.dbeaver.ModelPreferences;
@@ -272,7 +274,7 @@ public final class NotebookSqlEditorTest implements IStartup {
         checkSmartCommit(host, last);
     }
 
-    private static void checkSmartCommit(@NotNull NotebookEditor host, @NotNull NotebookSqlCell cell) throws DBCException {
+    private static void checkSmartCommit(@NotNull NotebookEditor host, @NotNull NotebookSqlCell cell) throws Exception {
         var store = host.selectedConnection().getPreferenceStore();
         String key = ModelPreferences.TRANSACTIONS_SMART_COMMIT;
         boolean configured = store.contains(key);
@@ -294,7 +296,15 @@ public final class NotebookSqlEditorTest implements IStartup {
             assert run(cell, "SELECT id FROM smart_test").intValue() == 2;
             runCompact(cell, "INSERT INTO smart_test VALUES (2)");
             assert !manager.isAutoCommit() : "Failed write committed a pending transaction";
-            manager.rollback(session, null);
+            var window = host.getSite().getWorkbenchWindow();
+            var handlers = window.getService(IHandlerService.class);
+            var commands = window.getService(ICommandService.class);
+            for (String id : List.of("org.jkiss.dbeaver.core.commit", "org.jkiss.dbeaver.core.rollback")) {
+                var command = commands.getCommand(id);
+                command.setEnabled(handlers.getCurrentState());
+                assert command.isEnabled() : id;
+            }
+            handlers.executeCommand("org.jkiss.dbeaver.core.rollback", null);
             assert run(cell, "SELECT id FROM smart_test").intValue() == 1;
             manager.setAutoCommit(session.getProgressMonitor(), true);
         } finally {
@@ -344,14 +354,16 @@ public final class NotebookSqlEditorTest implements IStartup {
         var second = registry.getDataSource(SCRATCH_ID);
         var selector = descendants(host.getSite().getShell(), SelectDataSourceCombo.class).getFirst();
         final var result = descendants(cell, NotebookResult.class).getFirst();
-        String sql = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'Track'";
+        final String sql = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'Track'";
         host.selectConnection(second);
         assert selector.getSelectedItem() == second : "New connection lost by notebook selector";
+        assert host.getExecutionContext().getDataSource().getContainer() == second;
         assert run(cell, sql).intValue() == 0;
         assert result.getExecutionContext().getDataSource().getContainer() == second;
         host.selectConnection(sample);
         assert selector.getSelectedItem() == sample;
         assert result.getExecutionContext().getDataSource().getContainer() == second : "Switch must not replay the query";
+        assert host.getExecutionContext().getDataSource().getContainer() == sample;
         assert run(cell, sql).intValue() == 1;
         assert result.getExecutionContext().getDataSource().getContainer() == sample;
     }

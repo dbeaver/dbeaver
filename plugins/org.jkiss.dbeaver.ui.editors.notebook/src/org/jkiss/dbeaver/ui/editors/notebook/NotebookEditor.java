@@ -44,13 +44,17 @@ import org.eclipse.ui.part.EditorPart;
 import org.eclipse.ui.part.FileEditorInput;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.DBPContextProvider;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPEventListener;
+import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.navigator.NavigatorResources;
 import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.actions.DataSourcePropertyTester;
 import org.jkiss.dbeaver.ui.controls.SelectDataSourceCombo;
 import org.jkiss.dbeaver.ui.editors.EditorUtils;
 import org.jkiss.dbeaver.ui.editors.IRevertableEditor;
@@ -72,7 +76,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-public final class NotebookEditor extends EditorPart implements NotebookHost, ISaveablePart2, IRevertableEditor {
+public final class NotebookEditor extends EditorPart implements NotebookHost, DBPContextProvider, ISaveablePart2, IRevertableEditor {
     static final String ID = "org.jkiss.dbeaver.ui.editors.notebook.editor";
 
     private NotebookSqlEditor sqlEditor;
@@ -220,6 +224,13 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, IS
         return connection.getSelectedItem();
     }
 
+    @Nullable
+    @Override
+    public DBCExecutionContext getExecutionContext() {
+        var selected = observedConnection;
+        return selected == null || !selected.isConnected() ? null : DBUtils.getDefaultContext(selected.getDataSource(), false);
+    }
+
     void connect(@NotNull DBPDataSourceContainer source, @Nullable DBRProgressListener onFinish) {
         // Run may be clicked while the connection started by the selector is still opening.
         if (pendingConnection != null) {
@@ -256,6 +267,8 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, IS
     }
 
     private void refreshSqlConnection() {
+        DataSourcePropertyTester.firePropertyChange(DataSourcePropertyTester.PROP_TRANSACTION_ACTIVE);
+        DataSourcePropertyTester.firePropertyChange(DataSourcePropertyTester.PROP_TRANSACTIONAL);
         if (sqlEditor != null) {
             sqlEditor.refreshConnection();
         }
