@@ -340,7 +340,8 @@ public class DesktopUI extends ConsoleUserInterface {
                 }
 
                 Reply result = mbb.showMessageBox();
-                int choiceIndex = reply.indexOf(result);
+                // A closed dialog must not match a null placeholder for an unavailable action.
+                int choiceIndex = result == null ? -1 : reply.indexOf(result);
                 return new UserChoiceResponse(choiceIndex, selectedCheckboxIndex[0]);
             }
         });
