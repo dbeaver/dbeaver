@@ -115,6 +115,27 @@ public class FireBirdIndexManagerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void terminatesLineCommentsAfterBlockComments() {
+        String expression = FireBirdTableIndex.extractExpression("(UPPER(NAME) /* can't */ -- note\n)");
+        String condition = FireBirdTableIndex.extractCondition("WHERE QTY > 0 /* don't */ -- only stock\n");
+        FireBirdTableIndex index = newIndex("IX_UPPER", true, false, expression, condition, null);
+
+        Assertions.assertEquals(
+            List.of("CREATE INDEX IX_UPPER ON T_IX COMPUTED BY (UPPER(NAME) /* can't */ -- note\n)"
+                + " WHERE QTY > 0 /* don't */ -- only stock\n"),
+            getCreateScripts(index));
+    }
+
+    @Test
+    public void terminatesLineCommentsAfterAlternativeQuotes() {
+        FireBirdTableIndex index = newIndex("IX_NAME", true, false, "NAME || q'{Bob's}' -- note", null, null);
+
+        Assertions.assertEquals(
+            List.of("CREATE INDEX IX_NAME ON T_IX COMPUTED BY (NAME || q'{Bob's}' -- note\n)"),
+            getCreateScripts(index));
+    }
+
+    @Test
     public void changesStateAndComment() {
         FireBirdTableIndex index = newIndex("IX_NAME", true, false, null, null, null);
         index.setInactive(false);

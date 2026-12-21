@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.edit.SQLDatabasePersistAction;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.utils.CommonUtils;
@@ -92,12 +93,17 @@ public class FireBirdIndexManager extends GenericIndexManager {
     }
 
     /**
-     * Appends an expression or condition. If it contains a line comment, a line break is appended too:
-     * otherwise the closing parenthesis or the statement delimiter that follows would become part of the comment.
+     * Keeps the closing parenthesis or statement delimiter out of a trailing line comment.
      */
     private static void appendWithLineCommentEnd(@NotNull StringBuilder ddl, @NotNull SQLDialect dialect, @NotNull String text) {
         ddl.append(text);
-        if (SQLUtils.findLineCommentPos(dialect, text, 0) != -1) {
+        if (text.lastIndexOf(SQLConstants.SL_COMMENT) <= text.lastIndexOf('\n')) {
+            return;
+        }
+        // Quotes inside block comments and Firebird alternative literals can confuse the generic scanner.
+        // In those cases an extra line break is safe even if the marker is part of a literal.
+        if (text.contains(SQLConstants.ML_COMMENT_START) || text.contains("q'") || text.contains("Q'")
+            || SQLUtils.findLineCommentPos(dialect, text, 0) != -1) {
             ddl.append('\n');
         }
     }
