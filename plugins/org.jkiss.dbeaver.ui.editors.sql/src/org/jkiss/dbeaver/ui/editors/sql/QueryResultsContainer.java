@@ -42,6 +42,7 @@ import org.jkiss.dbeaver.model.sql.transformers.SQLQueryTransformerCount;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.resultset.*;
 import org.jkiss.dbeaver.ui.editors.sql.execute.SQLQueryJob;
@@ -250,9 +251,20 @@ abstract class QueryResultsContainer implements
         if (dataContainer != null) {
             return dataContainer.readData(source, session, dataReceiver, dataFilter, firstRow, maxRows, flags, fetchSize);
         }
-        final SQLQueryJob job = queryProcessor.getCurJob();
-        if (job == null) {
-            throw new DBCException("No active query - can't read data");
+        SQLQueryJob job = queryProcessor.getCurJob();
+        boolean temporaryJob = job == null;
+        if (temporaryJob) {
+            // Disconnect closes the editor job while an export wizard may still refer to its result.
+            if (!(dataReceiver instanceof IDataTransferConsumer<?, ?>) || !(query instanceof SQLQuery sql)
+                || sql.getType() != SQLQueryType.SELECT || sql.isModifying()) {
+                throw new DBCException("No active query - can't read data");
+            }
+            job = new SQLQueryJob(
+                getOwner().getSite(),
+                SQLEditorMessages.editors_sql_job_execute_query,
+                session.getExecutionContext(),
+                this, List.of(sql), getScriptContext(), queryProcessor, null, false
+            );
         }
         if (this.query instanceof SQLQuery sqlQuery) {
             if (sqlQuery.getResultsMaxRows() >= 0) {
@@ -293,6 +305,9 @@ abstract class QueryResultsContainer implements
         } finally {
             // Nullify custom data receiver
             queryProcessor.setCurDataReceiver(null, -1);
+            if (temporaryJob) {
+                job.closeJob();
+            }
         }
     }
 
@@ -521,7 +536,7 @@ abstract class QueryResultsContainer implements
         SQLEditor owner = getOwner();
         if (owner.getLastQueryErrorPosition() > -1) {
             owner.getSelectionProvider().setSelection(new TextSelection(owner.getLastQueryErrorPosition(), 0));
-            owner.setFocus();
+            owner.focusQueryEditor();
         }
     }
 

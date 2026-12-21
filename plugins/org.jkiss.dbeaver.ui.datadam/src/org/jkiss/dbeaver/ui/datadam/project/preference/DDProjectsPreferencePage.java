@@ -528,7 +528,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                 : settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false));
         streamSyncCheck.setSelection(streamSyncEnabled);
         streamSyncCheck.setEnabled(settings != null && ready && isIntegrationEnabled()
-            && accountStatus.hasPermission(DDPermissionIds.SETTINGS_MANAGE));
+            && (!accountStatus.arePermissionsLoaded() || accountStatus.hasPermission(DDPermissionIds.SETTINGS_MANAGE)));
         showRemote.setSelection(streamSyncEnabled
             || (pendingShowRemote != null ? pendingShowRemote
                 : DBWorkbench.getPlatform().getPreferenceStore().getBoolean(PREF_SHOW_REMOTE_PROJECTS)));
@@ -587,6 +587,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
     private void permissionsChanged() {
         if (!streamSyncCheck.isDisposed() && isIntegrationEnabled()) {
+            if (accountStatus.arePermissionsLoaded() && !accountStatus.hasPermission(DDPermissionIds.SETTINGS_MANAGE)) {
+                pendingStreamSyncEnabled = null;
+            }
             keysSection.updateControls();
             showStreamSyncStatus(settingsStore.getSettings());
         }
