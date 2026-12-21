@@ -77,6 +77,7 @@ class DDMcpProjectDiscoveryTest {
                 function.callFunction(context, Map.of("projectId", "second")).getValue()).datasources();
             Assertions.assertEquals(1, filtered.size());
             Assertions.assertEquals("second", filtered.get(0).projectId());
+            Assertions.assertEquals("connection-second", filtered.get(0).datasourceId());
             Assertions.assertTrue(Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
                 function.callFunction(context, Map.of("projectId", "unknown")).getValue()).datasources().isEmpty());
             Mockito.verify(catalog).getAllowedConnections("second");

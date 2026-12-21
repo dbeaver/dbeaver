@@ -16,6 +16,9 @@
  */
 package org.jkiss.dbeaver.model.navigator;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.fs.DBFVirtualFileSystemRoot;
 import org.jkiss.dbeaver.model.fs.nio.EFSNIOListener;
@@ -25,7 +28,12 @@ import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystemRoot;
 import org.jkiss.dbeaver.model.navigator.fs.DBNFileSystems;
 import org.jkiss.dbeaver.model.navigator.fs.DBNPathBase;
 import org.jkiss.dbeaver.model.rcp.RCPProject;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.utils.CommonUtils;
+
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 public class DBFResourceListener implements EFSNIOListener {
 
@@ -38,23 +46,43 @@ public class DBFResourceListener implements EFSNIOListener {
     }
 
     @Override
-    public void resourceChanged(EFSNIOResource resource, Action action) {
+    public void resourceChanged(@NotNull EFSNIOResource resource, @NotNull Action action) {
         if (!(fileSystems.getOwnerWorkspace().getActiveProject() instanceof RCPProject rcpProject) ||
             !CommonUtils.equalObjects(rcpProject.getEclipseProject(), resource.getProject())) {
             return;
         }
-        if (fileSystems.getCachedChildren() == null) {
+        DBNNode[] children = fileSystems.getCachedChildren();
+        if (children == null) {
             return;
         }
         DBFVirtualFileSystemRoot dbfRoot = resource.getRoot().getRoot();
 
-        for (DBNFileSystem fs : fileSystems.getCachedChildren()) {
-            if (CommonUtils.equalObjects(fs.getFileSystem(), dbfRoot.getFileSystem())) {
-                DBNFileSystemRoot rootNode = fs.getRoot(dbfRoot);
+        for (DBNNode child : children) {
+            var fs = DBNFileSystems.getNodeFileSystem(child);
+            if (CommonUtils.equalObjects(fs, dbfRoot.getFileSystem())) {
+                DBNFileSystemRoot rootNode = switch (child) {
+                    case DBNFileSystem group -> group.getRoot(dbfRoot);
+                    case DBNFileSystemRoot root when CommonUtils.equalObjects(root.getRoot(), dbfRoot) -> root;
+                    default -> null;
+                };
                 if (rootNode != null) {
-                    String[] pathSegments = fs.getFileSystem().getURISegments(resource.getFileStore().getPath().toUri());
-                    //String[] pathSegments = getPathSegments(resource);
+                    Path path = resource.getNioPath();
+                    if (fs.supportsExactPathUris()) {
+                        if (action == Action.CREATE || action == Action.DELETE) {
+                            DBNPathBase parentNode = findCachedParent(rootNode, path);
+                            if (parentNode != null && !parentNode.needsInitialization()) {
+                                try {
+                                    // A newly created path may not yet carry an item ID. Let the next listing supply it.
+                                    parentNode.refreshNode(new VoidProgressMonitor(), this);
+                                } catch (DBException e) {
+                                    log.debug("Cannot refresh folder '" + parentNode.getNodeUri() + "'", e);
+                                }
+                            }
+                        }
+                        return;
+                    }
 
+                    String[] pathSegments = fs.getURISegments(path.toUri());
                     DBNPathBase parentNode = rootNode;
                     // NIO path format /[config-id]/root-id/folder1/file1
                     for (int i = 1; i < pathSegments.length - 1; i++) {
@@ -68,8 +96,8 @@ public class DBFResourceListener implements EFSNIOListener {
                     }
 
                     switch (action) {
-                        case CREATE -> parentNode.addChildResource(resource.getNioPath());
-                        case DELETE -> parentNode.removeChildResource(resource.getNioPath());
+                        case CREATE -> parentNode.addChildResource(path);
+                        case DELETE -> parentNode.removeChildResource(path);
                         default -> {
                         }
                     }
@@ -79,5 +107,26 @@ public class DBFResourceListener implements EFSNIOListener {
         }
     }
 
+    @Nullable
+    private static DBNPathBase findCachedParent(@NotNull DBNFileSystemRoot root, @NotNull Path path) {
+        Path rootPath = root.getPath();
+        Deque<Path> parents = new ArrayDeque<>();
+        Path parent = path.getParent();
+        while (parent != null && !rootPath.equals(parent)) {
+            parents.addFirst(parent);
+            parent = parent.getParent();
+        }
+        if (parent == null) {
+            return null;
+        }
+        DBNPathBase node = root;
+        for (Path parentPath : parents) {
+            node = node.getChild(parentPath);
+            if (node == null) {
+                return null;
+            }
+        }
+        return node;
+    }
 
 }

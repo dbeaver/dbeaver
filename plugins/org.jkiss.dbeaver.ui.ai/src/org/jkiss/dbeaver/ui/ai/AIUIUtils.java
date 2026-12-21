@@ -23,13 +23,13 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
 import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
-import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.controls.AIPermissionsDialog;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.ai.preferences.AIPreferencePageEngines;
+import org.jkiss.dbeaver.ui.dialogs.WizardDialogModeless;
 
 
 public class AIUIUtils {
@@ -78,10 +78,10 @@ public class AIUIUtils {
             && !DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER)) {
             return;
         }
-        UIUtils.showPreferencesFor(
-            shell,
-            AISettingsManager.getInstance().getSettings(),
-            pageId
-        );
+        try {
+            WizardDialogModeless.showPage(shell, pageId);
+        } catch (DBException e) {
+            DBWorkbench.getPlatformUI().showError(AIUIMessages.ai_engines_page_group_settings, null, e);
+        }
     }
 }

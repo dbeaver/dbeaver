@@ -38,6 +38,7 @@ import org.jkiss.dbeaver.ext.db2.model.security.DB2Role;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBAPasswordChangeInfo;
 import org.jkiss.dbeaver.model.access.DBAuthUtils;
+import org.jkiss.dbeaver.model.access.DBAUserPasswordManager;
 import org.jkiss.dbeaver.model.admin.sessions.DBAServerSessionManager;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -217,6 +218,9 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
             return adapter.cast(new DB2StructureAssistant(this));
         } else if (adapter == DBAServerSessionManager.class) {
             return adapter.cast(new DB2ServerApplicationManager(this));
+        } else if (adapter == DBAUserPasswordManager.class && !isBigSQL() && !isWarehouse()) {
+            // Same JCC driver call as the expired password change in openConnection()
+            return adapter.cast((DBAUserPasswordManager) this::changeUserPassword);
         }
         return super.getAdapter(adapter);
     }
