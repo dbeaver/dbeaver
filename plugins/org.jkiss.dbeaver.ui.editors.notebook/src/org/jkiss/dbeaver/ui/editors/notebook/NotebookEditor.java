@@ -82,7 +82,7 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, IS
     private Composite content;
     private SelectDataSourceCombo connection;
     private DBPDataSourceContainer observedConnection;
-    private List<DBRProgressListener> pendingConnection;
+    private ConnectionAttempt pendingConnection;
     private final DBPEventListener connectionListener = event -> {
         if (event.getObject() instanceof DBPDataSourceContainer source) {
             UIUtils.asyncExec(() -> {
@@ -93,6 +93,21 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, IS
         }
     };
     private boolean dirty;
+
+    // Distinguish successive attempts even when both have no waiting SQL cells.
+    private static final class ConnectionAttempt {
+        private final List<DBRProgressListener> listeners = new ArrayList<>();
+
+        void add(@Nullable DBRProgressListener listener) {
+            if (listener != null) {
+                listeners.add(listener);
+            }
+        }
+
+        void finish(@NotNull IStatus status) {
+            listeners.forEach(listener -> listener.onTaskFinished(status));
+        }
+    }
 
     @Override
     public void init(@NotNull IEditorSite site, @NotNull IEditorInput input) throws PartInitException {
@@ -185,9 +200,9 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, IS
                 observedConnection.getRegistry().removeDataSourceListener(connectionListener);
             }
             if (pendingConnection != null) {
-                var listeners = pendingConnection;
+                var attempt = pendingConnection;
                 pendingConnection = null;
-                listeners.forEach(listener -> listener.onTaskFinished(Status.CANCEL_STATUS));
+                attempt.finish(Status.CANCEL_STATUS);
             }
             observedConnection = source;
             if (source != null) {
@@ -208,9 +223,7 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, IS
     void connect(@NotNull DBPDataSourceContainer source, @Nullable DBRProgressListener onFinish) {
         // Run may be clicked while the connection started by the selector is still opening.
         if (pendingConnection != null) {
-            if (onFinish != null) {
-                pendingConnection.add(onFinish);
-            }
+            pendingConnection.add(onFinish);
             return;
         }
         String preference = onFinish == null
@@ -223,18 +236,16 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, IS
             }
             return;
         }
-        var listeners = new ArrayList<DBRProgressListener>();
-        if (onFinish != null) {
-            listeners.add(onFinish);
-        }
-        pendingConnection = listeners;
+        var attempt = new ConnectionAttempt();
+        attempt.add(onFinish);
+        pendingConnection = attempt;
         service.connectDataSource(source, status -> UIUtils.asyncExec(() -> {
-            if (connection.isDisposed() || pendingConnection != listeners) {
+            if (connection.isDisposed() || pendingConnection != attempt) {
                 return;
             }
             pendingConnection = null;
             refreshSqlConnection();
-            listeners.forEach(listener -> listener.onTaskFinished(status));
+            attempt.finish(status);
             if (!status.isOK() && !status.matches(IStatus.CANCEL)) {
                 DBWorkbench.getPlatformUI().showError(
                     SQLEditorMessages.sql_editor_connect_error_title,

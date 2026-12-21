@@ -35,6 +35,7 @@ import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBeaverPreferences;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPConnectionType;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
@@ -226,6 +227,7 @@ public final class NotebookSqlEditorTest implements IStartup {
         scroll.setOrigin(0, origin);
         runCompact(last, "CREATE TEMP TABLE notebook_test (id INTEGER PRIMARY KEY)");
         assert scroll.getOrigin().y == origin : "Running SQL scrolled back to the previous cell";
+        checkExecutionConfirmation(host, last);
         var insert = runCompact(last, "INSERT INTO temp.notebook_test VALUES (1), (2)");
         assert insert.contains(NotebookMessages.affectedRows + " 2") : insert;
         assert scroll.getOrigin().y == origin : "Replacing a grid moved the notebook";
@@ -265,6 +267,25 @@ public final class NotebookSqlEditorTest implements IStartup {
         checkConnectionSwitch(host, last);
         assert run(last, "SELECT 42").intValue() == 42;
         checkResize(scroll, cells.getFirst(), last);
+    }
+
+    private static void checkExecutionConfirmation(@NotNull NotebookEditor host, @NotNull NotebookSqlCell cell) {
+        var config = host.selectedConnection().getConnectionConfiguration();
+        var original = config.getConnectionType();
+        var guarded = new DBPConnectionType(original);
+        guarded.setConfirmExecute(true);
+        config.setConnectionType(guarded);
+        try {
+            cell.cell.setSource("INSERT INTO temp.notebook_test VALUES (1)");
+            var result = descendants(cell, NotebookResult.class).getFirst();
+            var confirmation = NotebookSaveTest.cancelDialog(cell.getDisplay());
+            descendants(result, Button.class).getFirst().notifyListeners(SWT.Selection, new Event());
+            assert confirmation.get();
+            assert result.getResultSetController() == null;
+            assert run(cell, "SELECT COUNT(*) FROM temp.notebook_test").intValue() == 0;
+        } finally {
+            config.setConnectionType(original);
+        }
     }
 
     private static void checkResize(@NotNull ScrolledComposite scroll, @NotNull NotebookSqlCell first, @NotNull NotebookSqlCell last) {

@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants;
 
 import java.nio.file.Files;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Runs only in a disposable workbench. */
 final class NotebookSaveTest {
@@ -221,15 +222,19 @@ final class NotebookSaveTest {
         }
     }
 
-    private static void cancelDialog(@NotNull Display display) {
+    @NotNull
+    static AtomicBoolean cancelDialog(@NotNull Display display) {
+        var shown = new AtomicBoolean();
         display.addFilter(SWT.Show, new Listener() {
             @Override
             public void handleEvent(@NotNull Event event) {
                 if (event.widget instanceof Shell dialog && dialog.getData() instanceof MessageDialog) {
+                    shown.set(true);
                     display.removeFilter(SWT.Show, this);
                     display.asyncExec(dialog::close);
                 }
             }
         });
+        return shown;
     }
 }

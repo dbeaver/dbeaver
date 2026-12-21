@@ -101,7 +101,7 @@ record MarkdownPreview(
         if (cached instanceof Browser existing && !existing.isDisposed()) {
             return existing;
         }
-        if (cached == Boolean.FALSE) {
+        if (Boolean.FALSE.equals(cached)) {
             return null;
         }
         var owner = new Shell(display, SWT.NO_TRIM);

@@ -50,6 +50,7 @@ import org.jkiss.dbeaver.model.sql.data.SQLQueryDataContainer;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserContext;
 import org.jkiss.dbeaver.model.sql.parser.SQLRuleManager;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
+import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetContainer;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetDecorator;
@@ -58,6 +59,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.ResultSetListenerAdapter;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetViewer;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorParametersProvider;
+import org.jkiss.dbeaver.ui.editors.sql.SQLEditorUtils;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorMessages;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 
@@ -207,6 +209,26 @@ final class NotebookResult extends Composite implements IResultSetContainer {
         if (selected.isConnectionReadOnly() && !readQuery && !isMetadataRead(query, syntax)) {
             setStatus(SQLEditorMessages.editors_sql_error_cant_execute_readonly_query_message, true);
             return;
+        }
+        var type = selected.getConnectionConfiguration().getConnectionType();
+        if (type.isConfirmExecute() && !SQLSemanticProcessor.isSelectQuery(source.getSQLDialect(), query.getText())) {
+            run.setEnabled(false);
+            boolean confirmed;
+            try {
+                confirmed = SQLEditorUtils.confirmQueryExecution(type, query);
+            } finally {
+                if (!isDisposed()) {
+                    run.setEnabled(true);
+                }
+            }
+            if (isDisposed()) {
+                return;
+            }
+            if (!confirmed || host.selectedConnection() != selected || !execution.isConnected() ||
+                !host.cells().contains(cell) || !cell.source().equals(sql)) {
+                setStatus("", false);
+                return;
+            }
         }
         data = readQuery
             ? new SQLQueryDataContainer(this, query, script, log)
