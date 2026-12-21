@@ -450,17 +450,24 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
     public static int appendCommaBeforeLastComment(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
         String declaration = query.substring(startFrom);
         int commentPos = dialect.findLineCommentPos(declaration, 0);
-        // Only a comment that runs to the end of the buffer trails the declaration. A comment followed by a line break
-        // is part of the declaration itself (e.g. inside a CHECK condition), so the search continues after it.
+        // Keep the first comment of a trailing group. SQL after a comment (e.g. a CHECK closing
+        // parenthesis) makes that comment part of the declaration instead.
+        int trailingComment = commentPos;
         while (commentPos != -1) {
-            int lineEnd = SQLUtils.getLineEnd(declaration, commentPos);
-            if (lineEnd == declaration.length()) {
+            int next = SQLUtils.getLineEnd(declaration, commentPos);
+            while (next < declaration.length() && Character.isWhitespace(declaration.charAt(next))) {
+                next++;
+            }
+            if (next == declaration.length()) {
                 break;
             }
-            commentPos = dialect.findLineCommentPos(declaration, lineEnd + 1);
+            commentPos = dialect.findLineCommentPos(declaration, next);
+            if (commentPos != next) {
+                trailingComment = commentPos;
+            }
         }
-        if (commentPos != -1) {
-            int insertPos = startFrom + commentPos;
+        if (trailingComment != -1) {
+            int insertPos = startFrom + trailingComment;
             while (insertPos > 0 && Character.isWhitespace(query.charAt(insertPos - 1))) {
                 insertPos--;
             }

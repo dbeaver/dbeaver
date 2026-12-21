@@ -106,6 +106,18 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void insertsCommaBeforeConsecutiveTrailingComments() {
+        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
+        StringBuilder query = new StringBuilder("CREATE TABLE T (QTY INTEGER DEFAULT 0 -- first\n-- second");
+        int start = SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        Assertions.assertEquals("CREATE TABLE T (QTY INTEGER DEFAULT 0, -- first\n-- second", query.toString());
+
+        query.append("\nCHECK (QTY > 0 -- inside\n) -- first\r\n  -- second\n");
+        SQLTableManager.appendCommaBeforeLastComment(query, dialect, start);
+        Assertions.assertEquals("\nCHECK (QTY > 0 -- inside\n), -- first\r\n  -- second\n", query.substring(start));
+    }
+
+    @Test
     public void ignoresCommentMarkersInsideCheckExpressions() {
         FireBirdSQLDialect dialect = new FireBirdSQLDialect();
         for (String declaration : List.of(
