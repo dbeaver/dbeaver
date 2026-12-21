@@ -483,7 +483,8 @@ public class OracleSQLDialect extends JDBCSQLDialect
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return OracleConstants.SCHEMA_SYS.equals(namespace);
+        // The navigator also hides IX, an Oracle sample schema that contains application data.
+        return !"IX".equals(namespace) && ArrayUtils.contains(OracleConstants.SYSTEM_SCHEMAS, namespace);
     }
 
     @NotNull
