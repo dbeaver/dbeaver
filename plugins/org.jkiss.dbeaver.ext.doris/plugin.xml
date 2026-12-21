@@ -25,6 +25,9 @@
             <treeInjection path="generic/catalog/schema/table/attribute"
                 changeFolderType="org.jkiss.dbeaver.ext.doris.model.DorisTableColumn"/>
 
+            <treeInjection path="generic/catalog/schema/table/index"
+                changeFolderType="org.jkiss.dbeaver.ext.doris.model.DorisIndex"/>
+
             <drivers managable="true">
                 <driver
                         id="doris"
@@ -82,5 +85,7 @@
             objectType="org.jkiss.dbeaver.ext.doris.model.DorisTable"/>
         <manager class="org.jkiss.dbeaver.ext.doris.edit.DorisTableColumnManager"
             objectType="org.jkiss.dbeaver.ext.doris.model.DorisTableColumn"/>
+        <manager class="org.jkiss.dbeaver.ext.doris.edit.DorisIndexManager"
+            objectType="org.jkiss.dbeaver.ext.doris.model.DorisIndex"/>
     </extension>
 </plugin>

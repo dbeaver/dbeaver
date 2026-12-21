@@ -37,6 +37,7 @@ import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpr
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFlattenedExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueVariableExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionDistinctModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
@@ -72,9 +73,10 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
         @NotNull FiltersData<SQLQueryValueExpression> filterExprs,
         @NotNull FiltersData<SQLQueryLexicalScope> filterScopes,
         @NotNull SQLQuerySelectionResultModel result,
-        @Nullable SQLQueryLexicalScope tailScope
+        @Nullable SQLQueryLexicalScope tailScope,
+        @Nullable SQLQueryRowsProjectionDistinctModel distinctOn
     ) {
-        super(syntaxNode, selectListScope, fromSource, fromScope, filterExprs, filterScopes, result, tailScope);
+        super(syntaxNode, selectListScope, fromSource, fromScope, filterExprs, filterScopes, result, tailScope, distinctOn);
         this.intoKeywordSyntaxNode = intoKeywordSyntaxNode;
         this.targets = targets;
     }
@@ -206,8 +208,11 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
             syntaxNode,
             sourceModels,
             recognizer,
-            (node, selectListScope, sourceModel, fromScope, filterExprs, filtersScope, resultModel, tailScope) ->
-                new SQLQuerySelectIntoModel(node, intoKeywordNode, selectListScope, targetsList, sourceModel, fromScope, filterExprs, filtersScope, resultModel, tailScope)
+            (node, selectListScope, sourceModel, fromScope, filterExprs, filtersScope, resultModel, tailScope, distinctOn) ->
+                new SQLQuerySelectIntoModel(
+                    node, intoKeywordNode, selectListScope, targetsList, sourceModel, fromScope, filterExprs, filtersScope,
+                    resultModel, tailScope, distinctOn
+                )
         );
     }
 

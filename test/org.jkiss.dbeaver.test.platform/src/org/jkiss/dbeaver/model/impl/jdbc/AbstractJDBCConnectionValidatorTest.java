@@ -59,27 +59,22 @@ public class AbstractJDBCConnectionValidatorTest extends DBeaverUnitTest {
         "loadExtension", "remoteScript", "%6coadExtension", "remote%53cript",
         "loadExtension%", "%gg-remoteScript", "loadExtension%2"
     })
-    public void rejectsConfiguredNamesInUrlsKeysAndValues(@NotNull String name) {
+    public void rejectsConfiguredNamesInUrlKeys(@NotNull String name) {
         String text = "prefix-" + name.toUpperCase(Locale.ROOT) + "-suffix";
         Properties urlProperties = new Properties();
         urlProperties.setProperty("user", "test-user");
         DBCException error = Assertions.assertThrows(DBCException.class,
-            () -> validator.validateConnectionProperties("jdbc:custom://user:secret@localhost/test?" + text + "=false", urlProperties));
+            () -> validator.validateConnectionProperties(
+                "jdbc:custom://user:secret@localhost/test?" + text + "=false&comment=100%",
+                urlProperties
+            ));
         Assertions.assertFalse(error.getMessage().contains("secret"));
         Assertions.assertEquals(Map.of("user", "test-user"), urlProperties);
-
-        for (Map<String, String> input : List.of(Map.of(text, "false"), Map.of("HOST", text))) {
-            Properties properties = new Properties();
-            properties.putAll(input);
-            Assertions.assertThrows(DBCException.class,
-                () -> validator.validateConnectionProperties("jdbc:custom:test", properties));
-            Assertions.assertEquals(input, properties);
-        }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"example%password", "%", "%2", "%gg", "%ggremoteScript"})
-    public void ignoresMalformedPercentEscapesWithoutMutation(@NotNull String value) throws DBCException {
+    @ValueSource(strings = {"example%password", "%", "%2", "%gg", "one%20two+three", "one%26%72emoteScript%3Dtwo"})
+    public void preservesLiteralPropertyKeysAndValues(@NotNull String value) throws DBCException {
         Properties properties = new Properties();
         properties.setProperty("password", value);
         properties.setProperty("comment" + value, "text");
@@ -88,6 +83,13 @@ public class AbstractJDBCConnectionValidatorTest extends DBeaverUnitTest {
         validator.validateConnectionProperties("jdbc:custom:test?comment=" + value, properties);
 
         Assertions.assertEquals(expected, properties);
+    }
+
+    @Test
+    public void rejectsMalformedUrlOptionNames() {
+        DBCException error = Assertions.assertThrows(DBCException.class,
+            () -> validator.validateConnectionProperties("jdbc:custom:test?comment%=text", new Properties()));
+        Assertions.assertEquals("Unable to validate JDBC connection URL", error.getMessage());
     }
 
     @Test
@@ -122,7 +124,7 @@ public class AbstractJDBCConnectionValidatorTest extends DBeaverUnitTest {
 
     @Test
     public void rejectsRestrictedInheritedNamesAndValues() {
-        for (Map<String, String> input : List.of(Map.of("LOADEXTENSION", "false"), Map.of("HOST", "%72emoteScript"))) {
+        for (Map<String, String> input : List.of(Map.of("LOADEXTENSION", "false"), Map.of("HOST", "remoteScript"))) {
             Properties defaults = new Properties();
             defaults.putAll(input);
             Properties properties = new Properties(defaults);
@@ -156,8 +158,9 @@ public class AbstractJDBCConnectionValidatorTest extends DBeaverUnitTest {
         Properties properties = new Properties();
         properties.setProperty("user", "test-user");
 
-        Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(null, properties));
+        DBCException error = Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(null, properties));
 
+        Assertions.assertEquals("Unable to validate JDBC connection URL", error.getMessage());
         Assertions.assertEquals(Map.of("user", "test-user"), properties);
     }
 }

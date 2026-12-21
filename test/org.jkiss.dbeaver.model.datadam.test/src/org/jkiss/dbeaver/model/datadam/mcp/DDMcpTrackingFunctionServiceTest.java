@@ -110,8 +110,8 @@ class DDMcpTrackingFunctionServiceTest {
     void preservesConnectionIdentifiersAndParameterRowsWhenDetailsAreTruncated() throws Exception {
         var arguments = new LinkedHashMap<String, Object>();
         arguments.put("query", "x".repeat(200_000));
-        arguments.put("project_id", "project-one");
-        arguments.put("datasource_id", "connection-one");
+        arguments.put("projectId", "project-one");
+        arguments.put("datasourceId", "connection-one");
         arguments.put("optional", null);
         var call = new DDMcpFunctionCall("query", arguments);
         Mockito.when(delegate.callFunction(call)).thenReturn(new DDMcpFunctionResult(new JsonPrimitive("ok"), false));
@@ -124,8 +124,8 @@ class DDMcpTrackingFunctionServiceTest {
         Assertions.assertEquals("project-one", request.projectId());
         Assertions.assertEquals("connection-one", request.datasourceId());
         Assertions.assertEquals(arguments.keySet(), request.parameters().keySet());
-        Assertions.assertEquals("project-one", request.parameters().get("project_id"));
-        Assertions.assertEquals("connection-one", request.parameters().get("datasource_id"));
+        Assertions.assertEquals("project-one", request.parameters().get("projectId"));
+        Assertions.assertEquals("connection-one", request.parameters().get("datasourceId"));
         Assertions.assertEquals("null", request.parameters().get("optional"));
         Assertions.assertTrue(request.parameters().entrySet().stream()
             .mapToInt(parameter -> parameter.getKey().length() + parameter.getValue().length()).sum() <= 100_000);

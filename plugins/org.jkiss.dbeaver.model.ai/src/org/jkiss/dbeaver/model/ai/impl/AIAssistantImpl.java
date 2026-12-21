@@ -193,11 +193,7 @@ public class AIAssistantImpl implements AIAssistant {
         try {
             AIEngineDescriptor engineDescriptor = configurationProfile.getEngineDescriptor();
             AIEngine<?> engine = engineDescriptor.createEngineInstance(configurationProfile);
-            AIFunctionContext functionContext = new AIFunctionContext(
-                monitor,
-                request.context(),
-                conversation.getPromptGenerator()
-            );
+            AIFunctionContext functionContext = chatSession.createFunctionContext(monitor, conversation, request.context());
             List<AIMessage> curMessages = new ArrayList<>(request.messages());
 
             AIEngineResponseConsumerImpl engineResponseConsumer = new AIEngineResponseConsumerImpl(
@@ -318,7 +314,7 @@ public class AIAssistantImpl implements AIAssistant {
         });
     }
 
-    private void processFunctionCalls(
+    void processFunctionCalls(
         @NotNull AIChatSession chatSession,
         @NotNull AIChatConversation conversation,
         @NotNull AIChatResponseConsumer chatListener,
@@ -355,16 +351,24 @@ public class AIAssistantImpl implements AIAssistant {
                     chatListener.complete(List.of(), true, false);
                     return;
                 }
-                fc.transformArguments(context, functionContext);
                 functionContext.addFunctionCall(fc);
 
                 try {
-                    // Call
                     AIFunctionResult result;
-                    if (function.getType() == AIFunctionType.ACTION && DBWorkbench.getPlatform().getApplication().isHeadlessMode()) {
-                        result = new AIFunctionResult(AIFunctionType.ACTION, fc.getArguments());
-                    } else {
-                        result = this.callFunction(functionContext, fc);
+                    try {
+                        AIFunctionContext selectedContext = functionContext.forFunction(function, fc.getArguments());
+                        fc.transformArguments(selectedContext.getContext(), selectedContext);
+                        if (function.getType() == AIFunctionType.ACTION && DBWorkbench.getPlatform().getApplication().isHeadlessMode()) {
+                            result = new AIFunctionResult(AIFunctionType.ACTION, fc.getArguments());
+                        } else {
+                            result = this.callFunction(selectedContext, fc);
+                        }
+                    } catch (DBException exception) {
+                        if (monitor.isCanceled()) {
+                            chatListener.complete(List.of(), true, true);
+                            return;
+                        }
+                        result = functionError(function, exception);
                     }
                     // Create meta info
                     AIMessage fcMessage = AIMessage.functionCall(fc, result);
@@ -399,11 +403,6 @@ public class AIAssistantImpl implements AIAssistant {
 
     @Override
     public boolean isFunctionSupported(@NotNull AIConfigurationProfile profile) {
-        AIToolboxManager toolboxManager = this.getToolboxManager();
-        AIFunctionSettings functionSettings = toolboxManager.getFunctionSettings();
-        if (!functionSettings.isFunctionsEnabled()) {
-            return false;
-        }
         try {
             AIEngineDescriptor engineDescriptor = profile.getEngineDescriptor();
             return engineDescriptor.isSupportsFunctions();
@@ -473,7 +472,7 @@ public class AIAssistantImpl implements AIAssistant {
         }
         AIFunctionSettings settings = getToolboxManager().getFunctionSettings();
         AIToolbox toolbox = function.getToolbox();
-        if (!settings.isFunctionsEnabled() || !toolbox.isEnabled() || !toolbox.isAccessible()
+        if (!toolbox.isEnabled() || !toolbox.isAccessible()
             || !settings.getToolboxSettings(toolbox).isEnabled()
             || !settings.getToolboxSettings(toolbox).isFunctionEnabled(function)) {
             throw new DBCMessageException("Function '" + functionName + "' is disabled");
@@ -500,20 +499,20 @@ public class AIAssistantImpl implements AIAssistant {
         try {
             result = function.getToolbox().callFunction(context, function, arguments);
         } catch (DBException e) {
-            result = new AIFunctionResult(
-                function.getType(),
-                "Error calling function '" + function.getId() + "': " + e.getMessage(),
-                null,
-                e
-            );
+            result = functionError(function, e);
         }
 
         return result;
     }
 
+    @NotNull
+    private static AIFunctionResult functionError(@NotNull AIFunctionDescriptor function, @NotNull DBException exception) {
+        return new AIFunctionResult(function.getType(),
+            "Error calling function '" + function.getId() + "': " + exception.getMessage(), null, exception);
+    }
+
     protected void checkAiEnablement() throws DBException {
-        AISettings aiSettings = AISettingsManager.getInstance().getSettings();
-        if (aiSettings.isAiDisabled()) {
+        if (!AIUtils.isAiEnabled()) {
             throw new DBException("AI integration is disabled");
         }
     }
