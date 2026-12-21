@@ -18,19 +18,41 @@ package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public class FireBirdTriggerTypeTest extends DBeaverUnitTest {
 
     private static final String[] PHASES = {"BEFORE", "AFTER"};
     private static final String[] ACTIONS = {null, "INSERT", "UPDATE", "DELETE"};
+
+    @Test
+    public void tableQueryIncludesOnlyActiveInsertTriggerTypes() throws SQLException {
+        JDBCSession session = Mockito.mock(JDBCSession.class);
+        FireBirdDataSource source = Mockito.mock(FireBirdDataSource.class);
+        Mockito.when(session.getDataSource()).thenReturn(source);
+        Mockito.when(source.isServerVersionAtLeast(2, 5)).thenReturn(true);
+        new FireBirdMetaModel().prepareTableLoadStatement(session, Mockito.mock(GenericStructContainer.class), null, null);
+        ArgumentCaptor<String> query = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(session).prepareStatement(query.capture());
+        String sql = query.getValue();
+        Assertions.assertTrue(sql.contains("COALESCE(t.RDB$TRIGGER_INACTIVE, 0) = 0"));
+        String types = sql.substring(sql.indexOf("t.RDB$TRIGGER_TYPE IN (") + "t.RDB$TRIGGER_TYPE IN (".length());
+        List<String> codes = Arrays.asList(types.substring(0, types.indexOf(')')).split(","));
+        Assertions.assertTrue(codes.containsAll(List.of("1", "12", "53", "114")));
+        Assertions.assertFalse(codes.contains("3"));
+        Assertions.assertFalse(codes.contains("28"));
+    }
 
     @Test
     public void resolvesUpdateOrInsertTrigger() {

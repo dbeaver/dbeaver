@@ -36,7 +36,6 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
-import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -53,7 +52,6 @@ import java.util.Map;
 public abstract class PostgreViewBase extends PostgreTableReal implements DBSView {
 
     private String source;
-    private boolean insertable = true;
 
     public PostgreViewBase(PostgreSchema catalog)
     {
@@ -62,14 +60,7 @@ public abstract class PostgreViewBase extends PostgreTableReal implements DBSVie
 
     public PostgreViewBase(@NotNull PostgreSchema catalog, @NotNull ResultSet dbResult) {
         super(catalog, dbResult);
-        insertable = !Boolean.FALSE.equals(JDBCUtils.safeGetObject(dbResult, "is_insertable"));
-    }
-
-    @NotNull
-    @Override
-    public String[] getSupportedFeatures() {
-        String[] features = super.getSupportedFeatures();
-        return insertable ? features : ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT);
+        setInsertSupported(!Boolean.FALSE.equals(JDBCUtils.safeGetObject(dbResult, "is_insertable")));
     }
 
     @NotNull

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,16 +16,54 @@
  */
 package org.jkiss.dbeaver.ext.sqlite.model;
 
+import net.sf.jsqlparser.parser.CCJSqlParser;
+import net.sf.jsqlparser.parser.CCJSqlParserConstants;
+import net.sf.jsqlparser.parser.ParseException;
+import net.sf.jsqlparser.parser.Token;
+import net.sf.jsqlparser.parser.TokenMgrException;
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 
 public class SQLiteView extends GenericView implements DBPNamedObject2 {
 
     public SQLiteView(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
+        if (dbResult != null && container.getDataSource() instanceof SQLiteDataSource source && source.supportsStrictTyping()) {
+            String triggers = JDBCUtils.safeGetString(dbResult, "VIEW_TRIGGERS");
+            setInsertSupported(triggers == null || hasInsertTrigger(triggers));
+        }
+    }
+
+    static boolean hasInsertTrigger(@NotNull String triggers) {
+        // Stop at the event so an INSERT in an UPDATE trigger body is ignored.
+        for (String ddl : triggers.split("\0")) {
+            if (ddl.isEmpty()) {
+                continue;
+            }
+            try {
+                CCJSqlParser lexer = new CCJSqlParser(ddl).withSquareBracketQuotation(true);
+                for (Token token = lexer.getNextToken(); token.kind != CCJSqlParserConstants.EOF; token = lexer.getNextToken()) {
+                    if ("INSTEAD".equalsIgnoreCase(token.image) && "OF".equalsIgnoreCase(lexer.getToken(1).image)) {
+                        if ("INSERT".equalsIgnoreCase(lexer.getToken(2).image)) {
+                            return true;
+                        }
+                        break;
+                    }
+                    if ("ON".equalsIgnoreCase(token.image)) {
+                        break;
+                    }
+                }
+            } catch (ParseException | TokenMgrException e) {
+                // Preserve the existing capability if the driver cannot interpret the header.
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

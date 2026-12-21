@@ -30,6 +30,16 @@ import java.sql.SQLException;
 public class SQLiteMetaModelTest extends DBeaverUnitTest {
 
     @Test
+    public void onlyInsertEventsMakeViewsWritable() {
+        String update = "CREATE TRIGGER [INSERT] /* INSERT */ INSTEAD OF UPDATE ON v BEGIN INSERT INTO t VALUES (1); END";
+        String delete = "CREATE TRIGGER d INSTEAD OF DELETE ON v BEGIN SELECT 'INSTEAD OF INSERT'; END";
+        String insert = "CREATE TRIGGER i instead /* event */ of\ninsert on v BEGIN SELECT 1; END";
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(""));
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(update + "\0" + delete));
+        Assertions.assertTrue(SQLiteView.hasInsertTrigger(update + "\0" + insert));
+    }
+
+    @Test
     public void tableListQueryUsesMainSchemaPragmaToAvoidTempTableShadowing() throws SQLException {
         SQLiteDataSource dataSource = Mockito.mock(SQLiteDataSource.class);
         JDBCSession session = Mockito.mock(JDBCSession.class);

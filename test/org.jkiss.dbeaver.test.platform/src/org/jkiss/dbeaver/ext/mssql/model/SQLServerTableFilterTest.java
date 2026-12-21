@@ -21,6 +21,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -28,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+
+import java.sql.ResultSet;
 
 public class SQLServerTableFilterTest extends DBeaverUnitTest {
 
@@ -54,6 +57,24 @@ public class SQLServerTableFilterTest extends DBeaverUnitTest {
         Mockito.when(driver.getSampleURL()).thenReturn("jdbc:sqlserver://localhost");
         Mockito.when(session.getDataSource()).thenReturn(dataSource);
         Mockito.when(session.prepareStatement(Mockito.anyString())).thenReturn(Mockito.mock(JDBCPreparedStatement.class));
+    }
+
+    @Test
+    public void insertTriggerTakesPrecedenceOverReadOnlyDefinition() throws Exception {
+        String sql = prepare(false);
+        Assertions.assertTrue(sql.contains("tr.is_instead_of_trigger = 1 AND tr.is_disabled = 0 AND ev.type_desc = 'INSERT'"));
+        ResultSet row = Mockito.mock(ResultSet.class);
+        Mockito.when(row.getString("view_definition")).thenReturn(
+            "CREATE VIEW [v] AS SELECT id, count(*) AS n FROM t GROUP BY id",
+            "CREATE VIEW v AS SELECT DISTINCT id FROM t",
+            "CREATE VIEW v AS SELECT COUNT(*) AS n FROM t",
+            "CREATE VIEW v AS SELECT id FROM t WHERE id IN (SELECT DISTINCT id FROM u)",
+            null
+        );
+        for (boolean expected : new boolean[] {false, false, false, true, true}) {
+            SQLServerView view = new SQLServerView(schema, row, "v");
+            Assertions.assertEquals(expected, view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        }
     }
 
     @Test

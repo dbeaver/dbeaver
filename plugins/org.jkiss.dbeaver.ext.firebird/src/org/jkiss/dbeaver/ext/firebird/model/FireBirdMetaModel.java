@@ -39,11 +39,13 @@ import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * FireBirdDataSource
@@ -52,6 +54,10 @@ public class FireBirdMetaModel extends GenericMetaModel
 {
     // Copied from Jaybird sources
     private static final int OBJECT_NAME_LENGTH = 63;
+    private static final String INSERT_TRIGGER_TYPES = Arrays.stream(FireBirdTriggerType.values())
+        .filter(type -> type.name().contains("_INSERT"))
+        .map(type -> Integer.toString(type.getType()))
+        .collect(Collectors.joining(","));
 
     private Pattern ERROR_POSITION_PATTERN = Pattern.compile(" line ([0-9]+), column ([0-9]+)");
 
@@ -279,7 +285,19 @@ public class FireBirdMetaModel extends GenericMetaModel
 
     @Override
     public JDBCStatement prepareTableLoadStatement(@NotNull JDBCSession session, @NotNull GenericStructContainer owner, @Nullable GenericTableBase object, @Nullable String objectName) throws SQLException {
-        String sql = "SELECT * FROM RDB$RELATIONS";
+        String distinctView = session.getDataSource().isServerVersionAtLeast(2, 5)
+            ? "WHEN UPPER(TRIM(r.RDB$VIEW_SOURCE)) SIMILAR TO 'SELECT[[:SPACE:]]+DISTINCT[[:SPACE:](]%' THEN 0"
+            : "";
+        String sql = """
+            SELECT r.*, CASE WHEN r.RDB$VIEW_BLR IS NOT NULL THEN CASE
+                WHEN EXISTS (SELECT 1 FROM RDB$TRIGGERS t WHERE t.RDB$RELATION_NAME = r.RDB$RELATION_NAME
+                    AND COALESCE(t.RDB$TRIGGER_INACTIVE, 0) = 0 AND t.RDB$TRIGGER_TYPE IN (%s)) THEN 1
+                %s
+                WHEN (SELECT COUNT(*) FROM RDB$VIEW_RELATIONS v WHERE v.RDB$VIEW_NAME = r.RDB$RELATION_NAME) = 1
+                    THEN (SELECT MAX(f.RDB$UPDATE_FLAG) FROM RDB$RELATION_FIELDS f WHERE f.RDB$RELATION_NAME = r.RDB$RELATION_NAME)
+                ELSE 0 END END AS IS_INSERTABLE
+            FROM RDB$RELATIONS r
+            """.formatted(INSERT_TRIGGER_TYPES, distinctView);
         if (object == null && objectName == null) {
             sql += "\nORDER BY RDB$RELATION_NAME";
         } else {

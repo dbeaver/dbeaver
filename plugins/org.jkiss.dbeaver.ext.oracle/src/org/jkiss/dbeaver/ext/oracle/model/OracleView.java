@@ -108,6 +108,7 @@ public class OracleView extends OracleTableBase implements OracleSourceObject, D
         ResultSet dbResult
     ) {
         super(schema, dbResult);
+        setInsertSupported(!"NO".equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE")));
     }
 
     @NotNull

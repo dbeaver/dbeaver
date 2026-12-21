@@ -39,7 +39,6 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSTableConstraint;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKey;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
-import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -84,8 +83,7 @@ public class MySQLView extends MySQLTableBase implements DBSView
         private volatile boolean loaded = false;
         private String definition;
         private CheckOption checkOption;
-        @Nullable
-        private volatile Boolean updatable;
+        private volatile boolean updatable;
         private String definer;
         public String algorithm;
 
@@ -98,7 +96,7 @@ public class MySQLView extends MySQLTableBase implements DBSView
         @Property(viewable = true, editable = true, updatable = true, order = 4) public CheckOption getCheckOption() { return checkOption; }
         public void setCheckOption(CheckOption checkOption) { this.checkOption = checkOption; }
 
-        @Property(viewable = true, order = 5) public boolean isUpdatable() { return Boolean.TRUE.equals(updatable); }
+        @Property(viewable = true, order = 5) public boolean isUpdatable() { return updatable; }
         public void setUpdatable(boolean updatable) { this.updatable = updatable; }
         @Property(viewable = true, order = 6) public String getDefiner() { return definer; }
         public void setDefiner(String definer) { this.definer = definer; }
@@ -133,14 +131,8 @@ public class MySQLView extends MySQLTableBase implements DBSView
         String flag = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_IS_UPDATABLE);
         if ("YES".equals(flag) || "NO".equals(flag)) {
             additionalInfo.setUpdatable("YES".equals(flag));
+            setInsertSupported(additionalInfo.isUpdatable());
         }
-    }
-
-    @NotNull
-    @Override
-    public String[] getSupportedFeatures() {
-        String[] features = super.getSupportedFeatures();
-        return Boolean.FALSE.equals(additionalInfo.updatable) ? ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT) : features;
     }
 
     @NotNull

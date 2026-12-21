@@ -400,6 +400,21 @@ public class SQLServerSchema implements DBSSchema, DBPSaveableObject, DBPQualifi
             if (supportsExternalTables) {
                 sql.append(",t.is_external");
             }
+            var driver = dataSource.getContainer().getDriver();
+            if (SQLServerUtils.isDriverBabelfish(driver) || SQLServerUtils.isDriverFabric(driver)
+                || CommonUtils.notEmpty(dataSource.getServerVersion()).contains(SQLServerConstants.SQL_DW_SERVER_LABEL)) {
+                sql.append(",NULL AS view_definition");
+            } else {
+                // INFORMATION_SCHEMA.VIEWS.IS_UPDATABLE always reports NO on SQL Server.
+                sql.append(",CASE WHEN o.type = 'V' AND NOT EXISTS (SELECT 1 FROM ")
+                    .append(SQLServerUtils.getSystemTableName(owner.getDatabase(), "triggers")).append(" tr JOIN ")
+                    .append(SQLServerUtils.getSystemTableName(owner.getDatabase(), "trigger_events")).append(" ev")
+                    .append(" ON ev.object_id = tr.object_id WHERE tr.parent_id = o.object_id AND tr.parent_class = 1")
+                    .append(" AND tr.is_instead_of_trigger = 1 AND tr.is_disabled = 0 AND ev.type_desc = 'INSERT')")
+                    .append(" THEN (SELECT m.definition FROM ")
+                    .append(SQLServerUtils.getSystemTableName(owner.getDatabase(), "sql_modules"))
+                    .append(" m WHERE m.object_id = o.object_id) END AS view_definition");
+            }
             sql.append(" FROM ").append(SQLServerUtils.getSystemTableName(owner.getDatabase(), "all_objects")).append(" o");
             sql.append("\nLEFT OUTER JOIN ").append(SQLServerUtils.getExtendedPropsTableName(owner.getDatabase())).append(" ep ON ep.class=").append(SQLServerObjectClass.OBJECT_OR_COLUMN.getClassId()).append(" AND ep.major_id=o.object_id AND ep.minor_id=0 AND ep.name='").append(SQLServerConstants.PROP_MS_DESCRIPTION).append("'");
             if (supportsExternalTables) {

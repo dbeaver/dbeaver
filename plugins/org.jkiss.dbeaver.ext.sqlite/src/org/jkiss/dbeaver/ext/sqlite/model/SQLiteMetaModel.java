@@ -98,7 +98,8 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
                 NULL AS TYPE_NAME,
                 NULL AS SELF_REFERENCING_COL_NAME,
                 NULL AS REF_GENERATION,
-                INFOS.STRICT AS STRICT
+                INFOS.STRICT AS STRICT,
+                COALESCE(TRIGGERS.DEFINITIONS, '') AS VIEW_TRIGGERS
             FROM
                 (
                 SELECT
@@ -116,9 +117,11 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
                 UNION ALL
                 SELECT
                     NAME,
-                    'GLOBAL TEMPORARY' AS TYPE
+                    CASE WHEN TYPE = 'view' THEN 'VIEW' ELSE 'GLOBAL TEMPORARY' END AS TYPE
                 FROM
                     sqlite_temp_master
+                WHERE
+                    TYPE IN ('table', 'view')
                 UNION ALL
                 SELECT
                     NAME,
@@ -130,6 +133,13 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
                 ) AS TABLES
                 LEFT OUTER JOIN main.pragma_table_list AS INFOS
                     ON INFOS.NAME = TABLES.NAME
+                LEFT JOIN (
+                    SELECT tbl_name, GROUP_CONCAT(sql, char(0)) AS DEFINITIONS FROM (
+                        SELECT tbl_name, sql FROM sqlite_schema WHERE type = 'trigger'
+                        UNION ALL
+                        SELECT tbl_name, sql FROM sqlite_temp_master WHERE type = 'trigger'
+                    ) GROUP BY tbl_name COLLATE NOCASE
+                ) AS TRIGGERS ON TABLES.TYPE = 'VIEW' AND TRIGGERS.tbl_name = TABLES.NAME COLLATE NOCASE
             """;
 
         if (object == null && objectName == null) {

@@ -43,6 +43,7 @@ public class FireBirdView extends GenericView implements FireBirdTableBase, DBSO
 
         if (dbResult != null) {
             ownerName = JDBCUtils.safeGetStringTrimmed(dbResult, "RDB$OWNER_NAME");
+            setInsertSupported(!"0".equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE")));
         }
     }
 
