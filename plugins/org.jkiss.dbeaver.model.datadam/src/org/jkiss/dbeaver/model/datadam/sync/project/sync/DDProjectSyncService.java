@@ -50,6 +50,28 @@ public class DDProjectSyncService {
     }
 
     @NotNull
+    public DDSharedProject getRemoteProject(@NotNull UUID projectId) throws DBException {
+        try {
+            DDSharedProject project = client.getProject(projectId);
+            if (project == null) {
+                throw new DBException("DataDam project not found: " + projectId);
+            }
+            return project;
+        } catch (DDShareException e) {
+            throw new DBException("Error reading DataDam project: " + projectId, e);
+        }
+    }
+
+    @NotNull
+    public DDSharedProject updateProjectName(@NotNull DDSharedProject project, @NotNull String name) throws DBException {
+        try {
+            return client.updateProject(project.id(), name, project.description());
+        } catch (DDShareException e) {
+            throw new DBException("Error renaming DataDam project: " + project.id(), e);
+        }
+    }
+
+    @NotNull
     public DDProjectSyncSnapshot getProjectSyncSnapshot(
         @NotNull DBPProject project,
         @NotNull DDProjectSyncLocalBinding binding

@@ -22,9 +22,12 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.datadam.sync.DDSyncChange;
 import org.jkiss.dbeaver.model.datadam.sync.project.ConflictResolution;
+import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectSyncUtils;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
+import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding.ProjectNames;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -35,6 +38,8 @@ import java.util.UUID;
  * The manager must maintain one instance per remote project ID; external writers are not coordinated here.
  */
 public class DDProject {
+    private enum NameStatus { LOCAL_CHANGED, SERVER_CHANGED, UNCHANGED }
+
     @NotNull
     private final UUID remoteProjectId;
     @NotNull
@@ -59,6 +64,53 @@ public class DDProject {
             throw new DBException("Project is bound to another DataDam project: " + project.getName());
         }
         return binding;
+    }
+
+    public synchronized void syncNames(@NotNull DBPProject project) throws DBException {
+        DDProjectSyncLocalBinding binding = getBinding(project);
+        if (binding == null) {
+            return;
+        }
+        DDSharedProject remote = syncService.getRemoteProject(remoteProjectId);
+        String localName = project.getName();
+        ProjectNames names = binding.projectNames();
+        if (names == null) {
+            updateProjectNames(project, new ProjectNames(remote.name(), localName));
+            return;
+        }
+        switch (classifyNames(remote.name(), localName, names)) {
+            case SERVER_CHANGED -> {
+                DBPWorkspace workspace = project.getWorkspace();
+                String newName = DDProjectSyncUtils.uniqueProjectName(workspace, remote.name(), project);
+                DBPProject renamed = project;
+                if (!newName.equals(localName)) {
+                    workspace.renameProject(project, newName);
+                    renamed = workspace.getProject(newName);
+                    if (renamed == null) {
+                        throw new DBException("Renamed DataDam project not found in workspace: " + newName);
+                    }
+                }
+                updateProjectNames(renamed, new ProjectNames(remote.name(), renamed.getName()));
+            }
+            case LOCAL_CHANGED -> {
+                DDSharedProject updated = syncService.updateProjectName(remote, localName);
+                updateProjectNames(project, new ProjectNames(updated.name(), localName));
+            }
+            case UNCHANGED -> {
+                // Keep the existing local suffix, even if the canonical name has become available.
+            }
+        }
+    }
+
+    @NotNull
+    private NameStatus classifyNames(@NotNull String serverName, @NotNull String localName, @NotNull ProjectNames names) {
+        if (!serverName.equals(names.serverName())) {
+            return NameStatus.SERVER_CHANGED;
+        }
+        if (!localName.equals(names.appliedLocalName())) {
+            return NameStatus.LOCAL_CHANGED;
+        }
+        return NameStatus.UNCHANGED;
     }
 
     @NotNull

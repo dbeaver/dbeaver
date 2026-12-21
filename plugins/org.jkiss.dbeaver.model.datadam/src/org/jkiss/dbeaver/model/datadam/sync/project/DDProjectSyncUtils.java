@@ -18,14 +18,34 @@ package org.jkiss.dbeaver.model.datadam.sync.project;
 
 import com.dbeaver.datadam.share.api.model.DDSharedProjectRevision;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.datadam.sync.DDSyncChange;
+import org.jkiss.utils.CommonUtils;
 
 public final class DDProjectSyncUtils {
 
     private static final Log log = Log.getLog(DDProjectSyncUtils.class);
 
     private DDProjectSyncUtils() {
+    }
+
+    /** Finds a free local name, allowing the project being renamed to keep its own name. */
+    @NotNull
+    public static String uniqueProjectName(
+        @NotNull DBPWorkspace workspace, @Nullable String remoteName, @Nullable DBPProject currentProject
+    ) {
+        String base = CommonUtils.isEmpty(remoteName) ? "DataDam Project" : remoteName;
+        String name = base;
+        for (int suffix = 1; workspace.getProject(name) != null; suffix++) {
+            if (currentProject != null && name.equals(currentProject.getName())) {
+                break;
+            }
+            name = base + " (" + suffix + ")";
+        }
+        return name;
     }
 
     @NotNull

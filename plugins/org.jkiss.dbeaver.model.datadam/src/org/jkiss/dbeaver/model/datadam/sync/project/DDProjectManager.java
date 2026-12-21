@@ -33,7 +33,6 @@ import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncBindingSto
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncService;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.utils.CommonUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -161,20 +160,12 @@ public class DDProjectManager {
         );
     }
 
-    @Nullable
-    public DDProjectSyncLocalBinding.ProjectNames getProjectNames(@NotNull DBPProject project) throws DBException {
-        DDProjectSyncLocalBinding binding = getAccountBinding(project);
-        return binding == null ? null : binding.projectNames();
-    }
-
-    public void updateProjectNames(
-        @NotNull DBPProject project, @NotNull DDProjectSyncLocalBinding.ProjectNames projectNames
-    ) throws DBException {
-        DDProjectSyncLocalBinding binding = getAccountBinding(project);
+    public void syncNames(@NotNull DBPProject project) throws DBException {
+        DDProjectSyncLocalBinding binding = readBinding(project);
         if (binding == null) {
-            throw new DBException("Project is not bound to the current DataDam account: " + project.getName());
+            return;
         }
-        getOrCreate(binding.remoteProjectId()).updateProjectNames(project, projectNames);
+        getOrCreate(binding.remoteProjectId()).syncNames(project);
     }
 
     @NotNull
@@ -289,15 +280,6 @@ public class DDProjectManager {
         }
     }
 
-    @Nullable
-    public DDSharedProject getRemoteProject(@NotNull UUID projectId) throws DBException {
-        try {
-            return client.getProject(projectId);
-        } catch (DDShareException e) {
-            throw new DBException("Error reading DataDam project: " + projectId, e);
-        }
-    }
-
     @NotNull
     public ProjectRevisions getProjectRevisions(
         @NotNull DBPProject project, @Nullable LocalDateTime startTime, @Nullable LocalDateTime endTime
@@ -327,7 +309,8 @@ public class DDProjectManager {
             }
         }
 
-        DBPProject project = workspace.createProject(uniqueProjectName(remote.name()), remote.description());
+        DBPProject project = workspace.createProject(
+            DDProjectSyncUtils.uniqueProjectName(workspace, remote.name(), null), remote.description());
         DDProject local = getOrCreate(remote.id());
         try {
             local.importProject(project, remote);
@@ -376,16 +359,6 @@ public class DDProjectManager {
         } catch (DBException e) {
             cause.addSuppressed(e);
         }
-    }
-
-    @NotNull
-    private String uniqueProjectName(@Nullable String remoteName) {
-        String base = CommonUtils.isEmpty(remoteName) ? "DataDam Project" : remoteName;
-        String name = base;
-        for (int suffix = 2; workspace.getProject(name) != null; suffix++) {
-            name = base + " (" + suffix + ")";
-        }
-        return name;
     }
 
     public record SyncResult(@NotNull DBPProject project, @NotNull ProjectStatus status) {
