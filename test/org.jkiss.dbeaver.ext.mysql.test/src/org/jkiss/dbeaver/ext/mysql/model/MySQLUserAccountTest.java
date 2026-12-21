@@ -1,0 +1,197 @@
+/*
+ * DBeaver - Universal Database Manager
+ * Copyright (C) 2010-2026 DBeaver Corp and others
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jkiss.dbeaver.ext.mysql.model;
+
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
+import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.junit.DBeaverUnitTest;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Unit tests for {@link MySQLUser#getFullName()}: the account is rendered as back-tick quoted
+ * identifiers, which mean the same regardless of NO_BACKSLASH_ESCAPES in sql_mode.
+ */
+public class MySQLUserAccountTest extends DBeaverUnitTest {
+
+    @NotNull
+    private static MySQLUser user(@NotNull String userName, @NotNull String host) {
+        MySQLUser user = new MySQLUser(null, null);
+        user.setUserName(userName);
+        user.setHost(host);
+        return user;
+    }
+
+    @Test
+    public void plainAccountIsQuoted() {
+        Assertions.assertEquals("`app`@`%`", user("app", "%").getFullName());
+    }
+
+    @Test
+    public void singleQuoteNeedsNoEscaping() {
+        Assertions.assertEquals("`o'brien`@`ho'st`", user("o'brien", "ho'st").getFullName());
+    }
+
+    @Test
+    public void backtickIsDoubledInBothParts() {
+        Assertions.assertEquals("`a``b`@`c``d`", user("a`b", "c`d").getFullName());
+    }
+
+    @Test
+    public void backslashIsKeptLiterally() {
+        // No backslash escaping inside back-ticks, so the result doesn't depend on NO_BACKSLASH_ESCAPES
+        Assertions.assertEquals("`a\\b`@`%`", user("a\\b", "%").getFullName());
+        Assertions.assertEquals("`x\\`@`%`", user("x\\", "%").getFullName());
+    }
+
+    @Test
+    public void anonymousAccountIsQuoted() {
+        Assertions.assertEquals("``@`localhost`", user("", "localhost").getFullName());
+    }
+
+    @Test
+    public void granteeOfPlainAccount() {
+        Assertions.assertEquals("app@%", MySQLDataSource.granteeToKey("'app'@'%'"));
+        Assertions.assertEquals("@localhost", MySQLDataSource.granteeToKey("''@'localhost'"));
+        Assertions.assertNull(MySQLDataSource.granteeToKey("app"));
+    }
+
+    @Test
+    public void granteeEscapesAreDecoded() {
+        // INFORMATION_SCHEMA quotes GRANTEE parts as string literals: the key must be the raw user@host
+        Assertions.assertEquals("o'brien@%", MySQLDataSource.granteeToKey("'o\\'brien'@'%'"));
+        Assertions.assertEquals("o'brien@%", MySQLDataSource.granteeToKey("'o''brien'@'%'"));
+        Assertions.assertEquals("a\\b@%", MySQLDataSource.granteeToKey("'a\\\\b'@'%'"));
+        Assertions.assertEquals("app@10.0.%", MySQLDataSource.granteeToKey("'app'@'10.0.%'"));
+    }
+
+    @Test
+    public void restrictedAccountReadsOnlyItsOwnGrants() throws Exception {
+        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
+        JDBCSession session = Mockito.mock(JDBCSession.class);
+        mockQuery(session, "SELECT CURRENT_USER()", "service@app@10.%");
+        mockQuery(session, "SHOW GRANTS", "GRANT SELECT ON `db`.`t` TO `service@app`@`10.%`");
+        MySQLPrivilege select = new MySQLPrivilege(source, "Select", "Tables", "", MySQLPrivilege.Kind.OBJECTS);
+        Mockito.when(source.getPrivilege(monitor, "SELECT")).thenReturn(select);
+        Mockito.when(source.getObjectGrants(monitor, catalog)).thenCallRealMethod();
+        SQLException denied = new SQLException("SELECT denied", "42000", MySQLConstants.ER_TABLEACCESS_DENIED_ERROR);
+        Mockito.when(source.getUsers(monitor)).thenThrow(new DBException("Failed to load accounts", denied));
+        Mockito.when(source.readCurrentUser(monitor)).thenAnswer(invocation -> MySQLUser.readCurrentUser(monitor, source, session));
+
+        MySQLDataSource.ObjectGrants result = source.getObjectGrants(monitor, catalog);
+
+        Assertions.assertTrue(result.currentUserOnly());
+        MySQLUser current = result.accounts().getFirst();
+        Assertions.assertEquals("service@app", current.getUserName());
+        Assertions.assertEquals("10.%", current.getHost());
+        Assertions.assertTrue(current.isPersisted());
+        Assertions.assertEquals("t", result.grants().get(current).getFirst().getTable());
+        Mockito.verify(source, Mockito.never()).getObjectGrantees(monitor, catalog);
+        Mockito.verify(source, Mockito.never()).resetUsers();
+        Mockito.verify(session).prepareStatement("SHOW GRANTS");
+    }
+
+    @Test
+    public void unrelatedSqlErrorsAreNotTreatedAsMissingPrivileges() throws DBException {
+        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
+        DBException failure = new DBException("Failed to load accounts", new SQLException("Syntax error", "42000", 1064));
+        Mockito.when(source.getObjectGrants(monitor, catalog)).thenCallRealMethod();
+        Mockito.when(source.getUsers(monitor)).thenThrow(failure);
+
+        Assertions.assertSame(failure, Assertions.assertThrows(DBException.class, () -> source.getObjectGrants(monitor, catalog)));
+        Mockito.verify(source, Mockito.never()).readCurrentUser(monitor);
+    }
+
+    @Test
+    public void restrictedRoutineGrantsFallBackEvenWhenAccountsAreReadable() throws Exception {
+        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
+        Mockito.when(catalog.getName()).thenReturn("tenant1");
+        JDBCSession session = Mockito.mock(JDBCSession.class);
+        String routines = "SELECT DISTINCT User, Host FROM mysql.procs_priv WHERE Db = ?";
+        JDBCPreparedStatement statement = Mockito.mock(JDBCPreparedStatement.class);
+        Mockito.when(session.prepareStatement(routines)).thenReturn(statement);
+        Mockito.when(statement.executeQuery()).thenThrow(
+            new SQLException("SELECT denied", "42000", MySQLConstants.ER_TABLEACCESS_DENIED_ERROR));
+        mockQuery(session, "SELECT CURRENT_USER()", "partial@localhost");
+        mockQuery(session, "SHOW GRANTS", "GRANT EXECUTE ON PROCEDURE `tenant1`.`p` TO `partial`@`localhost`");
+        MySQLPrivilege execute = new MySQLPrivilege(source, "Execute", "Procedures", "", MySQLPrivilege.Kind.MISC);
+        Mockito.when(source.getPrivilege(monitor, "EXECUTE")).thenReturn(execute);
+        Mockito.when(source.getUsers(monitor)).thenReturn(List.of(user("other", "%")));
+        Mockito.when(source.getObjectGrants(monitor, catalog)).thenCallRealMethod();
+        Mockito.when(source.getObjectGrantees(monitor, catalog)).thenCallRealMethod();
+        Mockito.when(source.readCurrentUser(monitor)).thenCallRealMethod();
+        try (var scope = Mockito.mockStatic(DBUtils.class)) {
+            scope.when(() -> DBUtils.openMetaSession(Mockito.eq(monitor), Mockito.eq(source), Mockito.anyString()))
+                .thenReturn(session);
+            MySQLDataSource.ObjectGrants result = source.getObjectGrants(monitor, catalog);
+            Assertions.assertTrue(result.currentUserOnly());
+            Assertions.assertEquals(1, result.accounts().size());
+            MySQLUser current = result.accounts().getFirst();
+            Assertions.assertEquals("partial@localhost", current.getName());
+            MySQLGrant grant = result.grants().get(current).getFirst();
+            Assertions.assertEquals(MySQLGrant.ObjectType.PROCEDURE, grant.getObjectType());
+            Assertions.assertEquals("p", grant.getTable());
+            Assertions.assertArrayEquals(new MySQLPrivilege[] {execute}, grant.getPrivileges());
+            Mockito.verify(source, Mockito.never()).resetUsers();
+        }
+    }
+
+    @Test
+    public void onlyGranteesAreLoadedAndNewAccountsAreDiscovered() throws DBException {
+        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
+        MySQLUser old = Mockito.mock(MySQLUser.class);
+        MySQLUser added = Mockito.mock(MySQLUser.class);
+        Mockito.when(old.getName()).thenReturn("app@localhost");
+        Mockito.when(added.getName()).thenReturn("app@%");
+        Mockito.when(source.getObjectGrants(monitor, catalog)).thenCallRealMethod();
+        Mockito.when(source.getObjectGrantees(monitor, catalog)).thenReturn(Set.of("app@%"));
+        Mockito.when(source.getUsers(monitor)).thenReturn(List.of(old)).thenReturn(List.of(old, added));
+
+        MySQLDataSource.ObjectGrants result = source.getObjectGrants(monitor, catalog);
+
+        Assertions.assertFalse(result.currentUserOnly());
+        Assertions.assertEquals(List.of(old, added), result.accounts());
+        Assertions.assertEquals(Set.of(added), result.grants().keySet());
+        Mockito.verify(source).resetUsers();
+        Mockito.verify(old, Mockito.never()).getGrants(monitor);
+        Mockito.verify(added).clearGrantsCache();
+        Mockito.verify(added).getGrants(monitor);
+    }
+
+    private static void mockQuery(@NotNull JDBCSession session, @NotNull String sql, @NotNull String row) throws SQLException {
+        JDBCPreparedStatement statement = Mockito.mock(JDBCPreparedStatement.class);
+        JDBCResultSet result = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(session.prepareStatement(sql)).thenReturn(statement);
+        Mockito.when(statement.executeQuery()).thenReturn(result);
+        Mockito.when(result.next()).thenReturn(true).thenReturn(false);
+        Mockito.when(result.getString(1)).thenReturn(row);
+    }
+}

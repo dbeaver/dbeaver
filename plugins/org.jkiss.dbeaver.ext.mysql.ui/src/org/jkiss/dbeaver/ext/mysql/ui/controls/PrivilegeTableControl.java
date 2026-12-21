@@ -16,7 +16,10 @@
  */
 package org.jkiss.dbeaver.ext.mysql.ui.controls;
 
-import org.eclipse.jface.viewers.*;
+import org.eclipse.jface.viewers.CellLabelProvider;
+import org.eclipse.jface.viewers.CheckboxTableViewer;
+import org.eclipse.jface.viewers.ICheckStateProvider;
+import org.eclipse.jface.viewers.ViewerCell;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
@@ -25,19 +28,20 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Table;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLGrant;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLPrivilege;
 import org.jkiss.dbeaver.ext.mysql.ui.internal.MySQLUIMessages;
 import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.controls.CustomCheckboxCellEditor;
 import org.jkiss.dbeaver.ui.controls.ListContentProvider;
 import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -47,15 +51,24 @@ public class PrivilegeTableControl extends Composite {
 
     private final boolean isStatic;
 
-    private final TableViewer tableViewer;
-    private final ViewerColumnController<Object, Object> columnsController;
+    private final CheckboxTableViewer tableViewer;
+    private int descriptionWidth;
     private final Table privTable;
 
     private List<MySQLPrivilege> privileges;
     private List<MySQLObjectPrivilege> currentPrivileges = new ArrayList<>();
+    private boolean showGrantOption = true;
+    private final Composite buttonsPanel;
 
-    public PrivilegeTableControl(Composite parent, String title, boolean isStatic)
-    {
+    /** Keep a few rows visible without sizing a scrollable page to the entire result set. */
+    @NotNull
+    public static GridData listLayoutData(@NotNull Table table) {
+        GridData data = new GridData(GridData.FILL_BOTH);
+        data.heightHint = table.getHeaderHeight() + 3 * table.getItemHeight();
+        return data;
+    }
+
+    public PrivilegeTableControl(@NotNull Composite parent, @NotNull String title, boolean isStatic) {
         super(parent, SWT.NONE);
         this.isStatic = isStatic;
         GridLayout gl = new GridLayout(1, false);
@@ -67,122 +80,148 @@ public class PrivilegeTableControl extends Composite {
 
         Composite privsGroup = UIUtils.createTitledComposite(this, title, 1, GridData.FILL_BOTH, 0, 2);
 
-        tableViewer = new TableViewer(privsGroup, SWT.BORDER | SWT.UNDERLINE_SINGLE | SWT.V_SCROLL | SWT.H_SCROLL | SWT.FULL_SELECTION);
+        tableViewer = CheckboxTableViewer.newCheckList(privsGroup, SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL | SWT.FULL_SELECTION);
 
         privTable = tableViewer.getTable();
         privTable.setHeaderVisible(true);
         privTable.setLinesVisible(true);
-        GridData gd = new GridData(GridData.FILL_BOTH);
-        gd.minimumWidth = 300;
+        GridData gd = listLayoutData(privTable);
+        gd.widthHint = 1;
         privTable.setLayoutData(gd);
 
-        columnsController = new ViewerColumnController<>("MySQLPrivilegesEditor", tableViewer); //$NON-NLS-1$
+        ViewerColumnController<Object, Object> columnsController = new ViewerColumnController<>("MySQLPrivilegesEditor", tableViewer); //$NON-NLS-1$
 
-        columnsController.addColumn(MySQLUIMessages.controls_privilege_table_column_privilege_name, MySQLUIMessages.controls_privilege_table_column_privilege_name_tip, SWT.LEFT, true, true, new CellLabelProvider() {
-            @Override
-            public void update(ViewerCell cell) {
-                Object element = cell.getElement();
-                if (element instanceof MySQLObjectPrivilege) {
-                    cell.setText(((MySQLObjectPrivilege) element).privilege.getName());
-                }
-            }
-        });
-
-        columnsController.addBooleanColumn(MySQLUIMessages.controls_privilege_table_column_privilege_status, MySQLUIMessages.controls_privilege_table_column_privilege_status_tip, SWT.CENTER, true, true, item -> {
-            if (item instanceof MySQLObjectPrivilege) {
-                return ((MySQLObjectPrivilege) item).enabled;
-            }
-            return false;
-        }, new EditingSupport(tableViewer) {
-            @Override
-            protected CellEditor getCellEditor(Object element) {
-                return new CustomCheckboxCellEditor(tableViewer.getTable(), true);
-            }
-
-            @Override
-            protected boolean canEdit(Object element) {
-                return true;
-            }
-
-            @Override
-            protected Object getValue(Object element) {
-                if (element instanceof MySQLObjectPrivilege) {
-                    return ((MySQLObjectPrivilege) element).enabled;
-                }
-                return false;
-            }
-
-            @Override
-            protected void setValue(Object element, Object value) {
-                if (element instanceof MySQLObjectPrivilege elementPriv) {
-                    if (elementPriv.enabled != Boolean.TRUE.equals(value)) { // handle double click on the box cell
-                        elementPriv.enabled = Boolean.TRUE.equals(value);
-                        boolean withGrantOption = false;
-                        if (elementPriv.enabled && elementPriv.privilege.getName().equals(MySQLConstants.PRIVILEGE_GRANT_OPTION_NAME)) {
-                            withGrantOption = true;
-                        }
-                        notifyPrivilegeCheck(elementPriv.privilege, elementPriv.enabled, withGrantOption);
+        columnsController.addColumn(
+            MySQLUIMessages.controls_privilege_table_column_privilege_name,
+            MySQLUIMessages.controls_privilege_table_column_privilege_name_tip,
+            SWT.LEFT, true, true, new CellLabelProvider() {
+                @Override
+                public void update(@NotNull ViewerCell cell) {
+                    Object element = cell.getElement();
+                    if (element instanceof MySQLObjectPrivilege) {
+                        cell.setText(((MySQLObjectPrivilege) element).privilege.getName());
                     }
                 }
-            }
-        });
+            });
 
-        columnsController.addColumn(MySQLUIMessages.controls_privilege_table_column_privilege_description, MySQLUIMessages.controls_privilege_table_column_privilege_description_tip, SWT.LEFT, true, true, new CellLabelProvider() {
-            @Override
-            public void update(ViewerCell cell) {
-                Object element = cell.getElement();
-                if (element instanceof MySQLObjectPrivilege) {
-                    cell.setText(((MySQLObjectPrivilege) element).privilege.getDescription());
+        columnsController.addColumn(
+            MySQLUIMessages.controls_privilege_table_column_privilege_description,
+            MySQLUIMessages.controls_privilege_table_column_privilege_description_tip,
+            SWT.LEFT, true, true, new CellLabelProvider() {
+                @Override
+                public void update(@NotNull ViewerCell cell) {
+                    Object element = cell.getElement();
+                    if (element instanceof MySQLObjectPrivilege) {
+                        cell.setText(((MySQLObjectPrivilege) element).privilege.getDescription());
+                    }
                 }
-            }
-        });
+            });
 
         columnsController.createColumns(false);
+        privTable.addListener(SWT.Resize, event -> resizeDescription());
 
         tableViewer.setContentProvider(new ListContentProvider());
+        tableViewer.setCheckStateProvider(new ICheckStateProvider() {
+            @Override
+            public boolean isChecked(@NotNull Object element) {
+                MySQLObjectPrivilege row = (MySQLObjectPrivilege) element;
+                return row.enabled || row.partial;
+            }
 
-        Composite buttonsPanel = UIUtils.createComposite(privsGroup, 3);
+            @Override
+            public boolean isGrayed(@NotNull Object element) {
+                return ((MySQLObjectPrivilege) element).partial;
+            }
+        });
+        tableViewer.addCheckStateListener(event -> {
+            MySQLObjectPrivilege row = (MySQLObjectPrivilege) event.getElement();
+            row.enabled = event.getChecked();
+            row.partial = false;
+            tableViewer.setGrayed(row, false);
+            notifyPrivilegeCheck(row.privilege, row.enabled, row.enabled && row.privilege.isGrantOption(), false);
+        });
+
+        buttonsPanel = UIUtils.createComposite(privsGroup, 3);
         buttonsPanel.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
 
-        UIUtils.createPushButton(buttonsPanel, MySQLUIMessages.controls_privilege_table_push_button_check_all, null, SelectionListener.widgetSelectedAdapter(e -> {
+        UIUtils.createPushButton(
+            buttonsPanel, MySQLUIMessages.controls_privilege_table_push_button_check_all, null,
+            SelectionListener.widgetSelectedAdapter(e -> {
+                boolean continuesAction = false;
                 for (MySQLObjectPrivilege userPrivilege : CommonUtils.safeCollection(currentPrivileges)) {
-                    if (!userPrivilege.enabled) {
+                    if (!userPrivilege.enabled || userPrivilege.partial) {
                         userPrivilege.enabled = true;
-                        notifyPrivilegeCheck(userPrivilege.privilege, true, false);
+                        userPrivilege.partial = false;
+                        notifyPrivilegeCheck(userPrivilege.privilege, true, userPrivilege.privilege.isGrantOption(), continuesAction);
+                        continuesAction = true;
                     }
                 }
                 drawColumns(currentPrivileges);
             }));
-        UIUtils.createPushButton(buttonsPanel, MySQLUIMessages.controls_privilege_table_push_button_clear_all, null, SelectionListener.widgetSelectedAdapter(e -> {
+        UIUtils.createPushButton(
+            buttonsPanel, MySQLUIMessages.controls_privilege_table_push_button_clear_all, null,
+            SelectionListener.widgetSelectedAdapter(e -> {
+                boolean continuesAction = false;
                 for (MySQLObjectPrivilege userPrivilege : CommonUtils.safeCollection(currentPrivileges)) {
-                    if (userPrivilege.enabled) {
+                    if (userPrivilege.enabled || userPrivilege.partial) {
                         userPrivilege.enabled = false;
-                        notifyPrivilegeCheck(userPrivilege.privilege, false, false);
+                        userPrivilege.partial = false;
+                        notifyPrivilegeCheck(userPrivilege.privilege, false, false, continuesAction);
+                        continuesAction = true;
                     }
                 }
                 drawColumns(currentPrivileges);
             }));
     }
 
-    private void notifyPrivilegeCheck(MySQLPrivilege privilege, boolean checked, boolean withGrantOption) {
+    /**
+     * Whether a privilege change event continues the user action of the previous event: "Check All" and
+     * "Clear All" send one event per changed privilege, and listeners treat them as a single action.
+     */
+    public static boolean isContinuedAction(@NotNull Event event) {
+        return event.index > 0;
+    }
+
+    private void notifyPrivilegeCheck(
+        @NotNull MySQLPrivilege privilege,
+        boolean checked,
+        boolean withGrantOption,
+        boolean continuesAction
+    ) {
         Event event = new Event();
         event.detail = withGrantOption ? 2 : checked ? 1 : 0;
+        event.index = continuesAction ? 1 : 0;
         event.widget = this;
         event.data = privilege;
         super.notifyListeners(SWT.Modify, event);
     }
 
+    /**
+     * Hides the "Grant Option" row. WITH GRANT OPTION is a single flag of the grant row, so a panel
+     * shown next to another one covering the same grant (e.g. "Other" next to the table privileges
+     * on schema level) must not expose it a second time.
+     */
+    public void setShowGrantOption(boolean showGrantOption) {
+        this.showGrantOption = showGrantOption;
+    }
+
     public void fillPrivileges(@NotNull List<MySQLPrivilege> privs) {
+        descriptionWidth = 0;
         this.privileges = new ArrayList<>(privs);
+        if (!showGrantOption) {
+            privileges.removeIf(MySQLPrivilege::isGrantOption);
+            privileges.removeIf(p -> p.getName().equals(MySQLConstants.PRIVILEGE_USAGE_NAME));
+            return;
+        }
         boolean hasGrantOption = false;
         for (MySQLPrivilege privilege : privileges) {
-            if (privilege.getName().equalsIgnoreCase(MySQLConstants.PRIVILEGE_GRANT_OPTION_NAME)) {
+            if (privilege.isGrantOption()) {
                 hasGrantOption = true;
                 break;
             }
         }
         if (!hasGrantOption) {
-            // Add "With Grant Option" manually. We will use this option to expand grant statements on the "WITH GRANT STATEMENT" string
+            // SHOW PRIVILEGES does not always list Grant Option for every supported object type.
             MySQLDataSource dataSource = null;
             if (!CommonUtils.isEmpty(privileges)) {
                 dataSource = (MySQLDataSource) privileges.getFirst().getDataSource();
@@ -191,20 +230,21 @@ public class PrivilegeTableControl extends Composite {
                 dataSource,
                 MySQLConstants.PRIVILEGE_GRANT_OPTION_NAME,
                 "Databases,Tables,Functions,Procedures",
-                "To give to other users those privileges you possess",
+                MySQLUIMessages.controls_privilege_table_grant_option_description,
                 MySQLPrivilege.Kind.DDL));
         }
         // Remove the "Usage" privilege - it has no real privileges.
         privileges.removeIf(p -> p.getName().equals(MySQLConstants.PRIVILEGE_USAGE_NAME));
     }
 
-    public void fillGrants(List<MySQLGrant> grants, boolean editable) {
+    public void fillGrants(@Nullable List<MySQLGrant> grants, boolean editable) {
         // Other Privileges table must be disabled if table is in focus
         privTable.setEnabled(editable);
+        buttonsPanel.setEnabled(editable);
         fillGrants(grants);
     }
 
-    public void fillGrants(List<MySQLGrant> grants) {
+    public void fillGrants(@Nullable List<MySQLGrant> grants) {
         if (CommonUtils.isEmpty(privileges)) {
             return;
         }
@@ -227,7 +267,7 @@ public class PrivilegeTableControl extends Composite {
                 if (isStatic && !grant.isStatic()) {
                     continue;
                 }
-                if (privilege.getName().equalsIgnoreCase(MySQLConstants.PRIVILEGE_GRANT_OPTION_NAME)) {
+                if (privilege.isGrantOption()) {
                     if (grant.isGrantOption()) {
                         // WITH GRANT OPTION is enabled only in this case
                         privilegeEnabled = true;
@@ -248,17 +288,70 @@ public class PrivilegeTableControl extends Composite {
         drawColumns(currentPrivileges);
     }
 
-    private void drawColumns(List<?> objects) {
-        tableViewer.setInput(objects);
-        tableViewer.refresh();
-        columnsController.repackColumns();
+    /**
+     * Fills the table with an explicit check state per privilege (used for column-level privileges
+     * where the check state is not derivable from the grant privilege list directly).
+     */
+    public void fillCheckedPrivileges(@Nullable Collection<MySQLPrivilege> enabled, boolean grantOption, boolean editable) {
+        fillCheckedPrivileges(enabled, null, grantOption, false, editable);
     }
 
-    public void checkPrivilege(MySQLPrivilege privilege, boolean grant)
-    {
+    /**
+     * Fills the table with tri-state checks: privileges from the partial set (held by only a part
+     * of the selected objects) are shown as a filled box.
+     */
+    public void fillCheckedPrivileges(
+        @Nullable Collection<MySQLPrivilege> enabled,
+        @Nullable Collection<MySQLPrivilege> partial,
+        boolean grantOption,
+        boolean grantOptionPartial,
+        boolean editable
+    ) {
+        privTable.setEnabled(editable);
+        buttonsPanel.setEnabled(editable);
+        if (CommonUtils.isEmpty(privileges)) {
+            return;
+        }
+        currentPrivileges = new ArrayList<>();
+        for (MySQLPrivilege privilege : privileges) {
+            boolean checked;
+            boolean partialState;
+            if (privilege.isGrantOption()) {
+                checked = grantOption;
+                partialState = grantOptionPartial;
+            } else {
+                checked = enabled != null && enabled.contains(privilege);
+                partialState = partial != null && partial.contains(privilege);
+            }
+            currentPrivileges.add(new MySQLObjectPrivilege(privilege, checked, partialState));
+        }
+        drawColumns(currentPrivileges);
+    }
+
+    private void drawColumns(@Nullable List<?> objects) {
+        tableViewer.setInput(objects);
+        tableViewer.refresh();
+        if (descriptionWidth == 0 && privTable.getColumnCount() == 2 && privTable.getItemCount() > 0) {
+            // Measure only when the privilege types change, not on every resize or checkbox click.
+            privTable.getColumn(0).pack();
+            privTable.getColumn(1).pack();
+            descriptionWidth = privTable.getColumn(1).getWidth();
+            resizeDescription();
+        }
+    }
+
+    private void resizeDescription() {
+        if (descriptionWidth > 0 && privTable.getColumnCount() == 2) {
+            int available = privTable.getClientArea().width - privTable.getColumn(0).getWidth();
+            privTable.getColumn(1).setWidth(Math.max(available, descriptionWidth));
+        }
+    }
+
+    public void checkPrivilege(@NotNull MySQLPrivilege privilege, boolean grant) {
         for (MySQLObjectPrivilege basePrivilege : currentPrivileges) {
             if (basePrivilege.privilege == privilege) {
                 basePrivilege.enabled = grant;
+                basePrivilege.partial = false;
             }
         }
         drawColumns(currentPrivileges);
@@ -268,10 +361,17 @@ public class PrivilegeTableControl extends Composite {
 
         private final MySQLPrivilege privilege;
         private boolean enabled;
+        // Multi-selection: some of the selected objects have the privilege, others don't
+        private boolean partial;
 
-        MySQLObjectPrivilege(MySQLPrivilege privilege, boolean enabled) {
+        MySQLObjectPrivilege(@NotNull MySQLPrivilege privilege, boolean enabled) {
+            this(privilege, enabled, false);
+        }
+
+        MySQLObjectPrivilege(@NotNull MySQLPrivilege privilege, boolean enabled, boolean partial) {
             this.privilege = privilege;
             this.enabled = enabled;
+            this.partial = partial;
         }
     }
 
