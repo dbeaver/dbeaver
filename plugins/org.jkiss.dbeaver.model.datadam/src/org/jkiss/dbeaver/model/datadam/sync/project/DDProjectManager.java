@@ -161,6 +161,17 @@ public class DDProjectManager {
     }
 
     @Nullable
+    public LocalProjectInfo findLocalProject(@NotNull UUID remoteProjectId) throws DBException {
+        for (DBPProject project : workspace.getVisibleProjects()) {
+            LocalProjectInfo local = getLocalProject(project);
+            if (remoteProjectId.equals(local.remoteProjectId())) {
+                return local;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
     public DDProjectSyncLocalBinding.ProjectNames syncNames(@NotNull DBPProject project) throws DBException {
         DDProjectSyncLocalBinding binding = readBinding(project);
         if (binding == null) {
@@ -278,6 +289,15 @@ public class DDProjectManager {
             return client.listProjects();
         } catch (DDShareException e) {
             throw new DBException("Error listing DataDam projects", e);
+        }
+    }
+
+    @Nullable
+    public DDSharedProject getRemoteProject(@NotNull UUID remoteProjectId) throws DBException {
+        try {
+            return client.getProject(remoteProjectId);
+        } catch (DDShareException e) {
+            throw new DBException("Error reading DataDam project: " + remoteProjectId, e);
         }
     }
 

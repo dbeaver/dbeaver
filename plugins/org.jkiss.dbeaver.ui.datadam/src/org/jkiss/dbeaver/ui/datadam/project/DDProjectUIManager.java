@@ -298,6 +298,11 @@ public class DDProjectUIManager {
         return getProjectManager().getLocalProjects();
     }
 
+    @Nullable
+    public LocalProjectInfo findLocalProject(@NotNull UUID remoteProjectId) throws DBException {
+        return getProjectManager().findLocalProject(remoteProjectId);
+    }
+
     @NotNull
     public ProjectStatus calculateStatus(@NotNull DBPProject project) throws DBException {
         return getProjectManager().calculateSyncStatus(project);

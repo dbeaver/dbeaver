@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventSource;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.event.actions.*;
+import org.jkiss.dbeaver.ui.datadam.project.job.DDProjectNameSyncJob;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -181,7 +182,14 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
     @Override
     public void projectMetadataUpdated(@NotNull DDSharedProjectEvent event) throws DBException {
         log.debug("Shared project metadata updated: " + event.projectId());
-        // Metadata is currently fetched through the client whenever it is needed.
+        var local = uiManager.findLocalProject(event.projectId());
+        if (local == null) {
+            log.debug("Ignoring shared project metadata update: local project not found: " + event.projectId());
+            return;
+        }
+        DDProjectNameSyncJob job = new DDProjectNameSyncJob(local.project());
+        job.setUser(true);
+        job.schedule();
     }
 
     @Override

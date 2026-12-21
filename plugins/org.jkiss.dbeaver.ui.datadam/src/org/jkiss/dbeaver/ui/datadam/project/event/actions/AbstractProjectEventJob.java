@@ -71,9 +71,7 @@ public abstract class AbstractProjectEventJob extends AbstractJob {
 
     @Nullable
     protected LocalProjectInfo findLocalProject() throws DBException {
-        return uiManager.getLocalProjects().stream()
-            .filter(local -> remoteProjectId.equals(local.remoteProjectId()))
-            .findFirst().orElse(null);
+        return uiManager.findLocalProject(remoteProjectId);
     }
 
     protected void showError(@NotNull DBException error) {

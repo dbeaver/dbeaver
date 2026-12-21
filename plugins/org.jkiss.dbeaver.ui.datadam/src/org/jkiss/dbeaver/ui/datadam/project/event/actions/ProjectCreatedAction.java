@@ -46,8 +46,7 @@ public class ProjectCreatedAction extends AbstractProjectEventJob {
             log.debug("Ignoring shared project creation: project is already imported: " + remoteProjectId);
             return Status.OK_STATUS;
         }
-        DDSharedProject remote = uiManager.getProjectManager().getRemoteProjects().stream()
-            .filter(project -> project.id().equals(remoteProjectId)).findFirst().orElse(null);
+        DDSharedProject remote = uiManager.getProjectManager().getRemoteProject(remoteProjectId);
         if (remote == null) {
             log.debug("Ignoring shared project creation: remote project not found: " + remoteProjectId);
             return Status.CANCEL_STATUS;
