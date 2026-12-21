@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -51,6 +51,7 @@ public class ThemeConstants
 
     public static final String COLOR_SQL_RESULT_LINES_NORMAL = RESULTS_PROP_PREFIX + "color.lines.normal"; //$NON-NLS-1$
     public static final String COLOR_SQL_RESULT_LINES_SELECTED = RESULTS_PROP_PREFIX + "color.lines.selected"; //$NON-NLS-1$
+    public static final String COLOR_SQL_DATA_PANEL_FOREGROUND_COLOR = RESULTS_PROP_PREFIX + "color.data.panel.foreground"; //$NON-NLS-1$
 
 
     public static final String SQL_EDITOR_COLOR_KEYWORD = SQL_EDITOR_PROP_PREFIX + "color.keyword.foreground"; //$NON-NLS-1$

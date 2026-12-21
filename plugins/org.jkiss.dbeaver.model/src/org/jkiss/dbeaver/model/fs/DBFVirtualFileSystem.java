@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -55,6 +55,16 @@ public interface DBFVirtualFileSystem extends Closeable {
 
     @NotNull
     Path getPathByURI(@NotNull DBRProgressMonitor monitor, @NotNull URI uri) throws DBException;
+
+    /**
+     * Opts into exact navigator lookup for URIs whose scheme is {@link #getType()} and whose authority is {@link #getId()}.
+     * {@link #getPathByURI} must return an absolute path from an exposed NIO root, preserving component identity
+     * in {@link Path#equals(Object)} and {@link Path#getParent()}. Listed paths must also preserve that identity
+     * in {@link Path#toUri()} so that same-named children have distinct navigator IDs.
+     */
+    default boolean supportsExactPathUris() {
+        return false;
+    }
 
     /**
      * Splits URI to path segments corresponding to file hierarchy.

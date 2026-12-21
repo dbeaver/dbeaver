@@ -17,6 +17,8 @@
 
 package org.jkiss.dbeaver.model.ai;
 
+import org.jkiss.code.NotNull;
+
 /**
  * AI function purpose
  */
@@ -25,5 +27,20 @@ public enum AIFunctionPurpose {
     MCP,
     /** Functions available only through DataDam MCP. */
     DAM,
-    ALL
+    ALL;
+
+    public boolean isAvailableFor(@NotNull AIFunctionPurpose requested) {
+        if (isDataDamOnly()) {
+            return requested == DAM;
+        }
+        return this == requested || this == ALL || requested == ALL || this == MCP && requested == DAM;
+    }
+
+    public boolean isDataDamOnly() {
+        return this == DAM;
+    }
+
+    public boolean includesExternalTools() {
+        return this != MCP;
+    }
 }

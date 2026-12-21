@@ -22,7 +22,6 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.config.ProductConfigFeatureDescriptor;
 import org.jkiss.dbeaver.model.config.ProductConfigRegistry;
 import org.jkiss.dbeaver.ui.UITextUtils;
@@ -158,15 +157,7 @@ public final class ProductConfigFeaturesPanel {
                 pb.indent(buildFeatureControls());
             }
             pb.row(rb -> rb
-                .label(lb -> lb
-                    .image(DBIcon.SMALL_INFO)
-                    .align(UIAlignY.TOP))
-                .label(lb -> lb
-                    .text(hint)
-                    .wrap()
-                    .hint(TEXT_WIDTH_HINT, SWT.DEFAULT)
-                    .align(UIAlignX.FILL)
-                    .grow(UIGrowX.ALWAYS)));
+                .infoLabel(hint, lb -> lb.hint(TEXT_WIDTH_HINT, SWT.DEFAULT)));
         };
     }
 
