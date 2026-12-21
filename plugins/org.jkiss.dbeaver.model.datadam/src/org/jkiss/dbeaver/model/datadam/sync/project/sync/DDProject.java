@@ -112,6 +112,7 @@ public class DDProject {
             case UNCHANGED -> {
                 // Keep the existing local suffix, even if the canonical name has become available.
             }
+            default -> throw new DBException("Unexpected project name synchronization status");
         }
         return names;
     }
