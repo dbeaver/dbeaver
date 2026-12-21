@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.app.standalone.internal;
 import org.eclipse.core.runtime.*;
 import org.eclipse.e4.ui.model.application.MApplicationElement;
 import org.eclipse.e4.ui.model.application.descriptor.basic.MPartDescriptor;
+import org.eclipse.e4.ui.model.application.ui.MUIElement;
 import org.eclipse.e4.ui.model.application.ui.advanced.MPlaceholder;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
@@ -73,6 +74,8 @@ public final class WorkbenchPatcher {
     private static final Log log = Log.getLog(WorkbenchPatcher.class);
     private static final String NL_STATE_FILENAME = "last_nl.properties";
     private static final String NL_STATE_KEY = "eclipse.last.nl";
+    private static final String SELECTED_ELEMENT_ATTRIBUTE = "selectedElement";
+    private static final String XMI_ID_ATTRIBUTE = "xmi:id";
     private static final String ERROR_LOG_ICON_URI = DBIcon.SMALL_ERROR.getLocation();
     private static final String DEBUG_VIEW_ICON_URI = RuntimeUtils.makePlatformResourceUrl(
         IActionConstants.DEBUG_UI_PLUGIN_ID, "icons/debug_config.svg");
@@ -114,6 +117,14 @@ public final class WorkbenchPatcher {
         if (modelService != null) {
             // restored views bypass the initial perspective layout
             for (MPlaceholder placeholder : modelService.findElements(workbench.getApplication(), viewId, MPlaceholder.class)) {
+                var parent = placeholder.getParent();
+                if (parent != null && parent.getSelectedElement() == placeholder) {
+                    // The workbench cannot save a selection that points to an unrendered child.
+                    parent.setSelectedElement(parent.getChildren().stream()
+                        .filter(child -> child != placeholder && child.isVisible())
+                        .filter(MUIElement::isToBeRendered)
+                        .findFirst().orElse(null));
+                }
                 placeholder.setToBeRendered(false);
             }
         }
@@ -190,9 +201,9 @@ public final class WorkbenchPatcher {
     }
 
     /**
-     * Patches the {@code workbench.xmi} file, updating contributed view icons
-     * and fixed editor icons. Valid database-node editor icons are input-specific
-     * and must be preserved; missing resources are repaired.
+     * Patches the {@code workbench.xmi} file before Eclipse loads it, updating icons and
+     * localized labels and clearing selections that point to unrendered children.
+     * Valid database-node editor icons are input-specific and must be preserved.
      * <p>
      * Does not update the file if no changes were made.
      *
@@ -223,12 +234,12 @@ public final class WorkbenchPatcher {
         boolean localeChanged = !locale.equals(localeState.getProperty(NL_STATE_KEY));
         var parts = collectContributedParts();
         if (!localeChanged) {
-            var checker = new PartIconChecker(parts);
+            var checker = new WorkbenchPatchChecker(parts);
             try (var input = Files.newInputStream(workbenchXmi)) {
                 XMLUtils.newSecureSAXParserFactory().newSAXParser().parse(input, checker);
                 return;
             } catch (SAXException e) {
-                if (e != PartIconChecker.PATCH_REQUIRED) {
+                if (e != WorkbenchPatchChecker.PATCH_REQUIRED) {
                     throw e;
                 }
             }
@@ -246,7 +257,7 @@ public final class WorkbenchPatcher {
                 previousLabels.put(descriptor.getAttribute("elementId"), descriptor.getAttribute("label"));
             }
         }
-        if (patchPartsRecursively(document, parts, labels, previousLabels)) {
+        if (patchElementsRecursively(document, parts, labels, previousLabels)) {
             var transformerFactory = XMLUtils.newSecureTransformerFactory();
             var transformer = transformerFactory.newTransformer();
             transformer.setOutputProperty(OutputKeys.INDENT, "yes");
@@ -280,23 +291,33 @@ public final class WorkbenchPatcher {
         }
     }
 
-    private static final class PartIconChecker extends DefaultHandler {
-        // The first outdated icon ends the scan; the DOM pass will locate and update all outdated icons.
-        private static final SAXException PATCH_REQUIRED = new SAXException("Workbench icon patch required");
+    private static final class WorkbenchPatchChecker extends DefaultHandler {
+        // Stop at the first required change; the DOM pass will apply all changes.
+        private static final SAXException PATCH_REQUIRED = new SAXException("Workbench patch required");
 
         private final Map<String, PartDescriptor> parts;
+        private final Map<Integer, String> selectionsByDepth = new HashMap<>();
         private int depth;
         private int editorDepth = -1;
         private String editorIcon;
         private boolean editorStateSeen;
 
-        private PartIconChecker(Map<String, PartDescriptor> parts) {
+        private WorkbenchPatchChecker(@NotNull Map<String, PartDescriptor> parts) {
             this.parts = parts;
         }
 
         @Override
         public void startElement(String uri, String localName, String qName, Attributes attributes) throws SAXException {
             depth++;
+            if (isUnrenderedSelectedChild(qName, attributes.getValue(XMI_ID_ATTRIBUTE),
+                attributes.getValue("toBeRendered"), selectionsByDepth.get(depth - 1))) {
+                throw PATCH_REQUIRED;
+            }
+            String selectedElement = attributes.getValue(SELECTED_ELEMENT_ATTRIBUTE);
+            if (selectedElement != null) {
+                selectionsByDepth.put(depth, selectedElement);
+            }
+
             if (depth == editorDepth + 1 && "persistedState".equals(qName) && !editorStateSeen) {
                 editorStateSeen = true;
                 if ("memento".equals(attributes.getValue("key"))) {
@@ -324,6 +345,7 @@ public final class WorkbenchPatcher {
 
         @Override
         public void endElement(String uri, String localName, String qName) {
+            selectionsByDepth.remove(depth);
             if (depth == editorDepth) {
                 editorDepth = -1;
             }
@@ -342,7 +364,17 @@ public final class WorkbenchPatcher {
         }
     }
 
-    private static boolean patchPartsRecursively(
+    private static boolean isUnrenderedSelectedChild(
+        @NotNull String tagName,
+        @Nullable String xmiId,
+        @Nullable String toBeRendered,
+        @Nullable String selectedElement
+    ) {
+        return "children".equals(tagName) && "false".equals(toBeRendered)
+            && xmiId != null && !xmiId.isEmpty() && xmiId.equals(selectedElement);
+    }
+
+    private static boolean patchElementsRecursively(
         @NotNull Node node,
         @NotNull Map<String, PartDescriptor> parts,
         @NotNull Map<String, String> labels,
@@ -354,6 +386,14 @@ public final class WorkbenchPatcher {
         for (int i = 0; i < children.getLength(); i++) {
             if (!(children.item(i) instanceof Element child)) {
                 continue;
+            }
+
+            if (node instanceof Element parent && isUnrenderedSelectedChild(
+                child.getTagName(), child.getAttribute(XMI_ID_ATTRIBUTE), child.getAttribute("toBeRendered"),
+                parent.getAttribute(SELECTED_ELEMENT_ATTRIBUTE)
+            )) {
+                parent.removeAttribute(SELECTED_ELEMENT_ATTRIBUTE);
+                modified = true;
             }
 
             if (child.hasAttribute("elementId") && child.hasAttribute("iconURI")) {
@@ -396,7 +436,7 @@ public final class WorkbenchPatcher {
                     modified = true;
                 }
             }
-            modified |= patchPartsRecursively(child, parts, labels, previousLabels);
+            modified |= patchElementsRecursively(child, parts, labels, previousLabels);
         }
 
         return modified;

@@ -11,8 +11,16 @@
     <extension id="LinuxSecureStorageKeyring" name="%linuxKeyring.name" point="org.eclipse.equinox.security.secureStorage">
         <provider class="org.jkiss.dbeaver.model.security.linux.LinuxPasswordProvider"
                   description="%linuxKeyring.description"
-                  obsoletes="org.eclipse.equinox.security.linuxkeystoreintegrationjna"
                   priority="1">
+            <hint value="AutomaticPasswordGeneration"/>
+        </provider>
+    </extension>
+    <!-- Resolve old Eclipse entries without making new writes retain the Eclipse provider ID. -->
+    <extension id="LegacyLinuxSecureStorageKeyring" name="%linuxKeyring.name" point="org.eclipse.equinox.security.secureStorage">
+        <provider class="org.jkiss.dbeaver.model.security.linux.LinuxPasswordProvider"
+                  description="%linuxKeyring.description"
+                  obsoletes="org.eclipse.equinox.security.linuxkeystoreintegrationjna"
+                  priority="0">
             <hint value="AutomaticPasswordGeneration"/>
         </provider>
     </extension>

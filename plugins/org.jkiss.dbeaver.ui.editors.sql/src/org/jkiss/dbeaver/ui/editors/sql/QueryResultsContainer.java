@@ -521,7 +521,7 @@ abstract class QueryResultsContainer implements
         SQLEditor owner = getOwner();
         if (owner.getLastQueryErrorPosition() > -1) {
             owner.getSelectionProvider().setSelection(new TextSelection(owner.getLastQueryErrorPosition(), 0));
-            owner.setFocus();
+            owner.focusQueryEditor();
         }
     }
 

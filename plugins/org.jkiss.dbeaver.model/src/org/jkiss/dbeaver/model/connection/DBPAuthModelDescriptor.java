@@ -63,6 +63,15 @@ public interface DBPAuthModelDescriptor extends DBPNamedObject, DBPDriverLibrary
     @NotNull
     DBPPropertySource createCredentialsSource(@Nullable DBPDataSourceContainer dataSource, @Nullable DBPConnectionConfiguration configuration);
 
+    @NotNull
+    default DBPPropertySource createCredentialsSource(
+        @Nullable DBPDataSourceContainer dataSource,
+        @Nullable DBPConnectionConfiguration configuration,
+        @Nullable String locale
+    ) {
+        return createCredentialsSource(dataSource, configuration);
+    }
+
     /**
      * Returns id of required external authorization.
      * Null - if additional authorization is not required
