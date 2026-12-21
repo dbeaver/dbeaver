@@ -52,6 +52,7 @@ import org.jkiss.dbeaver.tools.transfer.internal.DTActivator;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferNodeDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferRegistry;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.task.DTTaskHandlerTransfer;
 import org.jkiss.dbeaver.tools.transfer.ui.DataTransferFeatures;
 import org.jkiss.dbeaver.tools.transfer.ui.dialog.DataTransferConfigurationWizardDialog;
@@ -384,7 +385,9 @@ public class DataTransferWizard extends TaskConfigurationWizard<DataTransferSett
                 }
             }
         } catch (DBInterruptedException e) {
-            return true;
+            // Let the user change the output path and retry after dismissing a file conflict.
+            return settings.getDataPipes().stream()
+                .noneMatch(pipe -> pipe.getConsumer() instanceof StreamTransferConsumer consumer && consumer.isFileConflictCanceled());
         } catch (DBException e) {
             DBWorkbench.getPlatformUI().showError(e.getMessage(), null, e);
             return false;

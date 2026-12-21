@@ -20,11 +20,11 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.doris.model.DorisCatalog;
 import org.jkiss.dbeaver.ext.doris.model.DorisDataSource;
+import org.jkiss.dbeaver.ext.doris.model.DorisIndex;
 import org.jkiss.dbeaver.ext.doris.model.DorisTableColumn;
 import org.jkiss.dbeaver.ext.generic.edit.GenericTableManager;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableForeignKey;
-import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
@@ -48,7 +48,7 @@ public class DorisTableManager extends GenericTableManager {
         DorisTableColumn.class,
         GenericUniqueKey.class,
         GenericTableForeignKey.class,
-        GenericTableIndex.class
+        DorisIndex.class
     );
 
     // Doris uses three replicas when CREATE TABLE omits replication properties.
