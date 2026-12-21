@@ -46,7 +46,7 @@ import java.util.Map;
 public class HiveMetaModel extends GenericMetaModel
 {
     public HiveMetaModel() {
-        super();
+        super(ViewInsertSupport.READ_ONLY);
     }
 
     @NotNull

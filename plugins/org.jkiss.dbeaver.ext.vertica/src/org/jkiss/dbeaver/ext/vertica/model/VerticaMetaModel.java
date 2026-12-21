@@ -47,7 +47,7 @@ import java.util.Map;
 public class VerticaMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
 
     public VerticaMetaModel() {
-        super();
+        super(ViewInsertSupport.READ_ONLY);
     }
 
     @NotNull

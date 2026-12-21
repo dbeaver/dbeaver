@@ -49,7 +49,26 @@ import java.util.Optional;
  */
 public class H2MetaModel extends GenericMetaModel {
     public H2MetaModel() {
-        super();
+        super(ViewInsertSupport.FLAG);
+    }
+
+    @NotNull
+    @Override
+    protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        String event = owner.getDataSource().isServerVersionAtLeast(2, 0)
+            ? "r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEMA AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME " +
+              "AND r.ACTION_TIMING = 'INSTEAD OF' AND r.EVENT_MANIPULATION = 'INSERT'"
+            : "r.TABLE_SCHEMA = t.TABLE_SCHEMA AND r.TABLE_NAME = t.TABLE_NAME " +
+              "AND r.TRIGGER_TYPE LIKE '%INSERT%' AND r.SQL LIKE '% INSTEAD OF %'";
+        return """
+            SELECT t.TABLE_CATALOG AS TABLE_CAT, t.TABLE_SCHEMA AS TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE, t.REMARKS,
+                   CASE WHEN t.TABLE_TYPE = 'VIEW' AND NOT EXISTS (
+                       SELECT 1 FROM INFORMATION_SCHEMA.TRIGGERS r WHERE %s
+                   ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
+            FROM INFORMATION_SCHEMA.TABLES t
+            UNION ALL
+            SELECT SYNONYM_CATALOG, SYNONYM_SCHEMA, SYNONYM_NAME, 'SYNONYM', REMARKS, NULL FROM INFORMATION_SCHEMA.SYNONYMS
+            """.formatted(event);
     }
 
     @NotNull

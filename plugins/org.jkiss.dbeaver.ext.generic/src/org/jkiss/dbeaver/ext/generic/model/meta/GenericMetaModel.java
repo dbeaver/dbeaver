@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.ext.generic.GenericConstants;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
@@ -38,6 +39,7 @@ import org.jkiss.dbeaver.model.navigator.DBNBrowseSettings;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
+import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyDeferability;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
@@ -77,8 +79,30 @@ public class GenericMetaModel {
 
     GenericMetaModelDescriptor descriptor;
 
-    public GenericMetaModel()
-    {
+    protected enum ViewInsertSupport { UNKNOWN, READ_ONLY, FLAG, DEFINITION }
+
+    private final ViewInsertSupport viewInsertSupport;
+
+    public GenericMetaModel() {
+        this(ViewInsertSupport.UNKNOWN);
+    }
+
+    protected GenericMetaModel(@NotNull ViewInsertSupport viewInsertSupport) {
+        this.viewInsertSupport = viewInsertSupport;
+    }
+
+    public boolean isViewInsertable(@NotNull GenericStructContainer owner, @Nullable JDBCResultSet row) {
+        if (viewInsertSupport == ViewInsertSupport.READ_ONLY) {
+            return false;
+        }
+        if (viewInsertSupport == ViewInsertSupport.UNKNOWN || row == null || !hasTableSchema(owner)) {
+            return true;
+        }
+        if (viewInsertSupport == ViewInsertSupport.FLAG) {
+            return !"NO".equals(JDBCUtils.safeGetStringTrimmed(row, "IS_INSERTABLE"));
+        }
+        return SQLSemanticProcessor.isViewInsertable(
+            owner.getDataSource().getSQLDialect(), JDBCUtils.safeGetString(row, "VIEW_DEFINITION"), false);
     }
 
     public GenericMetaObject getMetaObject(String id) {
@@ -575,27 +599,57 @@ public class GenericMetaModel {
     public JDBCStatement prepareTableLoadStatement(@NotNull JDBCSession session, @NotNull GenericStructContainer owner, @Nullable GenericTableBase object, @Nullable String objectName)
         throws SQLException
     {
-        String tableNamePattern;
-        if (object == null && objectName == null) {
-            final DBSObjectFilter tableFilters = session.getDataSource().getContainer().getObjectFilter(GenericTable.class, owner, false);
-
-            if (tableFilters != null && tableFilters.hasSingleMask()) {
-                tableNamePattern = tableFilters.getSingleMask();
+        String name = object != null ? object.getName() : objectName;
+        String tableNamePattern = name;
+        if (name == null) {
+            DBSObjectFilter filter = session.getDataSource().getContainer().getObjectFilter(GenericTable.class, owner, false);
+            if (filter != null && filter.hasSingleMask()) {
+                tableNamePattern = filter.getSingleMask();
                 if (!CommonUtils.isEmpty(tableNamePattern)) {
                     tableNamePattern = SQLUtils.makeSQLLike(tableNamePattern);
                 }
             } else {
                 tableNamePattern = owner.getDataSource().getAllObjectsPattern();
             }
-        } else {
-            tableNamePattern = JDBCUtils.escapeWildCards(session, (object != null ? object.getName() : objectName));
         }
 
+        String query = hasTableSchema(owner) ? getTableQuery(owner) : null;
+        if (query != null) {
+            String condition = "";
+            if (name != null) {
+                condition = " AND TABLE_NAME = ?";
+            } else if (!CommonUtils.isEmpty(tableNamePattern) && !"%".equals(tableNamePattern)) {
+                condition = " AND TABLE_NAME LIKE ?";
+            }
+            JDBCPreparedStatement statement = session.prepareStatement(
+                "SELECT * FROM (\n" + query + ") objects WHERE TABLE_SCHEM = ?" + condition + " ORDER BY TABLE_NAME");
+            statement.setString(1, owner.getName());
+            if (!condition.isEmpty()) {
+                statement.setString(2, tableNamePattern);
+            }
+            return statement;
+        }
+        if (name != null) {
+            tableNamePattern = JDBCUtils.escapeWildCards(session, name);
+        }
         return session.getMetaData().getTables(
             owner.getCatalog() == null ? null : owner.getCatalog().getName(),
             owner.getSchema() == null || DBUtils.isVirtualObject(owner.getSchema()) ? null : JDBCUtils.escapeWildCards(session, owner.getSchema().getName()),
             tableNamePattern,
             null).getSourceStatement();
+    }
+
+    private static boolean hasTableSchema(@NotNull GenericStructContainer owner) {
+        return owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema());
+    }
+
+    /**
+     * Return the JDBC getTables columns followed by IS_INSERTABLE or VIEW_DEFINITION.
+     * A null definition preserves insert support, including views with an INSERT trigger.
+     */
+    @Nullable
+    protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        return null;
     }
 
     /**

@@ -52,6 +52,10 @@ public class DuckMetaModel extends GenericMetaModel implements DBCQueryTransform
         "pg_catalog"
     );
 
+    public DuckMetaModel() {
+        super(ViewInsertSupport.READ_ONLY);
+    }
+
     @Override
     public JDBCBasicDataTypeCache<GenericStructContainer, ? extends JDBCDataType> createDataTypeCache(
         @NotNull GenericStructContainer container

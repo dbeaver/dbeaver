@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -54,7 +54,18 @@ public class HSQLMetaModel extends GenericMetaModel
     private static final Pattern PROHIBITED_PATTERN = Pattern.compile("jdbc:hsqldb:(file|mem|res)", Pattern.CASE_INSENSITIVE);
 
     public HSQLMetaModel() {
-        super();
+        super(ViewInsertSupport.FLAG);
+    }
+
+    @NotNull
+    @Override
+    protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        return """
+            SELECT t.TABLE_CAT, t.TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE, t.REMARKS,
+                   CASE WHEN v.INSERTABLE_INTO = 'NO' AND v.IS_TRIGGER_INSERTABLE_INTO = 'NO' THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
+            FROM INFORMATION_SCHEMA.SYSTEM_TABLES t
+            LEFT JOIN INFORMATION_SCHEMA.VIEWS v ON v.TABLE_SCHEMA = t.TABLE_SCHEM AND v.TABLE_NAME = t.TABLE_NAME
+            """;
     }
 
     @NotNull

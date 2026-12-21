@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.sql.parser;
 
 import net.sf.jsqlparser.JSQLParserException;
 import net.sf.jsqlparser.expression.Expression;
+import net.sf.jsqlparser.expression.Function;
 import net.sf.jsqlparser.expression.LongValue;
 import net.sf.jsqlparser.expression.operators.conditional.AndExpression;
 import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
@@ -25,6 +26,8 @@ import net.sf.jsqlparser.parser.*;
 import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.schema.Table;
 import net.sf.jsqlparser.statement.Statement;
+import net.sf.jsqlparser.statement.create.view.AlterView;
+import net.sf.jsqlparser.statement.create.view.CreateView;
 import net.sf.jsqlparser.statement.select.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -133,6 +136,34 @@ public class SQLSemanticProcessor {
     public static Statement parseQuery(@Nullable SQLDialect dialect, @NotNull String sql) throws DBCException {
         CCJSqlParser parser = buildParser(dialect, sql);
         return callWithTimeout(parser, parser::Statement);
+    }
+
+    /**
+     * Check the outer query only when the server exposes no insert flag.
+     * Unknown definitions retain the existing capability.
+     */
+    public static boolean isViewInsertable(@NotNull SQLDialect dialect, @Nullable String definition, boolean allowMultiTable) {
+        if (CommonUtils.isEmptyTrimmed(definition)) {
+            return true;
+        }
+        try {
+            Select query = switch (parseQuery(dialect, definition)) {
+                case CreateView view -> view.getSelect();
+                case AlterView view -> view.getSelect();
+                case Select select -> select;
+                default -> null;
+            };
+            if (query instanceof PlainSelect select) {
+                return select.getFromItem() != null && select.getDistinct() == null && select.getGroupBy() == null
+                    && select.getHaving() == null && (allowMultiTable || CommonUtils.isEmpty(select.getJoins()))
+                    && select.getSelectItems().stream().anyMatch(item -> !(item.getExpression() instanceof Function));
+            }
+            // SQL Server partitioned views can be insertable.
+            return allowMultiTable || !(query instanceof SetOperationList);
+        } catch (DBCException e) {
+            log.debug("Could not determine view insertability", e);
+            return true;
+        }
     }
 
     @NotNull

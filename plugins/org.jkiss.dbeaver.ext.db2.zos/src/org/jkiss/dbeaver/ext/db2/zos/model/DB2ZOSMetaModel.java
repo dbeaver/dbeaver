@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
+import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
@@ -43,7 +44,26 @@ public class DB2ZOSMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(DB2ZOSMetaModel.class);
 
     public DB2ZOSMetaModel() {
-        super();
+        super(ViewInsertSupport.FLAG);
+    }
+
+    @NotNull
+    @Override
+    protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        return """
+            SELECT CAST(NULL AS VARCHAR(128)) AS TABLE_CAT, t.CREATOR AS TABLE_SCHEM, t.NAME AS TABLE_NAME,
+                   CASE t.TYPE WHEN 'V' THEN 'VIEW' WHEN 'A' THEN 'ALIAS' WHEN 'M' THEN 'MATERIALIZED QUERY TABLE'
+                       WHEN 'G' THEN 'GLOBAL TEMPORARY' ELSE 'TABLE' END AS TABLE_TYPE, t.REMARKS,
+                   CASE WHEN t.TYPE = 'V' AND NOT EXISTS (
+                       SELECT 1 FROM SYSIBM.SYSTRIGGERS r WHERE r.TBOWNER = t.CREATOR AND r.TBNAME = t.NAME
+                         AND r.TRIGTIME = 'I' AND r.TRIGEVENT = 'I' AND r.ACTIVE <> 'N'
+                   ) AND NOT EXISTS (
+                       SELECT 1 FROM SYSIBM.SYSCOLUMNS c WHERE c.TBCREATOR = t.CREATOR
+                         AND c.TBNAME = t.NAME AND c.UPDATES = 'Y'
+                   ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
+            FROM SYSIBM.SYSTABLES t
+            WHERE t.TYPE IN ('T', 'V', 'A', 'M', 'G')
+            """;
     }
 
     @NotNull

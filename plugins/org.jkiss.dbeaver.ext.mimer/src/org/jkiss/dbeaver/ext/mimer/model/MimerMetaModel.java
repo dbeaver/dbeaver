@@ -92,7 +92,23 @@ import java.util.Set;
 public class MimerMetaModel extends GenericMetaModel implements GenericMetaModelForeignKeyFetcher {
 
     public MimerMetaModel() {
-        super();
+        super(ViewInsertSupport.DEFINITION);
+    }
+
+    @NotNull
+    @Override
+    protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        return """
+            SELECT CAST(NULL AS VARCHAR(128)) AS TABLE_CAT, t.TABLE_SCHEMA AS TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE,
+                   CAST(NULL AS VARCHAR(1)) AS REMARKS,
+                   CASE WHEN t.TABLE_TYPE = 'VIEW' AND NOT EXISTS (
+                       SELECT 1 FROM INFORMATION_SCHEMA.TRIGGERS r WHERE r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEMA
+                         AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME AND r.ACTION_TIMING = 'INSTEAD OF'
+                         AND r.EVENT_MANIPULATION = 'INSERT'
+                   ) THEN v.VIEW_DEFINITION END AS VIEW_DEFINITION
+            FROM INFORMATION_SCHEMA.TABLES t
+            LEFT JOIN INFORMATION_SCHEMA.VIEWS v ON v.TABLE_SCHEMA = t.TABLE_SCHEMA AND v.TABLE_NAME = t.TABLE_NAME
+            """;
     }
 
     @NotNull
@@ -320,44 +336,6 @@ public class MimerMetaModel extends GenericMetaModel implements GenericMetaModel
     ///////////////////////////////////////////////
     // Tables / views
 
-    /**
-     * The driver's {@code getTables()} reports every object in Mimer SQL's built-in schemas
-     * (INFORMATION_SCHEMA/SYSTEM/MIMER) as TABLE_TYPE "SYSTEM TABLE", losing the real
-     * VIEW/TABLE distinction ({@link #isView} then never sees "VIEW"). Read those three
-     * schemas' {@code TABLES} catalog view directly instead; every other schema stays on
-     * the normal JDBC metadata path.
-     */
-    @NotNull
-    @Override
-    public JDBCStatement prepareTableLoadStatement(
-        @NotNull JDBCSession session,
-        @NotNull GenericStructContainer owner,
-        @Nullable GenericTableBase object,
-        @Nullable String objectName
-    ) throws SQLException {
-        if (!MimerConstants.SYSTEM_SCHEMAS.contains(owner.getName())) {
-            return super.prepareTableLoadStatement(session, owner, object, objectName);
-        }
-        String name = object != null ? object.getName() : objectName;
-        JDBCPreparedStatement dbStat = session.prepareStatement(
-            "SELECT CAST(NULL AS VARCHAR(128)) AS TABLE_CAT, TABLE_SCHEMA AS TABLE_SCHEM, TABLE_NAME, TABLE_TYPE,\n" +
-            "       CAST(NULL AS VARCHAR(1)) AS REMARKS\n" +
-            "FROM INFORMATION_SCHEMA.TABLES\n" +
-            "WHERE TABLE_SCHEMA = ?\n" +
-            (name != null ? "  AND TABLE_NAME = ?\n" : "") +
-            "ORDER BY TABLE_NAME");
-        dbStat.setString(1, owner.getName());
-        if (name != null) {
-            dbStat.setString(2, name);
-        }
-        return dbStat;
-    }
-
-    /**
-     * Reading these schemas' catalog directly (see {@link #prepareTableLoadStatement}) makes
-     * their objects report a plain "VIEW"/"TABLE" type, so the base class's type-string check
-     * would stop flagging them as system objects. Flag by schema membership instead.
-     */
     @Override
     public boolean isSystemTable(@NotNull GenericTableBase table) {
         return MimerConstants.SYSTEM_SCHEMAS.contains(table.getSchema().getName()) || super.isSystemTable(table);

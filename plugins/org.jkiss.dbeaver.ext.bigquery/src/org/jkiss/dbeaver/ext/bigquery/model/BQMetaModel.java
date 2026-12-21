@@ -44,6 +44,7 @@ public class BQMetaModel extends GenericMetaModel implements DBCQueryTransformPr
     private Pattern ERROR_POSITION_PATTERN = Pattern.compile(" at \\[([0-9]+)\\:([0-9]+)\\]");
 
     public BQMetaModel() {
+        super(ViewInsertSupport.READ_ONLY);
     }
 
     @NotNull

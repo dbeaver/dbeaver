@@ -52,7 +52,7 @@ public class StarRocksMetaModel extends GenericMetaModel {
     private static final String ORDINAL_POSITION = "ORDINAL_POSITION"; //$NON-NLS-1$
 
     public StarRocksMetaModel() {
-        super();
+        super(ViewInsertSupport.READ_ONLY);
     }
 
     @NotNull

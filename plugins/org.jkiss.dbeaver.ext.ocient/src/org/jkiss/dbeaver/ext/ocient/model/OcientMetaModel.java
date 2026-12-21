@@ -37,7 +37,7 @@ import java.util.Map;
 public class OcientMetaModel extends GenericMetaModel {
 
     public OcientMetaModel() {
-        super();
+        super(ViewInsertSupport.READ_ONLY);
     }
     
     @NotNull

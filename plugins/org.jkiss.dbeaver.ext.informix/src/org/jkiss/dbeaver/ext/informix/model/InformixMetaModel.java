@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -47,7 +47,27 @@ public class InformixMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(InformixMetaModel.class);
 
     public InformixMetaModel() {
-        super();
+        super(ViewInsertSupport.DEFINITION);
+    }
+
+    @NotNull
+    @Override
+    protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        // Never parse just the first fragment of a multi-row definition.
+        return """
+            SELECT DBINFO('dbname') AS TABLE_CAT, t.owner AS TABLE_SCHEM, t.tabname AS TABLE_NAME,
+                   CASE WHEN t.tabid < 100 THEN 'SYSTEM TABLE' WHEN t.tabtype = 'V' THEN 'VIEW'
+                       WHEN t.tabtype IN ('P', 'S') THEN 'SYNONYM' ELSE 'TABLE' END AS TABLE_TYPE,
+                   CAST(NULL AS VARCHAR(1)) AS REMARKS,
+                   CASE WHEN t.tabtype = 'V' AND NOT EXISTS (
+                       SELECT 1 FROM informix.systriggers r JOIN informix.sysobjstate s
+                           ON s.tabid = r.tabid AND s.owner = r.owner AND s.name = r.trigname AND s.objtype = 'T'
+                       WHERE r.tabid = t.tabid AND r.event = 'i' AND s.state = 'E'
+                   ) THEN v.viewtext END AS VIEW_DEFINITION
+            FROM informix.systables t LEFT JOIN (
+                SELECT tabid, MAX(viewtext) AS viewtext FROM informix.sysviews GROUP BY tabid HAVING COUNT(*) = 1
+            ) v ON v.tabid = t.tabid
+            """;
     }
 
     public String getViewDDL(

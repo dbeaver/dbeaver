@@ -53,7 +53,18 @@ import java.util.Map;
 public class TeradataMetaModel extends GenericMetaModel implements DBDValueHandlerProvider, DBCQueryTransformProvider
 {
     public TeradataMetaModel() {
-        super();
+        super(ViewInsertSupport.DEFINITION);
+    }
+
+    @NotNull
+    @Override
+    protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        return """
+            SELECT CAST(NULL AS VARCHAR(128)) AS TABLE_CAT, DatabaseName AS TABLE_SCHEM, TableName AS TABLE_NAME,
+                   CASE WHEN TableKind = 'V' THEN 'VIEW' ELSE 'TABLE' END AS TABLE_TYPE, CommentString AS REMARKS,
+                   CASE WHEN TableKind = 'V' THEN RequestText END AS VIEW_DEFINITION
+            FROM DBC.TablesVX WHERE TableKind IN ('T', 'O', 'V', 'Q')
+            """;
     }
 
     @NotNull

@@ -51,7 +51,7 @@ public class DorisMetaModel extends GenericMetaModel {
     private static final String ORDINAL_POSITION = "ORDINAL_POSITION"; //$NON-NLS-1$
 
     public DorisMetaModel() {
-        super();
+        super(ViewInsertSupport.READ_ONLY);
     }
 
     @NotNull

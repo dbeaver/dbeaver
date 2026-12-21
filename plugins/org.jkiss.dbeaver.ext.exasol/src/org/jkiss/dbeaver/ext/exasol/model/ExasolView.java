@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -55,17 +55,19 @@ public class ExasolView extends ExasolTableBase implements ExasolSourceObject, D
 
     public ExasolView(ExasolSchema schema, String name, boolean persisted) {
         super(schema, name, persisted);
+        setInsertSupported(false);
     }
 
     public ExasolView(DBRProgressMonitor monitor, ExasolSchema schema, ResultSet dbResult) {
         super(monitor, schema, dbResult);
+        setInsertSupported(false);
         hasRead=false;
 
     }
     
     public ExasolView(ExasolSchema schema)
     {
-        super(schema,null,false);
+        this(schema, null, false);
         text = "";
         hasRead = true;
     }

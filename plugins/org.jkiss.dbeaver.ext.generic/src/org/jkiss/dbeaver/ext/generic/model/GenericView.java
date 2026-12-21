@@ -44,6 +44,7 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         @Nullable JDBCResultSet dbResult)
     {
         super(container, tableName, tableType, dbResult);
+        setInsertSupported(container.getDataSource().getMetaModel().isViewInsertable(container, dbResult));
     }
 
     @Override

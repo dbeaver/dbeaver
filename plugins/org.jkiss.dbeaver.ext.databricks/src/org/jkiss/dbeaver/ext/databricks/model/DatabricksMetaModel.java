@@ -58,6 +58,7 @@ public class DatabricksMetaModel extends GenericMetaModel implements DBCQueryTra
     private List<ViewInfo> tempViewsList = new ArrayList<>();
 
     public DatabricksMetaModel() {
+        super(ViewInsertSupport.READ_ONLY);
     }
 
     @Nullable

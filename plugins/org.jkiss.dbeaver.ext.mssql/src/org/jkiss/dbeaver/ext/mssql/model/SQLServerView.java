@@ -16,9 +16,6 @@
  */
 package org.jkiss.dbeaver.ext.mssql.model;
 
-import net.sf.jsqlparser.expression.Function;
-import net.sf.jsqlparser.statement.create.view.CreateView;
-import net.sf.jsqlparser.statement.select.PlainSelect;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -27,7 +24,6 @@ import org.jkiss.dbeaver.ext.mssql.SQLServerUtils;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.DBUtils;
-import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Association;
 import org.jkiss.dbeaver.model.meta.Property;
@@ -55,25 +51,8 @@ public class SQLServerView extends SQLServerTableBase implements DBSView {
 
     public SQLServerView(@NotNull SQLServerSchema catalog, @NotNull ResultSet dbResult, @NotNull String name) {
         super(catalog, dbResult, name);
-        String definition = JDBCUtils.safeGetString(dbResult, "view_definition");
-        if (definition != null) {
-            setInsertSupported(allowsInsert(definition));
-        }
-    }
-
-    private boolean allowsInsert(@NotNull String definition) {
-        try {
-            if (SQLSemanticProcessor.parseQuery(getDataSource().getSQLDialect(), definition) instanceof CreateView view
-                && view.getSelect() instanceof PlainSelect select) {
-                return select.getFromItem() != null && select.getDistinct() == null && select.getGroupBy() == null
-                    && select.getHaving() == null
-                    && select.getSelectItems().stream().anyMatch(item -> !(item.getExpression() instanceof Function));
-            }
-        } catch (DBCException e) {
-            log.debug("Could not determine view insertability", e);
-        }
-        // Keep partitioned views and definitions the parser cannot classify selectable.
-        return true;
+        setInsertSupported(SQLSemanticProcessor.isViewInsertable(
+            getDataSource().getSQLDialect(), JDBCUtils.safeGetString(dbResult, "view_definition"), true));
     }
 
     @Override
