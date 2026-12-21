@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.navigator.fs;
 
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -27,6 +28,7 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.DBPObject;
 import org.jkiss.dbeaver.model.fs.DBFResourceAdapter;
 import org.jkiss.dbeaver.model.fs.DBFUtils;
+import org.jkiss.dbeaver.model.fs.DBFVirtualFileSystemRoot;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.navigator.*;
@@ -38,6 +40,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -113,31 +116,45 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
     @Nullable
     @Override
     public DBNNode[] getChildren(@NotNull DBRProgressMonitor monitor) throws DBException {
-        if (children == null && isDirectory() && !monitor.isForceCacheUsage()) {
+        if (children == null && !monitor.isForceCacheUsage() && (supportsExactPathUris() || isDirectory())) {
             this.children = readChildNodes(monitor);
         }
         return children;
     }
 
-    protected DBNNode[] readChildNodes(DBRProgressMonitor monitor) throws DBException {
-        List<DBNNode> result;
+    final boolean supportsExactPathUris() {
+        DBNFileSystemRoot rootNode = getFileSystemRoot();
+        return rootNode != null && rootNode.getRoot().getFileSystem().supportsExactPathUris();
+    }
+
+    @NotNull
+    protected DBNNode[] readChildNodes(@NotNull DBRProgressMonitor monitor) throws DBException {
         Path path = getPath();
-        if (isDirectory() && Files.exists(path)) {
-            try {
-                try (Stream<Path> fileList = Files.list(path)) {
-                    result = new ArrayList<>();
-                    for (Iterator<Path> srcFile = fileList.iterator(); srcFile.hasNext(); ) {
-                        if (monitor.isCanceled()) {
-                            break;
-                        }
-                        result.add(this.makeNode(srcFile.next()));
-                    }
-                }
-            } catch (IOException e) {
-                throw new DBException("Error reading directory members", e);
+        boolean exactPathUris = supportsExactPathUris();
+        if (path == null || (!exactPathUris && (!isDirectory() || !Files.exists(path)))) {
+            return EMPTY_NODES;
+        }
+
+        List<DBNNode> result = new ArrayList<>();
+        try {
+            // The boolean NIO probes treat inaccessible paths like missing paths.
+            if (exactPathUris && !Files.readAttributes(path, BasicFileAttributes.class).isDirectory()) {
+                return EMPTY_NODES;
             }
-        } else {
-            result = Collections.emptyList();
+            try (Stream<Path> fileList = Files.list(path)) {
+                for (Iterator<Path> srcFile = fileList.iterator(); srcFile.hasNext(); ) {
+                    if (monitor.isCanceled()) {
+                        break;
+                    }
+                    result.add(this.makeNode(srcFile.next()));
+                }
+            }
+        } catch (IOException | UncheckedIOException | SecurityException e) {
+            Throwable cause = e instanceof UncheckedIOException uio ? uio.getCause() : e;
+            if (exactPathUris && cause instanceof NoSuchFileException) {
+                return EMPTY_NODES;
+            }
+            throw new DBException(exactPathUris ? cause.getLocalizedMessage() : "Error reading directory members", cause);
         }
         if (result.isEmpty()) {
             return EMPTY_NODES;
@@ -292,7 +309,7 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
                     try (InputStream inputStream = node.getAdapter(InputStream.class)) {
                         if (inputStream != null) {
                             monitor.subTask("Copy file");
-                            Files.copy(inputStream, folder.resolve(node.getNodeDisplayName()), StandardCopyOption.REPLACE_EXISTING);
+                            DBFUtils.copyFile(monitor, inputStream, folder.resolve(node.getNodeDisplayName()));
                         } else {
                             log.debug("No input stream found for node uri: %s copying will be skipped".formatted(node.getNodeUri()));
                         }
@@ -318,7 +335,7 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
                         walkFileTree(
                             resource,
                             folder,
-                            (file, targetFile) -> Files.copy(file, targetFile, StandardCopyOption.REPLACE_EXISTING),
+                            (file, targetFile) -> DBFUtils.copyFile(monitor, file, targetFile),
                             null
                         );
                     } else {
@@ -329,6 +346,9 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
                 }
             }
             // Refresh folder
+            nodeToRefresh.refreshNode(monitor, this);
+        } catch (OperationCanceledException e) {
+            // Earlier files in the same drop may already have been copied.
             nodeToRefresh.refreshNode(monitor, this);
         } catch (Exception e) {
             throw new DBException("Error creating NIO resource", e);
@@ -416,19 +436,25 @@ public abstract class DBNPathBase extends DBNNode implements DBNLazyNode {
         return owner instanceof DBFResourceAdapter ra ? ra : null;
     }
 
+    @Nullable
     @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
+        DBNFileSystemRoot rootNode = getFileSystemRoot();
+        DBFVirtualFileSystemRoot root = rootNode == null ? null : rootNode.getAdapter(DBFVirtualFileSystemRoot.class);
+        // A refresh can dispose the root while the workbench still holds a selection under it.
+        if (rootNode != null && root == null) {
+            return null;
+        }
         if (adapter == Path.class) {
             return adapter.cast(getPath());
         }
         // Try to get resource adapter from parent (project or workspace)
-        DBNFileSystemRoot rootNode = getFileSystemRoot();
-        if (rootNode != null) {
+        if (root != null) {
             DBFResourceAdapter ra = getOwnerResourceAdapter();
             if (ra != null) {
-                T result = ra.adaptResource(rootNode.getRoot(), getPath(), adapter);
-                if (result != null) {
-                    return result;
+                Path path = getPath();
+                if (path != null) {
+                    return ra.adaptResource(root, path, adapter);
                 }
             }
         }
