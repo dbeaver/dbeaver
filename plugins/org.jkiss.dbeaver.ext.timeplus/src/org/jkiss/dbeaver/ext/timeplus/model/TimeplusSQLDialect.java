@@ -33,7 +33,7 @@ public class TimeplusSQLDialect extends GenericSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "system".equals(namespace) && "tables".equals(name);
+        return "system".equals(namespace);
     }
 
     // JDBC type metadata lacks the standard aliases and useful numeric precision. Generic

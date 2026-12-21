@@ -32,8 +32,7 @@ public class StarRocksDialect extends GenericSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return isInformationSchemaTableOrColumn(namespace, name)
-            || INFORMATION_SCHEMA.equalsIgnoreCase(namespace) && "materialized_views".equalsIgnoreCase(name);
+        return InformationSchema.CASE_INSENSITIVE.matches(namespace);
     }
 
     public StarRocksDialect() {

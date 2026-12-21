@@ -27,7 +27,7 @@ public class PhoenixSQLDialect extends GenericSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYSTEM".equals(namespace) && "CATALOG".equals(name);
+        return "SYSTEM".equals(namespace);
     }
 
     public PhoenixSQLDialect() {

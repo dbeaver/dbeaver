@@ -40,7 +40,6 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -52,7 +51,7 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return MySQLConstants.INFO_SCHEMA_NAME.equals(namespace.toLowerCase(Locale.ROOT))
+        return InformationSchema.CASE_INSENSITIVE.matches(namespace)
             || MySQLConstants.PERFORMANCE_SCHEMA_NAME.equals(namespace);
     }
 

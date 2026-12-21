@@ -77,11 +77,6 @@ public class SQLServerMetaModel extends GenericMetaModel implements DBCQueryTran
         return sqlServer;
     }
 
-    private boolean isSapIQ(GenericDataSource dataSource) {
-        String productName = dataSource.getInfo().getDatabaseProductName();
-        return productName != null && (productName.contains("IQ SAP") || productName.contains("SAP IQ") || productName.contains("Sybase IQ"));
-    }
-
     @NotNull
     @Override
     public SQLServerGenericDataSource createDataSourceImpl(@NotNull DBRProgressMonitor monitor, @NotNull DBPDataSourceContainer container) throws DBException {
@@ -316,7 +311,7 @@ public class SQLServerMetaModel extends GenericMetaModel implements DBCQueryTran
             if (serverType == ServerType.SQL_SERVER && object instanceof SQLServerObject sqlServerObject) {
                 mdQuery = SQLServerUtils.selectObjectDefinitionDescriptionSQL(monitor, sqlServerObject, true);
             } else {
-                if (isSapIQ(dataSource)) {
+                if (SQLServerUtils.isSapIQ(dataSource)) {
                     mdQuery = "SELECT s.source\n" +
                         "FROM " + systemSchema + ".sysobjects AS so\n" +
                         "JOIN sys.sysuser AS u ON u.user_id = so.uid\n" +

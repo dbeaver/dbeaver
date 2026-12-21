@@ -31,7 +31,7 @@ public class AthenaSQLDialect extends GenericSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return isInformationSchemaTableOrColumn(namespace, name);
+        return InformationSchema.CASE_INSENSITIVE.matches(namespace);
     }
 
     private static final String[] ATHENA_NONKEYWORDS = {

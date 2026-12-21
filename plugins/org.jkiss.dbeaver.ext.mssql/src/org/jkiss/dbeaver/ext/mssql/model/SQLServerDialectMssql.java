@@ -32,7 +32,7 @@ public class SQLServerDialectMssql extends SQLServerDialectBase {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equals(namespace) || "INFORMATION_SCHEMA".equals(namespace);
+        return SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equals(namespace) || InformationSchema.UPPER.matches(namespace);
     }
 
     @NotNull

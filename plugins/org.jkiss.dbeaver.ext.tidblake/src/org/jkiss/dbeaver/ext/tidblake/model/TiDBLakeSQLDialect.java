@@ -26,7 +26,7 @@ public class TiDBLakeSQLDialect extends JDBCSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "system".equals(namespace) && ("tables".equals(name) || "columns".equals(name));
+        return "system".equals(namespace);
     }
 
     public TiDBLakeSQLDialect() {

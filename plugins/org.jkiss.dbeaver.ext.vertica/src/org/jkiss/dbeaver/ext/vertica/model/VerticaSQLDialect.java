@@ -29,27 +29,17 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLExpressionFormatter;
 import org.jkiss.dbeaver.model.sql.parser.rules.SQLDollarQuoteRule;
-import org.jkiss.dbeaver.model.text.TextUtils;
 import org.jkiss.dbeaver.model.text.parser.TPRule;
 import org.jkiss.dbeaver.model.text.parser.TPRuleProvider;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
-import java.util.Locale;
-import java.util.Set;
 
 public class VerticaSQLDialect extends GenericSQLDialect implements TPRuleProvider {
 
-    private static final Set<String> CATALOG_RELATIONS = Set.of(
-        "all_tables", "tables", "views", "columns", "view_columns", "comments", "schemata", "sequences",
-        "system_tables", "table_constraints", "constraint_columns", "projections", "projection_columns",
-        "user_functions", "odbc_columns"
-    );
-
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "v_catalog".equalsIgnoreCase(namespace) && CATALOG_RELATIONS.contains(name.toLowerCase(Locale.ROOT))
-            || "v_monitor".equalsIgnoreCase(namespace) && "column_storage".equalsIgnoreCase(name);
+        return "v_catalog".equalsIgnoreCase(namespace) || "v_monitor".equalsIgnoreCase(namespace);
     }
 
     private static final String[][] VERTICA_BEGIN_END_BLOCK = new String[][]{

@@ -28,9 +28,16 @@ public class ClickhouseDialectTest extends DBeaverUnitTest {
         Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "tables"));
         Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "columns"));
         Assertions.assertTrue(dialect.isSystemCatalogRelation("information_schema", "tables"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("system", "query_log"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("information_schema", "views"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "data_skipping_indices"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "projections"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "query_log"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "processes"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("INFORMATION_SCHEMA", "COLUMNS"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("Information_Schema", "tables"));
         Assertions.assertFalse(dialect.isSystemCatalogRelation("SYSTEM", "tables"));
         Assertions.assertFalse(dialect.isSystemCatalogRelation("default", "tables"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("default", "query_log"));
     }
 
     @Test

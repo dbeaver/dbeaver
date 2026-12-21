@@ -58,7 +58,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return PostgreConstants.CATALOG_SCHEMA_NAME.equals(namespace) || PostgreConstants.INFO_SCHEMA_NAME.equals(namespace);
+        return PostgreConstants.CATALOG_SCHEMA_NAME.equals(namespace) || InformationSchema.LOWER.matches(namespace);
     }
     @NotNull
     @Override

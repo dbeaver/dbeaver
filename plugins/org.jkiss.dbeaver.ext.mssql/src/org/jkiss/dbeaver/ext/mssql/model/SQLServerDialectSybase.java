@@ -30,9 +30,11 @@ public class SQLServerDialectSybase extends SQLServerDialectMssql {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equalsIgnoreCase(namespace)
-            && SYSTEM_RELATIONS.contains(name.toLowerCase(Locale.ROOT))
-            || SQLServerConstants.SYBASE_SYSTEM_SCHEMA.equals(namespace) && "sysobjects".equals(name);
+        // Only SAP IQ reserves the whole SYS schema. ASE's dbo also owns ordinary user tables.
+        if (SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equalsIgnoreCase(namespace)) {
+            return isSapIQ() || SYSTEM_RELATIONS.contains(name.toLowerCase(Locale.ROOT));
+        }
+        return SQLServerConstants.SYBASE_SYSTEM_SCHEMA.equals(namespace) && "sysobjects".equals(name);
     }
 
     public SQLServerDialectSybase() {

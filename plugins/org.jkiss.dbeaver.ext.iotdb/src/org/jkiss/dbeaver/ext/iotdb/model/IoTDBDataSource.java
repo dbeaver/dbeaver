@@ -53,7 +53,7 @@ public class IoTDBDataSource extends GenericDataSource {
         super(monitor, container, metaModel, new GenericSQLDialect() {
             @Override
             public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-                return !tree && isInformationSchemaTableOrColumn(namespace, name);
+                return !tree && InformationSchema.CASE_INSENSITIVE.matches(namespace);
             }
         });
         this.isTree = tree;

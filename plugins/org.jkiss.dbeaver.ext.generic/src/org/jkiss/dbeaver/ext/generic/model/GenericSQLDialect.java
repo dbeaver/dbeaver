@@ -40,8 +40,6 @@ public class GenericSQLDialect extends JDBCSQLDialect {
 
     public static final String GENERIC_DIALECT_ID = "generic";
 
-    protected static final String INFORMATION_SCHEMA = "INFORMATION_SCHEMA";
-
     private static final String[] EXEC_KEYWORDS =  { "EXEC", "CALL" };
 
     private String[] scriptDelimiters;
@@ -68,11 +66,6 @@ public class GenericSQLDialect extends JDBCSQLDialect {
 
     protected GenericSQLDialect(String name, String id) {
         super(name, id);
-    }
-
-    protected static boolean isInformationSchemaTableOrColumn(@NotNull String namespace, @NotNull String name) {
-        return INFORMATION_SCHEMA.equalsIgnoreCase(namespace)
-            && ("tables".equalsIgnoreCase(name) || "columns".equalsIgnoreCase(name));
     }
 
     @Override

@@ -30,18 +30,12 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
-import java.util.Set;
 
 public class ClickhouseSQLDialect extends GenericSQLDialect {
 
-    private static final Set<String> SYSTEM_RELATIONS = Set.of(
-        "tables", "columns", "parts", "data_type_families", "table_engines"
-    );
-
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return INFORMATION_SCHEMA.equals(namespace) || "information_schema".equals(namespace)
-            || "system".equals(namespace) && SYSTEM_RELATIONS.contains(name);
+        return InformationSchema.BOTH.matches(namespace) || "system".equals(namespace);
     }
 
     private static final String[] CLICKHOUSE_FUNCTIONS = {

@@ -25,20 +25,15 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 
 import java.util.Arrays;
-import java.util.Set;
 
 /**
  * @author Shengkai Bai
  */
 public class DamengSQLDialect extends GenericSQLDialect {
 
-    private static final Set<String> SYSTEM_RELATIONS = Set.of(
-        "SYSOBJECTS", "SYSINDEXES", "SYSTABLECOMMENTS", "SYSCOLUMNCOMMENTS"
-    );
-
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYS".equals(namespace) && SYSTEM_RELATIONS.contains(name);
+        return "SYS".equals(namespace);
     }
 
     private static final String[] EXEC_KEYWORDS = new String[]{"CALL"};

@@ -27,7 +27,7 @@ public class DorisDialect extends GenericSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return isInformationSchemaTableOrColumn(namespace, name);
+        return InformationSchema.CASE_INSENSITIVE.matches(namespace);
     }
 
     public DorisDialect() {

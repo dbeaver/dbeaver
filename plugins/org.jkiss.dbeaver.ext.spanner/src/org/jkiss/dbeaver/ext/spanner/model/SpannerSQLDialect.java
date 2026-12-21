@@ -26,7 +26,7 @@ public class SpannerSQLDialect extends GenericSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return INFORMATION_SCHEMA.equals(namespace);
+        return InformationSchema.UPPER.matches(namespace);
     }
 
     public SpannerSQLDialect() {

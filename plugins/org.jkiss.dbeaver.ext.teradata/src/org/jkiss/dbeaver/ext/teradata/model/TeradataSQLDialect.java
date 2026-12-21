@@ -23,18 +23,12 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 
 import java.util.Arrays;
-import java.util.Locale;
-import java.util.Set;
 
 public class TeradataSQLDialect extends GenericSQLDialect {
 
-    private static final Set<String> SYSTEM_RELATIONS = Set.of(
-        "TABLESV", "COLUMNSV", "INDICESV", "TRIGGERSV", "UDTINFOV"
-    );
-
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "DBC".equalsIgnoreCase(namespace) && SYSTEM_RELATIONS.contains(name.toUpperCase(Locale.ROOT));
+        return "DBC".equalsIgnoreCase(namespace);
     }
 
     public TeradataSQLDialect() {

@@ -45,15 +45,11 @@ import java.util.stream.Stream;
 public class AltibaseSQLDialect extends JDBCSQLDialect 
             implements SQLDialectDDLExtension, SQLDialectSchemaController {
 
-    private static final Set<String> SYSTEM_RELATIONS = Set.of(
-        "SYS_TABLES_", "SYS_COLUMNS_", "SYS_VIEWS_", "SYS_INDICES_", "SYS_CONSTRAINTS_",
-        "SYS_CONSTRAINT_COLUMNS_", "SYS_PROCEDURES_", "SYS_PACKAGES_", "SYS_TRIGGERS_", "SYS_SYNONYMS_",
-        "SYS_MATERIALIZED_VIEWS_", "SYS_TABLE_PARTITIONS_", "SYS_INDEX_PARTITIONS_"
-    );
-
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return AltibaseConstants.USER_SYSTEM_.equals(namespace) && SYSTEM_RELATIONS.contains(name);
+        // Keep account data and password history out of catalog queries.
+        return AltibaseConstants.USER_SYSTEM_.equals(namespace)
+            && !"SYS_USERS_".equals(name) && !"SYS_PASSWORD_HISTORY_".equals(name);
     }
 
     private static final String[] ALTIBASE_NON_TRANSACTIONAL_KEYWORDS = ArrayUtils.concatArrays(

@@ -27,8 +27,11 @@ public class HANADialectTest extends DBeaverUnitTest {
         Assertions.assertFalse(dialect.requiresSystemCatalogMetadata());
         Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "TABLES"));
         Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "TABLE_COLUMNS"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("SYS", "M_LICENSE"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("SYS", "EXPLAIN_PLAN_TABLE"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "INDEX_COLUMNS"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "REFERENTIAL_CONSTRAINTS"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "M_LICENSE"));
+        Assertions.assertTrue(dialect.isSystemCatalogRelation("SYS", "EXPLAIN_PLAN_TABLE"));
+        Assertions.assertFalse(dialect.isSystemCatalogRelation("sys", "TABLES"));
         Assertions.assertFalse(dialect.isSystemCatalogRelation("PUBLIC", "TABLES"));
     }
 

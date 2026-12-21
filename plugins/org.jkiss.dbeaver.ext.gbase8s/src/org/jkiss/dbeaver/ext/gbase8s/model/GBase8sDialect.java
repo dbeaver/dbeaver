@@ -24,18 +24,11 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 
-import java.util.Set;
-
 public class GBase8sDialect extends GenericSQLDialect {
-
-    private static final Set<String> SYSTEM_RELATIONS = Set.of(
-        "systables", "syscolumns", "sysviews", "systriggers", "systrigbody", "sysprocedures", "sysprocbody",
-        "sysconstraints", "syschecks", "sysindexes", "syscoldepend"
-    );
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "sys".equals(namespace) && SYSTEM_RELATIONS.contains(name);
+        return "sys".equals(namespace);
     }
 
     private static final String JSON_TYPE_NAME = "json";

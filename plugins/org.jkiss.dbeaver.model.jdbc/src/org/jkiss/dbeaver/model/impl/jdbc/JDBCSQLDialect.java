@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -46,6 +46,24 @@ import java.util.*;
 public class JDBCSQLDialect extends BasicSQLDialect implements SQLDataTypeConverter {
 
     private static final Log log = Log.getLog(JDBCSQLDialect.class);
+
+    protected static final String INFORMATION_SCHEMA = "INFORMATION_SCHEMA";
+
+    // A quoted identifier with a different case may refer to a user schema.
+    protected enum InformationSchema {
+        UPPER, LOWER, BOTH, CASE_INSENSITIVE;
+
+        private static final String LOWER_NAME = INFORMATION_SCHEMA.toLowerCase(Locale.ROOT);
+
+        public boolean matches(@NotNull String namespace) {
+            return switch (this) {
+                case UPPER -> INFORMATION_SCHEMA.equals(namespace);
+                case LOWER -> LOWER_NAME.equals(namespace);
+                case BOTH -> UPPER.matches(namespace) || LOWER.matches(namespace);
+                case CASE_INSENSITIVE -> LOWER_NAME.equals(namespace.toLowerCase(Locale.ROOT));
+            };
+        }
+    }
 
     private static final String[] LONG_TEXT_TYPES = {
         "longtext",
