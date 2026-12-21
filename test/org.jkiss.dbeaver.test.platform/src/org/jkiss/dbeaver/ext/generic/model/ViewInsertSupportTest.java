@@ -21,6 +21,7 @@ import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.ext.h2.model.H2MetaModel;
 import org.jkiss.dbeaver.ext.hana.model.HANAMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -53,6 +54,27 @@ public class ViewInsertSupportTest extends DBeaverUnitTest {
         Assertions.assertTrue(new GenericTable(schema, "T", "TABLE", row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
         Mockito.when(source.getMetaModel()).thenReturn(new GenericMetaModel());
         Assertions.assertTrue(new GenericView(schema, "V", "VIEW", row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+    }
+
+    @Test
+    public void legacyH2UsesOnlyAvailableCatalogs() {
+        GenericDataSource source = Mockito.mock(GenericDataSource.class);
+        GenericSchema schema = new GenericSchema(source, null, "S");
+        Mockito.when(source.getContainer()).thenReturn(configureTestContainer("h2_embedded_v2"));
+        DBPDataSourceInfo info = Mockito.mock(DBPDataSourceInfo.class);
+        Mockito.when(source.getInfo()).thenReturn(info);
+        Mockito.when(info.getDatabaseProductVersion()).thenReturn("1.4.196 (2017-06-10)", "1.4.197 (2018-03-18)");
+        var model = new H2MetaModel() {
+            String query() {
+                return useTableQuery(schema) ? getTableQuery(schema) : null;
+            }
+        };
+        String legacy = model.query();
+        Assertions.assertTrue(legacy.contains("INFORMATION_SCHEMA.TRIGGERS"));
+        Assertions.assertFalse(legacy.contains("INFORMATION_SCHEMA.SYNONYMS"));
+        Assertions.assertTrue(model.query().contains("INFORMATION_SCHEMA.SYNONYMS"));
+        Mockito.when(source.getContainer()).thenReturn(configureTestContainer("h2_server"));
+        Assertions.assertNull(model.query());
     }
 
     @Test

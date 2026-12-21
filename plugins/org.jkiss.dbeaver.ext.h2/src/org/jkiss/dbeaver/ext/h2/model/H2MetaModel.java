@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
+import org.jkiss.dbeaver.utils.VersionUtils;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
@@ -52,23 +53,37 @@ public class H2MetaModel extends GenericMetaModel {
         super(ViewInsertSupport.FLAG);
     }
 
+    @Override
+    protected boolean useTableQuery(@NotNull GenericStructContainer owner) {
+        // Remote H2 1.x reports the client version. Only JDBC knows the negotiated synonym support.
+        GenericDataSource source = owner.getDataSource();
+        return super.useTableQuery(owner) && (source.isServerVersionAtLeast(2, 0) || source.getContainer().getDriver().isEmbedded());
+    }
+
     @NotNull
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {
-        String event = owner.getDataSource().isServerVersionAtLeast(2, 0)
+        GenericDataSource source = owner.getDataSource();
+        boolean version2 = source.isServerVersionAtLeast(2, 0);
+        String event = version2
             ? "r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEMA AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME " +
               "AND r.ACTION_TIMING = 'INSTEAD OF' AND r.EVENT_MANIPULATION = 'INSERT'"
             : "r.TABLE_SCHEMA = t.TABLE_SCHEMA AND r.TABLE_NAME = t.TABLE_NAME " +
               "AND r.TRIGGER_TYPE LIKE '%INSERT%' AND r.SQL LIKE '% INSTEAD OF %'";
-        return """
+        String tables = """
             SELECT t.TABLE_CATALOG AS TABLE_CAT, t.TABLE_SCHEMA AS TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE, t.REMARKS,
                    CASE WHEN t.TABLE_TYPE = 'VIEW' AND NOT EXISTS (
                        SELECT 1 FROM INFORMATION_SCHEMA.TRIGGERS r WHERE %s
                    ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
             FROM INFORMATION_SCHEMA.TABLES t
+            """.formatted(event);
+        if (!version2 && VersionUtils.isVersionLessThan(CommonUtils.notEmpty(source.getInfo().getDatabaseProductVersion()), "1.4.197")) {
+            return tables;
+        }
+        return tables + """
             UNION ALL
             SELECT SYNONYM_CATALOG, SYNONYM_SCHEMA, SYNONYM_NAME, 'SYNONYM', REMARKS, NULL FROM INFORMATION_SCHEMA.SYNONYMS
-            """.formatted(event);
+            """;
     }
 
     @NotNull

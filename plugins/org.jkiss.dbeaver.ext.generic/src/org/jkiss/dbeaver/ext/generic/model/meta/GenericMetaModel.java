@@ -95,7 +95,7 @@ public class GenericMetaModel {
         if (viewInsertSupport == ViewInsertSupport.READ_ONLY) {
             return false;
         }
-        if (viewInsertSupport == ViewInsertSupport.UNKNOWN || row == null || !hasTableSchema(owner)) {
+        if (viewInsertSupport == ViewInsertSupport.UNKNOWN || row == null || !useTableQuery(owner)) {
             return true;
         }
         if (viewInsertSupport == ViewInsertSupport.FLAG) {
@@ -613,7 +613,7 @@ public class GenericMetaModel {
             }
         }
 
-        String query = hasTableSchema(owner) ? getTableQuery(owner) : null;
+        String query = useTableQuery(owner) ? getTableQuery(owner) : null;
         if (query != null) {
             String condition = "";
             if (name != null) {
@@ -639,7 +639,7 @@ public class GenericMetaModel {
             null).getSourceStatement();
     }
 
-    private static boolean hasTableSchema(@NotNull GenericStructContainer owner) {
+    protected boolean useTableQuery(@NotNull GenericStructContainer owner) {
         return owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema());
     }
 
