@@ -26,36 +26,39 @@ import org.jkiss.dbeaver.model.datadam.sync.DDSyncChange;
 import org.jkiss.dbeaver.model.datadam.sync.project.ConflictResolution;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
 
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * DataDam operations for one local binding-file location, bound or unbound.
+ * DataDam operations for one remote project ID.
  * Operations on this instance are serialized, including snapshot preparation and binding persistence.
- * The manager must maintain one instance per binding-file location; external writers are not coordinated here.
+ * The manager must maintain one instance per remote project ID; external writers are not coordinated here.
  */
 public class DDProject {
     @NotNull
-    private final Path bindingFile;
-    @NotNull
-    private final DDProjectSyncBindingStore bindingStore;
+    private final UUID remoteProjectId;
     @NotNull
     private final DDProjectSyncService syncService;
+    @NotNull
+    private final DDProjectSyncBindingStore bindingStore;
 
     public DDProject(
-        @NotNull Path bindingFile,
-        @NotNull DDProjectSyncService syncService
+        @NotNull UUID remoteProjectId,
+        @NotNull DDProjectSyncService syncService,
+        @NotNull DDProjectSyncBindingStore bindingStore
     ) {
-        this.bindingFile = bindingFile.toAbsolutePath().normalize();
-        this.bindingStore = new DDProjectSyncBindingStore(this.bindingFile);
+        this.remoteProjectId = remoteProjectId;
         this.syncService = syncService;
+        this.bindingStore = bindingStore;
     }
 
     @Nullable
-    public DDProjectSyncLocalBinding getBinding(@NotNull DBPProject project) throws DBException {
-        validateProject(project);
-        return bindingStore.load();
+    private DDProjectSyncLocalBinding getBinding(@NotNull DBPProject project) throws DBException {
+        DDProjectSyncLocalBinding binding = bindingStore.load(project);
+        if (binding != null && !remoteProjectId.equals(binding.remoteProjectId())) {
+            throw new DBException("Project is bound to another DataDam project: " + project.getName());
+        }
+        return binding;
     }
 
     @NotNull
@@ -81,16 +84,18 @@ public class DDProject {
             case CONFLICT -> ProjectStatus.CONFLICT;
             case UNCHANGED -> {
                 DDProjectSyncLocalBinding binding = snapshot.binding();
-                bindingStore.save(new DDProjectSyncLocalBinding(
+                bindingStore.save(project, new DDProjectSyncLocalBinding(
                     binding.remoteProjectId(), binding.accountId(), binding.lastSyncedRevision(), binding.unitIds(),
                     LocalDateTime.now(), binding.projectNames()));
                 yield ProjectStatus.UP_TO_DATE;
             }
             case LOCAL -> transfer(
+                project,
                 snapshot,
                 state -> syncService.pushFiles(project, state.binding(), state.preparedFiles())
             );
             case SERVER -> transfer(
+                project,
                 snapshot,
                 state -> syncService.pullFiles(project, state.binding(), state.serverRevision())
             );
@@ -99,25 +104,28 @@ public class DDProject {
 
     @NotNull
     public synchronized DDSharedProject share(
-        @NotNull DBPProject project, @NotNull UUID remoteProjectId, @NotNull String name, @Nullable String description
+        @NotNull DBPProject project, @NotNull String name, @Nullable String description
     ) throws DBException {
         requireUnbound(project);
         DDProjectSyncService.ShareResult result = syncService.createRemoteProject(project, remoteProjectId, name, description);
-        bindingStore.save(result.binding());
+        bindingStore.save(project, result.binding());
         // Persist the new association before uploading, so a failed upload can be retried without sharing again.
         synchronize(project);
         return result.remoteProject();
     }
 
     public synchronized void importProject(@NotNull DBPProject project, @NotNull DDSharedProject remote) throws DBException {
+        if (!remoteProjectId.equals(remote.id())) {
+            throw new DBException("DataDam project ID does not match the imported project: " + remote.id());
+        }
         requireUnbound(project);
         DDProjectSyncLocalBinding newBinding = syncService.importProject(project, remote);
-        bindingStore.save(newBinding);
+        bindingStore.save(project, newBinding);
     }
 
     public synchronized void unbind(@NotNull DBPProject project) throws DBException {
-        validateProject(project);
-        bindingStore.delete();
+        getBinding(project);
+        bindingStore.delete(project);
     }
 
     public synchronized void updateProjectNames(
@@ -127,7 +135,7 @@ public class DDProject {
         if (binding == null) {
             throw new DBException("Project is not bound to DataDam: " + project.getName());
         }
-        bindingStore.save(new DDProjectSyncLocalBinding(
+        bindingStore.save(project, new DDProjectSyncLocalBinding(
             binding.remoteProjectId(), binding.accountId(), binding.lastSyncedRevision(), binding.unitIds(),
             binding.lastSyncTime(), projectNames));
     }
@@ -142,21 +150,22 @@ public class DDProject {
             return synchronize(project, snapshot);
         }
         return switch (resolution) {
-            case USE_LOCAL_VERSION -> transfer(snapshot, state -> syncService.forcePushFiles(
+            case USE_LOCAL_VERSION -> transfer(project, snapshot, state -> syncService.forcePushFiles(
                 project, state.binding(), state.preparedFiles(), state.serverRevision().configurationFingerprint()));
-            case USE_SERVER_VERSION -> transfer(snapshot,
+            case USE_SERVER_VERSION -> transfer(project, snapshot,
                 state -> syncService.pullFiles(project, state.binding(), state.serverRevision()));
         };
     }
 
     @NotNull
     private ProjectStatus transfer(
+        @NotNull DBPProject project,
         @NotNull DDProjectSyncSnapshot snapshot,
         @NotNull SnapshotTransfer operation
     ) throws DBException {
         DDProjectSyncLocalBinding current = snapshot.binding();
         DDSharedProjectRevision revision = operation.apply(snapshot);
-        bindingStore.save(new DDProjectSyncLocalBinding(
+        bindingStore.save(project, new DDProjectSyncLocalBinding(
             current.remoteProjectId(), current.accountId(), revision, current.unitIds(), LocalDateTime.now(),
             current.projectNames()));
         return ProjectStatus.UP_TO_DATE;
@@ -172,15 +181,8 @@ public class DDProject {
     }
 
     private void requireUnbound(@NotNull DBPProject project) throws DBException {
-        validateProject(project);
-        if (bindingStore.load() != null) {
+        if (bindingStore.load(project) != null) {
             throw new DBException("Project is already bound to DataDam: " + project.getName());
-        }
-    }
-
-    private void validateProject(@NotNull DBPProject project) throws DBException {
-        if (!bindingFile.equals(DDProjectSyncBindingStore.getBindingFile(project))) {
-            throw new DBException("Project binding location does not match this DataDam project: " + project.getName());
         }
     }
 

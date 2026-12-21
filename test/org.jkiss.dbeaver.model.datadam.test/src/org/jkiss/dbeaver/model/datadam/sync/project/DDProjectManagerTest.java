@@ -22,7 +22,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
-import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.datadam.sync.DDSyncChange;
 import org.jkiss.dbeaver.model.datadam.sync.core.DDShareClient;
 import org.jkiss.dbeaver.model.datadam.sync.core.PreparedFiles;
@@ -59,7 +58,7 @@ class DDProjectManagerTest {
         DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
         Mockito.when(workspace.getProjects()).thenAnswer(invocation -> List.of(shared, otherAccount, local));
         var client = new DDShareClient();
-        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client));
+        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client), DDProjectSyncBindingStore.getInstance());
 
         manager.deleteAccountProjects(accountId);
 
@@ -77,7 +76,7 @@ class DDProjectManagerTest {
         Mockito.when(workspace.getProjects()).thenAnswer(invocation -> List.of(first, active));
         Mockito.when(workspace.getActiveProject()).thenReturn(active);
         var client = new DDShareClient();
-        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client));
+        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client), DDProjectSyncBindingStore.getInstance());
 
         Assertions.assertThrows(DBException.class, () -> manager.deleteAccountProjects(accountId));
 
@@ -89,11 +88,11 @@ class DDProjectManagerTest {
         UUID accountId = UUID.randomUUID();
         DBPProject first = project("first", accountId);
         DBPProject corrupt = project("corrupt", accountId);
-        Files.writeString(DDProjectSyncBindingStore.getBindingFile(corrupt), "{}");
+        Files.writeString(DDProjectSyncBindingStore.getInstance().getBindingFile(corrupt), "{}");
         DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
         Mockito.when(workspace.getProjects()).thenAnswer(invocation -> List.of(first, corrupt));
         var client = new DDShareClient();
-        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client));
+        var manager = new DDProjectManager(workspace, client, new DDProjectSyncService(client), DDProjectSyncBindingStore.getInstance());
 
         Assertions.assertThrows(DBException.class, () -> manager.deleteAccountProjects(accountId));
 
@@ -103,16 +102,16 @@ class DDProjectManagerTest {
     @Test
     void storesNamesInAnExistingBindingWithoutChangingItsRevision() throws Exception {
         DBPProject project = project("local", UUID.randomUUID());
-        Path bindingFile = DDProjectSyncBindingStore.getBindingFile(project);
-        var syncProject = new DDProject(bindingFile, Mockito.mock(DDProjectSyncService.class));
-        DDProjectSyncLocalBinding original = syncProject.getBinding(project);
+        DDProjectSyncLocalBinding original = DDProjectSyncBindingStore.getInstance().load(project);
         Assertions.assertNotNull(original);
+        var syncProject = new DDProject(
+            original.remoteProjectId(), Mockito.mock(DDProjectSyncService.class), DDProjectSyncBindingStore.getInstance());
         Assertions.assertNull(original.projectNames());
 
         var names = new DDProjectSyncLocalBinding.ProjectNames("server", "server (2)");
         syncProject.updateProjectNames(project, names);
 
-        DDProjectSyncLocalBinding updated = syncProject.getBinding(project);
+        DDProjectSyncLocalBinding updated = DDProjectSyncBindingStore.getInstance().load(project);
         Assertions.assertNotNull(updated);
         Assertions.assertEquals(names, updated.projectNames());
         Assertions.assertEquals(original.lastSyncedRevision(), updated.lastSyncedRevision());
@@ -126,10 +125,12 @@ class DDProjectManagerTest {
     void preservesNamesWhenFilesAreSynchronized() throws Exception {
         DBPProject project = project("local", UUID.randomUUID());
         var service = Mockito.mock(DDProjectSyncService.class);
-        var syncProject = new DDProject(DDProjectSyncBindingStore.getBindingFile(project), service);
+        DDProjectSyncLocalBinding original = DDProjectSyncBindingStore.getInstance().load(project);
+        Assertions.assertNotNull(original);
+        var syncProject = new DDProject(original.remoteProjectId(), service, DDProjectSyncBindingStore.getInstance());
         var names = new DDProjectSyncLocalBinding.ProjectNames("server", "server (2)");
         syncProject.updateProjectNames(project, names);
-        DDProjectSyncLocalBinding binding = syncProject.getBinding(project);
+        DDProjectSyncLocalBinding binding = DDProjectSyncBindingStore.getInstance().load(project);
         Assertions.assertNotNull(binding);
         DDSharedProjectRevision nextRevision = new DDSharedProjectRevision(
             UUID.randomUUID(), UUID.randomUUID(), LocalDateTime.now(), "new-fingerprint");
@@ -141,7 +142,7 @@ class DDProjectManagerTest {
 
         Assertions.assertEquals(ProjectStatus.UP_TO_DATE, syncProject.synchronize(project));
 
-        DDProjectSyncLocalBinding updated = syncProject.getBinding(project);
+        DDProjectSyncLocalBinding updated = DDProjectSyncBindingStore.getInstance().load(project);
         Assertions.assertNotNull(updated);
         Assertions.assertEquals(names, updated.projectNames());
         Assertions.assertEquals(nextRevision, updated.lastSyncedRevision());
@@ -155,7 +156,7 @@ class DDProjectManagerTest {
         if (accountId != null) {
             var revision = new DDSharedProjectRevision(UUID.randomUUID(), UUID.randomUUID(), LocalDateTime.now(), "fingerprint");
             var binding = new DDProjectSyncLocalBinding(UUID.randomUUID(), accountId, revision, Set.of("connections"));
-            Files.writeString(DDProjectSyncBindingStore.getBindingFile(project), JSONUtils.PRETTY_GSON.toJson(binding));
+            DDProjectSyncBindingStore.getInstance().save(project, binding);
         }
         return project;
     }
