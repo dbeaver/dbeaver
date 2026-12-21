@@ -31,11 +31,11 @@ import org.eclipse.ui.texteditor.ITextEditorExtension2;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.ModelPreferences.SeparateConnectionBehavior;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceFolder;
 import org.jkiss.dbeaver.model.DBPExternalFileManager;
+import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPConnectionType;
@@ -94,19 +94,8 @@ public class SQLEditorUtils {
         return SQLQueryJob.confirmQueryExecution(type, query, false) == IDialogConstants.YES_ID;
     }
 
-    public static boolean isOpenSeparateConnection(DBPDataSourceContainer container) {
-        SeparateConnectionBehavior behavior = SeparateConnectionBehavior.parse(
-            container.getPreferenceStore().getString(SQLPreferenceConstants.EDITOR_SEPARATE_CONNECTION)
-        );
-        switch (behavior) {
-            case ALWAYS:
-                return true;
-            case NEVER:
-                return false;
-            case DEFAULT:
-            default: 
-                return !container.isForceUseSingleConnection() && !container.getDriver().isEmbedded();
-        }
+    public static boolean isOpenSeparateConnection(@NotNull DBPDataSourceContainer container) {
+        return DBUtils.isOpenSeparateEditorConnection(container);
     }
 
     public static IFolder getScriptsFolder(DBPProject project, boolean forceCreate) throws CoreException

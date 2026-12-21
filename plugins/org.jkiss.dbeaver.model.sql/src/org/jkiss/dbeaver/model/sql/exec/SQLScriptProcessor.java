@@ -131,11 +131,22 @@ public class SQLScriptProcessor {
     }
 
     public void runScript(@NotNull DBRProgressMonitor monitor) throws DBCException {
+        this.runScript(monitor, false);
+    }
+
+    /**
+     * Runs the script. An isolated context is owned and closed by the caller; this method skips Query Manager session
+     * logging and finishes the isolated context's transaction without restoring autocommit.
+     */
+    public void runScript(@NotNull DBRProgressMonitor monitor, boolean isolated) throws DBCException {
         RuntimeUtils.setThreadName("SQL script execution");
         this.statistics = new DBCStatistics();
         try {
             DBCTransactionManager txnManager = DBUtils.getTransactionManager(this.executionContext);
             try (DBCSession session = this.executionContext.openSession(monitor, DBCExecutionPurpose.USER_SCRIPT, "SQL Query")) {
+                if (isolated) {
+                    session.enableLogging(false);
+                }
                 // Set transaction settings (only if autocommit is off)
                 if (session.isLoggingEnabled()) {
                     QMUtils.getDefaultHandler().handleScriptBegin(session);
@@ -147,18 +158,22 @@ public class SQLScriptProcessor {
                     txnManager.setAutoCommit(monitor, newAutoCommit);
                 }
 
-                boolean restoreAutoCommit = oldAutoCommit != newAutoCommit;
+                boolean restoreAutoCommit = !isolated && oldAutoCommit != newAutoCommit;
                 try {
                     monitor.beginTask(
                         this.queryCount >= 0 ? "Execute queries (" + this.queryCount + ")" : "Execute queries", this.queryCount
                     );
                     try {
                         this.executeScript(session, this.queries, true);
-                    } catch (UncheckedIOException e) {
-                        // Failing to read the next statement's text partway through the script file
-                        // is not an ignorable statement error. Restoring autocommit must not implicitly
-                        // commit a partially read script. Leave a preexisting manual transaction open.
-                        if (txnManager != null && txnManager.isSupportsTransactions() && oldAutoCommit && !newAutoCommit) {
+                    } catch (RuntimeException e) {
+                        // Reading the next statement can fail after earlier statements have executed.
+                        // In an isolated context, roll back the task's transaction on any failure.
+                        // On a shared connection, roll back on a read failure only if the task
+                        // disabled autocommit. Restoring it could otherwise commit the partial
+                        // script. Leave any preexisting manual transaction open.
+                        boolean canRollBack = txnManager != null && txnManager.isSupportsTransactions() && !newAutoCommit;
+                        boolean wouldRestoreAutoCommitAfterReadFailure = restoreAutoCommit && e instanceof UncheckedIOException;
+                        if (canRollBack && (isolated || wouldRestoreAutoCommitAfterReadFailure)) {
                             try {
                                 txnManager.rollback(session, null);
                             } catch (DBCException rollbackError) {
@@ -172,10 +187,13 @@ public class SQLScriptProcessor {
                     }
 
                     // Commit data
-                    if (txnManager != null && txnManager.isSupportsTransactions() && !oldAutoCommit
-                        && this.commitType != SQLScriptCommitType.AUTOCOMMIT) {
+                    if (txnManager != null && txnManager.isSupportsTransactions() && !newAutoCommit && (isolated || !oldAutoCommit)) {
                         monitor.beginTask("Finish transaction", 1);
-                        if (this.lastError == null || this.errorHandling == SQLScriptErrorHandling.STOP_COMMIT) {
+                        if (isolated && (monitor.isCanceled() || this.commitType == SQLScriptCommitType.NO_COMMIT)) {
+                            monitor.subTask("Rollback");
+                            txnManager.rollback(session, null);
+                        } else if (this.lastError == null || this.errorHandling == SQLScriptErrorHandling.STOP_COMMIT
+                            || isolated && this.errorHandling == SQLScriptErrorHandling.IGNORE) {
                             if (this.commitType != SQLScriptCommitType.NO_COMMIT) {
                                 monitor.subTask("Commit");
                                 txnManager.commit(session);
