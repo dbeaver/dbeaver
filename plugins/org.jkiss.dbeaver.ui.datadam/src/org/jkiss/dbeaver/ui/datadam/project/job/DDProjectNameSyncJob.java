@@ -36,6 +36,13 @@ public class DDProjectNameSyncJob extends DDProjectOperationJob<ProjectNames> {
     @Nullable
     @Override
     protected ProjectNames perform(@NotNull DBRProgressMonitor monitor) throws DBException {
-        return uiManager.getProjectManager().syncNames(project);
+        try {
+            return uiManager.getProjectManager().syncNames(project);
+        } finally {
+            // Grouped operations refresh once after the whole batch has completed.
+            if (getJobGroup() == null) {
+                uiManager.refreshProjectVisibility();
+            }
+        }
     }
 }

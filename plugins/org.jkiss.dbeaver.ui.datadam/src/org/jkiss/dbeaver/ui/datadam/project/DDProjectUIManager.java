@@ -314,10 +314,14 @@ public class DDProjectUIManager {
         @NotNull List<DBPProject> projects, @NotNull DBRProgressMonitor monitor
     ) {
         List<DDProjectNameSyncJob> jobs = projects.stream().map(DDProjectNameSyncJob::new).toList();
-        return runJobs(
-            DDTrackingUIMessages.project_sync_update_job, jobs,
-            projects.stream().map(DBPProject::getName).toList(), 0, monitor
-        );
+        try {
+            return runJobs(
+                DDTrackingUIMessages.project_sync_update_job, jobs,
+                projects.stream().map(DBPProject::getName).toList(), 0, monitor
+            );
+        } finally {
+            refreshProjectVisibility();
+        }
     }
 
     @NotNull

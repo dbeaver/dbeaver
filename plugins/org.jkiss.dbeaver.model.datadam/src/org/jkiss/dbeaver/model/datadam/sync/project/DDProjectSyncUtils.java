@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.datadam.sync.DDSyncChange;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
 public final class DDProjectSyncUtils {
@@ -44,8 +45,17 @@ public final class DDProjectSyncUtils {
     @NotNull
     public static String uniqueProjectName(
         @NotNull DBPWorkspace workspace, @Nullable String remoteName, @Nullable DBPProject currentProject
-    ) {
+    ) throws DBException {
         String base = CommonUtils.isEmpty(remoteName) ? "DataDam Project" : remoteName;
+        try {
+            if (base.isBlank()) {
+                throw new DBException("Project name cannot consist only of whitespace");
+            }
+            GeneralUtils.validateResourceNameUnconditionally(base);
+        } catch (DBException e) {
+            throw new DBException("DataDam project name '" + base + "' cannot be used as a local project name: "
+                + e.getMessage(), e);
+        }
         String name = base;
         for (int suffix = 1; workspace.getProject(name) != null; suffix++) {
             if (currentProject != null && name.equals(currentProject.getName())) {

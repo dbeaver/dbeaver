@@ -85,7 +85,14 @@ public class DDProject {
         switch (classifyNames(remote.name(), localName, names)) {
             case SERVER_CHANGED -> {
                 DBPWorkspace workspace = project.getWorkspace();
-                String newName = DDProjectSyncUtils.uniqueProjectName(workspace, remote.name(), project);
+                String newName;
+                try {
+                    newName = DDProjectSyncUtils.uniqueProjectName(workspace, remote.name(), project);
+                } catch (DBException e) {
+                    // Remember the rejected server name to avoid reporting the same validation error on every sync.
+                    updateProjectNames(project, new ProjectNames(remote.name(), localName));
+                    throw e;
+                }
                 DBPProject renamed = project;
                 if (!newName.equals(localName)) {
                     workspace.renameProject(project, newName);
