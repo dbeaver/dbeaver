@@ -27,7 +27,6 @@ import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPProjectManager;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
@@ -45,8 +44,6 @@ import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
-import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventListener;
 import org.jkiss.dbeaver.ui.datadam.project.job.*;
@@ -356,45 +353,6 @@ public class DDProjectUIManager {
     ) {
         DDProjectUpdateJob job = new DDProjectUpdateJob(project, name, description);
         return runJobs(DDTrackingUIMessages.project_edit_job, List.of(job), List.of(project.name()), 0, monitor);
-    }
-
-    public void renameProject(@NotNull DBPProject project) throws DBException {
-        if (!isProjectSyncReady()) {
-            return;
-        }
-        UUID remoteProjectId = projectManager.getLocalProject(project).remoteProjectId();
-        if (remoteProjectId == null) {
-            return;
-        }
-        String newName = project.getName();
-        AbstractJob job = new AbstractJob(DDTrackingUIMessages.project_edit_job) {
-            @NotNull
-            @Override
-            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-                if (monitor.isCanceled() || !isProjectSyncReady()) {
-                    return Status.CANCEL_STATUS;
-                }
-                try {
-                    DDSharedProject remote = projectManager.getRemoteProjects().stream()
-                        .filter(candidate -> candidate.id().equals(remoteProjectId))
-                        .findFirst()
-                        .orElseThrow(() -> new DBException("DataDam project not found: " + remoteProjectId));
-                    if (monitor.isCanceled()) {
-                        return Status.CANCEL_STATUS;
-                    }
-                    projectManager.updateProject(remote, newName, remote.description());
-                    return Status.OK_STATUS;
-                } catch (DBException e) {
-                    UIUtils.asyncExec(() -> DDUIUtils.showNotification(DDTrackingUIMessages.project_sync_title,
-                        DDTrackingUIMessages.project_edit_failed, DBPMessageType.ERROR,
-                        () -> DDUIUtils.showError(DDTrackingUIMessages.project_sync_title,
-                            DDTrackingUIMessages.project_edit_failed, e)));
-                    return Status.error(DDTrackingUIMessages.project_edit_failed, e);
-                }
-            }
-        };
-        job.setUser(true);
-        job.schedule();
     }
 
     @NotNull

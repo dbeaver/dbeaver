@@ -159,7 +159,7 @@ class DDProjectManagerTest {
         Mockito.when(project.getMetadataFolder(false)).thenReturn(metadata);
         if (accountId != null) {
             var revision = new DDSharedProjectRevision(UUID.randomUUID(), UUID.randomUUID(), LocalDateTime.now(), "fingerprint");
-            var binding = new DDProjectSyncLocalBinding(UUID.randomUUID(), accountId, revision, Set.of("connections"));
+            var binding = new DDProjectSyncLocalBinding(UUID.randomUUID(), accountId, revision, Set.of("connections"), null, null);
             DDProjectSyncBindingStore.getInstance().save(project, binding);
         }
         return project;

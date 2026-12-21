@@ -67,18 +67,20 @@ public class DDProject {
         return binding;
     }
 
-    public synchronized void syncNames(@NotNull DBPProject project) throws DBException {
+    @Nullable
+    public synchronized ProjectNames syncNames(@NotNull DBPProject project) throws DBException {
         DDProjectSyncLocalBinding binding = getBinding(project);
         if (binding == null) {
-            return;
+            return null;
         }
         DDSharedProject remote = syncService.getRemoteProject(remoteProjectId);
         DDProjectSyncUtils.validateProject(project);
         String localName = project.getName();
         ProjectNames names = binding.projectNames();
         if (names == null) {
-            updateProjectNames(project, new ProjectNames(remote.name(), localName));
-            return;
+            names = new ProjectNames(remote.name(), localName);
+            updateProjectNames(project, names);
+            return names;
         }
         switch (classifyNames(remote.name(), localName, names)) {
             case SERVER_CHANGED -> {
@@ -92,16 +94,19 @@ public class DDProject {
                         throw new DBException("Renamed DataDam project not found in workspace: " + newName);
                     }
                 }
-                updateProjectNames(renamed, new ProjectNames(remote.name(), renamed.getName()));
+                names = new ProjectNames(remote.name(), renamed.getName());
+                updateProjectNames(renamed, names);
             }
             case LOCAL_CHANGED -> {
                 DDSharedProject updated = syncService.updateProjectName(remote, localName);
-                updateProjectNames(project, new ProjectNames(updated.name(), localName));
+                names = new ProjectNames(updated.name(), localName);
+                updateProjectNames(project, names);
             }
             case UNCHANGED -> {
                 // Keep the existing local suffix, even if the canonical name has become available.
             }
         }
+        return names;
     }
 
     @NotNull

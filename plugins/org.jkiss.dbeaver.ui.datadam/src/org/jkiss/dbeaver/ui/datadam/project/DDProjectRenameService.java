@@ -20,10 +20,13 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.runtime.ui.UIServiceProjectRename;
+import org.jkiss.dbeaver.ui.datadam.project.job.DDProjectNameSyncJob;
 
 public class DDProjectRenameService implements UIServiceProjectRename {
     @Override
     public void afterRename(@NotNull DBPProject project) throws DBException {
-        DDProjectUIManager.getInstance().renameProject(project);
+        DDProjectNameSyncJob job = new DDProjectNameSyncJob(project);
+        job.setUser(true);
+        job.schedule();
     }
 }

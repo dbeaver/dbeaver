@@ -160,12 +160,13 @@ public class DDProjectManager {
         );
     }
 
-    public void syncNames(@NotNull DBPProject project) throws DBException {
+    @Nullable
+    public DDProjectSyncLocalBinding.ProjectNames syncNames(@NotNull DBPProject project) throws DBException {
         DDProjectSyncLocalBinding binding = readBinding(project);
         if (binding == null) {
-            return;
+            return null;
         }
-        getOrCreate(binding.remoteProjectId()).syncNames(project);
+        return getOrCreate(binding.remoteProjectId()).syncNames(project);
     }
 
     @NotNull
