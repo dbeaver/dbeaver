@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.sync.project;
 import com.dbeaver.datadam.share.api.model.DDSharedProjectRevision;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
@@ -30,6 +31,13 @@ public final class DDProjectSyncUtils {
     private static final Log log = Log.getLog(DDProjectSyncUtils.class);
 
     private DDProjectSyncUtils() {
+    }
+
+    /** Detects a stale project handle; this check does not lock workspace resource changes. */
+    public static void validateProject(@NotNull DBPProject project) throws DBException {
+        if (project.getWorkspace().getProject(project.getName()) != project) {
+            throw new DBException("Project was renamed or removed during synchronization: " + project.getName());
+        }
     }
 
     /** Finds a free local name, allowing the project being renamed to keep its own name. */

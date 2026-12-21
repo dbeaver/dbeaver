@@ -151,6 +151,10 @@ class DDProjectManagerTest {
     @NotNull
     private DBPProject project(@NotNull String name, @Nullable UUID accountId) throws Exception {
         DBPProject project = Mockito.mock(DBPProject.class);
+        DBPWorkspace workspace = Mockito.mock(DBPWorkspace.class);
+        Mockito.when(project.getName()).thenReturn(name);
+        Mockito.when(project.getWorkspace()).thenReturn(workspace);
+        Mockito.when(workspace.getProject(name)).thenReturn(project);
         Path metadata = Files.createDirectory(directory.resolve(name));
         Mockito.when(project.getMetadataFolder(false)).thenReturn(metadata);
         if (accountId != null) {

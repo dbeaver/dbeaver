@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.datadam.sync.project.sync;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectSyncUtils;
 import org.jkiss.dbeaver.model.sync.*;
 
 import java.util.*;
@@ -84,6 +85,7 @@ public final class DDProjectSyncContentAdapter {
         DBPSyncTarget target = new DBPSyncTarget(project.getWorkspace(), project);
         Map<String, byte[]> files = new LinkedHashMap<>();
         for (DBPSyncUnit unit : units) {
+            DDProjectSyncUtils.validateProject(project);
             for (Map.Entry<String, byte[]> resource : unit.read(target).entrySet()) {
                 String fileName = encodeFileName(unit.getId(), resource.getKey());
                 if (files.put(fileName, resource.getValue()) != null) {
@@ -91,6 +93,7 @@ public final class DDProjectSyncContentAdapter {
                 }
             }
         }
+        DDProjectSyncUtils.validateProject(project);
         return files;
     }
 
@@ -112,8 +115,10 @@ public final class DDProjectSyncContentAdapter {
 
         DBPSyncTarget target = new DBPSyncTarget(project.getWorkspace(), project);
         for (DBPSyncUnit unit : units) {
+            DDProjectSyncUtils.validateProject(project);
             unit.write(target, resourcesByUnit.get(unit.getId()));
         }
+        DDProjectSyncUtils.validateProject(project);
     }
 
     @NotNull

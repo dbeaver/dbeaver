@@ -59,6 +59,7 @@ public class DDProject {
 
     @Nullable
     private DDProjectSyncLocalBinding getBinding(@NotNull DBPProject project) throws DBException {
+        DDProjectSyncUtils.validateProject(project);
         DDProjectSyncLocalBinding binding = bindingStore.load(project);
         if (binding != null && !remoteProjectId.equals(binding.remoteProjectId())) {
             throw new DBException("Project is bound to another DataDam project: " + project.getName());
@@ -72,6 +73,7 @@ public class DDProject {
             return;
         }
         DDSharedProject remote = syncService.getRemoteProject(remoteProjectId);
+        DDProjectSyncUtils.validateProject(project);
         String localName = project.getName();
         ProjectNames names = binding.projectNames();
         if (names == null) {
@@ -136,7 +138,7 @@ public class DDProject {
             case CONFLICT -> ProjectStatus.CONFLICT;
             case UNCHANGED -> {
                 DDProjectSyncLocalBinding binding = snapshot.binding();
-                bindingStore.save(project, new DDProjectSyncLocalBinding(
+                saveBinding(project, new DDProjectSyncLocalBinding(
                     binding.remoteProjectId(), binding.accountId(), binding.lastSyncedRevision(), binding.unitIds(),
                     LocalDateTime.now(), binding.projectNames()));
                 yield ProjectStatus.UP_TO_DATE;
@@ -160,7 +162,7 @@ public class DDProject {
     ) throws DBException {
         requireUnbound(project);
         DDProjectSyncService.ShareResult result = syncService.createRemoteProject(project, remoteProjectId, name, description);
-        bindingStore.save(project, result.binding());
+        saveBinding(project, result.binding());
         // Persist the new association before uploading, so a failed upload can be retried without sharing again.
         synchronize(project);
         return result.remoteProject();
@@ -172,7 +174,7 @@ public class DDProject {
         }
         requireUnbound(project);
         DDProjectSyncLocalBinding newBinding = syncService.importProject(project, remote);
-        bindingStore.save(project, newBinding);
+        saveBinding(project, newBinding);
     }
 
     public synchronized void unbind(@NotNull DBPProject project) throws DBException {
@@ -187,7 +189,7 @@ public class DDProject {
         if (binding == null) {
             throw new DBException("Project is not bound to DataDam: " + project.getName());
         }
-        bindingStore.save(project, new DDProjectSyncLocalBinding(
+        saveBinding(project, new DDProjectSyncLocalBinding(
             binding.remoteProjectId(), binding.accountId(), binding.lastSyncedRevision(), binding.unitIds(),
             binding.lastSyncTime(), projectNames));
     }
@@ -217,7 +219,7 @@ public class DDProject {
     ) throws DBException {
         DDProjectSyncLocalBinding current = snapshot.binding();
         DDSharedProjectRevision revision = operation.apply(snapshot);
-        bindingStore.save(project, new DDProjectSyncLocalBinding(
+        saveBinding(project, new DDProjectSyncLocalBinding(
             current.remoteProjectId(), current.accountId(), revision, current.unitIds(), LocalDateTime.now(),
             current.projectNames()));
         return ProjectStatus.UP_TO_DATE;
@@ -229,10 +231,18 @@ public class DDProject {
         if (binding == null) {
             return null;
         }
-        return syncService.getProjectSyncSnapshot(project, binding);
+        DDProjectSyncSnapshot snapshot = syncService.getProjectSyncSnapshot(project, binding);
+        DDProjectSyncUtils.validateProject(project);
+        return snapshot;
+    }
+
+    private void saveBinding(@NotNull DBPProject project, @NotNull DDProjectSyncLocalBinding binding) throws DBException {
+        DDProjectSyncUtils.validateProject(project);
+        bindingStore.save(project, binding);
     }
 
     private void requireUnbound(@NotNull DBPProject project) throws DBException {
+        DDProjectSyncUtils.validateProject(project);
         if (bindingStore.load(project) != null) {
             throw new DBException("Project is already bound to DataDam: " + project.getName());
         }
