@@ -21,7 +21,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.net.DBWNetworkProfileUsageProvider;
-import org.jkiss.dbeaver.model.rm.ProjectConnections;
+import org.jkiss.dbeaver.model.connection.DBPProjectConnectionUsage;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -58,12 +58,12 @@ public final class LocalNetworkProfileUsageProvider implements DBWNetworkProfile
 
     @NotNull
     @Override
-    public List<ProjectConnections> findGlobalProfileConnections(@NotNull String profileName) throws DBException {
-        List<ProjectConnections> result = new ArrayList<>();
+    public List<DBPProjectConnectionUsage> findGlobalProfileConnections(@NotNull String profileName) throws DBException {
+        List<DBPProjectConnectionUsage> result = new ArrayList<>();
         for (var project : workspace.getProjects()) {
             var connections = DataSourceConfigurationProfileQuery.findGlobalProfileConnections(project, profileName);
             if (!connections.isEmpty()) {
-                result.add(new ProjectConnections(project.getId(), project.getName(), connections));
+                result.add(new DBPProjectConnectionUsage(project.getId(), project.getName(), connections));
             }
         }
         return result;

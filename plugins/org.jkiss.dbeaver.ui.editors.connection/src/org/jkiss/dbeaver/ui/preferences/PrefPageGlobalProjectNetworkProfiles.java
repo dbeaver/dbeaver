@@ -35,7 +35,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.net.DBWNetworkProfile;
-import org.jkiss.dbeaver.model.rm.ProjectConnections;
+import org.jkiss.dbeaver.model.connection.DBPProjectConnectionUsage;
 import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.registry.GlobalNetworkProfileManager;
@@ -289,7 +289,7 @@ public final class PrefPageGlobalProjectNetworkProfiles extends AbstractPrefPage
         @Override
         protected boolean confirmProfileDeletion(@NotNull DBWNetworkProfile profile) {
             try {
-                List<ProjectConnections> usedBy = getProfilesManager().findGlobalProfileConnections(profile.getProfileName());
+                List<DBPProjectConnectionUsage> usedBy = getProfilesManager().findGlobalProfileConnections(profile.getProfileName());
                 return usedBy.isEmpty() ? super.confirmProfileDeletion(profile) : confirmUsedProfileDeletion(profile, usedBy);
             } catch (DBException e) {
                 showDeleteError(profile, e);
@@ -300,7 +300,7 @@ public final class PrefPageGlobalProjectNetworkProfiles extends AbstractPrefPage
         @Override
         protected boolean removeProfile(@NotNull DBWNetworkProfile profile) {
             try {
-                List<ProjectConnections> usedBy = getProfilesManager().findGlobalProfileConnections(profile.getProfileName());
+                List<DBPProjectConnectionUsage> usedBy = getProfilesManager().findGlobalProfileConnections(profile.getProfileName());
                 List<DBPDataSourceContainer> connections = resolveConnections(usedBy);
                 getProfilesManager().detachProfile(profile, connections);
                 return super.removeProfile(profile);
@@ -321,9 +321,9 @@ public final class PrefPageGlobalProjectNetworkProfiles extends AbstractPrefPage
         }
 
         @NotNull
-        private List<DBPDataSourceContainer> resolveConnections(@NotNull List<ProjectConnections> usedBy) throws DBException {
+        private List<DBPDataSourceContainer> resolveConnections(@NotNull List<DBPProjectConnectionUsage> usedBy) throws DBException {
             List<DBPDataSourceContainer> connections = new ArrayList<>();
-            for (ProjectConnections projectUsage : usedBy) {
+            for (DBPProjectConnectionUsage projectUsage : usedBy) {
                 DBPProject project = DBWorkbench.getPlatform().getWorkspace().getProjectById(projectUsage.projectId());
                 if (project == null) {
                     throw new DBException("Project no longer exists: " + projectUsage.projectId());
@@ -341,7 +341,7 @@ public final class PrefPageGlobalProjectNetworkProfiles extends AbstractPrefPage
             return connections;
         }
 
-        private boolean confirmUsedProfileDeletion(@NotNull DBWNetworkProfile profile, @NotNull List<ProjectConnections> usedBy) {
+        private boolean confirmUsedProfileDeletion(@NotNull DBWNetworkProfile profile, @NotNull List<DBPProjectConnectionUsage> usedBy) {
             return UIUtils.confirmAction(
                 getShell(),
                 UIConnectionMessages.pref_page_network_profiles_tool_delete_confirmation_title,
@@ -354,9 +354,9 @@ public final class PrefPageGlobalProjectNetworkProfiles extends AbstractPrefPage
         }
 
         @NotNull
-        private String formatProjectConnections(@NotNull List<ProjectConnections> usedBy) {
+        private String formatProjectConnections(@NotNull List<DBPProjectConnectionUsage> usedBy) {
             return usedBy.stream()
-                .sorted(Comparator.comparing(ProjectConnections::projectName))
+                .sorted(Comparator.comparing(DBPProjectConnectionUsage::projectName))
                 .map(project -> " " + project.projectName() + "\n" + project.connections().values().stream()
                     .sorted()
                     .map(name -> "   - " + name)

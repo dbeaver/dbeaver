@@ -18,7 +18,7 @@ package org.jkiss.dbeaver.model.net;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.rm.ProjectConnections;
+import org.jkiss.dbeaver.model.connection.DBPProjectConnectionUsage;
 
 import java.util.List;
 import java.util.Map;
@@ -34,5 +34,5 @@ public interface DBWNetworkProfileUsageProvider {
     Map<String, String> findLocalProfileConflicts(@NotNull String profileName) throws DBException;
 
     @NotNull
-    List<ProjectConnections> findGlobalProfileConnections(@NotNull String profileName) throws DBException;
+    List<DBPProjectConnectionUsage> findGlobalProfileConnections(@NotNull String profileName) throws DBException;
 }

@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.rm;
+package org.jkiss.dbeaver.model.connection;
 
 import org.jkiss.code.NotNull;
 
@@ -23,5 +23,5 @@ import java.util.Map;
 /**
  * Connection IDs and names grouped by project for persisted configuration queries.
  */
-public record ProjectConnections(@NotNull String projectId, String projectName, @NotNull Map<String, String> connections) {
+public record DBPProjectConnectionUsage(@NotNull String projectId, String projectName, @NotNull Map<String, String> connections) {
 }
