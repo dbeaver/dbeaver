@@ -30,6 +30,7 @@ import org.mockito.Mockito;
 
 import java.sql.ResultSet;
 import java.util.Arrays;
+import java.util.Map;
 
 public class PostgreTablePartitionTest extends DBeaverUnitTest {
 
@@ -92,7 +93,9 @@ public class PostgreTablePartitionTest extends DBeaverUnitTest {
     @Test
     public void partitionedPartitionRetainsItsBoundAndKey() throws Exception {
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(row.getString("relname")).thenReturn("measurements_1_10");
         Mockito.when(row.getString("relkind")).thenReturn("p");
+        Mockito.when(row.getString("relpersistence")).thenReturn("p");
         Mockito.when(row.getBoolean("relispartition")).thenReturn(true);
         Mockito.when(row.getString("partition_expr")).thenReturn("FOR VALUES FROM (1) TO (10)");
         Mockito.when(row.getString("partition_key")).thenReturn("HASH (id)");
@@ -103,6 +106,14 @@ public class PostgreTablePartitionTest extends DBeaverUnitTest {
         Assertions.assertEquals("FOR VALUES FROM (1) TO (10)", partition.getPartitionExpression());
         Assertions.assertEquals("HASH (id)", partition.getPartitionKey());
         Assertions.assertTrue(partition.hasPartitions());
+
+        partition.addSuperTableInheritance(parentTable, 1);
+        String ddl = partition.getObjectDefinitionText(monitor, Map.of());
+        Assertions.assertEquals(
+            "CREATE TABLE test_schema.measurements_1_10 PARTITION OF test_schema.measurements " +
+            "FOR VALUES FROM (1) TO (10) PARTITION BY HASH (id);",
+            ddl.replaceAll("\\s+", " ").trim()
+        );
     }
 
     @Test

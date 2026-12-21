@@ -303,14 +303,14 @@ public abstract class PostgreServerExtensionBase implements PostgreServerExtensi
                 } catch (DBException e) {
                     log.error(e);
                 }
+                if (table instanceof PostgreTablePartition partition) {
+                    String expression = partition.getPartitionExpression();
+                    if (CommonUtils.isNotEmpty(expression)) {
+                        ddl.append(" ").append(expression);
+                    }
+                }
                 if (!CommonUtils.isEmpty(table.getPartitionKey())) {
                     ddl.append(delimiter).append("PARTITION BY ").append(table.getPartitionKey());
-                }
-            }
-            if (tableBase instanceof PostgreTablePartition && !alter) {
-                String expression = ((PostgreTablePartition) tableBase).getPartitionExpression();
-                if (CommonUtils.isNotEmpty(expression)) {
-                    ddl.append(" ").append(expression);
                 }
             }
         }
