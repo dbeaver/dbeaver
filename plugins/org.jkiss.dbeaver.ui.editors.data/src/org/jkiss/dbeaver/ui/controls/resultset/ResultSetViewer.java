@@ -5795,8 +5795,9 @@ public class ResultSetViewer extends Viewer
                 if (!scroll) {
                     final DBDDataFilter dataFilter = executionSource.getDataFilter();
                     if (dataFilter != null) {
-                        boolean visibilityChanged = !model.getDataFilter().equalVisibility(dataFilter);
+                        DBDDataFilter previousFilter = new DBDDataFilter(model.getDataFilter());
                         model.updateDataFilter(dataFilter, true);
+                        boolean visibilityChanged = !previousFilter.equalVisibility(model.getDataFilter());
                         // New data filter may have different columns visibility
                         redrawData(visibilityChanged, false);
                     }
