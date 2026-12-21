@@ -23,13 +23,20 @@ import net.sf.jsqlparser.parser.Token;
 import net.sf.jsqlparser.parser.TokenMgrException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.ext.generic.GenericConstants;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
+import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 
 public class SQLiteView extends GenericView implements DBPNamedObject2 {
+
+    // Name used in the CREATE VIEW template generated for a new view
+    @Nullable
+    private String definitionViewName;
 
     public SQLiteView(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
@@ -64,6 +71,37 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
             }
         }
         return false;
+    }
+
+    @Override
+    public void setObjectDefinitionText(@Nullable String source) {
+        if (!isPersisted() && definitionViewName == null) {
+            definitionViewName = getFullyQualifiedName(DBPEvaluationContext.DDL);
+        }
+        super.setObjectDefinitionText(source);
+    }
+
+    @Nullable
+    @Override
+    public String getDDL() {
+        String ddl = super.getDDL();
+        if (ddl == null || definitionViewName == null) {
+            return ddl;
+        }
+        String viewName = getFullyQualifiedName(DBPEvaluationContext.DDL);
+        String initialPrefix = GenericConstants.CREATE_VIEW_PREFIX + definitionViewName;
+        int nameEnd = initialPrefix.length();
+        if (viewName.equals(definitionViewName) || !ddl.startsWith(initialPrefix) || !isViewNameBoundary(ddl, nameEnd)) {
+            return ddl;
+        }
+        return GenericConstants.CREATE_VIEW_PREFIX + viewName + ddl.substring(nameEnd);
+    }
+
+    private static boolean isViewNameBoundary(@NotNull String ddl, int offset) {
+        return offset == ddl.length()
+            || " \t\r\n\f(".indexOf(ddl.charAt(offset)) >= 0
+            || ddl.startsWith(SQLConstants.SL_COMMENT, offset)
+            || ddl.startsWith(SQLConstants.ML_COMMENT_START, offset);
     }
 
     @Override

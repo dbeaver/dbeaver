@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ui.navigator.dialogs;
 
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.IDialogSettings;
-import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.viewers.*;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
@@ -106,7 +105,7 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
         @Nullable Predicate<DBPDataSourceContainer> dataSourceFilter
     ) {
         super(parentShell, UINavigatorMessages.dialog_select_datasource_title);
-        this.project = project;
+        this.project = project != null ? project : DBWorkbench.getPlatform().getWorkspace().getActiveProject();
         this.dataSource = selection;
         this.allowAllProjects = allowAllProjects;
         this.multiSelection = multiSelection;
@@ -133,8 +132,7 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
     @Override
     protected Composite createDialogArea(@NotNull Composite parent)
     {
-        showConnected = !multiSelection && getDialogBoundsSettings().getBoolean(PARAM_SHOW_CONNECTED);
-        showAllProjects = allowAllProjects && getDialogBoundsSettings().getBoolean(PARAM_SHOW_ALL_PROJECTS);
+        showConnected = getDialogBoundsSettings().getBoolean(PARAM_SHOW_CONNECTED);
 
         Composite group = super.createDialogArea(parent);
         GridData gd = new GridData(GridData.FILL_BOTH);
@@ -142,12 +140,14 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
 
         rootNode = DBWorkbench.getPlatform().getNavigatorModel().getRoot();
         projectNode = null;
-        if (project != null) {
+        if (project != null && (projectFilter == null || projectFilter.test(project))) {
             DBNProject projectBaseNode = DBWorkbench.getPlatform().getNavigatorModel().getRoot().getProjectNode(project);
             if (projectBaseNode != null) {
                 projectNode = projectBaseNode.getDatabases();
             }
         }
+
+        showAllProjects = projectNode == null || (allowAllProjects && getDialogBoundsSettings().getBoolean(PARAM_SHOW_ALL_PROJECTS));
 
         INavigatorFilter dsFilter = new DatabaseNavigatorTreeFilter() {
             @Override
@@ -252,8 +252,6 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
         Button showConnectedCheck = new Button(group, SWT.CHECK);
         showConnectedCheck.setText(UINavigatorMessages.label_show_connected);
         showConnectedCheck.setSelection(showConnected);
-        showConnectedCheck.setVisible(!multiSelection);
-        showConnectedCheck.setLayoutData(GridDataFactory.swtDefaults().exclude(multiSelection).create());
         showConnectedCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                 showConnected = showConnectedCheck.getSelection();
                 treeViewer.getControl().setRedraw(false);
@@ -268,9 +266,7 @@ public class SelectDataSourceDialog extends AbstractPopupPanel {
                 getDialogBoundsSettings().put(PARAM_SHOW_CONNECTED, showConnected);
             }));
         final Button showAllProjectsCheck = new Button(group, SWT.CHECK);
-        boolean showAllProjectsOption = project != null && allowAllProjects;
-        showAllProjectsCheck.setLayoutData(GridDataFactory.swtDefaults().exclude(!showAllProjectsOption).create());
-        showAllProjectsCheck.setVisible(showAllProjectsOption);
+        showAllProjectsCheck.setEnabled(projectNode != null && allowAllProjects);
         showAllProjectsCheck.setText(UINavigatorMessages.label_show_all_projects);
         showAllProjectsCheck.setSelection(showAllProjects);
         showAllProjectsCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {

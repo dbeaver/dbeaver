@@ -23,6 +23,7 @@ public final class DBSecurityProviders {
     public static final String WINDOWS_INTEGRATION = "org.eclipse.equinox.security.WindowsPasswordProvider64bit";
     public static final String LEGACY_LINUX_INTEGRATION = "org.eclipse.equinox.security.LinuxKeystoreIntegrationJNA";
     public static final String LINUX_KEYRING = "org.jkiss.dbeaver.model.security.LinuxSecureStorageKeyring";
+    public static final String LEGACY_LINUX_KEYRING = "org.jkiss.dbeaver.model.security.LegacyLinuxSecureStorageKeyring";
 
     private DBSecurityProviders() {
     }
