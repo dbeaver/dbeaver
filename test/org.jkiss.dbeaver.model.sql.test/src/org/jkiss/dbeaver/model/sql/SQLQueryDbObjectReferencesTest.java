@@ -21,6 +21,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataTypeProvider;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
@@ -123,6 +124,26 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
     }
 
     @Test
+    void collectsResolvedCastTypeFromLaterValuesRow() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var dateType = Mockito.mock(DBSDataType.class);
+        Mockito.when(dateType.getName()).thenReturn("DATE");
+        Mockito.when(dateType.getDataKind()).thenReturn(DBPDataKind.DATETIME);
+        Mockito.when(dateType.getDataSource()).thenReturn(metadata.source);
+
+        var provider = (DBPDataTypeProvider) metadata.source;
+        Mockito.when(provider.resolveDataType(metadata.monitor, "DATE")).thenReturn(dateType);
+
+        var model = metadata.recognize("VALUES (1, NULL), (2, CAST('2026-01-01' AS DATE))");
+        Mockito.clearInvocations(provider);
+
+        var references = model.collectDbObjectReferences(Set.of(DBSDataType.class));
+
+        Assertions.assertEquals(List.of(dateType), metadata.resolve(references));
+        Mockito.verify(provider, Mockito.never()).resolveDataType(Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
     void excludesDummyMetadata() {
         var dialect = BasicSQLDialect.INSTANCE;
         var monitor = new VoidProgressMonitor();
@@ -159,8 +180,10 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
     private static final class ObjectReferenceMetadata {
         private final VoidProgressMonitor monitor = new VoidProgressMonitor();
         private final BasicSQLDialect dialect = BasicSQLDialect.INSTANCE;
-        private final DBPDataSource source =
-            Mockito.mock(DBPDataSource.class, Mockito.withSettings().extraInterfaces(DBSObjectContainer.class));
+        private final DBPDataSource source = Mockito.mock(
+            DBPDataSource.class,
+            Mockito.withSettings().extraInterfaces(DBSObjectContainer.class, DBPDataTypeProvider.class)
+        );
         private final DBSSchema schema = Mockito.mock(DBSSchema.class);
         private final DBCExecutionContext executionContext = Mockito.mock(DBCExecutionContext.class);
         private final SQLSyntaxManager syntax = new SQLSyntaxManager();
