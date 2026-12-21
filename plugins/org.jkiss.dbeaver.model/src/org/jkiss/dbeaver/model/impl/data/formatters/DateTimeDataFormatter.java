@@ -161,7 +161,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
      * number without leading zeros, so every run of 'f' becomes a fixed-width fraction.
      *
      * @param skipOptionalFraction drop optional sections holding 'f', as ExtendedDateFormat does for zero nanos
-     * @param forParse accept a fraction of 1 to 9 digits, unless another field follows it directly
+     * @param forParse accept a fraction of 1 to 9 digits, unless a field or a digit literal follows it directly
      */
     @NotNull
     private static DateTimeFormatter buildJavaTimeFormatter(
@@ -188,8 +188,8 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 }
                 flushPattern(builder, chunk);
                 int width = Math.min(end - i, 9);
-                // A field right after the fraction needs its digits, so the fraction keeps its width then
-                boolean flexible = forParse && !isFollowedByField(pattern, end);
+                // A field or digit literal right after the fraction needs its digits, so the fraction keeps its width then
+                boolean flexible = forParse && !isFollowedByDigits(pattern, end);
                 builder.appendFraction(ChronoField.NANO_OF_SECOND, flexible ? 1 : width, flexible ? 9 : width, false);
                 i = end - 1;
             } else if (c == '[' && skipOptionalFraction && (sectionEnd = getFractionSectionEnd(pattern, i)) > 0) {
@@ -212,16 +212,26 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
     }
 
     /**
-     * Tells whether a pattern letter comes right after {@code index}, skipping optional section brackets.
+     * Tells whether what comes right after {@code index} may start with a digit, skipping optional section brackets:
+     * a pattern letter, or a digit literal, unquoted or quoted.
      */
-    private static boolean isFollowedByField(@NotNull String pattern, int index) {
-        for (int i = index; i < pattern.length(); i++) {
+    private static boolean isFollowedByDigits(@NotNull String pattern, int index) {
+        int length = pattern.length();
+        for (int i = index; i < length; i++) {
             char c = pattern.charAt(i);
+            if (c == '\'') {
+                // A doubled quote is a literal apostrophe, so only a quoted text can start with a digit
+                return i + 1 < length && isAsciiDigit(pattern.charAt(i + 1));
+            }
             if (c != '[' && c != ']') {
-                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || isAsciiDigit(c);
             }
         }
         return false;
+    }
+
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     /**

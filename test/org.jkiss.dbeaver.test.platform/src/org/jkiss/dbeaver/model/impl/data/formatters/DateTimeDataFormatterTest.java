@@ -130,6 +130,21 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void fractionFollowedByDigitLiteralRoundTrips() throws ParseException {
+        DateTimeDataFormatter unquoted = formatter("yyyy-MM-dd HH:mm:ss[.fff000]", "UTC");
+        Assertions.assertEquals("2022-12-16 09:09:09.080000", unquoted.formatValue(dateTime(80_000_000)));
+        Assertions.assertEquals(dateTime(80_000_000), unquoted.parseValue("2022-12-16 09:09:09.080000", LocalDateTime.class));
+        Assertions.assertEquals("2022-12-16 09:09:09", unquoted.formatValue(dateTime(0)));
+        Assertions.assertEquals(dateTime(0), unquoted.parseValue("2022-12-16 09:09:09", LocalDateTime.class));
+        DateTimeDataFormatter quoted = formatter("yyyy-MM-dd HH:mm:ss.fff'0'", "UTC");
+        Assertions.assertEquals("2022-12-16 09:09:09.0800", quoted.formatValue(dateTime(80_000_000)));
+        Assertions.assertEquals(dateTime(80_000_000), quoted.parseValue("2022-12-16 09:09:09.0800", LocalDateTime.class));
+        // A literal apostrophe cannot hold digits, so the fraction stays flexible
+        DateTimeDataFormatter apostrophe = formatter("yyyy-MM-dd HH:mm:ss.fff''", "UTC");
+        Assertions.assertEquals(dateTime(80_000_000), apostrophe.parseValue("2022-12-16 09:09:09.08'", LocalDateTime.class));
+    }
+
+    @Test
     public void patternsWithoutFractionAreUnchanged() {
         LocalDateTime value = dateTime(80_123_456);
         for (String pattern : new String[]{"yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss"}) {
