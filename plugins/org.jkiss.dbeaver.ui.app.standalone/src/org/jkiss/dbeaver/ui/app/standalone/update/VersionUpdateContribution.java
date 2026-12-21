@@ -32,9 +32,9 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ui.BaseEditorColors;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
-import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -93,19 +93,30 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
             BaseEditorColors.COLOR_BACKGROUND_GREEN, themeListener, null
         );
         BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_ERROR, themeListener, null);
+        BaseThemeSettings.instance.addPropertyListener(BaseEditorColors.COLOR_ERROR_FOREGROUND, themeListener, null);
         item.addDisposeListener(event -> {
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_BACKGROUND_BLUE, themeListener);
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_BACKGROUND_GREEN, themeListener);
             BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_ERROR, themeListener);
+            BaseThemeSettings.instance.removePropertyListener(BaseEditorColors.COLOR_ERROR_FOREGROUND, themeListener);
         });
         // Apply after the workbench has styled the native toolbar during creation.
         UIUtils.asyncExec(() -> updateColors(toolbar));
 
-        // A second element participates in command refreshes solely to update native colors.
+        // Keep native colors and the workbench layout in sync with command refreshes.
         ICommandService service = serviceLocator.getService(ICommandService.class);
         UIElement element = new UIElement(serviceLocator) {
+            @Nullable
+            private String label;
+
             @Override
             public void setText(@Nullable String text) {
+                if (!item.isDisposed() && !Objects.equals(label, text)) {
+                    label = text;
+                    // The workbench frame measures the toolbar's actual size, not its preferred size.
+                    toolbar.pack(true);
+                    toolbar.requestLayout();
+                }
             }
 
             @Override
@@ -144,7 +155,7 @@ public class VersionUpdateContribution extends ExtensionContributionFactory {
         boolean critical = VersionUpdateHandler.isCriticalUpdate();
         var background = critical ? BaseThemeSettings.instance.colorError
             : VersionUpdatePresentation.getUpdateBackground(VersionUpdateHandler.isMajorUpdate());
-        var foreground = critical ? UIStyles.getContrastColor(background) : toolbar.getParent().getForeground();
+        var foreground = critical ? BaseThemeSettings.instance.colorErrorForeground : toolbar.getParent().getForeground();
         toolbar.setBackground(background);
         toolbar.setForeground(foreground);
         for (var item : toolbar.getItems()) {
