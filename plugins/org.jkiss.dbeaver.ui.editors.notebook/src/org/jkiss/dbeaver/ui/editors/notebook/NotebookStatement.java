@@ -29,8 +29,10 @@ import org.jkiss.dbeaver.model.data.DBDDataReceiver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionSource;
 import org.jkiss.dbeaver.model.exec.DBCSession;
+import org.jkiss.dbeaver.model.exec.DBCStatement;
 import org.jkiss.dbeaver.model.exec.DBCStatementType;
 import org.jkiss.dbeaver.model.exec.DBCStatistics;
+import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
@@ -77,7 +79,7 @@ final class NotebookStatement extends SQLQueryDataContainer {
         statistics.setQueryText(query.getText());
         // A driver-side row limit can change the number of rows affected by DML.
         try (var statement = DBUtils.makeStatement(source, session, DBCStatementType.SCRIPT, query, 0, 0)) {
-            boolean hasRows = statement.executeStatement();
+            boolean hasRows = execute(statement, query);
             statistics.addExecuteTime();
             if (hasRows) {
                 try (var rows = statement.openResultSet()) {
@@ -106,5 +108,31 @@ final class NotebookStatement extends SQLQueryDataContainer {
             statistics.addStatementsCount();
         }
         return statistics;
+    }
+
+    private static boolean execute(@NotNull DBCStatement statement, @NotNull SQLQuery query) throws DBCException {
+        var session = statement.getSession();
+        var container = session.getDataSource().getContainer();
+        var preferences = container.getPreferenceStore();
+        boolean smartCommit = preferences.contains(ModelPreferences.TRANSACTIONS_SMART_COMMIT)
+            ? preferences.getBoolean(ModelPreferences.TRANSACTIONS_SMART_COMMIT)
+            : container.getConnectionConfiguration().getConnectionType().isSmartCommit();
+        boolean switched = smartCommit && DBExecUtils.checkSmartAutoCommit(session, query.getText());
+        try {
+            return statement.executeStatement();
+        } catch (DBCException | RuntimeException e) {
+            // Restore only the mode this statement changed. Never commit a pre-existing transaction.
+            if (switched) {
+                var manager = DBUtils.getTransactionManager(session.getExecutionContext());
+                if (manager != null) {
+                    try {
+                        manager.setAutoCommit(session.getProgressMonitor(), true);
+                    } catch (DBCException recoveryError) {
+                        e.addSuppressed(recoveryError);
+                    }
+                }
+            }
+            throw e;
+        }
     }
 }

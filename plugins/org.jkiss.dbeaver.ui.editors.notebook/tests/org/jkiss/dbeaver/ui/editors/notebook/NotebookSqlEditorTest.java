@@ -34,6 +34,8 @@ import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBeaverPreferences;
+import org.jkiss.dbeaver.ModelPreferences;
+import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPConnectionType;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
@@ -267,6 +269,41 @@ public final class NotebookSqlEditorTest implements IStartup {
         checkConnectionSwitch(host, last);
         assert run(last, "SELECT 42").intValue() == 42;
         checkResize(scroll, cells.getFirst(), last);
+        checkSmartCommit(host, last);
+    }
+
+    private static void checkSmartCommit(@NotNull NotebookEditor host, @NotNull NotebookSqlCell cell) throws DBCException {
+        var store = host.selectedConnection().getPreferenceStore();
+        String key = ModelPreferences.TRANSACTIONS_SMART_COMMIT;
+        boolean configured = store.contains(key);
+        boolean initial = store.getBoolean(key);
+        var result = descendants(cell, NotebookResult.class).getFirst();
+        var context = result.getExecutionContext();
+        var manager = DBUtils.getTransactionManager(context);
+        assert manager != null && manager.isAutoCommit();
+        try (var session = context.openSession(new VoidProgressMonitor(), DBCExecutionPurpose.USER, "Smart commit")) {
+            store.setValue(key, false);
+            runCompact(cell, "CREATE TEMP TABLE smart_test (id INTEGER PRIMARY KEY)");
+            runCompact(cell, "INSERT INTO smart_test VALUES (1)");
+            assert manager.isAutoCommit();
+            store.setValue(key, true);
+            runCompact(cell, "INSERT INTO smart_test VALUES (1)");
+            assert manager.isAutoCommit() : "Failed first write left a transaction open";
+            runCompact(cell, "UPDATE smart_test SET id = 2");
+            assert !manager.isAutoCommit();
+            assert run(cell, "SELECT id FROM smart_test").intValue() == 2;
+            runCompact(cell, "INSERT INTO smart_test VALUES (2)");
+            assert !manager.isAutoCommit() : "Failed write committed a pending transaction";
+            manager.rollback(session, null);
+            assert run(cell, "SELECT id FROM smart_test").intValue() == 1;
+            manager.setAutoCommit(session.getProgressMonitor(), true);
+        } finally {
+            if (configured) {
+                store.setValue(key, initial);
+            } else {
+                store.setToDefault(key);
+            }
+        }
     }
 
     private static void checkExecutionConfirmation(@NotNull NotebookEditor host, @NotNull NotebookSqlCell cell) {
