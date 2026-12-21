@@ -17,9 +17,9 @@
             destructiveHint="false"
             idempotentHint="true"
             name="List datasources"
-            description="Lists database connections allowed for DataDam MCP calls. requires_manual_connection means the connection is currently disconnected. Its tools can still try to connect; if they fail, connect in DBeaver and retry."
+            description="List database connections available on the selected Dam. For db_* calls, copy projectId and datasourceId from one entry. If requiresManualConnection is true, the connection is offline. Tools can try to connect; if that fails, connect in DBeaver."
             class="org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction">
-            <parameter name="projectId" type="string" required="false" description="Project ID returned by listProjects"/>
+            <parameter name="projectId" type="string" required="false" description="ID from listProjects. Omit for all projects."/>
         </function>
         <function
             id="listProjects"
@@ -28,7 +28,7 @@
             destructiveHint="false"
             idempotentHint="true"
             name="List projects"
-            description="Lists projects with at least one database connection allowed for DataDam MCP calls."
+            description="List projects with MCP connections. Use a project id to filter listDatasources."
             class="org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction"/>
     </extension>
 

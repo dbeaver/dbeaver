@@ -39,6 +39,7 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
+import org.eclipse.ui.progress.IProgressConstants;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -120,7 +121,8 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
             this,
             chatStorage,
             chatSessionProvider,
-            new UserTokenQuotaService(Clock.systemUTC(), chatStorage)
+            new UserTokenQuotaService(Clock.systemUTC(), chatStorage),
+            assistant::canUseInMemoryChatStorage
         );
 
         setBackgroundMode(SWT.INHERIT_FORCE);
@@ -690,6 +692,8 @@ public class AIChatControl extends Composite implements AIChatContextProvider {
                 }
             }
         };
+        // Completion reports initialization errors in the chat UI.
+        initializationJob.setProperty(IProgressConstants.NO_IMMEDIATE_ERROR_PROMPT_PROPERTY, Boolean.TRUE);
         initializationJob.addJobChangeListener(new JobChangeAdapter() {
             @Override
             public void done(@NotNull IJobChangeEvent event) {

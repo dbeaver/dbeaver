@@ -53,7 +53,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
-    private final DDMcpAiFunctionCatalog catalog = new DDMcpAiFunctionCatalog();
+    private final DDMcpAiFunctionCatalog catalog = DDMcpAiFunctionCatalog.getInstance();
 
     @NotNull
     @Override

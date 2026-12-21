@@ -31,6 +31,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -121,5 +122,88 @@ public class RuntimeUtilsTest extends DBeaverUnitTest {
     public void testBackslashEscape() {
         Assertions.assertEquals(Arrays.asList("ls", "-l", "/home/folder with spaces"), RuntimeUtils.splitCommandLine("ls -l /home/folder\\ with\\ spaces", true));
         Assertions.assertEquals(Arrays.asList("ls", "-l", "/home/\"folder with quotes\""), RuntimeUtils.splitCommandLine("ls -l /home/\\\"folder\\ with\\ quotes\\\"", true));
+    }
+
+    @Test
+    public void testSplitCommandLineStrictWithLiteralBackslashes() {
+        Assertions.assertEquals(
+            List.of("--user-data-dir=C:\\Browser Profiles\\", "--profile-directory=Default Profile", "", "", "/tmp/browser\\profile\\"),
+            RuntimeUtils.splitCommandLine(
+                "  --user-data-dir=\"C:\\Browser Profiles\\\"\t'--profile-directory=Default Profile' \"\" '' /tmp/browser\\profile\\",
+                false,
+                true
+            )
+        );
+        Assertions.assertEquals(List.of(), RuntimeUtils.splitCommandLine(" \t ", false, true));
+    }
+
+    @Test
+    public void testSplitCommandLineStrictWithEscapes() {
+        Assertions.assertEquals(
+            List.of("a b", "a\"b", "a'b", "a\\b", "a\\b"),
+            RuntimeUtils.splitCommandLine("a\\ b \"a\\\"b\" 'a\\'b' \"a\\\\b\" 'a\\b'", true, true)
+        );
+    }
+
+    @Test
+    public void testSplitCommandLineStrictRejectsUnterminatedQuotes() {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("--arg='value", false, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("--arg=\"value", false, true));
+    }
+
+    @Test
+    public void testSplitCommandLineStrictRejectsNul() {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("'a\0b'", false, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("a\\\0b", true, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("\"a\\\0b\"", true, true));
+    }
+
+    @Test
+    public void testSplitCommandLineStrictRejectsDanglingEscapes() {
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("value\\", true, true));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeUtils.splitCommandLine("\"value\\", true, true));
+    }
+
+    @Test
+    public void testSplitCommandLineLenientAcceptsMalformedInput() {
+        Assertions.assertEquals(List.of("a\0b"), RuntimeUtils.splitCommandLine("a\0b", false));
+        Assertions.assertEquals(List.of("value"), RuntimeUtils.splitCommandLine("'value", false));
+        Assertions.assertEquals(List.of("value\\"), RuntimeUtils.splitCommandLine("value\\", true));
+        Assertions.assertEquals(List.of("value\\"), RuntimeUtils.splitCommandLine("'value\\", true));
+        Assertions.assertEquals(List.of("value\\"), RuntimeUtils.splitCommandLine("\"value\\", true));
+    }
+
+    @Test
+    public void testSplitCommandTemplateKeepsFileNameAsOneArgument() {
+        String path = "/tmp/a b \"c\" $(touch pwned) `id` \\ 'd' ${other}.txt";
+        Assertions.assertEquals(
+            List.of("open", "-R", path),
+            RuntimeUtils.splitCommandTemplate("open -R \"${selected_resource_loc}\"", Map.of("selected_resource_loc", path))
+        );
+    }
+
+    @Test
+    public void testSplitCommandTemplateReplacesVariablesInsideArguments() {
+        Assertions.assertEquals(
+            List.of("dbus-send", "--print-reply", "array:string:file:/tmp/a%20b.txt", "string:", "--select=/tmp/a b.txt"),
+            RuntimeUtils.splitCommandTemplate(
+                "dbus-send --print-reply array:string:\"${selected_resource_uri}\" string:\"\" \"--select=${selected_resource_loc}\"",
+                Map.of("selected_resource_loc", "/tmp/a b.txt", "selected_resource_uri", "file:/tmp/a%20b.txt")
+            )
+        );
+    }
+
+    @Test
+    public void testSplitCommandTemplateKeepsVariableNamesInsideValues() {
+        // Each value mentions the other variable, so the result must not depend on the order of replacement
+        String file = "/tmp/${selected_resource_parent_loc}";
+        String parent = "/tmp/${selected_resource_loc}";
+        Assertions.assertEquals(
+            List.of(file, parent),
+            RuntimeUtils.splitCommandTemplate(
+                "${selected_resource_loc} ${selected_resource_parent_loc}",
+                Map.of("selected_resource_loc", file, "selected_resource_parent_loc", parent)
+            )
+        );
     }
 }

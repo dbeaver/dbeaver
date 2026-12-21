@@ -28,18 +28,28 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import java.util.*;
 
 public class DDMcpAiFunctionCatalog {
-    public static final String PROJECT_ID_PARAMETER = "project_id";
-    public static final String DATASOURCE_ID_PARAMETER = "datasource_id";
+    public static final String PROJECT_ID_PARAMETER = "projectId";
+    public static final String DATASOURCE_ID_PARAMETER = "datasourceId";
 
     private static final List<DDMcpFunctionParameter> CONNECTION_PARAMETERS = List.of(
         new DDMcpFunctionParameter(PROJECT_ID_PARAMETER, DDMcpFunctionParameter.Type.STRING,
-            "Project ID from listDatasources", true, null, null),
+            "projectId from listDatasources.", true, null, null),
         new DDMcpFunctionParameter(DATASOURCE_ID_PARAMETER, DDMcpFunctionParameter.Type.STRING,
-            "Datasource ID from the same listDatasources entry as project_id", true, null, null)
+            "datasourceId from the same listDatasources entry.", true, null, null)
     );
+    private static DDMcpAiFunctionCatalog instance;
+
     private final Map<String, AIFunctionDescriptor> functions = new LinkedHashMap<>();
 
-    public DDMcpAiFunctionCatalog() {
+    @NotNull
+    public static synchronized DDMcpAiFunctionCatalog getInstance() {
+        if (instance == null) {
+            instance = new DDMcpAiFunctionCatalog();
+        }
+        return instance;
+    }
+
+    private DDMcpAiFunctionCatalog() {
         AIToolbox toolbox = AIAssistantRegistry.getInstance()
             .getAssistant(DBWorkbench.getPlatform().getWorkspace())
             .getToolboxManager()

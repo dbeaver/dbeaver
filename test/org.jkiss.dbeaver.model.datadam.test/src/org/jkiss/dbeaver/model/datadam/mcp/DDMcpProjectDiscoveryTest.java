@@ -81,7 +81,7 @@ class DDMcpProjectDiscoveryTest {
         Assertions.assertEquals(1, descriptors.size());
         var descriptor = descriptors.getFirst();
         Assertions.assertEquals(List.of(new DDMcpFunctionParameter("projectId", DDMcpFunctionParameter.Type.STRING,
-            "Project ID returned by listProjects", false, null, null)), descriptor.parameters());
+            "ID from listProjects. Omit for all projects.", false, null, null)), descriptor.parameters());
         Assertions.assertTrue(descriptor.readOnlyHint());
         Assertions.assertFalse(descriptor.destructiveHint());
         Assertions.assertTrue(descriptor.idempotentHint());
@@ -110,6 +110,7 @@ class DDMcpProjectDiscoveryTest {
                 "Project first", "PostgreSQL", false), all.getFirst());
             Assertions.assertTrue(listDatasources(service, Map.of()).isEmpty());
             var filtered = listDatasources(service, Map.of("projectId", "second"));
+            Assertions.assertEquals("connection-second", filtered.getFirst().datasourceId());
             Assertions.assertEquals(List.of(new DDMcpDatasource("connection-second", "Connection second", "second",
                 "Project second", "Driver second", true)), filtered);
             Assertions.assertTrue(listDatasources(service, Map.of("projectId", "unknown")).isEmpty());

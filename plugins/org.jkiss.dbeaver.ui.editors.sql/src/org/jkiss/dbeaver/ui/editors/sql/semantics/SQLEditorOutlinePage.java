@@ -250,7 +250,7 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                 IRegion textRange = node.getTextRange();
                 if (textRange != null) {
                     currentSelectionSyncOp = SelectionSyncOperation.TO_EDITOR;
-                    this.editor.selectAndReveal(textRange.getOffset(), textRange.getLength());
+                    this.editor.selectAndRevealWithoutFocus(textRange.getOffset(), textRange.getLength());
                     currentSelectionSyncOp = SelectionSyncOperation.NONE;
                 }
             }
@@ -795,32 +795,118 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                 case 0 -> {
                 } /* do nothing */
                 case 1 -> flattenedExpr.getOperands().get(0).apply(this, node);
-                default ->
-                    this.makeNode(
-                        node,
-                        flattenedExpr,
-                        prepareQueryPreview(flattenedExpr.getExprContent()),
-                        DBIcon.TREE_FUNCTION,
-                        flattenedExpr.getOperands().toArray(SQLQueryNodeModel[]::new)
-                    );
+                default -> this.makeExpressionPreviewNode(node, flattenedExpr);
             }
             return null;
         }
 
         @Nullable
         @Override
-        public Object visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, OutlineQueryNode node) {
-            String nameString = funcExpr.getProcName() == null ? "?" : funcExpr.getProcName().getNameString();
-            String argsString = funcExpr.getOperands().isEmpty() ? "()" : "(...)";
+        public Object visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, @NotNull OutlineQueryNode node) {
+            this.makeCallNode(node, funcExpr, funcExpr.getOperands().isEmpty() ? "()" : "(...)");
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueAggregateCallExpr(@NotNull SQLQueryValueAggregateCallExpression aggregate, @NotNull OutlineQueryNode node) {
+            String args = aggregate.isStar() ? "(*)" : switch (aggregate.getQuantifier()) {
+                case NONE -> aggregate.getOperands().isEmpty() ? "()" : "(...)";
+                case ALL, DISTINCT, UNIQUE -> "(" + aggregate.getQuantifier().name() + " ...)";
+            };
+            this.makeCallNode(node, aggregate, args);
+            return null;
+        }
+
+        private void makeCallNode(
+            @NotNull OutlineQueryNode node,
+            @NotNull SQLQueryValueFunctionExpression funcExpr,
+            @NotNull String args
+        ) {
+            String name = funcExpr.getProcName() == null ? "?" : funcExpr.getProcName().getNameString();
             this.makeNode(
                 node,
                 funcExpr,
-                nameString + argsString,
+                name + args,
                 this.obtainExprTypeNameString(funcExpr),
                 DBIcon.TREE_PROCEDURE,
-                funcExpr.getOperands().toArray(SQLQueryNodeModel[]::new)
+                Stream.concat(funcExpr.getOperands().stream(), funcExpr.getModifiers().stream()).toArray(SQLQueryNodeModel[]::new)
+            );
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueArrayConstructorExpr(@NotNull SQLQueryValueArrayConstructorExpression array, @NotNull OutlineQueryNode node) {
+            this.makeNode(node, array, prepareQueryPreview(array.getExprContent()), this.obtainExprTypeNameString(array), DBIcon.TREE_FUNCTION,
+                array.getOperands().toArray(SQLQueryNodeModel[]::new));
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueListaggOverflowExpr(@NotNull SQLQueryValueListaggOverflowExpression overflow, @NotNull OutlineQueryNode node) {
+            this.makeExpressionPreviewNode(node, overflow);
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueNullTreatmentExpr(
+            @NotNull SQLQueryValueNullTreatmentExpression nullTreatment,
+            @NotNull OutlineQueryNode node
+        ) {
+            this.makeExpressionPreviewNode(node, nullTreatment);
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueOperatorExpr(@NotNull SQLQueryValueOperatorExpression operator, @NotNull OutlineQueryNode node) {
+            this.makeExpressionPreviewNode(node, operator);
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueWindowExpr(@NotNull SQLQueryValueWindowExpression windowExpr, @NotNull OutlineQueryNode node) {
+            this.makeNode(
+                node,
+                windowExpr,
+                prepareQueryPreview(windowExpr.getExprContent()),
+                this.obtainExprTypeNameString(windowExpr),
+                DBIcon.TREE_PROCEDURE,
+                Stream.concat(Stream.of(windowExpr.getCall()), windowExpr.getModifiers().stream()).toArray(SQLQueryNodeModel[]::new)
             );
             return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueWindowSpecification(@NotNull SQLQueryWindowSpecification specification, @NotNull OutlineQueryNode node) {
+            this.makeExpressionPreviewNode(node, specification);
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueGroupingExpr(@NotNull SQLQueryGroupingModel grouping, @NotNull OutlineQueryNode node) {
+            switch (grouping.getKind()) {
+                case CLAUSE, ALL -> this.makeNode(
+                    node,
+                    grouping,
+                    grouping.getKind() == SQLQueryGroupingModel.Kind.CLAUSE
+                        ? SQLConstants.KEYWORD_GROUP_BY : prepareQueryPreview(grouping.getExprContent()),
+                    UIIcon.GROUP_BY_ATTR,
+                    grouping.getOperands().toArray(SQLQueryNodeModel[]::new)
+                );
+                default -> this.makeExpressionPreviewNode(node, grouping);
+            }
+            return null;
+        }
+
+        private void makeExpressionPreviewNode(@NotNull OutlineQueryNode node, @NotNull SQLQueryValueFlattenedExpression expression) {
+            this.makeNode(node, expression, prepareQueryPreview(expression.getExprContent()), DBIcon.TREE_FUNCTION,
+                expression.getOperands().toArray(SQLQueryNodeModel[]::new));
         }
 
         @Nullable
@@ -916,7 +1002,7 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
             String extraText = this.obtainExprTypeNameString(indexingExpr);
             DBPImage icon = this.obtainExprTypeIcon(indexingExpr);
             
-            this.makeNode(node, indexingExpr, text, extraText, icon, indexingExpr.getMemberOwner());
+            this.makeNode(node, indexingExpr, text, extraText, icon, indexingExpr.getOperands().toArray(SQLQueryNodeModel[]::new));
             return null;
         }
 
@@ -1165,13 +1251,16 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                 if (projection.getWhereClause() != null) {
                     this.makeNode(node, projection.getWhereClause(), SQLConstants.KEYWORD_WHERE, UIIcon.FILTER, projection.getWhereClause());
                 }
-                if (projection.getGroupByClause() != null) {
+                var groupBy = projection.getGroupByClause();
+                if (groupBy instanceof SQLQueryGroupingModel grouping) {
+                    grouping.apply(this, node);
+                } else if (groupBy != null) {
                     this.makeNode(
                         node,
-                        projection.getGroupByClause(),
+                        groupBy,
                         SQLConstants.KEYWORD_GROUP_BY,
                         UIIcon.GROUP_BY_ATTR,
-                        projection.getGroupByClause()
+                        groupBy
                     );
                 }
                 if (projection.getHavingClause() != null) {
@@ -1182,6 +1271,14 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
                         UIIcon.FILTER,
                         projection.getHavingClause()
                     );
+                }
+                var windowClause = projection.getWindowClause();
+                if (windowClause != null) {
+                    this.makeNode(node, windowClause, "WINDOW", UIIcon.FILTER,
+                        windowClause.getOperands().toArray(SQLQueryNodeModel[]::new));
+                }
+                if (projection.getQualifyClause() != null) {
+                    this.makeNode(node, projection.getQualifyClause(), "QUALIFY", UIIcon.FILTER, projection.getQualifyClause());
                 }
                 if (projection.getOrderByClause() != null) {
                     this.makeNode(
