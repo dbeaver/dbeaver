@@ -31,6 +31,7 @@ import org.mockito.Mockito;
 
 import java.sql.ResultSet;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 public class PostgreTablePartitionTest extends DBeaverUnitTest {
@@ -93,10 +94,18 @@ public class PostgreTablePartitionTest extends DBeaverUnitTest {
 
     @Test
     public void partitionedPartitionRetainsItsBoundAndKey() throws Exception {
+        PostgreDatabase database = testSchema.getDatabase();
+        ResultSet tablespaceRow = Mockito.mock(ResultSet.class);
+        Mockito.when(tablespaceRow.getLong("oid")).thenReturn(12345L);
+        Mockito.when(tablespaceRow.getString("spcname")).thenReturn("Measurement Data");
+        PostgreTablespace tablespace = new PostgreTablespace(database, tablespaceRow);
+        database.getTablespaceCache().setCache(List.of(tablespace));
+
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
         Mockito.when(row.getString("relname")).thenReturn("measurements_1_10");
         Mockito.when(row.getString("relkind")).thenReturn("p");
         Mockito.when(row.getString("relpersistence")).thenReturn("p");
+        Mockito.when(row.getLong("reltablespace")).thenReturn(tablespace.getObjectId());
         Mockito.when(row.getBoolean("relispartition")).thenReturn(true);
         Mockito.when(row.getString("partition_expr")).thenReturn("FOR VALUES FROM (1) TO (10)");
         Mockito.when(row.getString("partition_key")).thenReturn("HASH (id)");
@@ -112,8 +121,8 @@ public class PostgreTablePartitionTest extends DBeaverUnitTest {
         String ddl = partition.getObjectDefinitionText(monitor, Map.of());
         Assertions.assertEquals(
             "CREATE TABLE test_schema.measurements_1_10 PARTITION OF test_schema.measurements " +
-            "FOR VALUES FROM (1) TO (10) PARTITION BY HASH (id);",
-            ddl.replaceAll("\\s+", " ").trim()
+            "FOR VALUES FROM (1) TO (10) PARTITION BY HASH (id) TABLESPACE \"Measurement Data\";",
+            ddl.replaceAll("\\s+", " ").replace(" ;", ";").trim()
         );
     }
 

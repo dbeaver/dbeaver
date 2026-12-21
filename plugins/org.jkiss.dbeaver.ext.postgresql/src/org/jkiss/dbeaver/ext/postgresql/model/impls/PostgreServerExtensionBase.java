@@ -312,37 +312,17 @@ public abstract class PostgreServerExtensionBase implements PostgreServerExtensi
                 if (!CommonUtils.isEmpty(table.getPartitionKey())) {
                     ddl.append(delimiter).append("PARTITION BY ").append(table.getPartitionKey());
                 }
+                if (table instanceof PostgreTableRegular regular) {
+                    createUsingClause(regular, ddl);
+                    ddl.append(createWithClause(regular, tableBase));
+                    appendTablespace(monitor, regular, ddl, delimiter);
+                } else if (table instanceof PostgreTablePartition && table.hasPartitions()) {
+                    appendTablespace(monitor, table, ddl, delimiter);
+                }
             }
         }
 
-        if (tableBase instanceof PostgreTableRegular) {
-            if (!alter) {
-                createUsingClause((PostgreTableRegular) tableBase, ddl);
-            }
-        }
-
-        if (tableBase instanceof PostgreTableRegular table) {
-            try {
-                if (!alter) {
-                    ddl.append(createWithClause(table, tableBase));
-                }
-                boolean hasOtherSpecs = false;
-                if (table.isTablespaceSpecified()) {
-                    PostgreTablespace tablespace = table.getTablespace(monitor);
-                    if (tablespace != null) {
-                        if (!alter) {
-                            ddl.append(delimiter).append("TABLESPACE ").append(tablespace.getName());
-                        }
-                        hasOtherSpecs = true;
-                    }
-                }
-                if (!alter && hasOtherSpecs) {
-                    ddl.append(delimiter);
-                }
-            } catch (DBException e) {
-                log.error(e);
-            }
-        } else if (tableBase instanceof PostgreTableForeign table) {
+        if (tableBase instanceof PostgreTableForeign table) {
             try {
                 String foreignServerName = table.getForeignServerName();
                 if (CommonUtils.isEmpty(foreignServerName)) {
@@ -365,6 +345,25 @@ public abstract class PostgreServerExtensionBase implements PostgreServerExtensi
         tableBase.appendTableModifiers(monitor, ddl);
 
         return ddl.toString();
+    }
+
+    private static void appendTablespace(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull PostgreTable table,
+        @NotNull StringBuilder ddl,
+        @NotNull String delimiter
+    ) {
+        if (!table.isTablespaceSpecified()) {
+            return;
+        }
+        try {
+            PostgreTablespace tablespace = table.getTablespace(monitor);
+            if (tablespace != null) {
+                ddl.append(delimiter).append("TABLESPACE ").append(DBUtils.getQuotedIdentifier(tablespace)).append(delimiter);
+            }
+        } catch (DBException e) {
+            log.error(e);
+        }
     }
 
     @Override
