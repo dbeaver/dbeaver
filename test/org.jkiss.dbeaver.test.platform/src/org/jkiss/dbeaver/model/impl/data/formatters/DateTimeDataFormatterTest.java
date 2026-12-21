@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.sql.Timestamp;
 import java.text.ParseException;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -97,6 +98,17 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
         DateTimeDataFormatter letters = formatter("yyyy-MM-dd HH:mm[.fff]m", "UTC");
         Assertions.assertEquals("2022-12-16 09:099", letters.formatValue(dateTime(0)));
         Assertions.assertEquals("2022-12-16 09:09.0809", letters.formatValue(dateTime(80_000_000)));
+    }
+
+    @Test
+    public void zeroNanosKeepOptionalSectionWithAnotherField() throws ParseException {
+        DateTimeDataFormatter formatter = formatter("yyyy-MM-dd HH:mm:ss[.fff Z]", "UTC");
+        Assertions.assertEquals("2022-12-16 09:09:09.000 +0000", formatter.formatValue(dateTime(0)));
+        Assertions.assertEquals("2022-12-16 09:09:09.080 +0000", formatter.formatValue(dateTime(80_000_000)));
+        for (int nanos : new int[]{0, 80_000_000}) {
+            OffsetDateTime value = dateTime(nanos).atOffset(ZoneOffset.UTC);
+            Assertions.assertEquals(value, formatter.parseValue(formatter.formatValue(dateTime(nanos)), OffsetDateTime.class));
+        }
     }
 
     @Test

@@ -160,7 +160,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
      * There each 'f' is one digit of the fraction of second, while java.time 'n' is the nano-of-second
      * number without leading zeros, so every run of 'f' becomes a fixed-width fraction.
      *
-     * @param skipOptionalFraction drop optional sections holding 'f', as ExtendedDateFormat does for zero nanos
+     * @param skipOptionalFraction drop optional sections holding only 'f' and literals, as ExtendedDateFormat does for zero nanos
      * @param forParse accept a fraction of 1 to 9 digits, unless a field or a digit literal follows it directly
      */
     @NotNull
@@ -236,8 +236,8 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
 
     /**
      * Returns the index of the ']' closing the optional section that starts at {@code start}
-     * if that section holds a fraction ('f' outside quotes) and no nested section, or -1 otherwise.
-     * Enclosing sections are kept, so only the innermost section with the fraction is dropped.
+     * if that section holds a fraction ('f' outside quotes) and otherwise only literals, or -1 otherwise.
+     * A section with another field or a nested section is kept, so its field is still printed with a zero fraction.
      */
     private static int getFractionSectionEnd(@NotNull String pattern, int start) {
         boolean hasFraction = false;
@@ -251,7 +251,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 i = end;
             } else if (c == 'f') {
                 hasFraction = true;
-            } else if (c == '[') {
+            } else if (c == '[' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
                 return -1;
             } else if (c == ']') {
                 return hasFraction ? i : -1;
