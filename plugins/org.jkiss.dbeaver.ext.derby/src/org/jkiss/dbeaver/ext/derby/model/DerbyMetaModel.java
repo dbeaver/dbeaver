@@ -54,7 +54,7 @@ public class DerbyMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(DerbyMetaModel.class);
 
     public DerbyMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     public String getViewDDL(@NotNull DBRProgressMonitor monitor, @NotNull GenericView sourceObject, @NotNull Map<String, Object> options) throws DBException {

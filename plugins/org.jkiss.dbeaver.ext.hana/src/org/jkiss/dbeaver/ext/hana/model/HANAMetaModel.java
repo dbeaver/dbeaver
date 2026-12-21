@@ -56,10 +56,6 @@ public class HANAMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(HANAMetaModel.class);
     private static Pattern ERROR_POSITION_PATTERN = Pattern.compile(" \\(at pos ([0-9]+)\\)");
     
-    public HANAMetaModel() {
-        super(ViewInsertSupport.FLAG);
-    }
-
     @NotNull
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {

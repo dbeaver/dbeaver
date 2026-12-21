@@ -21,8 +21,10 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectWithScript;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
@@ -44,7 +46,6 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         @Nullable JDBCResultSet dbResult)
     {
         super(container, tableName, tableType, dbResult);
-        setInsertSupported(container.getDataSource().getMetaModel().isViewInsertable(container, dbResult));
     }
 
     @Override
@@ -79,5 +80,47 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
     public synchronized DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
         ddl = null;
         return super.refreshObject(monitor);
+    }
+
+    public static class ReadOnly extends GenericView {
+        public ReadOnly(
+            @NotNull GenericStructContainer container,
+            @Nullable String tableName,
+            @Nullable String tableType,
+            @Nullable JDBCResultSet dbResult
+        ) {
+            super(container, tableName, tableType, dbResult);
+            setInsertSupported(false);
+        }
+    }
+
+    public static class WithInsertFlag extends GenericView {
+        public WithInsertFlag(
+            @NotNull GenericStructContainer container,
+            @Nullable String tableName,
+            @Nullable String tableType,
+            @Nullable JDBCResultSet dbResult
+        ) {
+            super(container, tableName, tableType, dbResult);
+            if (dbResult != null && getDataSource().getMetaModel().useTableQuery(container)) {
+                setInsertSupported(!"NO".equals(JDBCUtils.safeGetStringTrimmed(dbResult, "IS_INSERTABLE")));
+            }
+        }
+    }
+
+    public static class WithDefinition extends GenericView {
+        public WithDefinition(
+            @NotNull GenericStructContainer container,
+            @Nullable String tableName,
+            @Nullable String tableType,
+            @Nullable JDBCResultSet dbResult
+        ) {
+            super(container, tableName, tableType, dbResult);
+            if (dbResult != null && getDataSource().getMetaModel().useTableQuery(container)) {
+                // A null definition also covers views with an INSTEAD OF INSERT trigger.
+                String definition = JDBCUtils.safeGetString(dbResult, "VIEW_DEFINITION");
+                setInsertSupported(SQLSemanticProcessor.isViewInsertable(getDataSource().getSQLDialect(), definition, false));
+            }
+        }
     }
 }

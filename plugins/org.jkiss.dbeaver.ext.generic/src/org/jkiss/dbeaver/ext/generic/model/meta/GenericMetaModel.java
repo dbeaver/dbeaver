@@ -39,7 +39,6 @@ import org.jkiss.dbeaver.model.navigator.DBNBrowseSettings;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
-import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyDeferability;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
@@ -79,30 +78,25 @@ public class GenericMetaModel {
 
     GenericMetaModelDescriptor descriptor;
 
-    protected enum ViewInsertSupport { UNKNOWN, READ_ONLY, FLAG, DEFINITION }
+    @FunctionalInterface
+    protected interface ViewFactory {
+        @NotNull
+        GenericView create(
+            @NotNull GenericStructContainer container,
+            @Nullable String tableName,
+            @Nullable String tableType,
+            @Nullable JDBCResultSet dbResult
+        );
+    }
 
-    private final ViewInsertSupport viewInsertSupport;
+    private final ViewFactory viewFactory;
 
     public GenericMetaModel() {
-        this(ViewInsertSupport.UNKNOWN);
+        this(GenericView::new);
     }
 
-    protected GenericMetaModel(@NotNull ViewInsertSupport viewInsertSupport) {
-        this.viewInsertSupport = viewInsertSupport;
-    }
-
-    public boolean isViewInsertable(@NotNull GenericStructContainer owner, @Nullable JDBCResultSet row) {
-        if (viewInsertSupport == ViewInsertSupport.READ_ONLY) {
-            return false;
-        }
-        if (viewInsertSupport == ViewInsertSupport.UNKNOWN || row == null || !useTableQuery(owner)) {
-            return true;
-        }
-        if (viewInsertSupport == ViewInsertSupport.FLAG) {
-            return !"NO".equals(JDBCUtils.safeGetStringTrimmed(row, "IS_INSERTABLE"));
-        }
-        return SQLSemanticProcessor.isViewInsertable(
-            owner.getDataSource().getSQLDialect(), JDBCUtils.safeGetString(row, "VIEW_DEFINITION"), false);
+    protected GenericMetaModel(@NotNull ViewFactory viewFactory) {
+        this.viewFactory = viewFactory;
     }
 
     public GenericMetaObject getMetaObject(String id) {
@@ -639,13 +633,12 @@ public class GenericMetaModel {
             null).getSourceStatement();
     }
 
-    protected boolean useTableQuery(@NotNull GenericStructContainer owner) {
+    public boolean useTableQuery(@NotNull GenericStructContainer owner) {
         return owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema());
     }
 
     /**
-     * Return the JDBC getTables columns followed by IS_INSERTABLE or VIEW_DEFINITION.
-     * A null definition preserves insert support, including views with an INSERT trigger.
+     * Return the JDBC getTables columns and any additional metadata required by the driver.
      */
     @Nullable
     protected String getTableQuery(@NotNull GenericStructContainer owner) {
@@ -724,11 +717,7 @@ public class GenericMetaModel {
         @Nullable JDBCResultSet dbResult)
     {
         if (tableType != null && isView(tableType)) {
-            return new GenericView(
-                container,
-                tableName,
-                tableType,
-                dbResult);
+            return viewFactory.create(container, tableName, tableType, dbResult);
         }
 
         return new GenericTable(

@@ -49,12 +49,8 @@ import java.util.Optional;
  * H2MetaModel
  */
 public class H2MetaModel extends GenericMetaModel {
-    public H2MetaModel() {
-        super(ViewInsertSupport.FLAG);
-    }
-
     @Override
-    protected boolean useTableQuery(@NotNull GenericStructContainer owner) {
+    public boolean useTableQuery(@NotNull GenericStructContainer owner) {
         // Remote H2 1.x reports the client version. Only JDBC knows the negotiated synonym support.
         GenericDataSource source = owner.getDataSource();
         return super.useTableQuery(owner) && (source.isServerVersionAtLeast(2, 0) || source.getContainer().getDriver().isEmbedded());
@@ -115,7 +111,7 @@ public class H2MetaModel extends GenericMetaModel {
         @Nullable JDBCResultSet dbResult
     ) {
         if (tableType != null && isView(tableType)) {
-            return new GenericView(container, tableName, tableType, dbResult);
+            return new GenericView.WithInsertFlag(container, tableName, tableType, dbResult);
         }
         return new H2Table(container, tableName, tableType, dbResult);
     }

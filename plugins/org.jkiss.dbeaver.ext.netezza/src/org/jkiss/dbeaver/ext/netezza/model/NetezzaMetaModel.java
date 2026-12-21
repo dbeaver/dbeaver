@@ -41,7 +41,7 @@ public class NetezzaMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(NetezzaMetaModel.class);
 
     public NetezzaMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     @NotNull

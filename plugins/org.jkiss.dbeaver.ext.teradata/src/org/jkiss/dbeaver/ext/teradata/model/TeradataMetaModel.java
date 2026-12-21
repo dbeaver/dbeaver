@@ -52,10 +52,6 @@ import java.util.Map;
  */
 public class TeradataMetaModel extends GenericMetaModel implements DBDValueHandlerProvider, DBCQueryTransformProvider
 {
-    public TeradataMetaModel() {
-        super(ViewInsertSupport.DEFINITION);
-    }
-
     @NotNull
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {
@@ -77,7 +73,7 @@ public class TeradataMetaModel extends GenericMetaModel implements DBDValueHandl
     @Override
     public GenericTableBase createTableOrViewImpl(@NotNull GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         if (tableType != null && isView(tableType)) {
-            return new GenericView(container, tableName, tableType, dbResult);
+            return new GenericView.WithDefinition(container, tableName, tableType, dbResult);
         } else {
             return new TeradataTable(container, tableName, tableType, dbResult);
         }

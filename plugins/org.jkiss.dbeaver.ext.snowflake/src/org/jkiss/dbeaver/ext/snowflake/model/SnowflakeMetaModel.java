@@ -53,7 +53,7 @@ public class SnowflakeMetaModel extends GenericMetaModel implements DBCQueryTran
     private static final Log log = Log.getLog(SnowflakeMetaModel.class);
 
     public SnowflakeMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     @NotNull

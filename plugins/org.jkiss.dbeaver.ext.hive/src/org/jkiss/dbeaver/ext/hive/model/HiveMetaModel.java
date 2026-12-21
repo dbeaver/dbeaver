@@ -46,7 +46,7 @@ import java.util.Map;
 public class HiveMetaModel extends GenericMetaModel
 {
     public HiveMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super();
     }
 
     @NotNull
@@ -65,7 +65,7 @@ public class HiveMetaModel extends GenericMetaModel
     @Override
     public GenericTableBase createTableOrViewImpl(@NotNull GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         if (tableType != null && isView(tableType)) {
-            return new GenericView(
+            return new GenericView.ReadOnly(
                     container,
                     tableName,
                     tableType,

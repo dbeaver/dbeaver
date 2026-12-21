@@ -44,16 +44,52 @@ public class ViewInsertSupportTest extends DBeaverUnitTest {
         Mockito.when(source.getContainer()).thenReturn(configureTestContainer("h2_embedded_v2"));
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
         Mockito.when(row.getString("IS_INSERTABLE")).thenReturn("NO", "YES", null);
-        Mockito.when(source.getMetaModel()).thenReturn(new H2MetaModel());
+        H2MetaModel h2 = new H2MetaModel();
+        Mockito.when(source.getMetaModel()).thenReturn(h2);
         for (boolean expected : new boolean[] {false, true, true}) {
-            GenericView view = new GenericView(schema, "V", "VIEW", row);
+            GenericTableBase view = h2.createTableOrViewImpl(schema, "V", "VIEW", row);
             Assertions.assertEquals(expected, view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
         }
-        Mockito.when(source.getMetaModel()).thenReturn(new DuckMetaModel());
-        Assertions.assertFalse(new GenericView(schema, "V", "VIEW", row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
-        Assertions.assertTrue(new GenericTable(schema, "T", "TABLE", row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Mockito.when(source.getContainer()).thenReturn(configureTestContainer("h2_server"));
+        GenericTableBase legacyView = h2.createTableOrViewImpl(schema, "V", "VIEW", row);
+        Assertions.assertTrue(legacyView.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Mockito.verify(row, Mockito.times(3)).getString("IS_INSERTABLE");
+    }
+
+    @Test
+    public void readOnlyViewsDoNotAffectTablesOrPlainJdbcViews() throws SQLException {
+        GenericDataSource source = Mockito.mock(GenericDataSource.class);
+        GenericSchema schema = new GenericSchema(source, null, "S");
+        Mockito.when(source.getContainer()).thenReturn(configureTestContainer("h2_embedded_v2"));
+        DuckMetaModel duck = new DuckMetaModel();
+        Mockito.when(source.getMetaModel()).thenReturn(duck);
+        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        GenericTableBase view = duck.createTableOrViewImpl(schema, "V", "VIEW", row);
+        GenericTableBase table = duck.createTableOrViewImpl(schema, "T", "TABLE", row);
+        Assertions.assertFalse(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(table.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        GenericMetaModel jdbc = new GenericMetaModel();
+        Mockito.when(source.getMetaModel()).thenReturn(jdbc);
+        GenericTableBase plainView = jdbc.createTableOrViewImpl(schema, "V", "VIEW", row);
+        Assertions.assertTrue(plainView.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Mockito.verify(row, Mockito.never()).getString("IS_INSERTABLE");
+        Mockito.verify(row, Mockito.never()).getString("VIEW_DEFINITION");
+    }
+
+    @Test
+    public void definitionBasedViewsUseOnlyTheCachedDefinition() throws SQLException {
+        GenericDataSource source = Mockito.mock(GenericDataSource.class);
+        GenericSchema schema = new GenericSchema(source, null, "S");
+        Mockito.when(source.getContainer()).thenReturn(configureTestContainer("h2_embedded_v2"));
         Mockito.when(source.getMetaModel()).thenReturn(new GenericMetaModel());
-        Assertions.assertTrue(new GenericView(schema, "V", "VIEW", row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Mockito.when(source.getSQLDialect()).thenReturn(new GenericSQLDialect());
+        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(row.getString("VIEW_DEFINITION")).thenReturn("SELECT DISTINCT id FROM t", "SELECT id FROM t", null);
+        for (boolean expected : new boolean[] {false, true, true}) {
+            GenericView view = new GenericView.WithDefinition(schema, "V", "VIEW", row);
+            Assertions.assertEquals(expected, view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        }
+        Mockito.verify(row, Mockito.never()).getString("IS_INSERTABLE");
     }
 
     @Test

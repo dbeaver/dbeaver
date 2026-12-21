@@ -44,7 +44,7 @@ public class DB2ZOSMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(DB2ZOSMetaModel.class);
 
     public DB2ZOSMetaModel() {
-        super(ViewInsertSupport.FLAG);
+        super(GenericView.WithInsertFlag::new);
     }
 
     @NotNull

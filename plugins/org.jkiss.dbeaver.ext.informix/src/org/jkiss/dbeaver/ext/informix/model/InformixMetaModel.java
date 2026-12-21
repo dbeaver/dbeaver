@@ -47,7 +47,7 @@ public class InformixMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(InformixMetaModel.class);
 
     public InformixMetaModel() {
-        super(ViewInsertSupport.DEFINITION);
+        super(GenericView.WithDefinition::new);
     }
 
     @NotNull

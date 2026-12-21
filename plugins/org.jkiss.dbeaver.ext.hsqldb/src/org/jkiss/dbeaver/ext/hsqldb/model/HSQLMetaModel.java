@@ -54,11 +54,11 @@ public class HSQLMetaModel extends GenericMetaModel
     private static final Pattern PROHIBITED_PATTERN = Pattern.compile("jdbc:hsqldb:(file|mem|res)", Pattern.CASE_INSENSITIVE);
 
     public HSQLMetaModel() {
-        super(ViewInsertSupport.FLAG);
+        super(GenericView.WithInsertFlag::new);
     }
 
     @Override
-    protected boolean useTableQuery(@NotNull GenericStructContainer owner) {
+    public boolean useTableQuery(@NotNull GenericStructContainer owner) {
         return super.useTableQuery(owner) && owner.getDataSource().isServerVersionAtLeast(2, 0);
     }
 

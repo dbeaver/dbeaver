@@ -52,7 +52,7 @@ public class DatabendMetaModel extends GenericMetaModel implements DBCQueryTrans
     private static final String TABLE_DDL = "SHOW CREATE TABLE ";
 
     public DatabendMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     @Nullable

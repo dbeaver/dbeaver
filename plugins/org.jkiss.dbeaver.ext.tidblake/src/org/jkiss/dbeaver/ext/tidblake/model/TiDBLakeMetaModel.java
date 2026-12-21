@@ -54,7 +54,7 @@ public class TiDBLakeMetaModel extends GenericMetaModel implements DBCQueryTrans
     private static final int CREATE_TABLE_DDL_COLUMN = 2;
 
     public TiDBLakeMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     @Nullable

@@ -53,7 +53,7 @@ public class DuckMetaModel extends GenericMetaModel implements DBCQueryTransform
     );
 
     public DuckMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     @Override

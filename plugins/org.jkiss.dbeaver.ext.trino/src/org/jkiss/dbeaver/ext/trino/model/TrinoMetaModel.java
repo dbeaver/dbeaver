@@ -41,7 +41,7 @@ import java.util.Map;
 public class TrinoMetaModel extends GenericMetaModel {
 
     public TrinoMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     @NotNull

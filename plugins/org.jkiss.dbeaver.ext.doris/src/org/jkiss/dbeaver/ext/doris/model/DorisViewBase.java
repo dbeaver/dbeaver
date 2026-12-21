@@ -29,7 +29,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
  * Doris View Base - abstract base class for views and materialized views.
  * Extends GenericView and implements catalog-aware fully qualified names.
  */
-public abstract class DorisViewBase extends GenericView {
+public abstract class DorisViewBase extends GenericView.ReadOnly {
 
     public DorisViewBase(
         @NotNull GenericStructContainer container,

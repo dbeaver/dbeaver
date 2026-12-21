@@ -43,7 +43,7 @@ public class GreptimeMetaModel extends GenericMetaModel {
     private static final String ORDINAL_POSITION = "ORDINAL_POSITION"; //$NON-NLS-1$
 
     public GreptimeMetaModel() {
-        super(ViewInsertSupport.READ_ONLY);
+        super(GenericView.ReadOnly::new);
     }
 
     @NotNull

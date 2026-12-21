@@ -91,10 +91,6 @@ import java.util.Set;
  */
 public class MimerMetaModel extends GenericMetaModel implements GenericMetaModelForeignKeyFetcher {
 
-    public MimerMetaModel() {
-        super(ViewInsertSupport.DEFINITION);
-    }
-
     @NotNull
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {
