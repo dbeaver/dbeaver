@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.postgresql.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -127,7 +128,8 @@ public class PostgreTablePartitionTest extends DBeaverUnitTest {
         Assertions.assertInstanceOf(PostgreTableRegular.class, table);
     }
 
-    private PostgreTablePartition createSchemaPartition(String name) {
+    @NotNull
+    private PostgreTablePartition createSchemaPartition(@NotNull String name) {
         PostgreTablePartition partition = new PostgreTablePartition(testSchema, Mockito.mock(ResultSet.class));
         partition.setName(name);
         return partition;
