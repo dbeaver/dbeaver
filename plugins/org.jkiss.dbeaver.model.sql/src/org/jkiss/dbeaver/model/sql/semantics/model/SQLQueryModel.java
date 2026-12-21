@@ -23,6 +23,8 @@ import org.jkiss.dbeaver.model.sql.semantics.*;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.dbeaver.model.stm.STMUtils;
+import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectReference;
 import org.jkiss.dbeaver.utils.ListNode;
 
 import java.util.Collection;
@@ -56,6 +58,18 @@ public class SQLQueryModel extends SQLQueryNodeModel {
     @NotNull
     public Collection<SQLQuerySymbolEntry> getAllSymbols() {
         return symbolEntries;
+    }
+
+    /**
+     * Returns distinct database objects already resolved by semantic recognition that match any of the requested types.
+     * This method only collects existing references from the model; it does not perform metadata lookups.
+     * The order of the returned references is unspecified.
+     * An empty set matches nothing; {@code DBSObject.class} matches all types.
+     * Unresolved names and dummy metadata are omitted, so the result may be partial.
+     */
+    @NotNull
+    public DBSObjectReference[] collectDbObjectReferences(@NotNull Set<Class<? extends DBSObject>> objectTypes) {
+        return SQLQueryDbObjectCollector.collect(this, objectTypes);
     }
 
     @Nullable
@@ -182,7 +196,7 @@ public class SQLQueryModel extends SQLQueryNodeModel {
     }
 
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitSelectionModel(this, arg);
     }
 }
