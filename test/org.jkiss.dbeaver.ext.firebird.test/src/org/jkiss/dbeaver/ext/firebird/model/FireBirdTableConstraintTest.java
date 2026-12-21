@@ -199,6 +199,16 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
         FireBirdTableConstraint check = Assertions.assertInstanceOf(FireBirdTableConstraint.class, constraint);
         Assertions.assertNull(check.getCheckConstraintDefinition());
         Assertions.assertFalse(new FireBirdTableConstraint.CheckConstraintValidator().isValidValue(check, null));
+
+        check.setConstraintType(DBSEntityConstraintType.CHECK);
+        check.setCheckConstraintDefinition("PRICE >= 0 -- nonnegative");
+        Assertions.assertEquals("PRICE >= 0 -- nonnegative\n", check.getCheckConstraintDefinition());
+        check.setCheckConstraintDefinition(check.getCheckConstraintDefinition());
+        Assertions.assertEquals("PRICE >= 0 -- nonnegative\n", check.getCheckConstraintDefinition());
+        check.setCheckConstraintDefinition("TXT <> '--'");
+        Assertions.assertEquals("TXT <> '--'", check.getCheckConstraintDefinition());
+        check.setCheckConstraintDefinition(null);
+        Assertions.assertNull(check.getCheckConstraintDefinition());
     }
 
     @NotNull

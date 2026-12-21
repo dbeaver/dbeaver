@@ -46,7 +46,7 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
         boolean persisted
     ) {
         super(table, name, null, constraintType, persisted);
-        this.checkConstraintDefinition = checkConstraintDefinition;
+        this.checkConstraintDefinition = terminateLineComment(checkConstraintDefinition);
     }
 
     /**
@@ -62,7 +62,7 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
 
     @Override
     public void setCheckConstraintDefinition(@Nullable String expression) {
-        this.checkConstraintDefinition = expression;
+        this.checkConstraintDefinition = terminateLineComment(expression);
     }
 
     /**
@@ -83,10 +83,12 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
         if (condition.startsWith("(") && findClosingParenthesis(condition) == condition.length() - 1) {
             condition = condition.substring(1, condition.length() - 1).trim();
         }
-        if (FireBirdSQLDialect.endsInLineComment(condition)) {
-            condition += "\n";
-        }
-        return condition;
+        return terminateLineComment(condition);
+    }
+
+    @Nullable
+    private static String terminateLineComment(@Nullable String expression) {
+        return expression != null && FireBirdSQLDialect.endsInLineComment(expression) ? expression + "\n" : expression;
     }
 
     /**
