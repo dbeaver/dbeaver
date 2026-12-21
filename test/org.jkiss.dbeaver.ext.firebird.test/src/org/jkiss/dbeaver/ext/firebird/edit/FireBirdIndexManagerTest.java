@@ -54,6 +54,8 @@ public class FireBirdIndexManagerTest extends DBeaverUnitTest {
             .thenAnswer(invocation -> invocation.getArgument(0));
         Mockito.when(dialect.getQuotedString(Mockito.anyString()))
             .thenAnswer(invocation -> "'" + invocation.<String>getArgument(0).replace("'", "''") + "'");
+        Mockito.when(dialect.getSingleLineComments()).thenReturn(new String[]{"--"});
+        Mockito.when(dialect.getStringQuoteStrings()).thenReturn(new String[][]{{"'", "'"}});
         FireBirdDataSource dataSource = Mockito.mock(FireBirdDataSource.class);
         Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
         table = Mockito.mock(FireBirdTable.class);
@@ -98,6 +100,18 @@ public class FireBirdIndexManagerTest extends DBeaverUnitTest {
                 "ALTER INDEX IX_UPPER INACTIVE",
                 "COMMENT ON INDEX IX_UPPER IS 'Case-insensitive name'"),
             getCreateScripts(index));
+    }
+
+    @Test
+    public void keepsClosingParenthesisOutOfLineComments() {
+        FireBirdTableIndex index = newIndex("IX_UPPER", true, false, "UPPER(NAME) -- note", "QTY > 0 -- only stock", null);
+
+        Assertions.assertEquals(
+            List.of("CREATE INDEX IX_UPPER ON T_IX COMPUTED BY (UPPER(NAME) -- note\n) WHERE QTY > 0 -- only stock\n"),
+            getCreateScripts(index));
+        // A comment marker inside a string literal is no comment
+        index = newIndex("IX_DASH", true, false, "NAME || '--'", null, null);
+        Assertions.assertEquals(List.of("CREATE INDEX IX_DASH ON T_IX COMPUTED BY (NAME || '--')"), getCreateScripts(index));
     }
 
     @Test

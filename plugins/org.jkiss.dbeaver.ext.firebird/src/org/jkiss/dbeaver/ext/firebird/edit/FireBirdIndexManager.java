@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.edit.SQLDatabasePersistAction;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.utils.CommonUtils;
 
@@ -56,6 +57,7 @@ public class FireBirdIndexManager extends GenericIndexManager {
         String indexName = DBUtils.getQuotedIdentifier(index.getDataSource(), index.getName());
         index.setName(indexName);
 
+        SQLDialect dialect = index.getDataSource().getSQLDialect();
         StringBuilder ddl = new StringBuilder("CREATE");
         if (index.isUnique()) {
             ddl.append(" UNIQUE");
@@ -66,7 +68,9 @@ public class FireBirdIndexManager extends GenericIndexManager {
         ddl.append(" INDEX ").append(indexName)
             .append(" ON ").append(DBUtils.getEntityScriptName(index.getTable(), options));
         if (!CommonUtils.isEmpty(index.getExpression())) {
-            ddl.append(" COMPUTED BY (").append(index.getExpression()).append(')');
+            ddl.append(" COMPUTED BY (");
+            appendWithLineCommentEnd(ddl, dialect, index.getExpression());
+            ddl.append(')');
         } else {
             List<GenericTableIndexColumn> columns = index.getAttributeReferences(monitor);
             ddl.append(" (").append(CommonUtils.safeCollection(columns).stream()
@@ -74,7 +78,8 @@ public class FireBirdIndexManager extends GenericIndexManager {
                 .collect(Collectors.joining(","))).append(')');
         }
         if (!CommonUtils.isEmpty(index.getCondition())) {
-            ddl.append(" WHERE ").append(index.getCondition());
+            ddl.append(" WHERE ");
+            appendWithLineCommentEnd(ddl, dialect, index.getCondition());
         }
         actions.add(new SQLDatabasePersistAction(ModelMessages.model_jdbc_create_new_index, ddl.toString()));
 
@@ -83,6 +88,17 @@ public class FireBirdIndexManager extends GenericIndexManager {
         }
         if (!CommonUtils.isEmpty(index.getDescription())) {
             actions.add(getCommentAction(index));
+        }
+    }
+
+    /**
+     * Appends an expression or condition. If it contains a line comment, a line break is appended too:
+     * otherwise the closing parenthesis or the statement delimiter that follows would become part of the comment.
+     */
+    private static void appendWithLineCommentEnd(@NotNull StringBuilder ddl, @NotNull SQLDialect dialect, @NotNull String text) {
+        ddl.append(text);
+        if (SQLUtils.findLineCommentPos(dialect, text, 0) != -1) {
+            ddl.append('\n');
         }
     }
 
