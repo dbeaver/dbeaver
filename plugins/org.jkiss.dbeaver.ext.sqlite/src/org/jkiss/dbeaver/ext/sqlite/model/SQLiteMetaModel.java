@@ -86,7 +86,11 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
             return super.prepareTableLoadStatement(session, owner, object, objectName);
         }
 
+        // An unqualified INSERT resolves a temporary object before a main object with the same name.
         String sql = """
+            WITH temp_objects AS (
+                SELECT name, type FROM sqlite_temp_master WHERE type IN ('table', 'view')
+            )
             SELECT
                 NULL AS TABLE_CAT,
                 NULL AS TABLE_SCHEM,
@@ -99,43 +103,48 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
                 NULL AS SELF_REFERENCING_COL_NAME,
                 NULL AS REF_GENERATION,
                 INFOS.STRICT AS STRICT,
+                TABLES.DB_NAME,
                 COALESCE(TRIGGERS.DEFINITIONS, '') AS VIEW_TRIGGERS
             FROM
                 (
                 SELECT
                     'sqlite_schema' AS NAME,
-                    'SYSTEM TABLE' AS TYPE
+                    'SYSTEM TABLE' AS TYPE,
+                    'main' AS DB_NAME
                 UNION ALL
                 SELECT
                     NAME,
-                    UPPER(TYPE) AS TYPE
+                    UPPER(TYPE) AS TYPE,
+                    'main' AS DB_NAME
                 FROM
                     sqlite_schema
                 WHERE
                     NAME NOT LIKE 'sqlite\\_%' ESCAPE '\\'
                     AND UPPER(TYPE) IN ('TABLE', 'VIEW')
+                    AND NAME COLLATE NOCASE NOT IN (SELECT name FROM temp_objects)
                 UNION ALL
                 SELECT
                     NAME,
-                    CASE WHEN TYPE = 'view' THEN 'VIEW' ELSE 'GLOBAL TEMPORARY' END AS TYPE
+                    CASE WHEN TYPE = 'view' THEN 'VIEW' ELSE 'GLOBAL TEMPORARY' END AS TYPE,
+                    'temp' AS DB_NAME
                 FROM
-                    sqlite_temp_master
-                WHERE
-                    TYPE IN ('table', 'view')
+                    temp_objects
                 UNION ALL
                 SELECT
                     NAME,
-                    'SYSTEM TABLE' AS TYPE
+                    'SYSTEM TABLE' AS TYPE,
+                    'main' AS DB_NAME
                 FROM
                     sqlite_schema
                 WHERE
                     NAME LIKE 'sqlite\\_%' ESCAPE '\\'
                 ) AS TABLES
                 LEFT OUTER JOIN main.pragma_table_list AS INFOS
-                    ON INFOS.NAME = TABLES.NAME
+                    ON INFOS.NAME = TABLES.NAME AND INFOS.SCHEMA = TABLES.DB_NAME
                 LEFT JOIN (
                     SELECT tbl_name, GROUP_CONCAT(sql, char(0)) AS DEFINITIONS FROM (
                         SELECT tbl_name, sql FROM sqlite_schema WHERE type = 'trigger'
+                          AND tbl_name COLLATE NOCASE NOT IN (SELECT name FROM temp_objects)
                         UNION ALL
                         SELECT tbl_name, sql FROM sqlite_temp_master WHERE type = 'trigger'
                     ) GROUP BY tbl_name COLLATE NOCASE

@@ -34,9 +34,13 @@ public class SQLiteMetaModelTest extends DBeaverUnitTest {
         String update = "CREATE TRIGGER [INSERT] /* INSERT */ INSTEAD OF UPDATE ON v BEGIN INSERT INTO t VALUES (1); END";
         String delete = "CREATE TRIGGER d INSTEAD OF DELETE ON v BEGIN SELECT 'INSTEAD OF INSERT'; END";
         String insert = "CREATE TRIGGER i instead /* event */ of\ninsert on v BEGIN SELECT 1; END";
-        Assertions.assertFalse(SQLiteView.hasInsertTrigger(""));
-        Assertions.assertFalse(SQLiteView.hasInsertTrigger(update + "\0" + delete));
-        Assertions.assertTrue(SQLiteView.hasInsertTrigger(update + "\0" + insert));
+        SQLiteSQLDialect dialect = new SQLiteSQLDialect();
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(dialect, "main", ""));
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(dialect, "main", update + "\0" + delete));
+        Assertions.assertTrue(SQLiteView.hasInsertTrigger(dialect, "main", update + "\0" + insert));
+        String qualified = insert.replace("on v", "on [main].v");
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(dialect, "temp", qualified));
+        Assertions.assertTrue(SQLiteView.hasInsertTrigger(dialect, "main", qualified));
     }
 
     @Test

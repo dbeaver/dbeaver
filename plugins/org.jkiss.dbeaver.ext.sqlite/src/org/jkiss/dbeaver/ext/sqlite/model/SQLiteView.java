@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
+import org.jkiss.dbeaver.model.sql.SQLDialect;
 
 public class SQLiteView extends GenericView implements DBPNamedObject2 {
 
@@ -42,12 +43,13 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
         super(container, tableName, tableType, dbResult);
         if (dbResult != null && container.getDataSource() instanceof SQLiteDataSource source && source.supportsStrictTyping()) {
             String triggers = JDBCUtils.safeGetString(dbResult, "VIEW_TRIGGERS");
-            setInsertSupported(triggers == null || hasInsertTrigger(triggers));
+            String database = JDBCUtils.safeGetString(dbResult, "DB_NAME");
+            setInsertSupported(triggers == null || database == null || hasInsertTrigger(source.getSQLDialect(), database, triggers));
         }
     }
 
-    static boolean hasInsertTrigger(@NotNull String triggers) {
-        // Stop at the event so an INSERT in an UPDATE trigger body is ignored.
+    static boolean hasInsertTrigger(@NotNull SQLDialect dialect, @NotNull String database, @NotNull String triggers) {
+        // Only inspect the header. An UPDATE trigger may contain INSERT statements in its body.
         for (String ddl : triggers.split("\0")) {
             if (ddl.isEmpty()) {
                 continue;
@@ -56,7 +58,10 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
                 CCJSqlParser lexer = new CCJSqlParser(ddl).withSquareBracketQuotation(true);
                 for (Token token = lexer.getNextToken(); token.kind != CCJSqlParserConstants.EOF; token = lexer.getNextToken()) {
                     if ("INSTEAD".equalsIgnoreCase(token.image) && "OF".equalsIgnoreCase(lexer.getToken(1).image)) {
-                        if ("INSERT".equalsIgnoreCase(lexer.getToken(2).image)) {
+                        // A TEMP trigger can explicitly target another database via INSTEAD OF INSERT ON main.v.
+                        if ("INSERT".equalsIgnoreCase(lexer.getToken(2).image)
+                            && (!".".equals(lexer.getToken(5).image)
+                                || database.equalsIgnoreCase(dialect.getUnquotedIdentifier(lexer.getToken(4).image)))) {
                             return true;
                         }
                         break;
