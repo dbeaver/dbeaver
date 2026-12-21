@@ -287,4 +287,37 @@ public class AggregateFunctionsTest extends DBeaverUnitTest {
             average.getResult(2)
         );
     }
+
+    @Test
+    public void testSumPreservesFiniteFallbackPrecision() {
+        FunctionSum sum = new FunctionSum();
+
+        sum.accumulate("-1E16", false);
+        sum.accumulate("1E16D", false);
+        sum.accumulate("1D", false);
+
+        Assertions.assertEquals(
+            0,
+            ((BigDecimal) sum.getResult(3)).compareTo(BigDecimal.ONE)
+        );
+    }
+
+    @Test
+    public void testAveragePreservesFiniteFallbackPrecision() {
+        FunctionAvg average = new FunctionAvg();
+
+        average.accumulate("-1E16", false);
+        average.accumulate("1E16D", false);
+        average.accumulate("1D", false);
+
+        Assertions.assertEquals(
+            0,
+            ((BigDecimal) average.getResult(3)).compareTo(
+                BigDecimal.ONE.divide(
+                    BigDecimal.valueOf(3),
+                    java.math.MathContext.DECIMAL128
+                )
+            )
+        );
+    }
 }

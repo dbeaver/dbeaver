@@ -47,8 +47,20 @@ public class FunctionAvg extends FunctionNumeric {
                 preciseResult = preciseResult.add(decimal);
             }
         } else {
-            specialResult += num.doubleValue();
-            hasSpecialValue = true;
+            double numericValue = num.doubleValue();
+
+            if (Double.isFinite(numericValue)) {
+                BigDecimal finiteDecimal = BigDecimal.valueOf(numericValue);
+
+                if (preciseResult == null) {
+                    preciseResult = finiteDecimal;
+                } else {
+                    preciseResult = preciseResult.add(finiteDecimal);
+                }
+            } else {
+                specialResult += numericValue;
+                hasSpecialValue = true;
+            }
         }
 
         return true;
