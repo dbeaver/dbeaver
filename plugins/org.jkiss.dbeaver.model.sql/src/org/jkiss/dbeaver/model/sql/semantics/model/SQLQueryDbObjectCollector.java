@@ -201,6 +201,7 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
 
     @Override
     public Void visitRoutineStatement(@NotNull SQLQueryRoutineStatementModel routine, @Nullable Void arg) {
+        routine.getArguments().forEach(argument -> this.collectType(argument.resolvedType()));
         routine.getReturnTypes().forEach(this::collectType);
         routine.getReturnTableTypes().forEach(this::collectType);
         return null;

@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryRoutineStatementModel;
 import org.jkiss.dbeaver.model.struct.DBSAlias;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
@@ -135,6 +136,32 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
         Mockito.when(provider.resolveDataType(metadata.monitor, "DATE")).thenReturn(dateType);
 
         var model = metadata.recognize("VALUES (1, NULL), (2, CAST('2026-01-01' AS DATE))");
+        Mockito.clearInvocations(provider);
+
+        var references = model.collectDbObjectReferences(Set.of(DBSDataType.class));
+
+        Assertions.assertEquals(List.of(dateType), metadata.resolve(references));
+        Mockito.verify(provider, Mockito.never()).resolveDataType(Mockito.any(), Mockito.anyString());
+    }
+
+    @Test
+    void collectsResolvedTypeFromUnnamedRoutineArgument() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var dateType = Mockito.mock(DBSDataType.class);
+        Mockito.when(dateType.getName()).thenReturn("DATE");
+        Mockito.when(dateType.getDataKind()).thenReturn(DBPDataKind.DATETIME);
+        Mockito.when(dateType.getDataSource()).thenReturn(metadata.source);
+
+        var provider = (DBPDataTypeProvider) metadata.source;
+        Mockito.when(provider.resolveDataType(metadata.monitor, "DATE")).thenReturn(dateType);
+
+        var model = metadata.recognize("CREATE FUNCTION f(DATE) RETURNS INTEGER AS BEGIN SELECT 1; END");
+        var routine = Assertions.assertInstanceOf(SQLQueryRoutineStatementModel.class, model.getQueryModel());
+        Assertions.assertEquals(1, routine.getArguments().size());
+        var argument = routine.getArguments().getFirst();
+        Assertions.assertNull(argument.declaration());
+        Assertions.assertNotNull(argument.resolvedType());
+        Assertions.assertSame(dateType, argument.resolvedType().getTypedDbObject());
         Mockito.clearInvocations(provider);
 
         var references = model.collectDbObjectReferences(Set.of(DBSDataType.class));
