@@ -73,6 +73,12 @@ public interface SQLDialect {
     String getDialectName();
 
     /**
+     * Rejects statements the dialect cannot execute through a SQL-only tool.
+     */
+    default void validateSQLToolStatement(@NotNull String statement, @NotNull SQLQueryCategory category) throws DBException {
+    }
+
+    /**
      * Retrieves strings used to quote SQL identifiers.
      * This method returns null or empty array if identifier quoting is not supported.
      *

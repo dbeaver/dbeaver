@@ -716,7 +716,12 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                         false,
                         false
                     );
-                    mappingViewer.update(element, null);
+                    if (dmo instanceof DatabaseMappingAttribute attribute && settings.hasColumnRules()) {
+                        refreshColumnRules(attribute);
+                        mappingViewer.refresh(attribute.getParent());
+                    } else {
+                        mappingViewer.update(element, null);
+                    }
                     mappingViewer.setSelection(mappingViewer.getSelection());
                     updatePageCompletion();
                 }
@@ -857,9 +862,21 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         }
     }
 
+    private void refreshColumnRules(@NotNull DatabaseMappingAttribute attribute) {
+        try {
+            attribute.getParent().refreshColumnRules(new LoggingProgressMonitor(log));
+        } catch (DBException e) {
+            DBWorkbench.getPlatformUI().showError(DTUIMessages.columns_mapping_error_title, null, e);
+        }
+    }
+
     protected void applyMappingSkip(@Nullable Object element) throws DBException {
         if (element instanceof DatabaseMappingAttribute attribute) {
             attribute.setMappingType(DatabaseMappingType.skip);
+            if (getDatabaseConsumerSettings().hasColumnRules()) {
+                refreshColumnRules(attribute);
+                mappingViewer.refresh(attribute.getParent());
+            }
         } else if (element instanceof DatabaseMappingContainer container) {
             container.refreshMappingType(getWizard().getRunnableContext(), DatabaseMappingType.skip, false);
         }
@@ -869,10 +886,14 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
         if (element instanceof DatabaseMappingAttribute attribute) {
             attribute.setMappingType(DatabaseMappingType.existing);
             attribute.updateMappingType(new LoggingProgressMonitor(log), false, false);
+            if (getDatabaseConsumerSettings().hasColumnRules()) {
+                refreshColumnRules(attribute);
+            }
         } else if (element instanceof DatabaseMappingContainer container) {
             if (container.getMappingType() == DatabaseMappingType.skip) {
                 for (DatabaseMappingAttribute attribute : container.getAttributeMappings()) {
-                    if (attribute.getMappingType() == DatabaseMappingType.skip) {
+                    if (attribute.getMappingType() == DatabaseMappingType.skip
+                        && !(getDatabaseConsumerSettings().hasColumnRules() && attribute.isManualMapping())) {
                         attribute.setMappingType(DatabaseMappingType.unspecified);
                     }
                 }

@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.fs.nio;
 import org.eclipse.core.resources.*;
 import org.eclipse.core.runtime.*;
 import org.eclipse.core.runtime.jobs.ISchedulingRule;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.fs.DBFFileStoreProvider;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
@@ -229,10 +230,17 @@ public abstract class EFSNIOResource extends PlatformObject implements DBFFileSt
         return new org.eclipse.core.runtime.Path(getLocationURI().toString());
     }
 
+    @NotNull
+    @Override
     public URI getLocationURI() {
+        URI pathUri = nioPath.toUri();
+        // Encode the whole URI for exact providers: item IDs and escaped path components are part of the identity.
+        String query = root.getRoot().getFileSystem().supportsExactPathUris()
+            ? EFSNIOFileSystem.EXACT_PATH_QUERY_PREFIX + URLEncoder.encode(pathUri.toASCIIString(), StandardCharsets.UTF_8)
+            : URLEncoder.encode(pathUri.getPath(), StandardCharsets.UTF_8);
         return URI.create(
             EFSNIOFileSystem.DBVFS_FS_ID + "://" + root.getProject().getName() + "/" + root.getPrefix() +
-                "/?" + URLEncoder.encode(nioPath.toUri().getPath(), StandardCharsets.UTF_8));
+                "/?" + query);
     }
 
     public IMarker getMarker(long id) {

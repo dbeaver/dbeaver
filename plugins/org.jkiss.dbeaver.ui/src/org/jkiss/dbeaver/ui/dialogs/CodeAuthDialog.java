@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui.dialogs;
 
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.widgets.LabelFactory;
@@ -32,10 +33,11 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.ui.ShellUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.browser.BrowserLauncher;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.concurrent.Future;
 
@@ -83,7 +85,7 @@ public class CodeAuthDialog extends Dialog implements BlockingPopupDialog {
             .text("<a>" + linkText + "</a>")
             .layoutData(GridDataFactory.fillDefaults().grab(true, false)
                 .hint(convertHorizontalDLUsToPixels(IDialogConstants.MINIMUM_MESSAGE_AREA_WIDTH), SWT.DEFAULT).create())
-            .onSelect(e -> ShellUtils.launchProgram(browserUrl.toString()))
+            .onSelect(e -> openAuthorizationPage())
             .create(composite);
 
         LabelFactory.newLabel(SWT.WRAP)
@@ -117,11 +119,19 @@ public class CodeAuthDialog extends Dialog implements BlockingPopupDialog {
     protected void buttonPressed(int buttonId) {
         if (buttonId == IDialogConstants.OPEN_ID) {
             UIUtils.setClipboardContents(getShell().getDisplay(), TextTransfer.getInstance(), userCode);
-            ShellUtils.launchProgram(browserUrl.toString());
+            openAuthorizationPage();
         } else if (buttonId == COPY_LINK_ID) {
             UIUtils.setClipboardContents(getShell().getDisplay(), TextTransfer.getInstance(), browserUrl.toString());
         } else {
             super.buttonPressed(buttonId);
+        }
+    }
+
+    private void openAuthorizationPage() {
+        try {
+            BrowserLauncher.open(browserUrl, null);
+        } catch (IOException e) {
+            MessageDialog.openError(getShell(), UIMessages.dialog_auth_code_title, UIMessages.dialog_oauth_browser_launch_failed);
         }
     }
 

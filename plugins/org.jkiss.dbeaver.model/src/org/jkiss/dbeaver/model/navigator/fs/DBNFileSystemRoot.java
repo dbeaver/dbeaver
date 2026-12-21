@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.navigator.DBNLazyNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 
 import java.nio.file.Path;
 
@@ -41,10 +42,10 @@ public class DBNFileSystemRoot extends DBNPathBase implements DBNLazyNode
 {
     private static final Log log = Log.getLog(DBNFileSystemRoot.class);
 
-    private DBFVirtualFileSystemRoot root;
+    private volatile DBFVirtualFileSystemRoot root;
     private Path path;
 
-    public DBNFileSystemRoot(DBNFileSystem parentNode, DBFVirtualFileSystemRoot root) {
+    public DBNFileSystemRoot(@NotNull DBNNode parentNode, @NotNull DBFVirtualFileSystemRoot root) {
         super(parentNode);
         this.root = root;
     }
@@ -89,9 +90,22 @@ public class DBNFileSystemRoot extends DBNPathBase implements DBNLazyNode
         return root.getName();
     }
 
+    @NotNull
+    @Override
+    public String getNodeId() {
+        return getParentNode() instanceof DBNFileSystems ? root.getFileSystem().getId() : super.getNodeId();
+    }
+
     @Nullable
     @Override
     public DBPImage getNodeIcon() {
+        if (getParentNode() instanceof DBNFileSystems) {
+            var descriptor = DBWorkbench.getPlatform().getFileSystemRegistry().getFileSystemProvider(root.getFileSystem().getProviderId());
+            if (descriptor != null && descriptor.getIcon() != null) {
+                return descriptor.getIcon();
+            }
+            return root.getRootIcon();
+        }
         return DBIcon.TREE_FOLDER_CONSTRAINT;
     }
 
@@ -107,11 +121,16 @@ public class DBNFileSystemRoot extends DBNPathBase implements DBNLazyNode
         return super.refreshNode(monitor, source);
     }
 
+    @Nullable
     @Override
     public synchronized Path getPath() {
+        DBFVirtualFileSystemRoot currentRoot = root;
+        if (currentRoot == null) {
+            return null;
+        }
         if (path == null) {
             try {
-                path = root.getRootPath(new VoidProgressMonitor());
+                path = currentRoot.getRootPath(new VoidProgressMonitor());
             } catch (DBException e) {
                 log.error("Error resolving file system root", e);
                 path = Path.of(".nonexistentfolder");
@@ -125,10 +144,15 @@ public class DBNFileSystemRoot extends DBNPathBase implements DBNLazyNode
         this.path = path;
     }
 
+    @Nullable
     @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
-        if (adapter.isInstance(root)) {
-            return adapter.cast(root);
+        DBFVirtualFileSystemRoot currentRoot = root;
+        if (currentRoot == null) {
+            return null;
+        }
+        if (adapter.isInstance(currentRoot)) {
+            return adapter.cast(currentRoot);
         }
         return super.getAdapter(adapter);
     }
