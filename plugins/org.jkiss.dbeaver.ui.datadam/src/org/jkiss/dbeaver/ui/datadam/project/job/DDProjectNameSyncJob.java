@@ -20,7 +20,6 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
-import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding.ProjectNames;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
@@ -32,11 +31,6 @@ public class DDProjectNameSyncJob extends DDProjectOperationJob<ProjectNames> {
     public DDProjectNameSyncJob(@NotNull DBPProject project) {
         super(DDTrackingUIMessages.project_edit_job, DDTrackingUIMessages.project_edit_failed);
         this.project = project;
-    }
-
-    @Override
-    protected boolean canRun(@NotNull DBRProgressMonitor monitor) {
-        return DDProductConfig.isIntegrationEnabled();
     }
 
     @Nullable

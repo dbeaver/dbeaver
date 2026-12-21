@@ -17,26 +17,24 @@
 package org.jkiss.dbeaver.ui.datadam.project.event.actions;
 
 import com.dbeaver.datadam.share.api.model.DDSharedProject;
-import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
-import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectListing;
 import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectImportHandler;
 import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectSyncAllHandler;
-import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.util.List;
 
-public class SyncAllJob extends Job {
+public class SyncAllJob extends AbstractJob {
     private static final Log log = Log.getLog(SyncAllJob.class);
     private final DDProjectUIManager uiManager;
     private final Shell shell;
@@ -49,10 +47,9 @@ public class SyncAllJob extends Job {
 
     @NotNull
     @Override
-    protected IStatus run(@NotNull IProgressMonitor monitor) {
+    protected IStatus run(@NotNull DBRProgressMonitor progress) {
         log.debug("DataDam full project sync started");
         IStatus outcome = null;
-        DBRProgressMonitor progress = RuntimeUtils.makeMonitor(monitor);
         try {
             List<ProjectListing> listings = uiManager.loadProjectListings(progress);
             if (listings == null || progress.isCanceled()) {

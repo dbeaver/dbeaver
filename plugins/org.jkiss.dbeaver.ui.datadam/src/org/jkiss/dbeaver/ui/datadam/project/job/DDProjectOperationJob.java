@@ -21,6 +21,7 @@ import org.eclipse.core.runtime.Status;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
@@ -59,7 +60,7 @@ public abstract class DDProjectOperationJob<T> extends AbstractJob {
     protected IStatus run(@NotNull DBRProgressMonitor monitor) {
         operationResult = null;
         try {
-            if (!canRun(monitor)) {
+            if (monitor.isCanceled() || !DDProductConfig.isIntegrationEnabled() || !canRun(monitor)) {
                 return Status.CANCEL_STATUS;
             }
             if (monitor.isCanceled()) {

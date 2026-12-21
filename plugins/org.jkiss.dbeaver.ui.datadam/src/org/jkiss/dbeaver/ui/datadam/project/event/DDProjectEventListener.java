@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.event;
 
+import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDSharedProjectEvent;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
@@ -24,8 +25,10 @@ import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventSource;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
@@ -43,7 +46,11 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
     private State state = State.STOPPED;
     private boolean syncRunning;
     private boolean syncRequested;
+    private volatile boolean fileSyncEnabled;
+    @Nullable
     private CompletableFuture<Shell> waitingForShell;
+    @Nullable
+    private DDProjectSyncCoordinator coordinator;
 
     private enum State {
         STOPPED, SYNCHRONIZING, LISTENING
@@ -51,6 +58,16 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
 
     public DDProjectEventListener(@NotNull DDProjectUIManager uiManager) {
         this.uiManager = uiManager;
+        DBDamSettingsStore.getInstance().addListener(settings -> updateFileSyncEnabled(
+            settings != null && settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false)));
+    }
+
+    private synchronized void updateFileSyncEnabled(boolean enabled) {
+        boolean wasEnabled = fileSyncEnabled;
+        fileSyncEnabled = enabled;
+        if (enabled && !wasEnabled) {
+            requestSynchronization();
+        }
     }
 
     @Override
@@ -92,6 +109,9 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
             waitingForShell = null;
             syncRunning = false;
         }
+        if (coordinator != null) {
+            coordinator.cancel();
+        }
     }
 
     @Override
@@ -115,7 +135,8 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
                     return;
                 }
                 waitingForShell = null;
-                SyncAllJob job = new SyncAllJob(uiManager, shell);
+                DDProjectSyncCoordinator job = new DDProjectSyncCoordinator(uiManager, shell);
+                coordinator = job;
                 job.addJobChangeListener(new JobChangeAdapter() {
                     @Override
                     public void done(@NotNull IJobChangeEvent event) {
@@ -154,6 +175,7 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
     }
 
     private synchronized void synchronizationFinished() {
+        coordinator = null;
         syncRunning = false;
         if (state == State.STOPPED) {
             return;
@@ -203,6 +225,9 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
     }
 
     private void schedule(@NotNull AbstractProjectEventJob job) {
+        if (!fileSyncEnabled) {
+            return;
+        }
         job.setUser(true);
         job.schedule();
     }

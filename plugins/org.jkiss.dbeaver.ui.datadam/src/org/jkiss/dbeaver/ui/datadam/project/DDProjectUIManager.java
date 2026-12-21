@@ -38,6 +38,7 @@ import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.LocalProjectInfo;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.SyncResult;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
+import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding.ProjectNames;
 import org.jkiss.dbeaver.model.navigator.DBNEmptyNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
@@ -306,6 +307,17 @@ public class DDProjectUIManager {
     @NotNull
     public ProjectStatus calculateStatus(@NotNull DBPProject project) throws DBException {
         return getProjectManager().calculateSyncStatus(project);
+    }
+
+    @NotNull
+    public ProjectJobBatchResult<ProjectNames> synchronizeProjectNames(
+        @NotNull List<DBPProject> projects, @NotNull DBRProgressMonitor monitor
+    ) {
+        List<DDProjectNameSyncJob> jobs = projects.stream().map(DDProjectNameSyncJob::new).toList();
+        return runJobs(
+            DDTrackingUIMessages.project_sync_update_job, jobs,
+            projects.stream().map(DBPProject::getName).toList(), 0, monitor
+        );
     }
 
     @NotNull
