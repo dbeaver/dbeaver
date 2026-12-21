@@ -61,7 +61,8 @@ public class MimerSQLDialect extends GenericSQLDialect {
     };
 
     public MimerSQLDialect() {
-        super("Mimer SQL", "mimer", INFORMATION_SCHEMA_UPPER);
+        super("Mimer SQL", "mimer");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER);
     }
 
     @Override

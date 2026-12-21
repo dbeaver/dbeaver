@@ -52,7 +52,8 @@ public class DerbySQLDialect extends GenericSQLDialect {
     };
 
     public DerbySQLDialect() {
-        super("Derby", "derby", "SYS"::equals);
+        super("Derby", "derby");
+        systemCatalog = systemSchemas("SYS");
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

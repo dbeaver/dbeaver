@@ -41,7 +41,8 @@ public class DamengSQLDialect extends GenericSQLDialect {
     };
 
     public DamengSQLDialect() {
-        super("Dameng", "dameng", "SYS"::equals);
+        super("Dameng", "dameng");
+        systemCatalog = systemSchemas("SYS");
     }
 
     @Override

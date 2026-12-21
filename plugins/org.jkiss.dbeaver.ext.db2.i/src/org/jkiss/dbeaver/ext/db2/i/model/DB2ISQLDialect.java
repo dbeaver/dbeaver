@@ -35,7 +35,8 @@ public class DB2ISQLDialect extends GenericSQLDialect {
     };
 
     public DB2ISQLDialect() {
-        super("IBM DB2 i", "db2_i", schema -> "QSYS2".equals(schema) || "SYSIBM".equals(schema));
+        super("IBM DB2 i", "db2_i");
+        systemCatalog = systemSchemas("QSYS2", "SYSIBM");
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

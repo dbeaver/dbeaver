@@ -31,7 +31,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 public class StarRocksDialect extends GenericSQLDialect {
 
     public StarRocksDialect() {
-        super("StarRocks", "starrocks", INFORMATION_SCHEMA_IGNORE_CASE);
+        super("StarRocks", "starrocks");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     @Override

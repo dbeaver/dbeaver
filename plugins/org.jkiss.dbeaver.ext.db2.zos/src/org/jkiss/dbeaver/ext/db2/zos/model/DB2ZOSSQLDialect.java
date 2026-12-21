@@ -35,7 +35,8 @@ public class DB2ZOSSQLDialect extends GenericSQLDialect {
     };
 
     public DB2ZOSSQLDialect() {
-        super("DB2 for z/OS", "db2_zos", "SYSIBM"::equals);
+        super("DB2 for z/OS", "db2_zos");
+        systemCatalog = systemSchemas("SYSIBM");
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

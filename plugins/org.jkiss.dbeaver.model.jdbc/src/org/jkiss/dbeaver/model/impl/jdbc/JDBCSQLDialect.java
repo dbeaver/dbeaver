@@ -39,7 +39,6 @@ import org.jkiss.utils.CommonUtils;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.*;
-import java.util.function.Predicate;
 
 /**
  * SQL Dialect JDBC API implementation
@@ -47,12 +46,6 @@ import java.util.function.Predicate;
 public class JDBCSQLDialect extends BasicSQLDialect implements SQLDataTypeConverter {
 
     private static final Log log = Log.getLog(JDBCSQLDialect.class);
-
-    // Quoted identifiers can distinguish a system schema from a user schema with different casing.
-    protected static final Predicate<String> INFORMATION_SCHEMA_UPPER = "INFORMATION_SCHEMA"::equals;
-    protected static final Predicate<String> INFORMATION_SCHEMA_LOWER = "information_schema"::equals;
-    protected static final Predicate<String> INFORMATION_SCHEMA_IGNORE_CASE =
-        schema -> INFORMATION_SCHEMA_LOWER.test(schema.toLowerCase(Locale.ROOT));
 
     private static final String[] LONG_TEXT_TYPES = {
         "longtext",
@@ -64,8 +57,6 @@ public class JDBCSQLDialect extends BasicSQLDialect implements SQLDataTypeConver
 
     private final String name;
     private final String id;
-    @NotNull
-    private final Predicate<String> systemSchema;
     private String[][] identifierQuoteString = new String[][]{{SQLConstants.DEFAULT_IDENTIFIER_QUOTE, SQLConstants.DEFAULT_IDENTIFIER_QUOTE}};
     private SQLStateType sqlStateType;
     private String searchStringEscape;
@@ -88,18 +79,8 @@ public class JDBCSQLDialect extends BasicSQLDialect implements SQLDataTypeConver
     protected SQLTokenPredicateSet cachedDialectSkipTokenPredicates = null;
 
     public JDBCSQLDialect(@NotNull String name, @NotNull String id) {
-        this(name, id, schema -> false);
-    }
-
-    protected JDBCSQLDialect(@NotNull String name, @NotNull String id, @NotNull Predicate<String> systemSchema) {
         this.name = name;
         this.id = id;
-        this.systemSchema = systemSchema;
-    }
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return systemSchema.test(namespace);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

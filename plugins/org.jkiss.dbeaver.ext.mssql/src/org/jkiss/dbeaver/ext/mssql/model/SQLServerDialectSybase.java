@@ -28,17 +28,16 @@ public class SQLServerDialectSybase extends SQLServerDialectMssql {
         "systab", "sysremark", "syssequence", "sysprocedure", "syssource"
     );
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+    public SQLServerDialectSybase() {
+        systemCatalog = this::isSybaseSystemRelation;
+    }
+
+    private boolean isSybaseSystemRelation(@NotNull String namespace, @NotNull String name) {
         // Only SAP IQ reserves the whole SYS schema. ASE's dbo also owns ordinary user tables.
         if (SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equalsIgnoreCase(namespace)) {
             return isSapIQ() || SYSTEM_RELATIONS.contains(name.toLowerCase(Locale.ROOT));
         }
         return SQLServerConstants.SYBASE_SYSTEM_SCHEMA.equals(namespace) && "sysobjects".equals(name);
-    }
-
-    public SQLServerDialectSybase() {
-        super();
     }
 
     // It is not supported in older version of Sybase

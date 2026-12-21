@@ -91,7 +91,8 @@ public class VerticaSQLDialect extends GenericSQLDialect implements TPRuleProvid
     };
 
     public VerticaSQLDialect() {
-        super("Vertica", "vertica", schema -> "v_catalog".equalsIgnoreCase(schema) || "v_monitor".equalsIgnoreCase(schema));
+        super("Vertica", "vertica");
+        systemCatalog = systemSchemasIgnoreCase("v_catalog", "v_monitor");
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

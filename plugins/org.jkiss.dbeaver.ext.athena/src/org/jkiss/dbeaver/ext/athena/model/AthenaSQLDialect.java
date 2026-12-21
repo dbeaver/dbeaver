@@ -36,7 +36,8 @@ public class AthenaSQLDialect extends GenericSQLDialect {
     };
 
     public AthenaSQLDialect() {
-        super("Athena", "aws_athena", INFORMATION_SCHEMA_IGNORE_CASE);
+        super("Athena", "aws_athena");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     // https://docs.aws.amazon.com/athena/latest/ug/tables-databases-columns-names.html#tables-databases-columns-names-complex-types

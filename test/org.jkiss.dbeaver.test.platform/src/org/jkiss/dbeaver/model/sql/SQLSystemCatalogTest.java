@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.sql;
 
 import org.jkiss.dbeaver.ext.clickhouse.model.ClickhouseSQLDialect;
+import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.ext.mssql.model.SQLServerDialectSybase;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
 import org.jkiss.dbeaver.ext.oracle.model.OracleSQLDialect;
@@ -30,6 +31,17 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 public class SQLSystemCatalogTest extends DBeaverUnitTest {
+    @Test
+    void explicitCatalogRulesReplaceGenericMetadataLookup() {
+        Assertions.assertTrue(new GenericSQLDialect().requiresSystemCatalogMetadata());
+        SQLDialect named = new GenericSQLDialect(GenericSQLDialect.INFORMATION_SCHEMA_IGNORE_CASE);
+        Assertions.assertFalse(named.requiresSystemCatalogMetadata());
+        Assertions.assertTrue(named.isSystemCatalogRelation("information_schema", "views"));
+        SQLDialect disabled = new GenericSQLDialect(GenericSQLDialect.NO_SYSTEM_CATALOG);
+        Assertions.assertFalse(disabled.requiresSystemCatalogMetadata());
+        Assertions.assertFalse(disabled.isSystemCatalogRelation("information_schema", "views"));
+    }
+
     @Test
     void matchesOnlyTheInformationSchemaNamesSupportedByTheDialect() {
         SQLDialect clickhouse = new ClickhouseSQLDialect();

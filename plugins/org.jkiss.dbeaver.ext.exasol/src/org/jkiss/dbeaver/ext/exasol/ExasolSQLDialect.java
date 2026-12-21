@@ -124,7 +124,8 @@ public class ExasolSQLDialect extends JDBCSQLDialect {
     };
 
     public ExasolSQLDialect() {
-        super("Exasol", "exasol", "SYS"::equals);
+        super("Exasol", "exasol");
+        systemCatalog = systemSchemas("SYS");
     }
     
     private void addExtraFunctions(String... functions) {

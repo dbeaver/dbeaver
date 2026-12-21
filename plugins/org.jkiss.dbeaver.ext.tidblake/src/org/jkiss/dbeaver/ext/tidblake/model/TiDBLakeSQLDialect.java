@@ -24,7 +24,8 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 public class TiDBLakeSQLDialect extends JDBCSQLDialect {
 
     public TiDBLakeSQLDialect() {
-        super("TiDBLake SQL", "tidblake", "system"::equals);
+        super("TiDBLake SQL", "tidblake");
+        systemCatalog = systemSchemas("system");
     }
 
     @Override

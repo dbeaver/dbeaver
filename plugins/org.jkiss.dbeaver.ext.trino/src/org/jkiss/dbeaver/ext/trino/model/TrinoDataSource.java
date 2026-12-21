@@ -35,12 +35,7 @@ public class TrinoDataSource extends GenericDataSource {
         @NotNull DBPDataSourceContainer container,
         @NotNull TrinoMetaModel metaModel
     ) throws DBException {
-        super(monitor, container, metaModel, new GenericSQLDialect() {
-            @Override
-            public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-                return INFORMATION_SCHEMA_IGNORE_CASE.test(namespace);
-            }
-        });
+        super(monitor, container, metaModel, new GenericSQLDialect(GenericSQLDialect.INFORMATION_SCHEMA_IGNORE_CASE));
     }
 
     @NotNull

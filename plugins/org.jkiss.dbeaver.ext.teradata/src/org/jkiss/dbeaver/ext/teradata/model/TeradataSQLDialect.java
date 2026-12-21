@@ -26,7 +26,8 @@ import java.util.Arrays;
 public class TeradataSQLDialect extends GenericSQLDialect {
 
     public TeradataSQLDialect() {
-        super("Teradata", "teradata", "DBC"::equalsIgnoreCase);
+        super("Teradata", "teradata");
+        systemCatalog = systemSchemasIgnoreCase("DBC");
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

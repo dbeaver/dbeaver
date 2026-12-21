@@ -257,7 +257,8 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     }
 
     public MySQLDialect(@NotNull String name, @NotNull String id) {
-        super(name, id, INFORMATION_SCHEMA_IGNORE_CASE.or(MySQLConstants.PERFORMANCE_SCHEMA_NAME::equals));
+        super(name, id);
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE.or(systemSchemas(MySQLConstants.PERFORMANCE_SCHEMA_NAME));
     }
 
     public void initBaseDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

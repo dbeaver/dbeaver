@@ -32,7 +32,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
 import java.util.Objects;
-import java.util.function.Predicate;
+import java.util.function.BiPredicate;
 
 /**
  * Generic data source info
@@ -61,22 +61,27 @@ public class GenericSQLDialect extends JDBCSQLDialect {
     private boolean supportsMultiInsert;
     private boolean supportDelimiterInViews;
 
+    private final boolean useCatalogMetadata;
+
     public GenericSQLDialect() {
-        super("Generic", "generic");
+        super("Generic", GENERIC_DIALECT_ID);
+        // Only the plain generic driver relies on metadata. Dedicated dialects must opt in by name.
+        useCatalogMetadata = getClass() == GenericSQLDialect.class;
     }
 
-    protected GenericSQLDialect(String name, String id) {
+    public GenericSQLDialect(@NotNull BiPredicate<String, String> systemCatalog) {
+        this("Generic", GENERIC_DIALECT_ID);
+        this.systemCatalog = systemCatalog;
+    }
+
+    protected GenericSQLDialect(@NotNull String name, @NotNull String id) {
         super(name, id);
-    }
-
-    protected GenericSQLDialect(@NotNull String name, @NotNull String id, @NotNull Predicate<String> systemSchema) {
-        super(name, id, systemSchema);
+        useCatalogMetadata = false;
     }
 
     @Override
     public boolean requiresSystemCatalogMetadata() {
-        // A dedicated dialect's naming rules must be authoritative even when it extends GenericSQLDialect.
-        return getClass() == GenericSQLDialect.class;
+        return useCatalogMetadata;
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

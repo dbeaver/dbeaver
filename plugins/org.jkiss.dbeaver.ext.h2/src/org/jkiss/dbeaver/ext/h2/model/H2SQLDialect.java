@@ -55,7 +55,8 @@ public class H2SQLDialect extends GenericSQLDialect {
     }
 
     public H2SQLDialect() {
-        super("H2", "h2", INFORMATION_SCHEMA_UPPER);
+        super("H2", "h2");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

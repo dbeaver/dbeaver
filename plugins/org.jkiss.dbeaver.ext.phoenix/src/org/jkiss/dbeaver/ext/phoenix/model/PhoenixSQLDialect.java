@@ -25,7 +25,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 public class PhoenixSQLDialect extends GenericSQLDialect {
 
     public PhoenixSQLDialect() {
-        super("Phoenix", "apache_phoenix", "SYSTEM"::equals);
+        super("Phoenix", "apache_phoenix");
+        systemCatalog = systemSchemas("SYSTEM");
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

@@ -45,13 +45,6 @@ import java.util.stream.Stream;
 public class AltibaseSQLDialect extends JDBCSQLDialect 
             implements SQLDialectDDLExtension, SQLDialectSchemaController {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        // Keep account data and password history out of catalog queries.
-        return AltibaseConstants.USER_SYSTEM_.equals(namespace)
-            && !"SYS_USERS_".equals(name) && !"SYS_PASSWORD_HISTORY_".equals(name);
-    }
-
     private static final String[] ALTIBASE_NON_TRANSACTIONAL_KEYWORDS = ArrayUtils.concatArrays(
             BasicSQLDialect.NON_TRANSACTIONAL_KEYWORDS,
             new String[]{
@@ -355,6 +348,9 @@ public class AltibaseSQLDialect extends JDBCSQLDialect
     
     public AltibaseSQLDialect() {
         super("Altibase", "altibase");
+        // Keep account data and password history out of catalog queries.
+        systemCatalog = systemSchemas(AltibaseConstants.USER_SYSTEM_)
+            .and((schema, table) -> !"SYS_USERS_".equals(table) && !"SYS_PASSWORD_HISTORY_".equals(table));
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

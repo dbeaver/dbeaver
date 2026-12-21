@@ -24,7 +24,8 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 public class DatabendSQLDialect extends JDBCSQLDialect {
 
     public DatabendSQLDialect() {
-        super("Databend SQL", "databend", "system"::equals);
+        super("Databend SQL", "databend");
+        systemCatalog = systemSchemas("system");
     }
 
     @Override

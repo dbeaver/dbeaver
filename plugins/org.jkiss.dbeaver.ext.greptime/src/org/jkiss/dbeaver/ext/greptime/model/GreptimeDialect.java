@@ -23,7 +23,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 public class GreptimeDialect extends GenericSQLDialect {
 
     public GreptimeDialect() {
-        super("GreptimeDB", "greptime", INFORMATION_SCHEMA_IGNORE_CASE);
+        super("GreptimeDB", "greptime");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     @NotNull

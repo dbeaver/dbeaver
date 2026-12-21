@@ -28,11 +28,7 @@ public class SQLServerDialectMssql extends SQLServerDialectBase {
 
     public SQLServerDialectMssql() {
         super("SQLServer", "sqlserver");
-    }
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equals(namespace) || INFORMATION_SCHEMA_UPPER.test(namespace);
+        systemCatalog = systemSchemas(SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA, INFORMATION_SCHEMA_UPPER);
     }
 
     @NotNull

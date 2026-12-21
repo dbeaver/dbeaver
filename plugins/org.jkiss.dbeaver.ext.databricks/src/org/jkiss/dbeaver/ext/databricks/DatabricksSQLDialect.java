@@ -41,7 +41,8 @@ public class DatabricksSQLDialect extends GenericSQLDialect {
     private static final String[][] DEFAULT_QUOTE_STRINGS = {{"`", "`"}};
 
     public DatabricksSQLDialect() {
-        super("SparkSQL", "spark", INFORMATION_SCHEMA_IGNORE_CASE);
+        super("SparkSQL", "spark");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     @NotNull

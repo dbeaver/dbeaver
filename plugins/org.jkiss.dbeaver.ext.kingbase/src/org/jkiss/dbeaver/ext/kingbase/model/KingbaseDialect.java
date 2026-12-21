@@ -17,14 +17,12 @@
 
 package org.jkiss.dbeaver.ext.kingbase.model;
 
-import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreDialect;
 
 public class KingbaseDialect extends PostgreDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "sys_catalog".equals(namespace) || super.isSystemCatalogRelation(namespace, name);
+    public KingbaseDialect() {
+        systemCatalog = systemCatalog.or(systemSchemas("sys_catalog"));
     }
 
     @Override

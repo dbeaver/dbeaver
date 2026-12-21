@@ -33,7 +33,8 @@ import java.util.List;
 public class NetezzaSQLDialect extends GenericSQLDialect {
 
     NetezzaSQLDialect() {
-        super("Netezza", "netezza", INFORMATION_SCHEMA_UPPER.or("DEFINITION_SCHEMA"::equals));
+        super("Netezza", "netezza");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER, "DEFINITION_SCHEMA");
     }
 
     //Function without arguments/parameters

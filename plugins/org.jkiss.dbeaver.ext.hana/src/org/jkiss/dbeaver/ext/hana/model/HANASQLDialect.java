@@ -137,7 +137,8 @@ public class HANASQLDialect extends GenericSQLDialect implements TPRuleProvider 
     };
 
     public HANASQLDialect() {
-        super("HANA", "sap_hana", "SYS"::equals);
+        super("HANA", "sap_hana");
+        systemCatalog = systemSchemas("SYS");
     }
 
     @Override

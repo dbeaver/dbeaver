@@ -208,7 +208,8 @@ public class ClickhouseSQLDialect extends GenericSQLDialect {
     };
 
     public ClickhouseSQLDialect() {
-        super("Clickhouse SQL", "clickhouse", INFORMATION_SCHEMA_UPPER.or(INFORMATION_SCHEMA_LOWER).or("system"::equals));
+        super("Clickhouse SQL", "clickhouse");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER, INFORMATION_SCHEMA_LOWER, "system");
     }
 
     @Override

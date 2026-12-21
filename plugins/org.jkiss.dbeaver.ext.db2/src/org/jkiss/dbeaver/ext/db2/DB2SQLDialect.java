@@ -59,14 +59,6 @@ import java.util.Set;
  */
 public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return switch (namespace) {
-            case DB2Constants.SYSTEM_CATALOG_SCHEMA, DB2Constants.SYSTEM_DATATYPE_SCHEMA, "SYSIBMADM", "SYSSTAT" -> true;
-            default -> false;
-        };
-    }
-
     private static final Log log = Log.getLog(DB2SQLDialect.class);
 
     public static final String[] EXEC_KEYWORDS = new String[]{"CALL"};
@@ -80,6 +72,9 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
 
     public DB2SQLDialect() {
         super("Db2 for LUW", "db2_luw");
+        systemCatalog = systemSchemas(
+            DB2Constants.SYSTEM_CATALOG_SCHEMA, DB2Constants.SYSTEM_DATATYPE_SCHEMA, "SYSIBMADM", "SYSSTAT"
+        );
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

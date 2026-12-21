@@ -23,7 +23,8 @@ import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
  */
 public class SpannerSQLDialect extends GenericSQLDialect {
     public SpannerSQLDialect() {
-        super("Spanner", "spanner", INFORMATION_SCHEMA_UPPER);
+        super("Spanner", "spanner");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER);
     }
 
 	@Override

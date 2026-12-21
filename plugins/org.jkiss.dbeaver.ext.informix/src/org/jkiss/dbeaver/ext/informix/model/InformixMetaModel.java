@@ -64,12 +64,8 @@ public class InformixMetaModel extends GenericMetaModel
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSourceContainer container
     ) throws DBException {
-        return new GenericDataSource(monitor, container, this, new GenericSQLDialect() {
-            @Override
-            public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-                return InformixMetaModel.isSystemCatalogRelation(namespace, name);
-            }
-        });
+        GenericSQLDialect dialect = new GenericSQLDialect(InformixMetaModel::isSystemCatalogRelation);
+        return new GenericDataSource(monitor, container, this, dialect);
     }
 
     public InformixMetaModel() {

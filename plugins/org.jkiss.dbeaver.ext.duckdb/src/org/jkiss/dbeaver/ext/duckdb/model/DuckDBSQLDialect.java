@@ -33,9 +33,8 @@ import java.util.Locale;
 
 public final class DuckDBSQLDialect extends GenericSQLDialect implements TPRuleProvider {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return DuckMetaModel.SYSTEM_SCHEMA_NAMES.contains(namespace.toLowerCase(Locale.ROOT));
+    public DuckDBSQLDialect() {
+        systemCatalog = (schema, table) -> DuckMetaModel.SYSTEM_SCHEMA_NAMES.contains(schema.toLowerCase(Locale.ROOT));
     }
 
     private static final List<String> DUCKDB_KEYWORDS = List.of(

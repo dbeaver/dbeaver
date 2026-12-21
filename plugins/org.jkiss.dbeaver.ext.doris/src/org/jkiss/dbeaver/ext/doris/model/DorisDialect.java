@@ -26,7 +26,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 public class DorisDialect extends GenericSQLDialect {
 
     public DorisDialect() {
-        super("Apache Doris", "doris", INFORMATION_SCHEMA_IGNORE_CASE);
+        super("Apache Doris", "doris");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     @Override
