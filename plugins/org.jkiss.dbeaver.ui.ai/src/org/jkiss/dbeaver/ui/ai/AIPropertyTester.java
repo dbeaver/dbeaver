@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui.ai;
 
 import org.eclipse.core.expressions.PropertyTester;
 import org.eclipse.ui.internal.Workbench;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.ui.ActionUtils;
 
 public class AIPropertyTester extends PropertyTester {
@@ -32,7 +33,8 @@ public class AIPropertyTester extends PropertyTester {
             return false;
         }
         if (property.equals(PROP_IS_DISABLED)) {
-            return AIUISettings.getInstance().isAiDisabled();
+            AISettingsManager.Availability availability = AISettingsManager.getInstance().getAvailability();
+            return availability == null || availability.aiDisabled();
         }
         return false;
     }

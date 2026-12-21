@@ -23,11 +23,11 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIIcons;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.navigator.DBNDataSource;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
-import org.jkiss.dbeaver.ui.ai.AIUISettings;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
 import org.jkiss.dbeaver.ui.ai.preferences.PrefPageDataSourceAI;
 import org.jkiss.dbeaver.ui.navigator.actions.NavigatorNodeActionHandlerAbstract;
@@ -38,8 +38,9 @@ import org.jkiss.dbeaver.ui.navigator.actions.NavigatorNodeActionHandlerAbstract
 public class NNAHDataSourceAI extends NavigatorNodeActionHandlerAbstract {
     @Override
     public boolean isEnabledFor(@NotNull DBNNode node) {
+        AISettingsManager.Availability availability = AISettingsManager.getInstance().getAvailability();
         return node instanceof DBNDataSource dataSource
-            && AIUISettings.getInstance().isAiEnabled()
+            && availability != null && availability.aiEnabled()
             && new AIContextSettingsDataSource(dataSource.getDataSourceContainer()).isMetaTransferConfirmed();
     }
 
