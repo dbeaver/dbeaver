@@ -48,7 +48,7 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
     @NotNull
     private final DBCExecutionContext executionContext;
     @NotNull
-    private final Map<String, SQLQueryResultPseudoColumn> globalPseudoColumnsByCanonicalName;
+    private final Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns;
     @NotNull
     private final Function<SQLQueryRowsSourceModel, List<SQLQueryResultPseudoColumn>> rowsetPseudoColumnsProvider;
 
@@ -65,7 +65,7 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
         this.validateFunctions = validateFunctions;
         this.identifierDetector = identifierDetector;
         this.executionContext = executionContext;
-        this.globalPseudoColumnsByCanonicalName = globalPseudoColumns;
+        this.globalPseudoColumns = globalPseudoColumns;
         this.rowsetPseudoColumnsProvider = rowsetPseudoColumnsProvider;
     }
 
@@ -77,7 +77,7 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
     @NotNull
     @Override
     public Collection<SQLQueryResultPseudoColumn> getGlobalPseudoColumns() {
-        return this.globalPseudoColumnsByCanonicalName.values();
+        return this.globalPseudoColumns.values();
     }
 
     @Override
@@ -146,6 +146,6 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
     @Nullable
     @Override
     public SQLQueryResultPseudoColumn resolveGlobalPseudoColumn(@NotNull String name) {
-        return this.globalPseudoColumnsByCanonicalName.get(name);
+        return this.globalPseudoColumns.get(name);
     }
 }

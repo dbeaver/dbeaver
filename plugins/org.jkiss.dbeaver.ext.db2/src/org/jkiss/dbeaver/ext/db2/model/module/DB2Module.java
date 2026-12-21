@@ -1,7 +1,7 @@
 /*
  * DBeaver - Universal Database Manager
  * Copyright (C) 2013-2015 Denis Forveille (titou10.titou10@gmail.com)
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureContainer;
@@ -45,7 +46,7 @@ import java.util.Collection;
  * 
  * @author Denis Forveille
  */
-public class DB2Module extends DB2SchemaObject implements DBSProcedureContainer, DBPRefreshableObject {
+public class DB2Module extends DB2SchemaObject implements DBSObjectContainer, DBSProcedureContainer, DBPRefreshableObject {
 
     private static final String C_CON = "SELECT * FROM SYSCAT.CONDITIONS WHERE CONDSCHEMA = ? AND CONDMODULENAME = ? ORDER BY CONDNAME WITH UR";
     private static final String C_FCT = "SELECT * FROM SYSCAT.ROUTINES WHERE ROUTINESCHEMA = ? AND ROUTINEMODULENAME = ? AND ROUTINETYPE = 'F' ORDER BY ROUTINENAME WITH UR";
@@ -148,6 +149,35 @@ public class DB2Module extends DB2SchemaObject implements DBSProcedureContainer,
     public Collection<DB2Variable> getVariables(DBRProgressMonitor monitor) throws DBException
     {
         return variableCache.getAllObjects(monitor, this);
+    }
+
+    @NotNull
+    @Override
+    public Collection<DB2Variable> getChildren(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return this.getVariables(monitor);
+    }
+
+    @Nullable
+    @Override
+    public DB2Variable getChild(@NotNull DBRProgressMonitor monitor, @NotNull String childName) throws DBException {
+        DB2Variable variable = this.variableCache.getObject(monitor, this, childName);
+        if (variable != null) {
+            variable.cacheDataType(monitor);
+        }
+        return variable;
+    }
+
+    @NotNull
+    @Override
+    public Class<DB2Variable> getPrimaryChildType(@Nullable DBRProgressMonitor monitor) {
+        return DB2Variable.class;
+    }
+
+    @Override
+    public void cacheStructure(@NotNull DBRProgressMonitor monitor, int scope) throws DBException {
+        if ((scope & STRUCT_ENTITIES) != 0) {
+            this.getVariables(monitor);
+        }
     }
 
     // -----------------------

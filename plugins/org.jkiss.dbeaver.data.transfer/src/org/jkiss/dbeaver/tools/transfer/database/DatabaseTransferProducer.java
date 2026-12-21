@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.data.DBDDataFilter;
 import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.impl.AbstractExecutionSource;
 import org.jkiss.dbeaver.model.impl.DataSourceContextProvider;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.meta.DBSerializable;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
@@ -193,8 +194,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
         if (databaseObject == null) {
             throw new DBException("No input database object found");
         }
-        DBPDataSource dataSource = databaseObject.getDataSource();
-        assert (dataSource != null);
+        DBPDataSource dataSource = requireDataSource(monitor1, databaseObject);
 
         DBExecUtils.tryExecuteRecover(monitor1, dataSource, monitor -> {
             checkCanceled(monitor);
@@ -212,8 +212,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 }
             }
 
-            boolean newConnection = settings.isOpenNewConnections() && !getDatabaseObject().getDataSource().getContainer().getDriver()
-                .isEmbedded();
+            boolean newConnection = settings.isOpenNewConnections() && !dataSource.getContainer().getDriver().isEmbedded();
             final boolean forceDataReadTransactions
                 = Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
             boolean selectiveExportFromUI = useFetchedRows != null;
@@ -361,6 +360,35 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 }
             }
         });
+    }
+
+    @NotNull
+    private static DBPDataSource requireDataSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBSDataContainer databaseObject
+    ) throws DBException {
+        DBPDataSource dataSource = databaseObject.getDataSource();
+        if (dataSource != null) {
+            return dataSource;
+        }
+        // The SQL editor may have disconnected while the export wizard was open.
+        SQLQueryContainer query = GeneralUtils.adapt(databaseObject, SQLQueryContainer.class);
+        DBPDataSourceContainer container = query == null ? null : query.getDataSourceContainer();
+        if (container != null) {
+            checkCanceled(monitor);
+            DBUtils.ConnectionAttempt connection = DBUtils.connectDataSourceIfNeeded(monitor, container);
+            if (connection.canceled()) {
+                throw new DBInterruptedException("Data transfer was canceled");
+            }
+            if (connection.error() != null) {
+                throw connection.error();
+            }
+            dataSource = databaseObject.getDataSource();
+        }
+        if (dataSource == null) {
+            throw new DBException(ModelMessages.error_not_connected_to_database);
+        }
+        return dataSource;
     }
 
     private static void checkCanceled(@NotNull DBRProgressMonitor monitor) throws DBInterruptedException {
