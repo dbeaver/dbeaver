@@ -114,6 +114,7 @@ import org.jkiss.dbeaver.ui.editors.sql.addins.SQLEditorAddInDescriptor;
 import org.jkiss.dbeaver.ui.editors.sql.addins.SQLEditorAddInsRegistry;
 import org.jkiss.dbeaver.ui.editors.sql.commands.MultipleResultsPerTabMenuContribution;
 import org.jkiss.dbeaver.ui.editors.sql.execute.SQLQueryJob;
+import org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerDetachResultsPanel;
 import org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorHandlerPlaceExtraPanels;
 import org.jkiss.dbeaver.ui.editors.sql.handlers.SQLEditorVariablesResolver;
 import org.jkiss.dbeaver.ui.editors.sql.handlers.SQLNavigatorContext;
@@ -222,6 +223,8 @@ public class SQLEditor extends SQLEditorBase implements
 
     private CTabFolder resultTabs;
     private TabFolderReorder resultTabsReorder;
+    @Nullable
+    private SQLResultsDetachedWindow detachedResultsWindow;
     @Nullable
     private Control lastFocusedControl;
 
@@ -1264,9 +1267,12 @@ public class SQLEditor extends SQLEditorBase implements
         setRangeIndicator(new DefaultRangeIndicator());
 
         // divides editor area and results/panels area
-        resultsSash = new SashForm(parent, resultSetOrientation.getSashOrientation() | SWT.SMOOTH);
+        resultsSash = new ResultsSashForm(parent, resultSetOrientation.getSashOrientation() | SWT.SMOOTH);
         resultsSash.setSashWidth(8);
         CSSUtils.markConnectionTypeColor(resultsSash);
+        // Editor controls are disposed before dispose() is called. Return detached results while
+        // the sash is still alive, so they are released together with the rest of the editor.
+        resultsSash.addDisposeListener(e -> attachResultsPanel());
 
         UIUtils.setHelp(resultsSash, IHelpContextIds.CTX_SQL_EDITOR);
 
@@ -1888,6 +1894,17 @@ public class SQLEditor extends SQLEditorBase implements
                 addExtraPanelsPlacementActions(manager);
                 manager.add(new Separator());
                 manager.add(ActionUtils.makeCommandContribution(getSite(), SQLEditorCommands.CMD_SQL_EDITOR_MAXIMIZE_PANEL));
+                if (!isHideQueryText()) {
+                    manager.add(new Action(isResultsPanelDetached()
+                        ? SQLEditorMessages.action_result_tabs_attach_panel
+                        : SQLEditorMessages.action_result_tabs_detach_panel
+                    ) {
+                        @Override
+                        public void run() {
+                            toggleResultsPanelDetached();
+                        }
+                    });
+                }
             });
             menuMgr.setRemoveAllWhenShown(true);
             resultTabs.setMenu(menu);
@@ -2537,7 +2554,71 @@ public class SQLEditor extends SQLEditorBase implements
         switchFocus(maximized);
     }
 
+    /**
+     * @return true if the results panel is shown in a separate window
+     */
+    public boolean isResultsPanelDetached() {
+        return detachedResultsWindow != null;
+    }
+
+    /**
+     * Moves the results panel between the editor and a separate window.
+     */
+    public void toggleResultsPanelDetached() {
+        if (isResultsPanelDetached()) {
+            attachResultsPanel();
+        } else {
+            detachResultsPanel();
+        }
+    }
+
+    /**
+     * Moves the results panel into a separate window. Subsequent query executions show their results there.
+     */
+    public void detachResultsPanel() {
+        if (isResultsPanelDetached() || isHideQueryText() || resultTabs == null || resultTabs.isDisposed()) {
+            return;
+        }
+        SQLResultsDetachedWindow window = new SQLResultsDetachedWindow(this, resultTabs, this::onResultsPanelAttached);
+        // Keeps focus tracking (see rememberFocusedControl) working for controls in the separate window
+        window.getShell().setData(FOCUS_TRACKING_KEY, this);
+        if (!window.open()) {
+            return;
+        }
+        detachedResultsWindow = window;
+        resultsSash.setMaximizedControl(sqlEditorPanel);
+        resultsSash.layout(true);
+        updateResultPositionButtons();
+        SQLEditorHandlerDetachResultsPanel.refreshCommandState(getSite());
+    }
+
+    /**
+     * Returns the results panel from the separate window back into the editor.
+     */
+    public void attachResultsPanel() {
+        if (detachedResultsWindow != null) {
+            detachedResultsWindow.close();
+        }
+    }
+
+    private void onResultsPanelAttached() {
+        detachedResultsWindow = null;
+        if (resultsSash == null || resultsSash.isDisposed() || resultTabs == null || resultTabs.isDisposed()) {
+            return;
+        }
+        SQLEditorHandlerDetachResultsPanel.refreshCommandState(getSite());
+        if (resultTabs.getParent() == resultsSash) {
+            restoreSashRatio(resultsSash, SQLPreferenceConstants.RESULTS_PANEL_RATIO);
+            resultsSash.setMaximizedControl(resultTabs.getItemCount() > 0 ? null : sqlEditorPanel);
+        }
+        resultsSash.layout(true, true);
+        updateResultPositionButtons();
+    }
+
     private void switchFocus(boolean results) {
+        if (results && detachedResultsWindow != null) {
+            detachedResultsWindow.setFocus();
+        }
         if (results) {
             ResultSetViewer activeRS = getActiveResultSetViewer();
             if (activeRS != null && activeRS.getActivePresentation() != null) {
@@ -2549,12 +2630,15 @@ public class SQLEditor extends SQLEditorBase implements
                 }
             }
         } else {
+            if (detachedResultsWindow != null) {
+                getSite().getShell().forceActive();
+            }
             getEditorControlWrapper().setFocus();
         }
     }
 
     public void toggleActivePanel() {
-        if (resultsSash.getMaximizedControl() == null) {
+        if (resultsSash.getMaximizedControl() == null || isResultsPanelDetached()) {
             switchFocus(!UIUtils.hasFocus(resultTabs));
         }
     }
@@ -3961,6 +4045,9 @@ public class SQLEditor extends SQLEditorBase implements
         if (commandService != null) {
             commandService.removeExecutionListener(saveCommandListener);
         }
+        // Normally done by the results sash dispose listener already
+        attachResultsPanel();
+
         if (extraPresentationManager != null) {
             extraPresentationManager.dispose();
         }
@@ -4520,6 +4607,30 @@ public class SQLEditor extends SQLEditorBase implements
                     log.debug(ex);
                 }
             }
+        }
+    }
+
+    /**
+     * Sash between the SQL editor and the results panel.
+     * <p>
+     * While the results panel is shown in a separate window the sash contains only the editor panel.
+     * Requests to show (or maximize) the results panel then keep the editor panel maximized
+     * and bring the results window to front instead, so the existing show/hide logic keeps working.
+     */
+    private final class ResultsSashForm extends SashForm {
+        ResultsSashForm(@NotNull Composite parent, int style) {
+            super(parent, style);
+        }
+
+        @Override
+        public void setMaximizedControl(@Nullable Control control) {
+            SQLResultsDetachedWindow window = detachedResultsWindow;
+            if (window != null && control != sqlEditorPanel) {
+                super.setMaximizedControl(sqlEditorPanel);
+                window.reveal();
+                return;
+            }
+            super.setMaximizedControl(control);
         }
     }
 
