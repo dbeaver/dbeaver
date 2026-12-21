@@ -42,9 +42,11 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
+import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
@@ -77,6 +79,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     private final List<McpConnectionsPageRegistry.McpConnectionsPageContribution> contributions =
         McpConnectionsPageRegistry.createContributions();
     private final List<ContributionColumn> contributionColumns = new ArrayList<>();
+    private final Set<DBPDataSourceContainer> modifiedConnections = new LinkedHashSet<>();
     private final ConnectionsSnapshot snapshot = new ConnectionsSnapshot();
 
     private TreeViewer viewer;
@@ -225,7 +228,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         ILabelProviderListener listener = event -> UIUtils.asyncExec(() -> {
             if (!tree.isDisposed()) {
                 snapshot.projects.values().forEach(project -> project.icon = null);
-                viewer.refresh();
+                // A full refresh deactivates the scope editor, including its open dropdown.
+                viewer.update(snapshot.projects.values().stream().map(ProjectEntry::project).toArray(), null);
             }
         });
         decorator.addListener(listener);
@@ -297,6 +301,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         ColumnViewerToolTipSupport.enableFor(viewer);
         for (McpConnectionsPageRegistry.McpConnectionsPageContribution contribution : contributions) {
             McpBooleanColumn key = contribution.createColumns(viewer, columnController, this::getSettings);
+            key.setChangeListener(this::connectionChanged);
             contributionColumns.add(new ContributionColumn(contribution, key));
         }
     }
@@ -340,7 +345,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         ToolBar actions = new ToolBar(parent, SWT.FLAT | SWT.VERTICAL);
         actions.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING));
         UIUtils.createToolItem(actions, AIUIMessages.ai_mcp_connections_add,
-            UIIcon.ROW_ADD, SelectionListener.widgetSelectedAdapter(event -> onAddConnections()));
+            UIIcon.ROW_ADD, SelectionListener.widgetSelectedAdapter(event -> onAddConnections()))
+            .setEnabled(!AISettingsPolicy.isLocked());
         removeButton = UIUtils.createToolItem(actions, AIUIMessages.ai_mcp_connections_remove,
             UIIcon.ROW_DELETE, SelectionListener.widgetSelectedAdapter(event -> removeSelectedConnections()));
         viewer.addSelectionChangedListener(event -> updateRemoveButton());
@@ -408,7 +414,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         };
         Tree tree = viewer.getTree();
         tree.addListener(SWT.MouseDown, event -> {
-            if (event.button != 1) {
+            if (event.button != 1 || AISettingsPolicy.isLocked()) {
                 return;
             }
             TreeItem item = tree.getItem(new Point(event.x, event.y));
@@ -451,8 +457,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
             }
 
             @Override
-            protected boolean canEdit(Object element) {
-                return element instanceof DBPDataSourceContainer;
+            protected boolean canEdit(@Nullable Object element) {
+                return !AISettingsPolicy.isLocked() && element instanceof DBPDataSourceContainer;
             }
 
             @Override
@@ -462,7 +468,8 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
 
             @Override
             protected void setValue(Object element, Object value) {
-                if (!(value instanceof Integer index) || index < 0 || index >= AIDatabaseScope.values().length) {
+                if (AISettingsPolicy.isLocked() || !(value instanceof Integer index)
+                    || index < 0 || index >= AIDatabaseScope.values().length) {
                     return;
                 }
                 DBPDataSourceContainer connection = (DBPDataSourceContainer) element;
@@ -471,6 +478,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                     return;
                 }
                 getSettings(connection).setScope(scope);
+                connectionChanged(connection);
                 viewer.update(element, null);
             }
         };
@@ -479,6 +487,9 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     }
 
     private void openCustomScope(@NotNull DBPDataSourceContainer connection) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         UIUtils.asyncExec(() -> {
             if (!viewer.getControl().isDisposed()) {
                 onCustomScopeSelected(connection);
@@ -489,6 +500,14 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     @NotNull
     private AIContextSettingsDataSource getSettings(@NotNull DBPDataSourceContainer connection) {
         return snapshot.get(connection.getProject()).getSettings(connection);
+    }
+
+    private void connectionChanged(@NotNull DBPDataSourceContainer connection) {
+        if (getSettings(connection).equalsSettings(new AIContextSettingsDataSource(connection))) {
+            modifiedConnections.remove(connection);
+        } else {
+            modifiedConnections.add(connection);
+        }
     }
 
     private void openAllProjects() {
@@ -531,20 +550,27 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     }
 
     private void updateRemoveButton() {
-        removeButton.setEnabled(viewer.getStructuredSelection().toList().stream()
+        removeButton.setEnabled(!AISettingsPolicy.isLocked() && viewer.getStructuredSelection().toList().stream()
             .anyMatch(DBPDataSourceContainer.class::isInstance));
     }
 
     private void removeSelectedConnections() {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         for (Object element : viewer.getStructuredSelection()) {
             if (element instanceof DBPDataSourceContainer connection) {
                 getSettings(connection).setMetaTransferConfirmed(false);
+                connectionChanged(connection);
             }
         }
         refreshConnections();
     }
 
     private void onAddConnections() {
+        if (AISettingsPolicy.isLocked()) {
+            return;
+        }
         List<? extends DBPProject> projects = DBWorkbench.getPlatform().getWorkspace().getVisibleProjects();
         SelectDataSourceDialog dialog = SelectDataSourceDialog.forMultipleConnections(
             getShell(), projects::contains, connection -> !getSettings(connection).isMetaTransferConfirmed());
@@ -555,6 +581,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
         for (DBPDataSourceContainer connection : dialog.getSelectedDataSources()) {
             try {
                 snapshot.get(connection.getProject()).add(connection);
+                connectionChanged(connection);
                 added.add(connection);
             } catch (Exception e) {
                 showProjectError(e);
@@ -580,6 +607,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                 AIContextSettingsDataSource draft = getSettings(connection);
                 draft.setScope(AIDatabaseScope.CUSTOM);
                 draft.setCustomObjectIds(ids.toArray(String[]::new));
+                connectionChanged(connection);
                 if (!viewer.getControl().isDisposed()) {
                     viewer.update(connection, null);
                 }
@@ -596,25 +624,29 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
     }
 
     private boolean saveChanges() {
-        for (ProjectEntry project : snapshot.projects.values()) {
-            if (!project.loaded()) {
-                continue;
-            }
-            for (ConnectionEntry entry : project.connections.values()) {
-                DBPDataSourceContainer connection = entry.connection;
-                Object previous = connection.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION);
-                try {
-                    connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, entry.settings.saveSettingsToMap());
-                    if (!connection.persistConfiguration()) {
-                        connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, previous);
-                        showSaveError(new DBException("Cannot persist AI settings for connection '" + connection.getName() + "'"));
-                        return false;
-                    }
-                } catch (Exception e) {
-                    connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, previous);
-                    showSaveError(e);
-                    return false;
+        Map<DBPDataSourceRegistry, List<DBPDataSourceContainer>> changes = new LinkedHashMap<>();
+        for (DBPDataSourceContainer connection : modifiedConnections) {
+            changes.computeIfAbsent(connection.getRegistry(), registry -> new ArrayList<>()).add(connection);
+        }
+        for (var projectChanges : changes.entrySet()) {
+            Map<DBPDataSourceContainer, Object> previous = new LinkedHashMap<>();
+            DBPDataSourceRegistry registry = projectChanges.getKey();
+            try {
+                for (DBPDataSourceContainer connection : projectChanges.getValue()) {
+                    previous.put(connection, connection.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION));
+                    getSettings(connection).saveSettingsToDataSource(connection);
                 }
+                // The remote batch update saves configuration without persisting credentials.
+                registry.updateDataSources(projectChanges.getValue());
+                registry.checkForErrors();
+            } catch (Exception e) {
+                previous.forEach((connection, value) -> connection.setExtension(AIContextSettingsDataSource.AI_DS_EXTENSION, value));
+                showSaveError(e);
+                return false;
+            }
+            modifiedConnections.removeAll(projectChanges.getValue());
+            for (DBPDataSourceContainer connection : previous.keySet()) {
+                registry.notifyDataSourceListeners(new DBPEvent(DBPEvent.Action.OBJECT_UPDATE, connection, registry));
             }
         }
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
@@ -627,19 +659,6 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
                 store.setValue(UNGROUPED_PREFERENCE, previousUngrouped);
                 showSaveError(e);
                 return false;
-            }
-        }
-        List<DBPProject> loadedProjects = snapshot.projects.values().stream()
-            .filter(ProjectEntry::loaded)
-            .map(ProjectEntry::project)
-            .toList();
-        snapshot.reload();
-        for (DBPProject project : loadedProjects) {
-            try {
-                snapshot.get(project).load();
-            } catch (Exception e) {
-                viewer.setExpandedState(project, false);
-                showProjectError(e);
             }
         }
         refreshConnections();
@@ -663,6 +682,7 @@ public class McpConnectionsPreferencePage extends AbstractPrefPage implements IW
 
     @Override
     public boolean performCancel() {
+        modifiedConnections.clear();
         snapshot.projects.clear();
         return super.performCancel();
     }

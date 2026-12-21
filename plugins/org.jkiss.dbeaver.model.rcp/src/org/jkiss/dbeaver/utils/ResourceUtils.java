@@ -20,9 +20,12 @@ package org.jkiss.dbeaver.utils;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileInfo;
 import org.eclipse.core.filesystem.IFileStore;
+import org.eclipse.core.internal.boot.PlatformURLHandler;
 import org.eclipse.core.resources.*;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IPath;
+import org.eclipse.osgi.storage.url.BundleResourceHandler;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -36,7 +39,11 @@ import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.utils.AlphanumericComparator;
 import org.jkiss.utils.ArrayUtils;
 
+import java.io.IOException;
+import java.net.JarURLConnection;
 import java.net.URI;
+import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.regex.Matcher;
@@ -49,6 +56,51 @@ import java.util.stream.Stream;
 public class ResourceUtils {
 
     private static final Log log = Log.getLog(ResourceUtils.class);
+
+    /**
+     * Resolves framework-specific bundle URLs before persisting them, since bundle IDs can change on restart.
+     * Other URLs, including symbolic platform URLs, are returned unchanged.
+     */
+    @NotNull
+    public static URL resolveBundleURL(@NotNull URL url) throws IOException {
+        return isBundleProtocol(url.getProtocol()) ? FileLocator.resolve(url) : url;
+    }
+
+    /**
+     * Checks local file and Eclipse resources without loading their contents or making network requests.
+     */
+    public static boolean isLocalResourceAvailable(@Nullable String location) {
+        if (location == null || location.isEmpty()) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(location);
+            String scheme = uri.getScheme();
+            if (PlatformURLHandler.FILE.equals(scheme)) {
+                return Files.isRegularFile(Path.of(uri));
+            }
+            if (!PlatformURLHandler.PROTOCOL.equals(scheme) && !isBundleProtocol(scheme) &&
+                !PlatformURLHandler.JAR.equals(scheme)) {
+                return false;
+            }
+            var connection = FileLocator.resolve(uri.toURL()).openConnection();
+            if (connection instanceof JarURLConnection jar && !PlatformURLHandler.FILE.equals(jar.getJarFileURL().getProtocol())) {
+                return false;
+            }
+            connection.setUseCaches(false);
+            try (var stream = connection.getInputStream()) {
+                return true;
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            log.debug("Resource is unavailable: " + location, e);
+            return false;
+        }
+    }
+
+    private static boolean isBundleProtocol(@Nullable String protocol) {
+        return BundleResourceHandler.OSGI_ENTRY_URL_PROTOCOL.equals(protocol) ||
+            BundleResourceHandler.OSGI_RESOURCE_URL_PROTOCOL.equals(protocol);
+    }
 
     public static void checkFolderExists(@NotNull IFolder folder) throws DBException {
         checkFolderExists(folder, new VoidProgressMonitor());

@@ -18,11 +18,7 @@ package org.jkiss.dbeaver.ui.editors;
 
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
-import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IStorage;
-import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.resources.*;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.core.runtime.IPath;
@@ -46,11 +42,7 @@ import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.app.DBPPlatformDesktop;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.exec.*;
-import org.jkiss.dbeaver.model.file.FileOpenHandler;
-import org.jkiss.dbeaver.model.file.FileOpenPreferences;
-import org.jkiss.dbeaver.model.file.FileTypeAction;
-import org.jkiss.dbeaver.model.file.FileTypeHandlerDescriptor;
-import org.jkiss.dbeaver.model.file.FileTypeHandlerRegistry;
+import org.jkiss.dbeaver.model.file.*;
 import org.jkiss.dbeaver.model.navigator.fs.DBNPathBase;
 import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -690,7 +682,7 @@ public class EditorUtils {
     }
 
     public static List<Path> openExternalFiles(@NotNull String[] fileNames, @Nullable DBPDataSourceContainer currentContainer) {
-        log.debug("Open external file(s) [" + Arrays.toString(fileNames) + "]");
+        log.debug("Open external file(s) " + Arrays.toString(fileNames));
         List<Path> openedFiles = new ArrayList<>();
         Stream<String> fileNameStream = Arrays.stream(fileNames);
         if (RuntimeUtils.isMacOS()) {
@@ -710,7 +702,7 @@ public class EditorUtils {
         boolean databaseOnly,
         @Nullable DBNPathBase sourceNode
     ) {
-        log.debug("Open external file(s) [" + Arrays.toString(filePaths) + "]");
+        log.debug("Open external file(s) " + Arrays.toString(filePaths));
         List<Path> openedFiles = new ArrayList<>();
         return openFileEditors(filePaths, currentContainer, openedFiles, databaseOnly, sourceNode);
     }
@@ -826,7 +818,7 @@ public class EditorUtils {
                     return false;
                 }
                 FileTypeAction selectedAction = requestedAction == null
-                    ? getFileTypeActionWithDialog(handler.getId(), actions) : requestedAction;
+                    ? getFileTypeActionWithDialog(handler, actions) : requestedAction;
                 if (selectedAction == null) {
                     continue;
                 }
@@ -843,11 +835,11 @@ public class EditorUtils {
 
     @Nullable
     private static FileTypeAction getFileTypeActionWithDialog(
-        @NotNull String handlerId,
+        @NotNull FileTypeHandlerDescriptor handler,
         @NotNull List<FileTypeAction> actionList
     ) {
         var store = DBWorkbench.getPlatform().getPreferenceStore();
-        var preferences = new FileOpenPreferences(store, handlerId);
+        var preferences = new FileOpenPreferences(store, handler);
         FileTypeAction savedAction = preferences.getSavedAction(actionList);
         if (savedAction != null) {
             return savedAction;

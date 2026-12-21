@@ -1109,6 +1109,9 @@ public class ResultSetModel implements DBDResultSetModel {
 
     void releaseAllData() {
         final List<ResultSetRow> oldRows = curRows;
+        if (oldRows.isEmpty()) {
+            return;
+        }
         // Cleanup in separate job.
         // Sometimes model cleanup takes much time (e.g. freeing LOB values)
         // So let's do it in separate job to avoid UI locking

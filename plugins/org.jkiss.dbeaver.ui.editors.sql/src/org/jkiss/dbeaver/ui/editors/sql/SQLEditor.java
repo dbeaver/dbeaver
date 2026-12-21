@@ -151,6 +151,14 @@ public class SQLEditor extends SQLEditorBase implements
     DBCSmartTransactionManager,
     IStatefulEditor
 {
+    private static final IStatus CANCEL_LARGE_SCRIPT_OPEN_STATUS = new Status(
+        IStatus.CANCEL,
+        SQLEditorActivator.PLUGIN_ID,
+        IStatus.CANCEL,
+        SQLEditorMessages.sql_editor_large_file_open_cancelled,
+        null
+    );
+
     private static final long SCRIPT_UI_UPDATE_PERIOD = 100;
     private static final int MAX_QUERY_PREVIEW_LENGTH = 8192;
     static final String NOTIFICATION_SQL_METADATA_REFRESH = "sql.metadata.refresh";
@@ -177,6 +185,7 @@ public class SQLEditor extends SQLEditorBase implements
     );
 
     public static final String VIEW_PART_PROP_NAME = "org.jkiss.dbeaver.ui.editors.sql.SQLEditor";
+    private static final String FOCUS_TRACKING_KEY = "org.jkiss.dbeaver.ui.editors.sql.focusTracking";
 
     public static final String DEFAULT_TITLE_PATTERN = "<${" + SQLPreferenceConstants.VAR_CONNECTION_NAME + "}> ${"
         + SQLPreferenceConstants.VAR_FILE_NAME + "}";
@@ -191,7 +200,7 @@ public class SQLEditor extends SQLEditorBase implements
 
     static final String STATS_CATEGORY_TRANSACTION_TIMEOUT = "TransactionTimeout";
     private ResultSetOrientation resultSetOrientation = ResultSetOrientation.HORIZONTAL;
-    private CustomSashForm resultsSash;
+    private SashForm resultsSash;
     private Composite sqlEditorPanel;
     @Nullable
     private Composite presentationStack;
@@ -201,6 +210,8 @@ public class SQLEditor extends SQLEditorBase implements
 
     private CTabFolder resultTabs;
     private TabFolderReorder resultTabsReorder;
+    @Nullable
+    private Control lastFocusedControl;
 
     private SQLLogPanel logViewer;
     private SQLEditorOutputViewer outputViewer;
@@ -226,10 +237,13 @@ public class SQLEditor extends SQLEditorBase implements
     private ToolBarManager topBarMan;
     private ToolBarManager bottomBarMan;
     private VerticalFolder presentationSwitchFolder;
+    @Nullable
+    private SashFormLayoutSwitch resultPositionSwitch;
     private VerticalButton switchPresentationSQLButton;
     private VerticalButton[] switchPresentationExtraButtons;
 
     private ExtraPresentationManager extraPresentationManager;
+    private final DynamicSelectionProvider dynamicSelectionProvider = new DynamicSelectionProvider();
     private final List<SQLEditorListener> listeners = new ArrayList<>();
     private final List<ServerOutputInfo> serverOutputs = new ArrayList<>();
     private ScriptAutoSaveJob scriptAutoSavejob;
@@ -296,9 +310,9 @@ public class SQLEditor extends SQLEditorBase implements
                 }
             }
             if (resultTabs.getItemCount() == 0) {
-                if (resultsSash.getMaximizedControl() == null) {
+                if (!isHideQueryText() && resultsSash.getMaximizedControl() != sqlEditorPanel) {
                     // Hide results
-                    toggleResultPanel(false, true);
+                    resultsSash.setMaximizedControl(sqlEditorPanel);
                 }
             }
         }
@@ -1175,14 +1189,9 @@ public class SQLEditor extends SQLEditorBase implements
         setRangeIndicator(new DefaultRangeIndicator());
 
         // divides editor area and results/panels area
-        resultsSash = UIUtils.createPartDivider(
-            this,
-            parent,
-            resultSetOrientation.getSashOrientation() | SWT.SMOOTH
-        );
-        resultsSash.setShowBorders(true);
-        CSSUtils.markConnectionTypeColor(resultsSash);
+        resultsSash = new SashForm(parent, resultSetOrientation.getSashOrientation() | SWT.SMOOTH);
         resultsSash.setSashWidth(8);
+        CSSUtils.markConnectionTypeColor(resultsSash);
 
         UIUtils.setHelp(resultsSash, IHelpContextIds.CTX_SQL_EDITOR);
 
@@ -1245,7 +1254,7 @@ public class SQLEditor extends SQLEditorBase implements
             presentationStackLayout.topControl = presentationStack.getChildren()[0];
         }
 
-        getSite().setSelectionProvider(new DynamicSelectionProvider());
+        getSite().setSelectionProvider(dynamicSelectionProvider);
 
         DBPProject project = getProject();
         if (project != null && project.isRegistryLoaded()) {
@@ -1312,6 +1321,9 @@ public class SQLEditor extends SQLEditorBase implements
                     button.setFont(font);
                 }
             }
+            if (resultPositionSwitch != null) {
+                resultPositionSwitch.setFont(font);
+            }
         };
         BaseThemeSettings.instance.addPropertyListener(
             UIFonts.Eclipse.PART_TITLE_FONT,
@@ -1333,6 +1345,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         // Context listener
         EditorUtils.trackControlContext(getSite(), textWidget, SQLEditorContributions.SQL_EDITOR_CONTROL_CONTEXT);
+        trackEditorFocus();
     }
 
     protected boolean isHideQueryText() {
@@ -1890,10 +1903,9 @@ public class SQLEditor extends SQLEditorBase implements
         if (SQLPreferenceConstants.LOCATION_RIGHT.equals(location)
             && (outTab != null || logTab != null || varTab != null)
             && resultTabs.getItemCount() == 0
-            && (resultsSash.getMaximizedControl() == null || resultsSash.getMaximizedControl() == resultTabs)
-            && !resultsSash.isDownHidden()) {
+            && (resultsSash.getMaximizedControl() == null || resultsSash.getMaximizedControl() == resultTabs)) {
             // The results area is now empty; keep the SQL editor visible instead.
-            toggleResultPanel(false, false);
+            resultsSash.setMaximizedControl(sqlEditorPanel);
         }
         if (SQLPreferenceConstants.LOCATION_RESULTS.equals(location)
             && (outTab != null || logTab != null || varTab != null)) {
@@ -2073,8 +2085,10 @@ public class SQLEditor extends SQLEditorBase implements
             if (tabFolder.getItemCount() == 0) {
                 sqlExtraPanelSash.setMaximizedControl(sqlExtraPanelSash.getChildren()[0]);
             }
+            updateResultPositionButtons();
         });
         tabFolder.setSelection(item);
+        updateResultPositionButtons();
 
         if (isTabsToTheRight) {
             updateExtraViewToolbar(actionContributor);
@@ -2230,12 +2244,13 @@ public class SQLEditor extends SQLEditorBase implements
         return false;
     }
 
-    private void setResultTabSelection(CTabItem item) {
+    private void setResultTabSelection(@Nullable CTabItem item) {
         if (item != null) {
             if (isResultSetAutoFocusEnabled || !(item.getData() instanceof QueryProcessingComponent) || resultTabs.getItemCount() == 1) {
                 resultTabs.setSelection(item);
             }
         }
+        updateResultPositionButtons();
     }
 
     @Nullable
@@ -2306,11 +2321,12 @@ public class SQLEditor extends SQLEditorBase implements
         try {
             if (extraPresentationManager.activePresentation == null) {
                 stackLayout.topControl = presentationStack.getChildren()[0];
-                getSite().setSelectionProvider(new DynamicSelectionProvider());
             } else {
                 stackLayout.topControl = extraPresentationManager.getActivePresentationControl();
-                getSite().setSelectionProvider(extraPresentationManager.activePresentation.getSelectionProvider());
             }
+            // Eclipse keeps its listeners on the provider registered when the editor was created.
+            getSite().setSelectionProvider(dynamicSelectionProvider);
+            dynamicSelectionProvider.setProvider(dynamicSelectionProvider.getProvider());
 
             // Show presentation panels
             boolean sideBarChanged = false;
@@ -2387,38 +2403,24 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void createResultPositionButtons() {
-        VerticalButton.create(presentationSwitchFolder, SWT.RIGHT | SWT.CHECK, getSite(), SQLEditorCommands.CMD_RESULTS_BELOW, false);
-        VerticalButton.create(presentationSwitchFolder, SWT.RIGHT | SWT.CHECK, getSite(), SQLEditorCommands.CMD_RESULTS_RIGHT, false);
-        updateResultPositionButtons();
+        resultPositionSwitch = new SashFormLayoutSwitch(
+            presentationSwitchFolder,
+            SWT.RIGHT,
+            resultsSash,
+            () -> resultTabs != null && !resultTabs.isDisposed() && resultTabs.getItemCount() > 0
+        );
+        resultPositionSwitch.setCommand(getSite(), SQLEditorCommands.CMD_TOGGLE_RESULTS_LAYOUT);
+        CSSUtils.markConnectionTypeColor(resultPositionSwitch);
     }
 
     private void removeResultPositionButtons() {
-        for (VerticalButton vButton : presentationSwitchFolder.getItems()) {
-            if (SQLEditorCommands.CMD_RESULTS_BELOW.equals(vButton.getCommandId())
-                || SQLEditorCommands.CMD_RESULTS_RIGHT.equals(vButton.getCommandId())) {
-                vButton.dispose();
-            }
-        }
+        UIUtils.dispose(resultPositionSwitch);
+        resultPositionSwitch = null;
     }
 
     private void updateResultPositionButtons() {
-        if (presentationSwitchFolder == null || presentationSwitchFolder.isDisposed()) {
-            return;
-        }
-        for (VerticalButton button : presentationSwitchFolder.getItems()) {
-            if (SQLEditorCommands.CMD_RESULTS_BELOW.equals(button.getCommandId())
-                || SQLEditorCommands.CMD_RESULTS_RIGHT.equals(button.getCommandId())) {
-                button.setChecked(
-                    (
-                        resultSetOrientation == ResultSetOrientation.HORIZONTAL
-                            && SQLEditorCommands.CMD_RESULTS_BELOW.equals(button.getCommandId())
-                    ) || (
-                        resultSetOrientation == ResultSetOrientation.VERTICAL
-                            && SQLEditorCommands.CMD_RESULTS_RIGHT.equals(button.getCommandId())
-                    )
-                );
-                button.redraw();
-            }
+        if (resultPositionSwitch != null) {
+            resultPositionSwitch.refresh();
         }
     }
 
@@ -2449,20 +2451,15 @@ public class SQLEditor extends SQLEditorBase implements
      * Toggles editor/results maximization
      */
     public void toggleEditorMaximize() {
-        setEditorMaximized(!resultsSash.isUpHidden());
+        setEditorMaximized(resultsSash.getMaximizedControl() != resultTabs);
     }
 
     public void setEditorMaximized(boolean maximized) {
         if (isHideQueryText()) {
             return;
         }
-        if (maximized) {
-            resultsSash.hideUp();
-            switchFocus(true);
-        } else {
-            resultsSash.showUp();
-            switchFocus(false);
-        }
+        resultsSash.setMaximizedControl(maximized ? resultTabs : null);
+        switchFocus(maximized);
     }
 
     private void switchFocus(boolean results) {
@@ -2569,7 +2566,7 @@ public class SQLEditor extends SQLEditorBase implements
                     }
                 }
             }
-            if (!isHideQueryText() && resultsSash.getMaximizedControl() != null) {
+            if (!isHideQueryText() && resultsSash.getMaximizedControl() == sqlEditorPanel) {
                 UIUtils.asyncExec(() -> resultsSash.setMaximizedControl(null));
             }
         }
@@ -2579,8 +2576,9 @@ public class SQLEditor extends SQLEditorBase implements
     // Initialization
 
     @Override
-    public void init(IEditorSite site, IEditorInput editorInput)
+    public void init(@NotNull IEditorSite site, @NotNull IEditorInput editorInput)
     throws PartInitException {
+        // AbstractTextEditor.init sets the site before doSetInput checks the initial file load.
         super.init(site, editorInput);
 
         updateResultSetOrientation();
@@ -2670,7 +2668,15 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     @Override
-    protected void doSetInput(IEditorInput editorInput) throws CoreException {
+    protected void doSetInput(@NotNull IEditorInput editorInput) throws CoreException {
+        // Only guard initial loading. Other reload scenarios (Save As, moved or renamed files, and external refreshes)
+        // need coordinated document-provider and text-buffer lifecycle handling
+        // to avoid unwanted rereading the file or leaving a stale input (see TextFileDocumentProvider), which is out of scope for now.
+        if (this.getEditorInput() == null
+            && !SQLScriptMemoryEstimate.confirmLargeScriptOpen(this.getSite().getShell(), editorInput)) {
+            // Keep the refusal outside the catch(Throwable) below: it is not a load error.
+            throw new CoreException(CANCEL_LARGE_SCRIPT_OPEN_STATUS);
+        }
         checkInputFileExistence(editorInput);
         try {
             super.doSetInput(editorInput);
@@ -2862,8 +2868,69 @@ public class SQLEditor extends SQLEditorBase implements
         ));
     }
 
+    private void trackEditorFocus() {
+        resultsSash.setData(FOCUS_TRACKING_KEY, this);
+        resultsSash.addDisposeListener(event -> lastFocusedControl = null);
+
+        Display display = resultsSash.getDisplay();
+        if (display.getData(FOCUS_TRACKING_KEY) == null) {
+            // Share one filter for the display's lifetime. Focus events don't bubble up from child controls.
+            display.addFilter(SWT.FocusIn, SQLEditor::rememberFocusedControl);
+            display.setData(FOCUS_TRACKING_KEY, Boolean.TRUE);
+        }
+    }
+
+    private static void rememberFocusedControl(@NotNull Event event) {
+        if (event.widget instanceof Control control && !control.isDisposed()) {
+            for (Control ancestor = control; ancestor != null; ancestor = ancestor.getParent()) {
+                if (ancestor.getData(FOCUS_TRACKING_KEY) instanceof SQLEditor editor) {
+                    editor.lastFocusedControl = control;
+                    return;
+                }
+            }
+        }
+    }
+
+    @Nullable
+    private Control getActiveQueryResultControl() {
+        CTabItem tab = getActiveResultsTab();
+        if (tab != null && (tab.getData() instanceof QueryResultsContainer || tab.getData() instanceof SingleTabQueryProcessor)) {
+            return tab.getControl();
+        }
+        return null;
+    }
+
+    @Nullable
+    private Control getRestorableResultFocusControl() {
+        Control control = lastFocusedControl;
+        if (control == null || control.isDisposed() || !control.isVisible() || !control.isEnabled()) {
+            return null;
+        }
+        Control resultControl = getActiveQueryResultControl();
+        return resultControl != null && UIUtils.isParent(resultControl, control) ? control : null;
+    }
+
     @Override
     public void setFocus() {
+        Control control = getRestorableResultFocusControl();
+        if (control == null || !control.setFocus()) {
+            focusQueryEditor();
+        } else {
+            topBarMan.update(true);
+        }
+    }
+
+    @Override
+    public void selectAndReveal(int offset, int length) {
+        super.selectAndReveal(offset, length);
+        // Eclipse search can activate this editor before revealing a text match, restoring result focus first.
+        if (getRestorableResultFocusControl() != null && getSite().getPage().getActivePart() == this) {
+            focusQueryEditor();
+        }
+    }
+
+    void focusQueryEditor() {
+        lastFocusedControl = null;
         super.setFocus();
         topBarMan.update(true);
     }
@@ -2940,14 +3007,9 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void showResultsPanel(boolean createQueryProcessor) {
-        if (resultsSash.getMaximizedControl() != null) {
+        if (resultsSash.getMaximizedControl() == sqlEditorPanel) {
             toggleResultPanel(false, createQueryProcessor);
         }
-        UIUtils.syncExec(() -> {
-            if (resultsSash.isDownHidden()) {
-                resultsSash.showDown();
-            }
-        });
     }
 
     @Nullable
@@ -3248,7 +3310,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         boolean isSingleQuery = queries.size() == 1;
         boolean isSingleQueryNotScript = isSingleQuery && !forceScript;
-        if (!isHideQueryText() && resultsSash.getMaximizedControl() != null) {
+        if (!isHideQueryText() && resultsSash.getMaximizedControl() == sqlEditorPanel) {
             resultsSash.setMaximizedControl(null);
         }
 
@@ -3316,7 +3378,7 @@ public class SQLEditor extends SQLEditorBase implements
                     ) {
                         curQueryProcessor.getFirstResults().dispose();
                     }
-                    createQueryProcessor(true, isSingleQuery, false);
+                    createQueryProcessor(true, isSingleQueryNotScript, false);
                 }
             }
 
@@ -3339,7 +3401,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         if (curQueryProcessor == null || (newTab
             && useTabPerQuery(isSingleQueryNotScript) == (curQueryProcessor instanceof SingleTabQueryProcessor))) {
-            createQueryProcessor(true, isSingleQuery, true);
+            createQueryProcessor(true, isSingleQueryNotScript, true);
         }
 
         return curQueryProcessor.processQueries(
@@ -4469,6 +4531,7 @@ public class SQLEditor extends SQLEditorBase implements
         private final ITextSelection originalSelection;
         private int topOffset, visibleLength;
         private final boolean closeTabOnError;
+        private boolean resultsMaximizedBeforeScript;
         private boolean metadataChanged;
         private SQLMetadataRefreshTransactionCoordinator.Handling metadataRefreshHandling;
         private SQLQueryListener extListener;
@@ -4498,6 +4561,7 @@ public class SQLEditor extends SQLEditorBase implements
                     if (owner.isDisposed()) {
                         return;
                     }
+                    resultsMaximizedBeforeScript = owner.resultsSash.getMaximizedControl() == owner.resultTabs;
                     if (owner.getActivePreferenceStore().getBoolean(SQLPreferenceConstants.MAXIMIZE_EDITOR_ON_SCRIPT_EXECUTE)
                         && owner.isResultSetAutoFocusEnabled
                         && !owner.isHideQueryText()
@@ -4729,7 +4793,10 @@ public class SQLEditor extends SQLEditorBase implements
                             if (CommonUtils.isEmpty(resultSetName)) {
                                 resultSetName = owner.getResultsTabName(results.resultSetNumber, queryIndex, executeResult.getResultSetName());
                                 results.updateResultsName(resultSetName, null);
-                                owner.setResultTabSelection(results.getResultsTab());
+                                // Selecting every script result activates its deferred filters and toolbars.
+                                if (!scriptMode) {
+                                    owner.setResultTabSelection(results.getResultsTab());
+                                }
                             }
                             ResultSetViewer resultSetViewer = results.getResultSetController();
                             if (resultSetViewer != null) {
@@ -4785,7 +4852,9 @@ public class SQLEditor extends SQLEditorBase implements
                         return;
                     }
                     if (!owner.isHideQueryText()) {
-                        owner.resultsSash.setMaximizedControl(null);
+                        if (owner.resultsSash.getMaximizedControl() == owner.sqlEditorPanel) {
+                            owner.resultsSash.setMaximizedControl(resultsMaximizedBeforeScript ? owner.resultTabs : null);
+                        }
                         if (!hasErrors) {
                             owner.getSelectionProvider().setSelection(originalSelection);
                         }
@@ -4794,7 +4863,9 @@ public class SQLEditor extends SQLEditorBase implements
                     ResultSetViewer viewer = results.getResultSetController();
                     if (viewer != null) {
                         viewer.getModel().setStatistics(statistics);
-                        viewer.updateStatusMessage();
+                        if (!hasErrors) {
+                            viewer.updateStatusMessage();
+                        }
                     }
                 });
             } finally {
@@ -4862,14 +4933,13 @@ public class SQLEditor extends SQLEditorBase implements
     private class DynamicSelectionProvider extends CompositeSelectionProvider {
         private boolean lastFocusInEditor = true;
 
+        @Nullable
         @Override
         public ISelectionProvider getProvider() {
             if (extraPresentationManager.activePresentation != null) {
-                if (extraPresentationManager.getActivePresentationControl().isFocusControl()) {
-                    ISelectionProvider selectionProvider = extraPresentationManager.activePresentation.getSelectionProvider();
-                    if (selectionProvider != null) {
-                        return selectionProvider;
-                    }
+                ISelectionProvider selectionProvider = extraPresentationManager.activePresentation.getSelectionProvider();
+                if (selectionProvider != null) {
+                    return selectionProvider;
                 }
             }
             ResultSetViewer rsv = getActiveResultSetViewer();

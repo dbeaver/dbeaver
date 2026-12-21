@@ -15,6 +15,7 @@
 
     <modules>
         <module>org.jkiss.dbeaver.test.platform</module>
+        <module>org.jkiss.dbeaver.model.test</module>
         <module>org.jkiss.dbeaver.launcher.test</module>
         <module>org.jkiss.dbeaver.ext.altibase.test</module>
         <module>org.jkiss.dbeaver.ext.cdata.test</module>
@@ -22,6 +23,7 @@
         <module>org.jkiss.dbeaver.ext.cubrid.test</module>
         <module>org.jkiss.dbeaver.ext.clickhouse.test</module>
         <module>org.jkiss.dbeaver.ext.firebird.test</module>
+        <module>org.jkiss.dbeaver.ext.starrocks.test</module>
         <module>org.jkiss.dbeaver.ext.gbase8s.test</module>
         <module>org.jkiss.dbeaver.ext.generic.test</module>
         <module>org.jkiss.dbeaver.ext.greenplum.test</module>
@@ -40,8 +42,10 @@
         <module>org.jkiss.dbeaver.model.lsm.test</module>
         <module>org.jkiss.dbeaver.model.navigator.test</module>
         <module>org.jkiss.dbeaver.model.net.test</module>
+        <module>org.jkiss.dbeaver.model.security.test</module>
         <module>org.jkiss.dbeaver.model.datadam.test</module>
         <module>org.jkiss.dbeaver.model.ai.test</module>
+        <module>org.jkiss.dbeaver.net.ssh.jsch.test</module>
         <module>org.jkiss.dbeaver.net.ssh.sshj.test</module>
         <module>org.jkiss.dbeaver.model.sql.test</module>
         <module>org.jkiss.dbeaver.data.transfer.test</module>
@@ -65,6 +69,11 @@
                     <providerHint>junit6</providerHint>
                     <!-- Auto activate headless bundle to instantiate test application -->
                     <bundleStartLevel>
+                        <bundle>
+                            <id>org.jkiss.dbeaver.model</id>
+                            <level>1</level>
+                            <autoStart>true</autoStart>
+                        </bundle>
                         <bundle>
                             <id>org.apache.felix.scr</id>
                             <level>2</level>

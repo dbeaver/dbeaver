@@ -1,4 +1,5 @@
 [![Twitter URL](https://img.shields.io/twitter/url/https/twitter.com/dbeaver_news.svg?style=social&label=Follow%20%40dbeaver_news)](https://twitter.com/dbeaver_news)
+[![CI](https://github.com/dbeaver/dbeaver/actions/workflows/push-pr-devel.yml/badge.svg?branch=devel)](https://github.com/dbeaver/dbeaver/actions/workflows/push-pr-devel.yml)
 [![Codacy Badge](https://app.codacy.com/project/badge/Grade/fa0bb9cf5a904c7d87424f8f6351ba92)](https://app.codacy.com/gh/dbeaver/dbeaver/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
 [![Apache 2.0](https://img.shields.io/github/license/cronn-de/jira-sync.svg)](http://www.apache.org/licenses/LICENSE-2.0)
 [![Tickets in review](https://img.shields.io/github/issues/dbeaver/dbeaver/wait%20for%20review)](https://github.com/dbeaver/dbeaver/issues?q=is%3Aissue+is%3Aopen+label%3A"wait%20for%20review")
@@ -80,6 +81,18 @@ You can find the list of all databases supported in commercial versions <a href=
   - OpenAI (allows to configure most of existing LLMs with custom endpoint)
   - Copilot
 - Pro versions provide additional AI tools + native support of Anthropic/Grok/Azure/Bedrock/Gemini/Ollama providers.
+
+## DataDam
+
+Connect your AI assistant to your databases through [DataDam](https://datadam.com) using the Model Context Protocol (MCP).
+Choose a client, review the connection, and sign in to DataDam.
+
+[Add to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=DataDam&connectorUrl=https%3A%2F%2Fmcp.datadam.com%2Fmcp) ·
+[Install in Cursor](https://cursor.com/en/install-mcp?name=DataDam&config=eyJ1cmwiOiJodHRwczovL21jcC5kYXRhZGFtLmNvbS9tY3AifQ%3D%3D) ·
+[Install in VS Code](https://insiders.vscode.dev/redirect/mcp/install?name=DataDam&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.datadam.com%2Fmcp%22%7D)
+
+In [ChatGPT Plugins](https://chatgpt.com/plugins), select **+** → **Add custom MCP server** and choose OAuth.
+For ChatGPT and other MCP clients, use this server URL: `https://mcp.datadam.com/mcp`.
 
 ## Feedback
 

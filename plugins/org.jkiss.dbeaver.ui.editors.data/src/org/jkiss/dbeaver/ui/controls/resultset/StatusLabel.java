@@ -51,6 +51,7 @@ class StatusLabel extends ConComposite {
     private final Label statusText;
     private DBPMessageType messageType;
     private final ToolItem detailsIcon;
+    private String statusDetails = "";
 
     public StatusLabel(@NotNull Composite parent, int style, @Nullable final IResultSetController viewer) {
         super(parent);
@@ -71,13 +72,16 @@ class StatusLabel extends ConComposite {
         detailsIcon.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> showDetails()));
 
         statusText = new Label(this, SWT.NONE);
+        statusText.setCursor(getDisplay().getSystemCursor(SWT.CURSOR_HAND));
         CSSUtils.markConnectionTypeColor(statusText);
         GridData gd = new GridData(GridData.FILL_HORIZONTAL);
         statusText.setLayoutData(gd);
         statusText.addMouseListener(new MouseAdapter() {
             @Override
-            public void mouseDoubleClick(MouseEvent e) {
-                showDetails();
+            public void mouseUp(@NotNull MouseEvent e) {
+                if (e.button == 1) {
+                    showDetails();
+                }
             }
         });
 
@@ -98,7 +102,7 @@ class StatusLabel extends ConComposite {
             }
             StatusDetailsDialog dialog = new StatusDetailsDialog(
                 viewer.getSite().getShell(),
-                getMessage(),
+                statusDetails,
                 errorList
             );
             dialog.open();
@@ -109,11 +113,11 @@ class StatusLabel extends ConComposite {
         this.setStatus(message, DBPMessageType.INFORMATION);
     }
 
-    public void setStatusTooltip(String message) {
-        this.statusText.setToolTipText(message);
+    public void setStatusDetails(@NotNull String message) {
+        this.statusDetails = message;
     }
 
-    public void setStatus(String message, DBPMessageType messageType) {
+    public void setStatus(@Nullable String message, @NotNull DBPMessageType messageType) {
         if (statusText.isDisposed()) {
             return;
         }
@@ -128,6 +132,7 @@ class StatusLabel extends ConComposite {
         if (message == null) {
             message = "???"; //$NON-NLS-1$
         }
+        statusDetails = message;
         if (statusIcon != null) {
             detailsIcon.setImage(DBeaverIcons.getImage(statusIcon));
         } else {

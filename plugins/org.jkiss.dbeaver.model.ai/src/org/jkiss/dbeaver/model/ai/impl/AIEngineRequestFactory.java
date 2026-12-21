@@ -74,14 +74,14 @@ public class AIEngineRequestFactory {
         }
         AIPromptGenerator promptGenerator = functionContext.getPrompt();
         AIDatabaseContext databaseContext = functionContext.getContext();
-        String systemPrompt = promptGenerator.build(assistant, databaseContext);
-
-        RequestFunctions requestFunctions = determineRequestTools(
+        final RequestFunctions requestFunctions = determineRequestTools(
             assistant,
             profile,
             functionContext,
             messages.stream().filter(aiMessage -> aiMessage.getRole() == AIMessageType.USER).count()
         );
+
+        String systemPrompt = promptGenerator.build(assistant, functionContext, requestFunctions.supportedFunctions());
 
         // Tokens available for user/system/chat history after we reserve reply + overhead
         int maxContextWindowSize = getContextWindowSize(monitor, engine);
@@ -111,11 +111,11 @@ public class AIEngineRequestFactory {
         if (databaseContext != null && dbSnapshotTokenBudget > 0) {
             AIDatabaseSnapshotService databaseSnapshotService = new AIDatabaseSnapshotService();
 
-            boolean functionsEnabled = isFunctionsEnabled(assistant, profile);
+            boolean supportsFunctions = assistant.isFunctionSupported(profile);
             AIDatabaseSnapshotService.TokenBoundedStringBuilder dbSnapshotBuilder = databaseSnapshotService.createDbSnapshot(
                 monitor,
                 databaseContext,
-                functionsEnabled,
+                supportsFunctions,
                 dbSnapshotTokenBudget
             );
             if (dbSnapshotBuilder != null) {
@@ -156,15 +156,6 @@ public class AIEngineRequestFactory {
         return request;
     }
 
-    private boolean isFunctionsEnabled(@NotNull AIAssistant assistant, @NotNull AIConfigurationProfile profile) throws DBException {
-        if (!assistant.isFunctionSupported(profile)) {
-            return false;
-        }
-        AIToolboxManager toolboxManager = assistant.getToolboxManager();
-        AIFunctionSettings functionSettings = toolboxManager.getFunctionSettings();
-        return profile.getEngineDescriptor().isSupportsFunctions() && functionSettings.isFunctionsEnabled();
-    }
-
     @NotNull
     protected RequestFunctions determineRequestTools(
         @NotNull AIAssistant assistant,
@@ -172,7 +163,7 @@ public class AIEngineRequestFactory {
         @NotNull AIFunctionContext functionContext,
         long userMessageCount
     ) throws DBException {
-        if (!isFunctionsEnabled(assistant, profile)) {
+        if (!assistant.isFunctionSupported(profile)) {
             return new RequestFunctions();
         }
         AIToolboxManager toolboxManager = assistant.getToolboxManager();
@@ -189,10 +180,13 @@ public class AIEngineRequestFactory {
         List<AIFunctionDescriptor> functions = new ArrayList<>();
         List<AIFunctionDescriptor> autoFunctions = new ArrayList<>();
         for (AIFunctionDescriptor fd : toolboxManager.getAllFunctions(AIFunctionPurpose.TOOL)) {
-            AIFunctionVerifier.FunctionState state = fd.getFunctionState(functionContext);
+            AIFunctionVerifier.FunctionState state = functionContext.getRequestFunctionState(fd);
             switch (state) {
                 case APPLICABLE -> functions.add(fd);
                 case AUTO_CALL -> autoFunctions.add(fd);
+                default -> {
+                    continue;
+                }
             }
         }
 

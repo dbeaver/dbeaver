@@ -58,7 +58,7 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
     @NotNull
     private final SQLEditor owner;
     private volatile SQLQueryJob curJob;
-    private final boolean singleQuery;
+    private boolean singleQuery;
     private final AtomicInteger curJobRunning = new AtomicInteger(0);
     protected final List<QueryResultsContainer> resultContainers = new ArrayList<>();
     private DBDDataReceiver curDataReceiver = null;
@@ -188,13 +188,13 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
     }
 
     boolean processQueries(
-        SQLScriptContext scriptContext,
-        final List<SQLScriptElement> queries,
+        @NotNull SQLScriptContext scriptContext,
+        @NotNull final List<SQLScriptElement> queries,
         boolean forceScript,
         boolean fetchResults,
         boolean export,
         boolean closeTabOnError,
-        SQLQueryListener queryListener
+        @Nullable SQLQueryListener queryListener
     ) {
         if (queries.isEmpty()) {
             // Nothing to process
@@ -216,6 +216,9 @@ abstract class QueryProcessor implements SQLResultsConsumer, DBCSmartTransaction
             return false;
         }
         final boolean isSingleQuery = !forceScript && (queries.size() == 1);
+        // A processor can be reused for a script after executing a single query.
+        // New result containers must use the current execution's decoration mode.
+        this.singleQuery = isSingleQuery;
 
         // Prepare execution job
         {
