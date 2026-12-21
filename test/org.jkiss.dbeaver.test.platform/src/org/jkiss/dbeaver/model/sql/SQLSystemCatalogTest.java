@@ -34,10 +34,10 @@ public class SQLSystemCatalogTest extends DBeaverUnitTest {
     @Test
     void explicitCatalogRulesReplaceGenericMetadataLookup() {
         Assertions.assertTrue(new GenericSQLDialect().requiresSystemCatalogMetadata());
-        SQLDialect named = new GenericSQLDialect(GenericSQLDialect.INFORMATION_SCHEMA_IGNORE_CASE);
+        SQLDialect named = GenericSQLDialect.withSystemCatalog(GenericSQLDialect.INFORMATION_SCHEMA_IGNORE_CASE);
         Assertions.assertFalse(named.requiresSystemCatalogMetadata());
         Assertions.assertTrue(named.isSystemCatalogRelation("information_schema", "views"));
-        SQLDialect disabled = new GenericSQLDialect(GenericSQLDialect.NO_SYSTEM_CATALOG);
+        SQLDialect disabled = GenericSQLDialect.withSystemCatalog(GenericSQLDialect.NO_SYSTEM_CATALOG);
         Assertions.assertFalse(disabled.requiresSystemCatalogMetadata());
         Assertions.assertFalse(disabled.isSystemCatalogRelation("information_schema", "views"));
     }

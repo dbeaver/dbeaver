@@ -69,14 +69,16 @@ public class GenericSQLDialect extends JDBCSQLDialect {
         useCatalogMetadata = getClass() == GenericSQLDialect.class;
     }
 
-    public GenericSQLDialect(@NotNull BiPredicate<String, String> systemCatalog) {
-        this("Generic", GENERIC_DIALECT_ID);
-        this.systemCatalog = systemCatalog;
-    }
-
     protected GenericSQLDialect(@NotNull String name, @NotNull String id) {
         super(name, id);
         useCatalogMetadata = false;
+    }
+
+    @NotNull
+    public static GenericSQLDialect withSystemCatalog(@NotNull BiPredicate<String, String> systemCatalog) {
+        GenericSQLDialect dialect = new GenericSQLDialect("Generic", GENERIC_DIALECT_ID);
+        dialect.systemCatalog = systemCatalog;
+        return dialect;
     }
 
     @Override

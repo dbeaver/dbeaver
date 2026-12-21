@@ -64,7 +64,7 @@ public class InformixMetaModel extends GenericMetaModel
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSourceContainer container
     ) throws DBException {
-        GenericSQLDialect dialect = new GenericSQLDialect(InformixMetaModel::isSystemCatalogRelation);
+        GenericSQLDialect dialect = GenericSQLDialect.withSystemCatalog(InformixMetaModel::isSystemCatalogRelation);
         return new GenericDataSource(monitor, container, this, dialect);
     }
 
