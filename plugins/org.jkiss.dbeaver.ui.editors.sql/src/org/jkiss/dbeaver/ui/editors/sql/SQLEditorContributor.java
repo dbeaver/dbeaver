@@ -22,10 +22,12 @@ import org.eclipse.ui.editors.text.TextEditorActionContributor;
 import org.eclipse.ui.texteditor.ITextEditorActionDefinitionIds;
 import org.eclipse.ui.texteditor.RetargetTextEditorAction;
 import org.eclipse.ui.texteditor.StatusLineContributionItem;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.editors.BaseTextEditorCommands;
+import org.jkiss.dbeaver.ui.editors.TextEditorUtils;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorMessages;
 
 import java.util.ResourceBundle;
@@ -99,8 +101,12 @@ public class SQLEditorContributor extends TextEditorActionContributor
     }
 
     @Override
-    public void setActiveEditor(IEditorPart targetEditor)
-    {
+    public void setActiveEditor(@Nullable IEditorPart targetEditor) {
+        // The workbench activates editor actions after restoring widget focus.
+        // Don't reinstall the SQL text actions if the focused control already suppressed them.
+        if (targetEditor != null && TextEditorUtils.areHostEditorKeyBindingsSuppressed(targetEditor)) {
+            targetEditor = null;
+        }
         super.setActiveEditor(targetEditor);
 
         if (activeEditorPart == targetEditor) {
