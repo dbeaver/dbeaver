@@ -67,6 +67,7 @@ public class InformixMetaModel extends GenericMetaModel
             FROM informix.systables t LEFT JOIN (
                 SELECT tabid, MAX(viewtext) AS viewtext FROM informix.sysviews GROUP BY tabid HAVING COUNT(*) = 1
             ) v ON v.tabid = t.tabid
+            WHERE t.tabtype <> 'Q'
             """;
     }
 
