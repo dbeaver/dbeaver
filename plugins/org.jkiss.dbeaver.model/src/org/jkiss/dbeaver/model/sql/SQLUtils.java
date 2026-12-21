@@ -1257,9 +1257,14 @@ public final class SQLUtils {
         if (!defaultDelimiter.isEmpty() && body.endsWith(defaultDelimiter)) {
             body = body.substring(0, body.length() - defaultDelimiter.length()).trim();
         }
-        return redefiner + " " + DBEAVER_SCRIPT_DELIMITER + lineSeparator
+        // MySQL identifiers and user variables can contain $$.
+        String routineDelimiter = DBEAVER_SCRIPT_DELIMITER;
+        for (int i = 1; body.contains(routineDelimiter); i++) {
+            routineDelimiter = DBEAVER_SCRIPT_DELIMITER + i + DBEAVER_SCRIPT_DELIMITER;
+        }
+        return redefiner + " " + routineDelimiter + lineSeparator
             + body + lineSeparator
-            + DBEAVER_SCRIPT_DELIMITER + lineSeparator
+            + routineDelimiter + lineSeparator
             + redefiner + " " + delimiter.trim();
     }
 

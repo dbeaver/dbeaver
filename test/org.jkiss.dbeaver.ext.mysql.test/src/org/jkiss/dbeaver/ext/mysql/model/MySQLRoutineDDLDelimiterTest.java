@@ -41,6 +41,22 @@ public class MySQLRoutineDDLDelimiterTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void delimiterDoesNotSplitUserVariable() {
+        String function = "CREATE FUNCTION f() RETURNS INT RETURN @value$$";
+        Assertions.assertEquals(
+            "DELIMITER $$1$$\n" + function + "\n$$1$$\nDELIMITER ;",
+            SQLUtils.wrapWithDelimiterRedefinition(new MySQLDialect(), function, "\n"));
+    }
+
+    @Test
+    public void delimiterSkipsConflictingAlternatives() {
+        String function = "CREATE FUNCTION f() RETURNS INT RETURN @value$$1$$ + @value$$2$$";
+        Assertions.assertEquals(
+            "DELIMITER $$3$$\n" + function + "\n$$3$$\nDELIMITER ;",
+            SQLUtils.wrapWithDelimiterRedefinition(new MySQLDialect(), function + ";", "\n"));
+    }
+
+    @Test
     public void trailingDelimiterIsRemoved() {
         Assertions.assertEquals(
             "DELIMITER $$\n" + PROCEDURE + "\n$$\nDELIMITER ;",
