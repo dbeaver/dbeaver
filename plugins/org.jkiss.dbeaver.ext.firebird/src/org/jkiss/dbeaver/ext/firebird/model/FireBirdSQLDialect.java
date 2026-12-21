@@ -26,7 +26,9 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.data.formatters.BinaryFormatterHexString;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
+import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameter;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameterKind;
@@ -39,6 +41,10 @@ import java.util.List;
 import java.util.Set;
 
 public class FireBirdSQLDialect extends GenericSQLDialect {
+
+    private static final char ALTERNATIVE_QUOTE_PREFIX = 'q';
+    private static final String ALTERNATIVE_QUOTE_OPEN = "([{<";
+    private static final String ALTERNATIVE_QUOTE_CLOSE = ")]}>";
 
     private boolean supportsAsBeforeTableAlias = true;
 
@@ -337,6 +343,96 @@ public class FireBirdSQLDialect extends GenericSQLDialect {
     @Override
     public boolean supportsAsKeywordBeforeAliasInFromClause() {
         return supportsAsBeforeTableAlias;
+    }
+
+    @Override
+    public int findLineCommentPos(@NotNull String sql, int start) {
+        return findLineComment(sql, start);
+    }
+
+    static boolean endsInLineComment(@NotNull String text) {
+        int start = 0;
+        int comment;
+        while ((comment = findLineComment(text, start)) != -1) {
+            int end = SQLUtils.getLineEnd(text, comment);
+            if (end == text.length()) {
+                return true;
+            }
+            start = end + 1;
+        }
+        return false;
+    }
+
+    private static int findLineComment(@NotNull String text, int start) {
+        for (int i = start; i < text.length(); ) {
+            if (text.startsWith(SQLConstants.SL_COMMENT, i)) {
+                return i;
+            }
+            int next = skipLiteralOrComment(text, i);
+            i = next == i ? i + 1 : next;
+        }
+        return -1;
+    }
+
+    /**
+     * If a string literal, quoted name or comment starts at the given position, returns the position after its end
+     * (the text length if it is not terminated). Otherwise returns the position itself.
+     * A doubled quote inside a literal (escaped quote) is handled as the end of one literal and the start of the next.
+     * Firebird 3+ alternative string literals ({@code q'{Bob's}'}) end only at their closing delimiter and a quote.
+     */
+    static int skipLiteralOrComment(@NotNull String text, int pos) {
+        if (text.startsWith(SQLConstants.SL_COMMENT, pos)) {
+            return SQLUtils.getLineEnd(text, pos);
+        }
+        if (text.startsWith(SQLConstants.ML_COMMENT_START, pos)) {
+            int depth = 1;
+            int i = pos + SQLConstants.ML_COMMENT_START.length();
+            while (i < text.length() && depth > 0) {
+                if (text.startsWith(SQLConstants.ML_COMMENT_START, i)) {
+                    depth++;
+                    i += SQLConstants.ML_COMMENT_START.length();
+                } else if (text.startsWith(SQLConstants.ML_COMMENT_END, i)) {
+                    depth--;
+                    i += SQLConstants.ML_COMMENT_END.length();
+                } else {
+                    i++;
+                }
+            }
+            return i;
+        }
+        int alternativeEnd = skipAlternativeQuotedLiteral(text, pos);
+        if (alternativeEnd != pos) {
+            return alternativeEnd;
+        }
+        char c = text.charAt(pos);
+        if (c == '\'' || c == '"') {
+            int end = text.indexOf(c, pos + 1);
+            return end < 0 ? text.length() : end + 1;
+        }
+        return pos;
+    }
+
+    /**
+     * If an alternative string literal {@code q'<delimiter>...<delimiter>'} starts at the given position, returns the
+     * position after its end (the text length if it is not terminated). Otherwise returns the position itself.
+     * The delimiters (), [], {} and <> are paired, any other character closes the literal itself.
+     */
+    private static int skipAlternativeQuotedLiteral(@NotNull String text, int pos) {
+        if (Character.toLowerCase(text.charAt(pos)) != ALTERNATIVE_QUOTE_PREFIX
+            || pos + 2 >= text.length()
+            || text.charAt(pos + 1) != '\''
+            || (pos > 0 && isIdentifierPart(text.charAt(pos - 1)))) {
+            return pos;
+        }
+        char openDelimiter = text.charAt(pos + 2);
+        int pairIndex = ALTERNATIVE_QUOTE_OPEN.indexOf(openDelimiter);
+        char closeDelimiter = pairIndex < 0 ? openDelimiter : ALTERNATIVE_QUOTE_CLOSE.charAt(pairIndex);
+        int end = text.indexOf(closeDelimiter + "'", pos + 3);
+        return end < 0 ? text.length() : end + 2;
+    }
+
+    private static boolean isIdentifierPart(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
 
     @Override

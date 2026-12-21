@@ -474,6 +474,14 @@ public interface SQLDialect {
      */
     String[] getSingleLineComments();
 
+    /**
+     * Finds the first line comment outside literals and quoted identifiers, or -1 if there is none.
+     * Dialects with additional quoting rules can override the default scanner.
+     */
+    default int findLineCommentPos(@NotNull String sql, int start) {
+        return SQLUtils.findLineCommentPos(this, sql, start);
+    }
+
     /** Prefixes of comments whose contents the server may execute. */
     @NotNull
     default List<String> getExecutableCommentPrefixes() {

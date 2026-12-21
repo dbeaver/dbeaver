@@ -123,10 +123,7 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
             if (!CommonUtils.isEmpty(nestedDeclaration)) {
 
                 if (isCompact) {
-                    int commentPos = SQLUtils.findLineCommentPos(sqlDialect, nestedDeclaration, 0);
-                    if (commentPos != -1) {
-                        nestedDeclaration = nestedDeclaration.substring(0, commentPos - 1);
-                    }
+                    nestedDeclaration = removeLineComments(nestedDeclaration, sqlDialect);
                 }
 
                 if (hasNestedDeclarations) {
@@ -416,6 +413,33 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
     }
 
     /**
+     * Removes line comments from compact DDL without losing the rest of a multiline declaration.
+     */
+    @NotNull
+    public static String removeLineComments(@NotNull String declaration, @NotNull SQLDialect dialect) {
+        int comment = dialect.findLineCommentPos(declaration, 0);
+        if (comment == -1) {
+            return declaration;
+        }
+        StringBuilder result = new StringBuilder();
+        int start = 0;
+        while (comment != -1) {
+            result.append(declaration, start, comment);
+            int end = SQLUtils.getLineEnd(declaration, comment);
+            if (end == declaration.length()) {
+                return result.toString().stripTrailing();
+            }
+            // Keep tokens on either side of the comment separate.
+            if (!result.isEmpty() && !Character.isWhitespace(result.charAt(result.length() - 1))) {
+                result.append(' ');
+            }
+            start = end + (declaration.startsWith("\r\n", end) ? 2 : 1);
+            comment = dialect.findLineCommentPos(declaration, start);
+        }
+        return result.append(declaration, start, declaration.length()).toString();
+    }
+
+    /**
      * Inserts a comma before the inline comment of the preceding declaration (if needed).
      *
      * @param query       the current SQL buffer
@@ -424,18 +448,19 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
      * @return updated index to be used for the next comment insertion pass
      */
     public static int appendCommaBeforeLastComment(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
-        int commentPos = SQLUtils.findLineCommentPos(dialect, query, startFrom);
+        String declaration = query.substring(startFrom);
+        int commentPos = dialect.findLineCommentPos(declaration, 0);
         // Only a comment that runs to the end of the buffer trails the declaration. A comment followed by a line break
         // is part of the declaration itself (e.g. inside a CHECK condition), so the search continues after it.
         while (commentPos != -1) {
-            int lineEnd = query.indexOf("\n", commentPos);
-            if (lineEnd < 0) {
+            int lineEnd = SQLUtils.getLineEnd(declaration, commentPos);
+            if (lineEnd == declaration.length()) {
                 break;
             }
-            commentPos = SQLUtils.findLineCommentPos(dialect, query, lineEnd + 1);
+            commentPos = dialect.findLineCommentPos(declaration, lineEnd + 1);
         }
         if (commentPos != -1) {
-            int insertPos = commentPos;
+            int insertPos = startFrom + commentPos;
             while (insertPos > 0 && Character.isWhitespace(query.charAt(insertPos - 1))) {
                 insertPos--;
             }

@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.firebird.model;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.ConstraintKeysCache;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
@@ -105,6 +106,33 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void ignoresCommentMarkersInsideCheckExpressions() {
+        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
+        for (String declaration : List.of(
+            "CHECK (PRICE >= 0 /* -- note */)",
+            "CHECK (PRICE >= 0 /* outer /* nested */ -- note */)",
+            "CHECK (TXT <> q'{Bob's--here}')"
+        )) {
+            StringBuilder query = new StringBuilder("CREATE TABLE T (PRICE INTEGER, ");
+            int start = query.length();
+            query.append(declaration);
+            SQLTableManager.appendCommaBeforeLastComment(query, dialect, start);
+            Assertions.assertEquals(declaration + ",", query.substring(start));
+            Assertions.assertEquals(declaration, SQLTableManager.removeLineComments(declaration, dialect));
+        }
+    }
+
+    @Test
+    public void compactDdlKeepsTheRestOfTheCheckAfterLineComments() {
+        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
+        Assertions.assertEquals(
+            "CONSTRAINT CK CHECK (PRICE >= 0 AND QTY > 0 )",
+            SQLTableManager.removeLineComments("CONSTRAINT CK CHECK (PRICE >= 0-- note\nAND QTY > 0-- stock\r\n) -- end", dialect));
+        Assertions.assertEquals("PRICE INTEGER", SQLTableManager.removeLineComments("PRICE INTEGER-- note", dialect));
+        Assertions.assertEquals("CHECK (PRICE >= 0 )", SQLTableManager.removeLineComments("CHECK (PRICE >= 0 -- note\r)", dialect));
+    }
+
+    @Test
     public void checkConstraintDoesNotMakeColumnUnique() {
         GenericTableBase table = Mockito.mock(GenericTableBase.class);
         GenericStructContainer container = Mockito.mock(GenericStructContainer.class);
@@ -161,14 +189,16 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
         Assertions.assertFalse(new FireBirdTableConstraint.CheckConstraintValidator().isValidValue(check, null));
     }
 
-    private GenericUniqueKey constraintWithColumn(GenericTableColumn column, DBSEntityConstraintType type) {
+    @NotNull
+    private GenericUniqueKey constraintWithColumn(@NotNull GenericTableColumn column, @NotNull DBSEntityConstraintType type) {
         GenericUniqueKey key = Mockito.mock(GenericUniqueKey.class);
         Mockito.when(key.getConstraintType()).thenReturn(type);
         Mockito.when(key.hasColumn(column)).thenReturn(true);
         return key;
     }
 
-    private JDBCResultSet constraintRow(String constraintType) throws Exception {
+    @NotNull
+    private JDBCResultSet constraintRow(@NotNull String constraintType) throws Exception {
         JDBCResultSet resultSet = Mockito.mock(JDBCResultSet.class);
         Mockito.when(resultSet.getString("CONSTRAINT_TYPE")).thenReturn(constraintType);
         return resultSet;

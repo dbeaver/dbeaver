@@ -301,7 +301,10 @@ public final class SQLUtils {
         return true;
     }
 
-    private static int getLineEnd(@NotNull String sql, int pos) {
+    /**
+     * Returns the first CR or LF at or after the given position, or the length of the SQL.
+     */
+    public static int getLineEnd(@NotNull String sql, int pos) {
         while (pos < sql.length() && sql.charAt(pos) != '\n' && sql.charAt(pos) != '\r') {
             pos++;
         }
