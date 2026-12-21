@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.ext.databend.model;
 
-import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 
 /**
@@ -24,13 +23,8 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
  */
 public class DatabendSQLDialect extends JDBCSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "system".equals(namespace);
-    }
-
     public DatabendSQLDialect() {
-        super("Databend SQL", "databend");
+        super("Databend SQL", "databend", "system"::equals);
     }
 
     @Override

@@ -32,6 +32,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
  * Generic data source info
@@ -66,6 +67,10 @@ public class GenericSQLDialect extends JDBCSQLDialect {
 
     protected GenericSQLDialect(String name, String id) {
         super(name, id);
+    }
+
+    protected GenericSQLDialect(@NotNull String name, @NotNull String id, @NotNull Predicate<String> systemSchema) {
+        super(name, id, systemSchema);
     }
 
     @Override

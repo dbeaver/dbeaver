@@ -33,11 +33,6 @@ import java.util.Arrays;
 
 public class ClickhouseSQLDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.BOTH.matches(namespace) || "system".equals(namespace);
-    }
-
     private static final String[] CLICKHOUSE_FUNCTIONS = {
         "quantile",
         "quantileExact",
@@ -213,7 +208,7 @@ public class ClickhouseSQLDialect extends GenericSQLDialect {
     };
 
     public ClickhouseSQLDialect() {
-        super("Clickhouse SQL", "clickhouse");
+        super("Clickhouse SQL", "clickhouse", INFORMATION_SCHEMA_UPPER.or(INFORMATION_SCHEMA_LOWER).or("system"::equals));
     }
 
     @Override

@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.ext.phoenix.model;
 
-import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -25,13 +24,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 
 public class PhoenixSQLDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYSTEM".equals(namespace);
-    }
-
     public PhoenixSQLDialect() {
-        super("Phoenix", "apache_phoenix");
+        super("Phoenix", "apache_phoenix", "SYSTEM"::equals);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

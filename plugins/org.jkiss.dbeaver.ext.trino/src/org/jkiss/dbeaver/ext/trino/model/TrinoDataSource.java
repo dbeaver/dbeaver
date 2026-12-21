@@ -38,7 +38,7 @@ public class TrinoDataSource extends GenericDataSource {
         super(monitor, container, metaModel, new GenericSQLDialect() {
             @Override
             public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-                return InformationSchema.CASE_INSENSITIVE.matches(namespace);
+                return INFORMATION_SCHEMA_IGNORE_CASE.test(namespace);
             }
         });
     }

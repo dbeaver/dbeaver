@@ -29,19 +29,13 @@ import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
 public class DB2ZOSSQLDialect extends GenericSQLDialect {
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYSIBM".equals(namespace);
-    }
-
     private static final String[][] BEGIN_END_BLOCK = new String[][]{
         {SQLConstants.BLOCK_BEGIN, SQLConstants.BLOCK_END},
         {SQLConstants.KEYWORD_CASE, SQLConstants.BLOCK_END}
     };
 
     public DB2ZOSSQLDialect() {
-        super("DB2 for z/OS", "db2_zos");
+        super("DB2 for z/OS", "db2_zos", "SYSIBM"::equals);
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

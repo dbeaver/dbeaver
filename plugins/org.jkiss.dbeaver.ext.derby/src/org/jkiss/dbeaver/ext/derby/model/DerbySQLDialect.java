@@ -26,11 +26,6 @@ import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
 public class DerbySQLDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYS".equals(namespace);
-    }
-
     private static final SQLDialectFeatures DIALECT_FEATURES = new AbstractSQLDialectFeatures() {
         // https://db.apache.org/derby/docs/10.17/ref/rrefsqlj29026.html
         private static final GlobalVariableInfo[] GLOBAL_VARIABLES = {
@@ -57,7 +52,7 @@ public class DerbySQLDialect extends GenericSQLDialect {
     };
 
     public DerbySQLDialect() {
-        super("Derby", "derby");
+        super("Derby", "derby", "SYS"::equals);
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

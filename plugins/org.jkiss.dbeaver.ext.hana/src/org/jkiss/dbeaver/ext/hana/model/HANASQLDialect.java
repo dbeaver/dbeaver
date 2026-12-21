@@ -42,11 +42,6 @@ import java.util.Locale;
 
 public class HANASQLDialect extends GenericSQLDialect implements TPRuleProvider {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYS".equals(namespace);
-    }
-
     private static final Log log = Log.getLog(HANASQLDialect.class);
 
     private static final String[][] HANA_BEGIN_END_BLOCK = new String[][]{
@@ -142,7 +137,7 @@ public class HANASQLDialect extends GenericSQLDialect implements TPRuleProvider 
     };
 
     public HANASQLDialect() {
-        super("HANA", "sap_hana");
+        super("HANA", "sap_hana", "SYS"::equals);
     }
 
     @Override

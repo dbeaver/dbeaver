@@ -25,16 +25,10 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 
 public class GBase8sDialect extends GenericSQLDialect {
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "sys".equals(namespace);
-    }
-
     private static final String JSON_TYPE_NAME = "json";
 
     public GBase8sDialect() {
-        super("GBase 8s", "gbase8s");
+        super("GBase 8s", "gbase8s", "sys"::equals);
     }
 
     @Override

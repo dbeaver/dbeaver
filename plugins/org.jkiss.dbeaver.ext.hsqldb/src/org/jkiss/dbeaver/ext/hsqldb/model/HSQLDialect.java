@@ -28,11 +28,6 @@ import java.util.Arrays;
 
 public class HSQLDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.UPPER.matches(namespace);
-    }
-
     @NotNull
     @Override
     public SQLDialectFeatures getDialectFeatures() {
@@ -51,7 +46,7 @@ public class HSQLDialect extends GenericSQLDialect {
     }
 
     public HSQLDialect() {
-        super("HSQLDB", "hsqldb");
+        super("HSQLDB", "hsqldb", INFORMATION_SCHEMA_UPPER);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

@@ -32,13 +32,8 @@ import java.util.List;
 
 public class NetezzaSQLDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.UPPER.matches(namespace) || "DEFINITION_SCHEMA".equals(namespace);
-    }
-
     NetezzaSQLDialect() {
-        super("Netezza", "netezza");
+        super("Netezza", "netezza", INFORMATION_SCHEMA_UPPER.or("DEFINITION_SCHEMA"::equals));
     }
 
     //Function without arguments/parameters

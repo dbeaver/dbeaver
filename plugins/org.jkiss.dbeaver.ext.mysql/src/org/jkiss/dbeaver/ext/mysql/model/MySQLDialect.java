@@ -49,12 +49,6 @@ import java.util.regex.Pattern;
  */
 public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaController, SQLDialectDDLExtension {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.CASE_INSENSITIVE.matches(namespace)
-            || MySQLConstants.PERFORMANCE_SCHEMA_NAME.equals(namespace);
-    }
-
     /** MySQL resolves an unqualified stored-program variable before a same-named table column.
      *
      * @see <a href="https://docs.oracle.com/cd/E17952_01/mysql-8.4-en/local-variable-scope.html">Local variable resolution</a>
@@ -259,11 +253,11 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     private int lowerCaseTableNames;
 
     public MySQLDialect() {
-        super("MySQL", "mysql");
+        this("MySQL", "mysql");
     }
 
-    public MySQLDialect(String name, String id) {
-        super(name, id);
+    public MySQLDialect(@NotNull String name, @NotNull String id) {
+        super(name, id, INFORMATION_SCHEMA_IGNORE_CASE.or(MySQLConstants.PERFORMANCE_SCHEMA_NAME::equals));
     }
 
     public void initBaseDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

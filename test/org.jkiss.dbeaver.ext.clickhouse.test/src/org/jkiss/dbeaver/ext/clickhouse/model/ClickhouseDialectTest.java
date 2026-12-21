@@ -22,25 +22,6 @@ import org.junit.jupiter.api.Test;
 
 public class ClickhouseDialectTest extends DBeaverUnitTest {
     @Test
-    public void recognizesSystemCatalogRelations() {
-        ClickhouseSQLDialect dialect = new ClickhouseSQLDialect();
-        Assertions.assertFalse(dialect.requiresSystemCatalogMetadata());
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "tables"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "columns"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("information_schema", "tables"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("information_schema", "views"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "data_skipping_indices"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "projections"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "query_log"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("system", "processes"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("INFORMATION_SCHEMA", "COLUMNS"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("Information_Schema", "tables"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("SYSTEM", "tables"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("default", "tables"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("default", "query_log"));
-    }
-
-    @Test
     public void quoteStatusStringTest() {
         final ClickhouseSQLDialect dialect = new ClickhouseSQLDialect();
 

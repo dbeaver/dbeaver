@@ -43,11 +43,6 @@ import java.util.Set;
 
 public class SnowflakeSQLDialect extends GenericSQLDialect implements TPRuleProvider {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.UPPER.matches(namespace);
-    }
-
     private static class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
 
@@ -329,7 +324,7 @@ public class SnowflakeSQLDialect extends GenericSQLDialect implements TPRuleProv
     };
 
     public SnowflakeSQLDialect() {
-        super("Snowflake", "snowflake");
+        super("Snowflake", "snowflake", INFORMATION_SCHEMA_UPPER);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

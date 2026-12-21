@@ -30,7 +30,7 @@ public class HiveSQLDialect extends GenericSQLDialect {
 
     @Override
     public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return supportsInformationSchema && InformationSchema.CASE_INSENSITIVE.matches(namespace);
+        return supportsInformationSchema && INFORMATION_SCHEMA_IGNORE_CASE.test(namespace);
     }
 
     private static final String[][] DEFAULT_QUOTE_STRINGS = {{"`", "`"}};

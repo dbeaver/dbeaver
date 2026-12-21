@@ -31,11 +31,6 @@ import java.util.Arrays;
  */
 public class DamengSQLDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYS".equals(namespace);
-    }
-
     private static final String[] EXEC_KEYWORDS = new String[]{"CALL"};
 
     private static final String[][] DM_BEGIN_END_BLOCK = new String[][]{
@@ -46,7 +41,7 @@ public class DamengSQLDialect extends GenericSQLDialect {
     };
 
     public DamengSQLDialect() {
-        super("Dameng", "dameng");
+        super("Dameng", "dameng", "SYS"::equals);
     }
 
     @Override

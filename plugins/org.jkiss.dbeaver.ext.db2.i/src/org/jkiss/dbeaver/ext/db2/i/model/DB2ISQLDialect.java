@@ -29,19 +29,13 @@ import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
 public class DB2ISQLDialect extends GenericSQLDialect {
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "QSYS2".equals(namespace) || "SYSIBM".equals(namespace);
-    }
-
     private static final String[][] BEGIN_END_BLOCK = new String[][]{
         {SQLConstants.BLOCK_BEGIN, SQLConstants.BLOCK_END},
         {SQLConstants.KEYWORD_CASE, SQLConstants.BLOCK_END}
     };
 
     public DB2ISQLDialect() {
-        super("IBM DB2 i", "db2_i");
+        super("IBM DB2 i", "db2_i", schema -> "QSYS2".equals(schema) || "SYSIBM".equals(schema));
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

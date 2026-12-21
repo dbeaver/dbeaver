@@ -37,11 +37,6 @@ import java.util.Arrays;
 
 public class VerticaSQLDialect extends GenericSQLDialect implements TPRuleProvider {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "v_catalog".equalsIgnoreCase(namespace) || "v_monitor".equalsIgnoreCase(namespace);
-    }
-
     private static final String[][] VERTICA_BEGIN_END_BLOCK = new String[][]{
             {SQLConstants.BLOCK_BEGIN, SQLConstants.BLOCK_END},
             {SQLConstants.KEYWORD_CASE, SQLConstants.BLOCK_END},
@@ -96,7 +91,7 @@ public class VerticaSQLDialect extends GenericSQLDialect implements TPRuleProvid
     };
 
     public VerticaSQLDialect() {
-        super("Vertica", "vertica");
+        super("Vertica", "vertica", schema -> "v_catalog".equalsIgnoreCase(schema) || "v_monitor".equalsIgnoreCase(schema));
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

@@ -28,12 +28,6 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
  * Athena SQL dialect
  */
 public class AthenaSQLDialect extends GenericSQLDialect {
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.CASE_INSENSITIVE.matches(namespace);
-    }
-
     private static final String[] ATHENA_NONKEYWORDS = {
         "DEFAULT"
     };
@@ -42,7 +36,7 @@ public class AthenaSQLDialect extends GenericSQLDialect {
     };
 
     public AthenaSQLDialect() {
-        super("Athena", "aws_athena");
+        super("Athena", "aws_athena", INFORMATION_SCHEMA_IGNORE_CASE);
     }
 
     // https://docs.aws.amazon.com/athena/latest/ug/tables-databases-columns-names.html#tables-databases-columns-names-complex-types

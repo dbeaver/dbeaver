@@ -16,21 +16,14 @@
  */
 package org.jkiss.dbeaver.ext.spanner.model;
 
-import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 
 /**
  * Spanner dialect
  */
 public class SpannerSQLDialect extends GenericSQLDialect {
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.UPPER.matches(namespace);
-    }
-
     public SpannerSQLDialect() {
-        super("Spanner", "spanner");
+        super("Spanner", "spanner", INFORMATION_SCHEMA_UPPER);
     }
 
 	@Override

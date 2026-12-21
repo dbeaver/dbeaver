@@ -25,13 +25,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
  */
 public class DorisDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.CASE_INSENSITIVE.matches(namespace);
-    }
-
     public DorisDialect() {
-        super("Apache Doris", "doris");
+        super("Apache Doris", "doris", INFORMATION_SCHEMA_IGNORE_CASE);
     }
 
     @Override

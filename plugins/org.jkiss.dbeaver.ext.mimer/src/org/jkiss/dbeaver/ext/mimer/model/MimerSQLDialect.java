@@ -43,11 +43,6 @@ import java.util.Locale;
  */
 public class MimerSQLDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.UPPER.matches(namespace);
-    }
-
     private static final String[] EXEC_KEYWORDS = {"CALL"};
 
     /**
@@ -66,7 +61,7 @@ public class MimerSQLDialect extends GenericSQLDialect {
     };
 
     public MimerSQLDialect() {
-        super("Mimer SQL", "mimer");
+        super("Mimer SQL", "mimer", INFORMATION_SCHEMA_UPPER);
     }
 
     @Override

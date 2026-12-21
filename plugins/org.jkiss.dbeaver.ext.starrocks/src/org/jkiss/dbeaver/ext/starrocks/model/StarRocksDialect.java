@@ -30,13 +30,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
  */
 public class StarRocksDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.CASE_INSENSITIVE.matches(namespace);
-    }
-
     public StarRocksDialect() {
-        super("StarRocks", "starrocks");
+        super("StarRocks", "starrocks", INFORMATION_SCHEMA_IGNORE_CASE);
     }
 
     @Override

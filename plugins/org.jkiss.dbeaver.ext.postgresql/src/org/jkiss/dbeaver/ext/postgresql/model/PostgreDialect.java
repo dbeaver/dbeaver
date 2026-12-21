@@ -55,11 +55,6 @@ import java.util.*;
  */
 public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQLDataTypeConverter,
     SQLDialectDDLExtension, SQLDialectSchemaController {
-
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return PostgreConstants.CATALOG_SCHEMA_NAME.equals(namespace) || InformationSchema.LOWER.matches(namespace);
-    }
     @NotNull
     @Override
     public SQLDialectFeatures getDialectFeatures() {
@@ -895,7 +890,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
     private PostgreServerExtension serverExtension;
 
     public PostgreDialect() {
-        super("PostgreSQL", "postgresql");
+        super("PostgreSQL", "postgresql", INFORMATION_SCHEMA_LOWER.or(PostgreConstants.CATALOG_SCHEMA_NAME::equals));
     }
 
     public void addExtraKeywords(String... keywords) {

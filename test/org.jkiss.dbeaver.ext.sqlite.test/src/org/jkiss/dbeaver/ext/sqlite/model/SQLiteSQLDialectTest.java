@@ -28,15 +28,6 @@ public class SQLiteSQLDialectTest extends DBeaverUnitTest {
     DBSTypedObject mockAttribute;
 
     @Test
-    public void recognizesSystemTablesByName() {
-        SQLiteSQLDialect dialect = new SQLiteSQLDialect();
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("main", "sqlite_schema"));
-        Assertions.assertTrue(dialect.isSystemCatalogRelation("temp", "SQLITE_MASTER"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("main", "orders"));
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("sqlite_schema", "orders"));
-    }
-
-    @Test
     public void quoteInfinities() {
         final SQLiteSQLDialect dialect = new SQLiteSQLDialect();
         Assertions.assertEquals("'Infinity'", dialect.escapeScriptValue(mockAttribute, Float.POSITIVE_INFINITY, ""));

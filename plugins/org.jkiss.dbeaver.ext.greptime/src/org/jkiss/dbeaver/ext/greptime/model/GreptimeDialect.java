@@ -22,13 +22,8 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 
 public class GreptimeDialect extends GenericSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return InformationSchema.CASE_INSENSITIVE.matches(namespace);
-    }
-
     public GreptimeDialect() {
-        super("GreptimeDB", "greptime");
+        super("GreptimeDB", "greptime", INFORMATION_SCHEMA_IGNORE_CASE);
     }
 
     @NotNull

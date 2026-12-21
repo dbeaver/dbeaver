@@ -14,8 +14,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ext.mssql.model;
+package org.jkiss.dbeaver.model.sql;
 
+import org.jkiss.dbeaver.ext.clickhouse.model.ClickhouseSQLDialect;
+import org.jkiss.dbeaver.ext.mssql.model.SQLServerDialectSybase;
+import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
+import org.jkiss.dbeaver.ext.oracle.model.OracleSQLDialect;
+import org.jkiss.dbeaver.ext.sqlite.model.SQLiteSQLDialect;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
@@ -24,12 +29,33 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-public class SQLServerDialectSybaseTest extends DBeaverUnitTest {
+public class SQLSystemCatalogTest extends DBeaverUnitTest {
     @Test
-    public void recognizesTheEntireSysSchemaOnlyForSapIQ() {
-        SQLServerDialectSybase dialect = new SQLServerDialectSybase();
-        Assertions.assertFalse(dialect.isSystemCatalogRelation("SYS", "SYSUSER"));
+    void matchesOnlyTheInformationSchemaNamesSupportedByTheDialect() {
+        SQLDialect clickhouse = new ClickhouseSQLDialect();
+        Assertions.assertTrue(clickhouse.isSystemCatalogRelation("system", "query_log"));
+        Assertions.assertFalse(clickhouse.isSystemCatalogRelation("default", "query_log"));
+        Assertions.assertTrue(clickhouse.isSystemCatalogRelation("information_schema", "views"));
+        Assertions.assertTrue(clickhouse.isSystemCatalogRelation("INFORMATION_SCHEMA", "COLUMNS"));
+        Assertions.assertFalse(clickhouse.isSystemCatalogRelation("Information_Schema", "tables"));
+        Assertions.assertTrue(new MySQLDialect().isSystemCatalogRelation("Information_Schema", "tables"));
+    }
 
+    @Test
+    void distinguishesSystemSchemasFromReservedTableNames() {
+        SQLDialect oracle = new OracleSQLDialect();
+        Assertions.assertTrue(oracle.isSystemCatalogRelation("MDSYS", "ALL_SDO_GEOM_METADATA"));
+        Assertions.assertFalse(oracle.isSystemCatalogRelation("IX", "ORDERS_QUEUETABLE"));
+        Assertions.assertFalse(oracle.isSystemCatalogRelation("APP", "ALL_TABLES"));
+
+        SQLDialect sqlite = new SQLiteSQLDialect();
+        Assertions.assertTrue(sqlite.isSystemCatalogRelation("main", "sqlite_schema"));
+        Assertions.assertFalse(sqlite.isSystemCatalogRelation("main", "orders"));
+    }
+
+    @Test
+    void recognizesTheEntireSysSchemaOnlyForSapIQ() {
+        SQLServerDialectSybase dialect = new SQLServerDialectSybase();
         JDBCDataSource dataSource = Mockito.mock(JDBCDataSource.class, Mockito.RETURNS_DEEP_STUBS);
         Mockito.when(dataSource.getContainer().getDriver().getSampleURL()).thenReturn("jdbc:sybase:Tds:localhost");
         Mockito.when(dataSource.getInfo().getDatabaseProductName()).thenReturn("Adaptive Server Enterprise");

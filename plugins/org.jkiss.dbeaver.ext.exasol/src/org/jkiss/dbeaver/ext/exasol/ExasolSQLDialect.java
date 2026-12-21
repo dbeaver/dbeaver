@@ -38,11 +38,6 @@ import java.util.EnumSet;
 
 public class ExasolSQLDialect extends JDBCSQLDialect {
 
-    @Override
-    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
-        return "SYS".equals(namespace);
-    }
-
     private static final Log LOG = Log.getLog(ExasolDataSource.class);
     
     //Exasol does not support prepareCall
@@ -129,7 +124,7 @@ public class ExasolSQLDialect extends JDBCSQLDialect {
     };
 
     public ExasolSQLDialect() {
-        super("Exasol", "exasol");
+        super("Exasol", "exasol", "SYS"::equals);
     }
     
     private void addExtraFunctions(String... functions) {
