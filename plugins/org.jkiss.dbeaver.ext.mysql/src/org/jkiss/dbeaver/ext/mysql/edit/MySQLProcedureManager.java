@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
 import org.jkiss.dbeaver.ext.mysql.MySQLUtils;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLCatalog;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource;
@@ -115,7 +116,7 @@ public class MySQLProcedureManager extends SQLObjectEditor<MySQLProcedure, MySQL
         MySQLProcedure routine = command.getObject();
         if (supportsRoutineReplacement(routine.getDataSource())) {
             actions.add(new SQLDatabasePersistAction(
-                "Replace procedure", getReplacementDeclaration(monitor, executionContext, routine), true
+                MySQLMessages.task_replace_routine, getReplacementDeclaration(monitor, executionContext, routine), true
             ));
         } else {
             actions.add(new SQLDatabasePersistAction(
@@ -161,7 +162,9 @@ public class MySQLProcedureManager extends SQLObjectEditor<MySQLProcedure, MySQL
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBCExecutionContext executionContext
     ) throws DBException {
-        try (DBCSession session = executionContext.openSession(monitor, DBCExecutionPurpose.META, "Read session SQL mode")) {
+        try (DBCSession session = executionContext.openSession(
+            monitor, DBCExecutionPurpose.META, MySQLMessages.task_read_session_sql_mode
+        )) {
             String sqlMode = MySQLUtils.readSessionSqlMode((JDBCSession) session);
             if (sqlMode == null) {
                 throw new DBException("Could not read the session SQL mode");
