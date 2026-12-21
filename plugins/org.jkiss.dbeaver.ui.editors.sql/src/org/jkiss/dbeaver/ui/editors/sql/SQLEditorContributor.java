@@ -104,10 +104,8 @@ public class SQLEditorContributor extends TextEditorActionContributor
     public void setActiveEditor(@Nullable IEditorPart targetEditor) {
         // The workbench activates editor actions after restoring widget focus.
         // Don't reinstall the SQL text actions if the focused control already suppressed them.
-        if (targetEditor != null && TextEditorUtils.areHostEditorKeyBindingsSuppressed(targetEditor)) {
-            targetEditor = null;
-        }
-        super.setActiveEditor(targetEditor);
+        boolean suppressTextActions = targetEditor != null && TextEditorUtils.areHostEditorKeyBindingsSuppressed(targetEditor);
+        super.setActiveEditor(suppressTextActions ? null : targetEditor);
 
         if (activeEditorPart == targetEditor) {
             return;
