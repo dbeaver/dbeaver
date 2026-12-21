@@ -897,7 +897,9 @@ public class ResultSetModel implements DBDResultSetModel {
         }
 
         updateColorMapping(false);
-        appendData(monitor, rows, true);
+        List<ResultSetRow> newRows = createRows(rows, true);
+        appendRows(newRows, true);
+        refreshHintsInfo(monitor, newRows, true);
         updateDataFilter();
 
         this.visibleAttributes.sort(POSITION_SORTER);
@@ -913,18 +915,31 @@ public class ResultSetModel implements DBDResultSetModel {
         colorHelper.updateColorMapping(reset);
     }
 
-    void appendData(@NotNull DBRProgressMonitor monitor, @NotNull List<Object[]> rows, boolean resetOldRows) {
-        if (resetOldRows) {
-            this.curRows.clear();
-            if (this.filteredRows != null) {
-                this.filteredRows.clear();
-            }
-        }
-        int rowCount = rows.size();
-        int firstRowNum = this.curRows.size();
-        List<ResultSetRow> newRows = new ArrayList<>(rowCount);
-        for (int i = 0; i < rowCount; i++) {
+    @NotNull
+    List<ResultSetRow> createRows(@NotNull List<Object[]> rows, boolean resetOldRows) {
+        int firstRowNum = resetOldRows ? 0 : curRows.size();
+        List<ResultSetRow> newRows = new ArrayList<>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
             newRows.add(new ResultSetRow(firstRowNum + i, rows.get(i)));
+        }
+        return newRows;
+    }
+
+    void appendRows(@NotNull List<ResultSetRow> newRows, boolean resetOldRows) {
+        if (resetOldRows) {
+            // A page re-read starts at offset zero. Reuse the roots held by the grid and the value panel
+            // by physical position, since client-side sorting may have changed their visual positions.
+            for (ResultSetRow row : curRows) {
+                int index = row.getRowNumber();
+                if (index < newRows.size()) {
+                    row.values = newRows.get(index).values;
+                    row.setState(ResultSetRow.STATE_NORMAL);
+                    row.clearChanges();
+                    newRows.set(index, row);
+                }
+            }
+            changesCount = 0;
+            curRows.clear();
         }
         this.curRows.addAll(newRows);
 
@@ -936,24 +951,17 @@ public class ResultSetModel implements DBDResultSetModel {
                     this.filteredRows.add(row);
                 }
             }
-        } else if (this.quickFilter != null) {
+        } else if (resetOldRows || this.quickFilter != null) {
             this.applyQuickFilter();
         }
 
         this.colorHelper.handleAppendDataColors(resolveVirtualEntity(), resetOldRows, newRows);
 
-        refreshHintsInfo(monitor, newRows, resetOldRows);
-    }
-
-    boolean reapplyLocalOrdering() {
         DBDAttributeBinding orderingAttribute = localOrderingAttribute;
-        if (orderingAttribute == null || !dataFilter.hasOrdering()) {
-            return false;
+        if (orderingAttribute != null && dataFilter.hasOrdering()) {
+            resetOrderingImpl(orderingAttribute);
+            applyQuickFilter();
         }
-        // Rows fetched after a client-side ordering must be ordered the same way
-        resetOrderingImpl(orderingAttribute);
-        applyQuickFilter();
-        return true;
     }
 
     void refreshHintsInfo(@NotNull DBRProgressMonitor monitor, @NotNull List<? extends DBDValueRow> newRows, boolean cleanupOldCache) {

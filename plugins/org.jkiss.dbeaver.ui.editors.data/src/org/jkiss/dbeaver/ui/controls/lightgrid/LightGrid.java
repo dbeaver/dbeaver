@@ -773,9 +773,13 @@ public abstract class LightGrid extends Canvas {
     }
 
     private int findRowIndex(@Nullable Object rootElement, @Nullable int[] path) {
+        int rootIndex = -1;
         if (rootElement != null && path != null) {
             for (int i = 0; i < gridRows.length; i++) {
                 IGridRow row = gridRows[i];
+                if (row.getParent() == null && row.getElement() == rootElement) {
+                    rootIndex = i;
+                }
                 // Nested rows may share the element with their parent, so match the whole nested path
                 if (row.getLevel() == path.length
                     && getRootRow(row).getElement() == rootElement
@@ -784,7 +788,8 @@ public abstract class LightGrid extends Canvas {
                 }
             }
         }
-        return -1;
+        // A re-read can shorten an array. Stay on its record when the focused item is gone.
+        return rootIndex;
     }
 
     public void refreshRowsData() {

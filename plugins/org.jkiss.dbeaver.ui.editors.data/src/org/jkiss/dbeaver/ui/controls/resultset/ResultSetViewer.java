@@ -2319,32 +2319,24 @@ public class ResultSetViewer extends Viewer
         selectedRecords = indexes;
     }
 
-    @Nullable
-    private ResultSetRow[] getSelectedRecordsRows() {
-        int[] indexes = this.selectedRecords;
-        if (indexes.length == 0) {
-            return null;
-        }
-        int rowCount = model.getRowCount();
-        ResultSetRow[] records = new ResultSetRow[indexes.length];
-        for (int i = 0; i < indexes.length; i++) {
-            if (indexes[i] < 0 || indexes[i] >= rowCount) {
-                return null;
-            }
-            records[i] = model.getRow(indexes[i]);
-        }
-        return records;
+    @NotNull
+    private ResultSetRow[] getSelectedRecordRows() {
+        return Arrays.stream(selectedRecords)
+            .filter(index -> index >= 0 && index < model.getRowCount())
+            .mapToObj(model::getRow)
+            .toArray(ResultSetRow[]::new);
     }
 
-    private void remapSelectedRecords(@Nullable ResultSetRow[] records) {
-        if (records == null) {
-            return;
-        }
-        int[] indexes = new int[records.length];
-        for (int i = 0; i < records.length; i++) {
-            indexes[i] = records[i].getVisualNumber();
-        }
-        this.selectedRecords = indexes;
+    private boolean isRowVisible(@NotNull ResultSetRow row) {
+        int index = row.getVisualNumber();
+        return index >= 0 && index < model.getRowCount() && model.getRow(index) == row;
+    }
+
+    private void remapSelectedRecords(@NotNull ResultSetRow[] records) {
+        selectedRecords = Arrays.stream(records)
+            .filter(this::isRowVisible)
+            .mapToInt(ResultSetRow::getVisualNumber)
+            .toArray();
     }
 
     @Override
@@ -2563,29 +2555,24 @@ public class ResultSetViewer extends Viewer
 
     @Override
     public void setCurrentRow(@Nullable ResultSetRow newRow) {
-        int rowShift = 0;
-        if (this.curRow != null && newRow != null) {
-            rowShift = newRow.getVisualNumber() - curRow.getVisualNumber();
-        }
-        this.curRow = newRow;
-        if (curState != null && newRow != null) {
-            curState.rowNumber = newRow.getVisualNumber();
-        }
-        if (this.recordMode && rowShift != 0 && selectedRecords.length > 0) {
-            if (!ArrayUtils.contains(selectedRecords, curRow.getVisualNumber())) {
-                // Shift     selected records
-                int firstSelRecord = selectedRecords[0];
-                firstSelRecord += rowShift;
-                if (firstSelRecord < 0) firstSelRecord = 0;
-                if (firstSelRecord > model.getRowCount() - selectedRecords.length) {
-                    firstSelRecord = model.getRowCount() - selectedRecords.length;
-                }
+        if (recordMode && newRow != null && selectedRecords.length > 0) {
+            int target = newRow.getVisualNumber();
+            if (selectedRecords.length > model.getRowCount()) {
+                selectedRecords = new int[] { target };
+            } else if (!ArrayUtils.contains(selectedRecords, target)) {
+                // A sorted fetch can leave gaps between records. Keep the active column in the new window.
+                int column = curRow == null ? 0 : ArrayUtils.indexOf(selectedRecords, 0, curRow.getVisualNumber());
+                int first = Math.clamp(target - Math.max(0, column), 0, model.getRowCount() - selectedRecords.length);
                 for (int i = 0; i < selectedRecords.length; i++) {
-                    selectedRecords[i] = firstSelRecord + i;
+                    selectedRecords[i] = first + i;
                 }
             }
         } else {
             selectedRecords = new int[0];
+        }
+        this.curRow = newRow;
+        if (curState != null && newRow != null) {
+            curState.rowNumber = newRow.getVisualNumber();
         }
     }
 
@@ -2919,33 +2906,39 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    void appendData(@NotNull DBRProgressMonitor monitor, List<Object[]> rows, boolean resetOldRows) {
-        if (resetOldRows) {
-            UIUtils.syncExec(undoRedoManager::clear);
-        }
-        model.appendData(monitor, rows, resetOldRows);
-
-        UIUtils.asyncExec(() -> {
-            String message = NLS.bind(ResultSetMessages.controls_resultset_viewer_status_rows_size, model.getRowCount(),
-                rows.size()) + getExecutionTimeMessage(false);
-            setStatus(getBriefStatusMessage(), DBPMessageType.INFORMATION);
-            setStatusDetails(message);
-            updateEditControls();
-        });
-    }
-
     /**
-     * Refreshes the presentation after a new data segment was appended.
-     * Must run on the display thread, so that the reordering and the selection remapping
-     * are not interleaved with user navigation.
+     * Apply the page, ordering and selection together on the display thread, so navigation
+     * cannot change the selected records between capture and remapping.
      */
-    void refreshAppendedData() {
-        ResultSetRow[] selectedRecordsRows = getSelectedRecordsRows();
-        if (model.reapplyLocalOrdering()) {
-            // Client-side reordering changes visual numbers, so the record-mode selection must follow its rows
-            remapSelectedRecords(selectedRecordsRows);
+    void refreshAppendedData(@NotNull List<ResultSetRow> rows, boolean resetOldRows) {
+        if (resetOldRows) {
+            undoRedoManager.clear();
         }
-        getActivePresentation().refreshData(false, true, true);
+        int selectedCount = selectedRecords.length;
+        ResultSetRow[] records = getSelectedRecordRows();
+        model.appendRows(rows, resetOldRows);
+
+        // A re-read can return fewer rows or change which rows match the quick filter.
+        boolean lostCurrentRow = curRow != null && !isRowVisible(curRow);
+        if (lostCurrentRow) {
+            int count = model.getRowCount();
+            curRow = count == 0 ? null : model.getRow(Math.min(curRow.getVisualNumber(), count - 1));
+        }
+        remapSelectedRecords(records);
+        boolean rebuildColumns = recordMode && (lostCurrentRow || selectedCount != selectedRecords.length);
+        if (rebuildColumns) {
+            selectedRecords = curRow == null ? new int[0] : new int[] { curRow.getVisualNumber() };
+        }
+        getActivePresentation().refreshData(rebuildColumns, true, true);
+        if (lostCurrentRow && !recordMode && curRow != null) {
+            getActivePresentation().scrollToRow(IResultSetPresentation.RowPosition.CURRENT);
+        }
+
+        String message = NLS.bind(ResultSetMessages.controls_resultset_viewer_status_rows_size, model.getRowCount(),
+            rows.size()) + getExecutionTimeMessage(false);
+        setStatus(getBriefStatusMessage(), DBPMessageType.INFORMATION);
+        setStatusDetails(message);
+        updateEditControls();
     }
 
     @Override
