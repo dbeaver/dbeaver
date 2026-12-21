@@ -225,10 +225,9 @@ public final class SQLUtils {
      */
     public static int findLineCommentPos(@NotNull SQLDialect dialect, @NotNull CharSequence sql, int start) {
         String[] slComments = dialect.getSingleLineComments();
-        if (ArrayUtils.isEmpty(slComments) || CommonUtils.isEmpty(slComments[0])) {
+        if (ArrayUtils.isEmpty(slComments)) {
             return -1;
         }
-        String slComment = slComments[0];
         Pair<String, String> block = dialect.getMultiLineComments();
         boolean hasBlockComments = block != null && !CommonUtils.isEmpty(block.getFirst()) && !CommonUtils.isEmpty(block.getSecond());
         String[][] stringQuotes = dialect.getStringQuoteStrings();
@@ -249,8 +248,10 @@ public final class SQLUtils {
                 pos = skipQuoted(sql, pos, identifierQuote, (char) 0);
                 continue;
             }
-            if (startsWith(sql, slComment, pos)) {
-                return pos;
+            for (String prefix : slComments) {
+                if (!CommonUtils.isEmpty(prefix) && startsWith(sql, prefix, pos)) {
+                    return pos;
+                }
             }
             if (hasBlockComments && startsWith(sql, block.getFirst(), pos)) {
                 pos = skipBlockComment(sql, pos, block.getFirst(), block.getSecond(), dialect.supportsNestedComments());

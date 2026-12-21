@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.ext.generic.test;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
@@ -85,6 +86,24 @@ public class GenericBaseTableDDLTest extends DBeaverUnitTest {
 
         String expression = "DEFAULT '/*' /* can't -- */";
         Assertions.assertEquals(expression, SQLTableManager.removeLineComments(expression + " -- last", dialect));
+    }
+
+    @Test
+    public void handlesMixedLineCommentPrefixesInTableDdl() {
+        GenericSQLDialect dialect = new GenericSQLDialect() {
+            @NotNull
+            @Override
+            public String[] getSingleLineComments() {
+                return new String[]{"-- ", "--\t", "#"};
+            }
+        };
+        String declaration = "QTY INTEGER DEFAULT 0 -- first\n# second\n--\tthird";
+        Assertions.assertEquals("QTY INTEGER DEFAULT 0", SQLTableManager.removeLineComments(declaration, dialect));
+        StringBuilder query = new StringBuilder(declaration);
+        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        Assertions.assertEquals("QTY INTEGER DEFAULT 0, -- first\n# second\n--\tthird", query.toString());
+        Assertions.assertEquals("DEFAULT '#'", SQLTableManager.removeLineComments("DEFAULT '#' # last", dialect));
+        Assertions.assertEquals("DEFAULT 1--2", SQLTableManager.removeLineComments("DEFAULT 1--2", dialect));
     }
 
     @Test
