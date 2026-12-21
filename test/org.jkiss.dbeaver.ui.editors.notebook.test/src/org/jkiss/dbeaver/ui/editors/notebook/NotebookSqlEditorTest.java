@@ -397,7 +397,9 @@ public final class NotebookSqlEditorTest implements IStartup {
     private static Number run(@NotNull NotebookSqlCell cell, @NotNull String sql) {
         var result = execute(cell, sql);
         var viewer = result.getResultSetController();
-        waitUntil(cell.getDisplay(), () -> !viewer.isRefreshInProgress() && viewer.getControl().getVisible());
+        waitUntil(cell.getDisplay(), () -> viewer.getControl().isDisposed()
+            || !viewer.isRefreshInProgress() && viewer.getControl().getVisible());
+        assert !viewer.getControl().isDisposed() : sql + " — " + descendants(result, Label.class).getFirst().getText();
         assert viewer.getModel().getRowCount() == 1;
         return (Number) viewer.getModel().getRow(0).getValues()[0];
     }
