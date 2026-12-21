@@ -636,7 +636,7 @@ public class PropertyTreeViewer extends TreeViewer {
                 });
                 treeEditor.verticalAlignment = cellEditor.getLayoutData().verticalAlignment;
                 treeEditor.horizontalAlignment = cellEditor.getLayoutData().horizontalAlignment;
-                treeEditor.minimumWidth = cellEditor.getLayoutData().minimumWidth;
+                treeEditor.minimumWidth = Math.max(1, cellEditor.getLayoutData().minimumWidth);
                 treeEditor.grabHorizontal = cellEditor.getLayoutData().grabHorizontal;
 
                 treeEditor.setEditor(editorControl, item, columnIndex);

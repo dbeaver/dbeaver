@@ -78,6 +78,10 @@ public final class DDServerUnavailableControl {
         return ready;
     }
 
+    public boolean isUnavailable() {
+        return label.getVisible();
+    }
+
     private void update(boolean notifyConnected) {
         try {
             update(DDUIUtils.getConnectionStatus(), notifyConnected);
