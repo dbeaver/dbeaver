@@ -17,17 +17,15 @@
 package org.jkiss.dbeaver.ext.spanner.model;
 
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
-import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.utils.CommonUtils;
 
 /**
  * Spanner meta model
  */
-public class SpannerMetaModel extends GenericMetaModel {
+public class SpannerMetaModel extends GenericMetaModel.WithReadOnlyViews {
 
     public SpannerMetaModel() {
-        super(GenericView.ReadOnly::new);
     }
     
     // The default schema in Cloud Spanner is an empty string. This ensures that this

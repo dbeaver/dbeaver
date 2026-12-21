@@ -36,12 +36,12 @@ import java.util.Map;
 /**
  * NetezzaMetaModel
  */
-public class NetezzaMetaModel extends GenericMetaModel
+public class NetezzaMetaModel extends GenericMetaModel.WithReadOnlyViews
 {
     private static final Log log = Log.getLog(NetezzaMetaModel.class);
 
     public NetezzaMetaModel() {
-        super(GenericView.ReadOnly::new);
+        super();
     }
 
     @NotNull

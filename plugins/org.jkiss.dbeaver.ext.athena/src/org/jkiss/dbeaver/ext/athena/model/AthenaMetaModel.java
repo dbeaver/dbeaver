@@ -44,14 +44,13 @@ import java.util.regex.Pattern;
 /**
  * Athena meta model
  */
-public class AthenaMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
+public class AthenaMetaModel extends GenericMetaModel.WithReadOnlyViews implements DBCQueryTransformProvider {
 
     private Pattern ERROR_POSITION_PATTERN = Pattern.compile(" line ([0-9]+)\\:([0-9]+)");
     private static final String TABLE_DDL = "SHOW CREATE TABLE ";
     private static final String VIEW_DDL = "SHOW CREATE VIEW ";
 
     public AthenaMetaModel() {
-        super(GenericView.ReadOnly::new);
     }
 
     @Nullable

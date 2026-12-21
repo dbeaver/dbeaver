@@ -41,7 +41,7 @@ import java.util.Collection;
  *
  * @author Mimer Information Technology
  */
-public class MimerView extends GenericView.WithDefinition {
+public class MimerView extends GenericView {
 
     private final MimerObjectPrivilege.PrivilegeCache privilegeCache = new MimerObjectPrivilege.PrivilegeCache();
     private final UsedByCache usedByCache = new UsedByCache();

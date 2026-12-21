@@ -48,13 +48,13 @@ import java.util.regex.Pattern;
 /**
  * DerbyMetaModel
  */
-public class DerbyMetaModel extends GenericMetaModel
+public class DerbyMetaModel extends GenericMetaModel.WithReadOnlyViews
 {
     private Pattern ERROR_POSITION_PATTERN = Pattern.compile(" at line ([0-9]+), column ([0-9]+)\\.");
     private static final Log log = Log.getLog(DerbyMetaModel.class);
 
     public DerbyMetaModel() {
-        super(GenericView.ReadOnly::new);
+        super();
     }
 
     public String getViewDDL(@NotNull DBRProgressMonitor monitor, @NotNull GenericView sourceObject, @NotNull Map<String, Object> options) throws DBException {

@@ -43,10 +43,6 @@ public class DB2ZOSMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(DB2ZOSMetaModel.class);
 
-    public DB2ZOSMetaModel() {
-        super(GenericView.WithInsertFlag::new);
-    }
-
     @NotNull
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {

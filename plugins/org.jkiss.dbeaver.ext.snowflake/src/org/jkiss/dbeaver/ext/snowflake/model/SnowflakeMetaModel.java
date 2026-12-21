@@ -48,12 +48,12 @@ import java.util.Map;
 /**
  * SnowflakeMetaModel
  */
-public class SnowflakeMetaModel extends GenericMetaModel implements DBCQueryTransformProvider
+public class SnowflakeMetaModel extends GenericMetaModel.WithReadOnlyViews implements DBCQueryTransformProvider
 {
     private static final Log log = Log.getLog(SnowflakeMetaModel.class);
 
     public SnowflakeMetaModel() {
-        super(GenericView.ReadOnly::new);
+        super();
     }
 
     @NotNull

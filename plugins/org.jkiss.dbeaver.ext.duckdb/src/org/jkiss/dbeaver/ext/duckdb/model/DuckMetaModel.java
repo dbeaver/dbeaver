@@ -43,7 +43,7 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.Set;
 
-public class DuckMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
+public class DuckMetaModel extends GenericMetaModel.WithReadOnlyViews implements DBCQueryTransformProvider {
 
     private static final Log log = Log.getLog(DuckMetaModel.class);
 
@@ -51,10 +51,6 @@ public class DuckMetaModel extends GenericMetaModel implements DBCQueryTransform
         "information_schema",
         "pg_catalog"
     );
-
-    public DuckMetaModel() {
-        super(GenericView.ReadOnly::new);
-    }
 
     @Override
     public JDBCBasicDataTypeCache<GenericStructContainer, ? extends JDBCDataType> createDataTypeCache(

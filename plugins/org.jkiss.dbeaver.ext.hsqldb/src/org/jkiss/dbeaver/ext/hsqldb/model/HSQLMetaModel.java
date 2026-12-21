@@ -53,18 +53,12 @@ public class HSQLMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(HSQLMetaModel.class);
     private static final Pattern PROHIBITED_PATTERN = Pattern.compile("jdbc:hsqldb:(file|mem|res)", Pattern.CASE_INSENSITIVE);
 
-    public HSQLMetaModel() {
-        super(GenericView.WithInsertFlag::new);
-    }
-
-    @Override
-    public boolean useTableQuery(@NotNull GenericStructContainer owner) {
-        return super.useTableQuery(owner) && owner.getDataSource().isServerVersionAtLeast(2, 0);
-    }
-
-    @NotNull
+    @Nullable
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {
+        if (!owner.getDataSource().isServerVersionAtLeast(2, 0)) {
+            return null;
+        }
         // HSQLDB 2.0 exposes the trigger flag but leaves it null.
         return """
             SELECT t.TABLE_CAT, t.TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE, t.REMARKS,

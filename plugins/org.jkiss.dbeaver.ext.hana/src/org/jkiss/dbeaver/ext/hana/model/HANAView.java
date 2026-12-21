@@ -25,7 +25,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 import java.util.List;
 
-public class HANAView extends GenericView.WithInsertFlag {
+public class HANAView extends GenericView {
 
     public HANAView(GenericStructContainer container, String tableName, String tableType, JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);

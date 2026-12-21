@@ -46,10 +46,6 @@ public class InformixMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(InformixMetaModel.class);
 
-    public InformixMetaModel() {
-        super(GenericView.WithDefinition::new);
-    }
-
     @NotNull
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {

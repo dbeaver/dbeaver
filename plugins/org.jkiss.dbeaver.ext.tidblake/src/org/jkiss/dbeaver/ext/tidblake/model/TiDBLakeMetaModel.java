@@ -46,7 +46,7 @@ import java.util.regex.Pattern;
 /**
  * TiDBLake meta model
  */
-public class TiDBLakeMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
+public class TiDBLakeMetaModel extends GenericMetaModel.WithReadOnlyViews implements DBCQueryTransformProvider {
 
     private Pattern ERROR_POSITION_PATTERN = Pattern.compile(" SQL([0-9]+)\\:([0-9]+)");
     private static final String TABLE_DDL = "SHOW CREATE TABLE ";
@@ -54,7 +54,6 @@ public class TiDBLakeMetaModel extends GenericMetaModel implements DBCQueryTrans
     private static final int CREATE_TABLE_DDL_COLUMN = 2;
 
     public TiDBLakeMetaModel() {
-        super(GenericView.ReadOnly::new);
     }
 
     @Nullable

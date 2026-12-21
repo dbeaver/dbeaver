@@ -46,13 +46,12 @@ import java.util.regex.Pattern;
 /**
  * Databend meta model
  */
-public class DatabendMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
+public class DatabendMetaModel extends GenericMetaModel.WithReadOnlyViews implements DBCQueryTransformProvider {
 
     private Pattern ERROR_POSITION_PATTERN = Pattern.compile(" SQL([0-9]+)\\:([0-9]+)");
     private static final String TABLE_DDL = "SHOW CREATE TABLE ";
 
     public DatabendMetaModel() {
-        super(GenericView.ReadOnly::new);
     }
 
     @Nullable

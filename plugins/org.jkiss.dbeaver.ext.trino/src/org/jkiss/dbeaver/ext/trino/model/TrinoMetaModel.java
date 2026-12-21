@@ -38,10 +38,9 @@ import org.jkiss.dbeaver.model.struct.DBStructUtils;
 import java.sql.SQLException;
 import java.util.Map;
 
-public class TrinoMetaModel extends GenericMetaModel {
+public class TrinoMetaModel extends GenericMetaModel.WithReadOnlyViews {
 
     public TrinoMetaModel() {
-        super(GenericView.ReadOnly::new);
     }
 
     @NotNull

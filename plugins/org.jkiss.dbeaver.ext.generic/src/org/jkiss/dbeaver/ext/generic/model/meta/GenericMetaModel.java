@@ -78,25 +78,8 @@ public class GenericMetaModel {
 
     GenericMetaModelDescriptor descriptor;
 
-    @FunctionalInterface
-    protected interface ViewFactory {
-        @NotNull
-        GenericView create(
-            @NotNull GenericStructContainer container,
-            @Nullable String tableName,
-            @Nullable String tableType,
-            @Nullable JDBCResultSet dbResult
-        );
-    }
-
-    private final ViewFactory viewFactory;
-
-    public GenericMetaModel() {
-        this(GenericView::new);
-    }
-
-    protected GenericMetaModel(@NotNull ViewFactory viewFactory) {
-        this.viewFactory = viewFactory;
+    public GenericMetaModel()
+    {
     }
 
     public GenericMetaObject getMetaObject(String id) {
@@ -607,7 +590,7 @@ public class GenericMetaModel {
             }
         }
 
-        String query = useTableQuery(owner) ? getTableQuery(owner) : null;
+        String query = owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema()) ? getTableQuery(owner) : null;
         if (query != null) {
             String condition = "";
             if (name != null) {
@@ -631,10 +614,6 @@ public class GenericMetaModel {
             owner.getSchema() == null || DBUtils.isVirtualObject(owner.getSchema()) ? null : JDBCUtils.escapeWildCards(session, owner.getSchema().getName()),
             tableNamePattern,
             null).getSourceStatement();
-    }
-
-    public boolean useTableQuery(@NotNull GenericStructContainer owner) {
-        return owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema());
     }
 
     /**
@@ -717,7 +696,11 @@ public class GenericMetaModel {
         @Nullable JDBCResultSet dbResult)
     {
         if (tableType != null && isView(tableType)) {
-            return viewFactory.create(container, tableName, tableType, dbResult);
+            return new GenericView(
+                container,
+                tableName,
+                tableType,
+                dbResult);
         }
 
         return new GenericTable(
@@ -1220,5 +1203,20 @@ public class GenericMetaModel {
     @NotNull
     protected String getDefaultTypeName() {
         return "N/A";  //$NON-NLS-1$
+    }
+
+    public abstract static class WithReadOnlyViews extends GenericMetaModel {
+        @NotNull
+        @Override
+        public GenericTableBase createTableOrViewImpl(
+            @NotNull GenericStructContainer container,
+            @Nullable String tableName,
+            @Nullable String tableType,
+            @Nullable JDBCResultSet dbResult
+        ) {
+            return tableType != null && isView(tableType)
+                ? new GenericView.ReadOnly(container, tableName, tableType, dbResult)
+                : new GenericTable(container, tableName, tableType, dbResult);
+        }
     }
 }
