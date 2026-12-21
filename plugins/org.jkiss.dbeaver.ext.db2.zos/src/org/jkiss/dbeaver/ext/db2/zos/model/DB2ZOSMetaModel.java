@@ -56,14 +56,14 @@ public class DB2ZOSMetaModel extends GenericMetaModel
                        WHEN 'G' THEN 'GLOBAL TEMPORARY' ELSE 'TABLE' END AS TABLE_TYPE, t.REMARKS,
                    CASE WHEN t.TYPE = 'V' AND NOT EXISTS (
                        SELECT 1 FROM SYSIBM.SYSTRIGGERS r WHERE r.TBOWNER = t.CREATOR AND r.TBNAME = t.NAME
-                         AND r.TRIGTIME = 'I' AND r.TRIGEVENT = 'I' AND r.ACTIVE <> 'N'
+                         AND r.TRIGTIME = 'I' AND r.TRIGEVENT = 'I'%s
                    ) AND NOT EXISTS (
                        SELECT 1 FROM SYSIBM.SYSCOLUMNS c WHERE c.TBCREATOR = t.CREATOR
                          AND c.TBNAME = t.NAME AND c.UPDATES = 'Y'
                    ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
             FROM SYSIBM.SYSTABLES t
             WHERE t.TYPE IN ('T', 'V', 'A', 'M', 'G')
-            """;
+            """.formatted(owner.getDataSource().isServerVersionAtLeast(12, 0) ? " AND r.ACTIVE <> 'N'" : "");
     }
 
     @NotNull
