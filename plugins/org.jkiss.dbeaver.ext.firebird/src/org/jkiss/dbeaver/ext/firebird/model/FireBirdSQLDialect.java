@@ -386,20 +386,7 @@ public class FireBirdSQLDialect extends GenericSQLDialect {
             return SQLUtils.getLineEnd(text, pos);
         }
         if (text.startsWith(SQLConstants.ML_COMMENT_START, pos)) {
-            int depth = 1;
-            int i = pos + SQLConstants.ML_COMMENT_START.length();
-            while (i < text.length() && depth > 0) {
-                if (text.startsWith(SQLConstants.ML_COMMENT_START, i)) {
-                    depth++;
-                    i += SQLConstants.ML_COMMENT_START.length();
-                } else if (text.startsWith(SQLConstants.ML_COMMENT_END, i)) {
-                    depth--;
-                    i += SQLConstants.ML_COMMENT_END.length();
-                } else {
-                    i++;
-                }
-            }
-            return i;
+            return SQLUtils.skipBlockComment(text, pos, SQLConstants.ML_COMMENT_START, SQLConstants.ML_COMMENT_END, true);
         }
         int alternativeEnd = skipAlternativeQuotedLiteral(text, pos);
         if (alternativeEnd != pos) {

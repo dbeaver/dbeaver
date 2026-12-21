@@ -216,7 +216,7 @@ public final class SQLUtils {
 
     /**
      * Finds the position of the first single-line comment marker.
-     * Markers inside a string literal or a quoted identifier are ignored.
+     * Markers inside a string literal, quoted identifier or block comment are ignored.
      *
      * @param dialect the dialect providing the comment marker and the quoting rules
      * @param sql     the SQL to scan
@@ -229,6 +229,8 @@ public final class SQLUtils {
             return -1;
         }
         String slComment = slComments[0];
+        Pair<String, String> block = dialect.getMultiLineComments();
+        boolean hasBlockComments = block != null && !CommonUtils.isEmpty(block.getFirst()) && !CommonUtils.isEmpty(block.getSecond());
         String[][] stringQuotes = dialect.getStringQuoteStrings();
         String[][] identifierQuotes = dialect.getIdentifierQuoteStrings();
         char escapeChar = dialect.getStringEscapeCharacter();
@@ -250,9 +252,39 @@ public final class SQLUtils {
             if (startsWith(sql, slComment, pos)) {
                 return pos;
             }
+            if (hasBlockComments && startsWith(sql, block.getFirst(), pos)) {
+                pos = skipBlockComment(sql, pos, block.getFirst(), block.getSecond(), dialect.supportsNestedComments());
+                continue;
+            }
             pos++;
         }
         return -1;
+    }
+
+    /**
+     * Skips a block comment at its opening marker. An unterminated comment consumes the remaining SQL.
+     */
+    public static int skipBlockComment(
+        @NotNull CharSequence sql,
+        int pos,
+        @NotNull String open,
+        @NotNull String close,
+        boolean nested
+    ) {
+        int depth = 1;
+        pos += open.length();
+        while (pos < sql.length() && depth > 0) {
+            if (startsWith(sql, close, pos)) {
+                depth--;
+                pos += close.length();
+            } else if (nested && startsWith(sql, open, pos)) {
+                depth++;
+                pos += open.length();
+            } else {
+                pos++;
+            }
+        }
+        return pos;
     }
 
     @Nullable
