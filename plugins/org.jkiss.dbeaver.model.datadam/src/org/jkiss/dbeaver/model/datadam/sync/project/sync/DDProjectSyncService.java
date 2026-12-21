@@ -192,7 +192,8 @@ public class DDProjectSyncService {
 
             DDSharedProjectRevision revision = client.getCurrentProjectRevision(remoteProjectId);
             DDProjectSyncLocalBinding binding = new DDProjectSyncLocalBinding(
-                remoteProjectId, remote.projectOwner(), revision, content.getUnitIds());
+                remoteProjectId, remote.projectOwner(), revision, content.getUnitIds(), null,
+                new DDProjectSyncLocalBinding.ProjectNames(remote.name(), project.getName()));
             log.debug("Shared project '" + project.getName() + "' as DataDam project " + remoteProjectId);
             return new ShareResult(remote, binding);
         } catch (Exception e) {
@@ -216,7 +217,8 @@ public class DDProjectSyncService {
 
             content.write(project, pullResult.files());
             DDProjectSyncLocalBinding binding = new DDProjectSyncLocalBinding(
-                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds(), LocalDateTime.now());
+                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds(), LocalDateTime.now(),
+                new DDProjectSyncLocalBinding.ProjectNames(remote.name(), project.getName()));
             log.debug("Imported DataDam project " + remote.id() + " as local project '" + project.getName() + "'");
             return binding;
         } catch (DBException e) {
