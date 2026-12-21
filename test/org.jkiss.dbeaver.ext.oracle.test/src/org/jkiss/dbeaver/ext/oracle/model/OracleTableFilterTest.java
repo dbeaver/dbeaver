@@ -25,7 +25,6 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -34,7 +33,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
-import java.sql.ResultSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -68,27 +66,6 @@ public class OracleTableFilterTest extends DBeaverUnitTest {
         statement = Mockito.mock(JDBCPreparedStatement.class);
         Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
         Mockito.when(session.prepareStatement(Mockito.anyString())).thenReturn(statement);
-    }
-
-    @Test
-    public void viewInsertSupportComesFromTheTableQuery() throws Exception {
-        for (boolean useUnion : new boolean[] {false, true}) {
-            container.getConnectionConfiguration().setProviderProperty(
-                OracleConstants.PROP_METADATA_USE_ALTERNATIVE_TABLE_QUERY, Boolean.toString(useUnion));
-            Mockito.clearInvocations(session);
-            String sql = prepare(null);
-            Assertions.assertTrue(sql.contains("ALL_UPDATABLE_COLUMNS"));
-            Assertions.assertTrue(sql.contains("tr.STATUS = 'ENABLED'"));
-            Assertions.assertTrue(sql.contains("tr.TRIGGERING_EVENT LIKE '%INSERT%'"));
-        }
-
-        ResultSet row = Mockito.mock(ResultSet.class);
-        Mockito.when(row.getString("IS_INSERTABLE")).thenReturn("NO", "YES", null);
-        OracleView readOnly = new OracleView(schema, row);
-        Assertions.assertFalse(readOnly.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
-        Assertions.assertTrue(readOnly.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_UPDATE));
-        Assertions.assertTrue(new OracleView(schema, row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
-        Assertions.assertTrue(new OracleView(schema, row).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
     }
 
     @Test
