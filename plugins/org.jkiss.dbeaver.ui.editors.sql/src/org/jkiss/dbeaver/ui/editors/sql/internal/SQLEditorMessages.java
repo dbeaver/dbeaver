@@ -166,6 +166,8 @@ public class SQLEditorMessages extends NLS {
     public static String action_result_tabs_unpin_tab;
     public static String action_result_tabs_unpin_all_tabs;
     public static String action_result_tabs_detach_tab;
+    public static String action_result_tabs_detach_panel;
+    public static String action_result_tabs_attach_panel;
     public static String action_result_tabs_set_name;
     public static String action_result_tabs_set_name_title;
     public static String action_result_tabs_assign_variable;
@@ -411,6 +413,7 @@ public class SQLEditorMessages extends NLS {
     public static String sql_editor_panel_format;
     public static String sql_editor_result_set_orientation_detached;
     public static String sql_editor_result_set_orientation_detached_tip;
+    public static String sql_editor_results_window_title;
     public static String sql_editor_result_set_orientation_horizontal;
     public static String sql_editor_result_set_orientation_horizontal_tip;
     public static String sql_editor_result_set_orientation_vertical;
