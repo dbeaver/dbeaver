@@ -345,6 +345,11 @@ public abstract class SQLQueryNodeModel {
     }
 
 
+    @Nullable
+    protected final List<SQLQueryNodeModel> getSubnodes() {
+        return this.subnodes;
+    }
+
     /**
      * Just traverse the tree to call action on each node
      */

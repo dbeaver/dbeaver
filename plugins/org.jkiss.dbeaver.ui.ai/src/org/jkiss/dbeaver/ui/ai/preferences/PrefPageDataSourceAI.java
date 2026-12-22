@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.ai.preferences;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.jface.dialogs.ControlEnableState;
 import org.eclipse.jface.wizard.IWizardContainer;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.custom.StyledText;
@@ -33,6 +34,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.ai.AIContextSettings;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
@@ -107,6 +109,16 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
     @Override
     public void setVisible(boolean visible) {
         super.setVisible(visible);
+        if (visible && dataReadingCombo != null) {
+            String defaultLabel = getDefaultDataReadingLabel();
+            if (!defaultLabel.equals(dataReadingCombo.getItem(0))) {
+                // GTK can clear the selection when replacing the selected item.
+                int selection = dataReadingCombo.getSelectionIndex();
+                dataReadingCombo.setItem(0, defaultLabel);
+                dataReadingCombo.select(selection);
+                dataReadingCombo.requestLayout();
+            }
+        }
         if (visible && !activated) {
             activated = true;
             UIUtils.asyncExec(() -> {
@@ -220,7 +232,7 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
         );
         dataReadingCombo.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false, 2, 1));
         dataReadingCombo.setItems(
-            AIUIMessages.ai_data_reading_default,
+            getDefaultDataReadingLabel(),
             AIUIMessages.ai_data_reading_enabled,
             AIUIMessages.ai_data_reading_disabled
         );
@@ -229,6 +241,14 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
         if (AISettingsPolicy.isLocked()) {
             UIUtils.enableWithChildren(settingsGroup, false);
         }
+    }
+
+    @NotNull
+    private static String getDefaultDataReadingLabel() {
+        String value = AIContextSettings.isDataReadingAllowedByDefault()
+            ? AIUIMessages.ai_data_reading_enabled
+            : AIUIMessages.ai_data_reading_disabled;
+        return NLS.bind(AIUIMessages.ai_data_reading_default, value);
     }
 
     private void updateDataReadingSelection() {

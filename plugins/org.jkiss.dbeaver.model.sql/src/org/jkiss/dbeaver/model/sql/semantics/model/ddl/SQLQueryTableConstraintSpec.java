@@ -64,7 +64,7 @@ public class SQLQueryTableConstraintSpec extends SQLQueryNodeModel {
         @Nullable List<SQLQuerySymbolEntry> referencedColumns,
         @Nullable SQLQueryValueExpression checkExpression
     ) {
-        super(syntaxNode.getRealInterval(), syntaxNode, checkExpression);
+        super(syntaxNode.getRealInterval(), syntaxNode, referencedTable, checkExpression);
         this.constraintName = constraintName;
         this.constraintKind = constraintKind;
         this.tupleColumnsList = tupleColumnsList;
@@ -81,6 +81,11 @@ public class SQLQueryTableConstraintSpec extends SQLQueryNodeModel {
     @NotNull
     public SQLQueryTableConstraintKind getConstraintKind() {
         return constraintKind;
+    }
+
+    @Nullable
+    public SQLQueryRowsTableDataModel getReferencedTable() {
+        return this.referencedTable;
     }
 
     /**
