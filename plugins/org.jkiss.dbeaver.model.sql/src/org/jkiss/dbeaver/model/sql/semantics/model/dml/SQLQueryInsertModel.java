@@ -85,6 +85,9 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
         this.columnNames = columnNames;
         this.valuesRows = valuesRows;
         this.columnsScope = columnsScope;
+        if (valuesRows != null) {
+            this.registerSubnode(valuesRows);
+        }
         if (columnsScope != null) {
             this.registerLexicalScope(columnsScope);
         }
@@ -142,7 +145,7 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
 
     @Nullable
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitTableStatementInsert(this, arg);
     }
 }

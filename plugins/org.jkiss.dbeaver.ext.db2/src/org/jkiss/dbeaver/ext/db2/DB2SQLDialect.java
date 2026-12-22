@@ -199,10 +199,9 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
 
     private static class DialectFeatures extends AbstractSQLDialectFeatures {
 
-        private static final ValuePrecision TIMESTAMP_PRECISION = new ValuePrecision(0, 12, true);
+        private static final ValuePrecision TIMESTAMP_PRECISION = new ValuePrecision(0, 12, false);
 
         private static final GlobalVariableInfo[] GLOBAL_VARIABLES = {
-            register("CLIENT_IPADDR", DB2Messages.global_variable_client_ipaddr_description, DBPDataKind.STRING),
             register("CURRENT_DATE", DB2Messages.global_variable_current_date_description, DBPDataKind.DATETIME),
             register("CURRENT_PATH", DB2Messages.global_variable_current_path_description, DBPDataKind.STRING),
             register("CURRENT_SCHEMA", DB2Messages.global_variable_current_schema_description, DBPDataKind.STRING),

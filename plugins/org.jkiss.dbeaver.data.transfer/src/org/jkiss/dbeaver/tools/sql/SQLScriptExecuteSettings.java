@@ -20,8 +20,10 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ModelPreferences.SeparateConnectionBehavior;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPTransactionIsolation;
+import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
@@ -52,6 +54,7 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
     private boolean ignoreErrors;
     private boolean dumpQueryResultsToLog;
+    private SeparateConnectionBehavior separateConnection = SeparateConnectionBehavior.DEFAULT;
 
     @NotNull
     public List<String> getScriptFiles() {
@@ -85,6 +88,23 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
     public void setDumpQueryResultsToLog(boolean dumpQueryResultsToLog) {
         this.dumpQueryResultsToLog = dumpQueryResultsToLog;
+    }
+
+    @NotNull
+    public SeparateConnectionBehavior getSeparateConnection() {
+        return this.separateConnection;
+    }
+
+    public void setSeparateConnection(@NotNull SeparateConnectionBehavior separateConnection) {
+        this.separateConnection = separateConnection;
+    }
+
+    public boolean usesSeparateConnection(@NotNull DBPDataSourceContainer container) {
+        return switch (this.separateConnection) {
+            case DEFAULT -> DBUtils.isOpenSeparateEditorConnection(container);
+            case ALWAYS -> true;
+            case NEVER -> false;
+        };
     }
 
     public boolean isAutoCommit() {
@@ -141,6 +161,11 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
         ignoreErrors = JSONUtils.getBoolean(config, "ignoreErrors");
         dumpQueryResultsToLog = JSONUtils.getBoolean(config, "dumpQueryResultsToLog");
+        String connectionMode = JSONUtils.getString(config, "separateConnection");
+        // Existing saved tasks without this setting keep using the shared connection.
+        this.separateConnection = connectionMode == null && !task.isTemporary()
+            ? SeparateConnectionBehavior.NEVER
+            : SeparateConnectionBehavior.parse(connectionMode);
 
         autoCommit = JSONUtils.getBoolean(config, "autoCommit");
     }
@@ -172,6 +197,7 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
         config.put("ignoreErrors", ignoreErrors);
         config.put("dumpQueryResultsToLog", dumpQueryResultsToLog);
+        config.put("separateConnection", this.separateConnection.name());
 
         config.put("autoCommit", autoCommit);
     }

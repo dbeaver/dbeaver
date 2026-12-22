@@ -27,9 +27,11 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.fs.DBFFileSystemManager;
 import org.jkiss.dbeaver.model.fs.DBFUtils;
 import org.jkiss.dbeaver.model.navigator.fs.DBNPathBase;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
@@ -58,9 +60,14 @@ import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.ui.properties.PropertyTreeViewer;
 import org.jkiss.dbeaver.utils.HelpUtils;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.IOUtils;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.net.URI;
+import java.nio.file.AccessMode;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.List;
@@ -140,7 +147,7 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
                 }
 
                 @Override
-                protected void saveEditorValue(Control control, int index, TableItem item) {
+                protected void saveEditorValue(@NotNull Control control, int index, @NotNull TableItem item) {
                     if (control instanceof Text text) {
                         if (text.getData("saved") != null) {
                             // Avoid double-apply on Mac
@@ -154,13 +161,15 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
                             return;
                         }
                         try {
-                            Path path = DBFUtils.resolvePathFromString(new VoidProgressMonitor(), pipe.getConsumer().getProject(), fileName);
-                            if (!Files.exists(path)) {
+                            DBRProgressMonitor monitor = new VoidProgressMonitor();
+                            DBPProject fileProject = pipe.getConsumer().getProject();
+                            Path path = DBFUtils.resolvePathFromString(monitor, fileProject, fileName);
+                            if (!inputFileExists(monitor, fileProject, fileName, path)) {
                                 DBWorkbench.getPlatformUI().showError(
                                     DTUIMessages.stream_producer_column_mapping_error_title,
                                     NLS.bind(DTUIMessages.stream_producer_file_not_found_message, fileName));
                             } else {
-                                updateSingleConsumer(new VoidProgressMonitor(), pipe, path);
+                                updateSingleConsumer(monitor, pipe, path);
                                 item.setText(0, DBFUtils.convertPathToString(path));
                                 reloadPipes();
                                 updatePageCompletion();
@@ -199,6 +208,30 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
         setControl(settingsDivider);
 
         updatePageCompletion();
+    }
+
+    private static boolean inputFileExists(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable DBPProject project,
+        @NotNull String fileName,
+        @NotNull Path path
+    ) throws DBException, IOException {
+        if (project != null && DBFFileSystemManager.URI_SCHEME_PREFIX.matcher(fileName).matches()) {
+            URI uri = URI.create(fileName);
+            String authority = uri.getAuthority();
+            if (authority != null && !IOUtils.isLocalURI(uri)
+                && project.getFileSystemManager().getVirtualFileSystems(monitor).stream().anyMatch(fs ->
+                    fs.supportsExactPathUris() && uri.getScheme().equalsIgnoreCase(fs.getType()) && authority.equals(fs.getId())
+                )) {
+                try {
+                    path.getFileSystem().provider().checkAccess(path, AccessMode.READ);
+                    return true;
+                } catch (NoSuchFileException e) {
+                    return false;
+                }
+            }
+        }
+        return Files.exists(path);
     }
 
     @Override
