@@ -50,12 +50,15 @@ public class RedshiftView extends PostgreView
 
     public RedshiftView(PostgreSchema catalog) {
         super(catalog);
-        setInsertSupported(false);
     }
 
     public RedshiftView(PostgreSchema catalog, ResultSet dbResult) {
         super(catalog, dbResult);
-        setInsertSupported(false);
+    }
+
+    @Override
+    public boolean supportsInsert() {
+        return false;
     }
 
     @Override

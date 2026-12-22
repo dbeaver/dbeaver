@@ -48,16 +48,19 @@ import java.util.Optional;
 /**
  * H2MetaModel
  */
-public class H2MetaModel extends GenericMetaModel {
-    @Nullable
+public class H2MetaModel extends GenericMetaModel.WithTableQuery {
+    @Override
+    public boolean useTableQuery(@NotNull GenericStructContainer owner) {
+        // Remote H2 1.x reports the client version. Only JDBC knows the negotiated synonym support.
+        GenericDataSource source = owner.getDataSource();
+        return super.useTableQuery(owner) && (source.isServerVersionAtLeast(2, 0) || source.getContainer().getDriver().isEmbedded());
+    }
+
+    @NotNull
     @Override
     protected String getTableQuery(@NotNull GenericStructContainer owner) {
         GenericDataSource source = owner.getDataSource();
         boolean version2 = source.isServerVersionAtLeast(2, 0);
-        // Remote H2 1.x reports the client version. Only JDBC knows the negotiated synonym support.
-        if (!version2 && !source.getContainer().getDriver().isEmbedded()) {
-            return null;
-        }
         String event = version2
             ? "r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEMA AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME " +
               "AND r.ACTION_TIMING = 'INSTEAD OF' AND r.EVENT_MANIPULATION = 'INSERT'"

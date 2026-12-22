@@ -86,7 +86,6 @@ public abstract class JDBCTable<DATASOURCE extends DBPDataSource, CONTAINER exte
     }
 
     private boolean persisted;
-    private volatile boolean insertSupported = true;
 
     protected JDBCTable(@NotNull CONTAINER container, boolean persisted) {
         super(container);
@@ -126,27 +125,14 @@ public abstract class JDBCTable<DATASOURCE extends DBPDataSource, CONTAINER exte
         this.persisted = persisted;
     }
 
-    // Drivers can opt out when the cached metadata rules out INSERT.
-    protected void setInsertSupported(boolean insertSupported) {
-        this.insertSupported = insertSupported;
-    }
-
     @NotNull
     @Override
     public String[] getSupportedFeatures() {
-        String[] features;
         if (isTruncateSupported()) {
-            features = new String[] {
-                FEATURE_DATA_COUNT, FEATURE_DATA_FILTER, FEATURE_DATA_SEARCH, FEATURE_DATA_INSERT,
-                FEATURE_DATA_UPDATE, FEATURE_DATA_DELETE, FEATURE_DATA_TRUNCATE
-            };
+            return new String[] {FEATURE_DATA_COUNT, FEATURE_DATA_FILTER, FEATURE_DATA_SEARCH, FEATURE_DATA_INSERT, FEATURE_DATA_UPDATE, FEATURE_DATA_DELETE, FEATURE_DATA_TRUNCATE};
         } else {
-            features = new String[] {
-                FEATURE_DATA_COUNT, FEATURE_DATA_FILTER, FEATURE_DATA_SEARCH, FEATURE_DATA_INSERT,
-                FEATURE_DATA_UPDATE, FEATURE_DATA_DELETE
-            };
+            return new String[] {FEATURE_DATA_COUNT, FEATURE_DATA_FILTER, FEATURE_DATA_SEARCH, FEATURE_DATA_INSERT, FEATURE_DATA_UPDATE, FEATURE_DATA_DELETE};
         }
-        return insertSupported ? features : ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT);
     }
 
     ////////////////////////////////////////////////////////////////////

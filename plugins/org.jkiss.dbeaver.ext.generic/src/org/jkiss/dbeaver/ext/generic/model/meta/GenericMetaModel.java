@@ -590,8 +590,8 @@ public class GenericMetaModel {
             }
         }
 
-        String query = owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema()) ? getTableQuery(owner) : null;
-        if (query != null) {
+        if (this instanceof WithTableQuery model && model.useTableQuery(owner)) {
+            String query = model.getTableQuery(owner);
             String condition = "";
             if (name != null) {
                 condition = " AND TABLE_NAME = ?";
@@ -614,14 +614,6 @@ public class GenericMetaModel {
             owner.getSchema() == null || DBUtils.isVirtualObject(owner.getSchema()) ? null : JDBCUtils.escapeWildCards(session, owner.getSchema().getName()),
             tableNamePattern,
             null).getSourceStatement();
-    }
-
-    /**
-     * Return the JDBC getTables columns and any additional metadata required by the driver.
-     */
-    @Nullable
-    protected String getTableQuery(@NotNull GenericStructContainer owner) {
-        return null;
     }
 
     /**
@@ -1203,6 +1195,16 @@ public class GenericMetaModel {
     @NotNull
     protected String getDefaultTypeName() {
         return "N/A";  //$NON-NLS-1$
+    }
+
+    /** Supplies the JDBC table columns and IS_INSERTABLE in a single catalog query. */
+    public abstract static class WithTableQuery extends GenericMetaModel {
+        public boolean useTableQuery(@NotNull GenericStructContainer owner) {
+            return owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema());
+        }
+
+        @NotNull
+        protected abstract String getTableQuery(@NotNull GenericStructContainer owner);
     }
 
     public abstract static class WithReadOnlyViews extends GenericMetaModel {

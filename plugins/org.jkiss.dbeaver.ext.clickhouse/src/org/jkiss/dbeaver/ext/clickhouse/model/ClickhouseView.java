@@ -32,8 +32,12 @@ public class ClickhouseView extends GenericView
 
     public ClickhouseView(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
+    }
+
+    @Override
+    public boolean supportsInsert() {
         // MaterializedView can forward inserts to its target table.
-        setInsertSupported(!"View".equalsIgnoreCase(tableType));
+        return !"View".equalsIgnoreCase(getTableType());
     }
 
     @NotNull

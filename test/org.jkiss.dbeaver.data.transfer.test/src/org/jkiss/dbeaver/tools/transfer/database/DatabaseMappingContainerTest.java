@@ -73,8 +73,9 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
     public void targetSuggestionsRequireInsertSupportAndExcludeSequences() {
         DBSDataManipulator target = Mockito.mock(DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSTable.class));
         DBSTable table = (DBSTable) target;
-        Mockito.when(target.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
         Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.TABLE);
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(target));
+        Mockito.when(target.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
         Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(target));
         Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.VIEW);
         Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(target));
@@ -90,6 +91,10 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
     @Test
     public void savedMappingResolvesViewEvenWhenNotSuggested() throws Exception {
         DBSDataManipulator view = Mockito.mock(DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSView.class));
+        Mockito.when(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
+        Mockito.when(((DBSView) view).supportsInsert()).thenReturn(true);
+        Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(view));
+        Mockito.when(((DBSView) view).supportsInsert()).thenReturn(false);
         Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(view));
 
         DBSObjectContainer targetContainer = Mockito.mock(DBSObjectContainer.class);

@@ -39,7 +39,7 @@ import java.util.Map;
 /**
  * DB2ZOSMetaModel
  */
-public class DB2ZOSMetaModel extends GenericMetaModel
+public class DB2ZOSMetaModel extends GenericMetaModel.WithTableQuery
 {
     private static final Log log = Log.getLog(DB2ZOSMetaModel.class);
 

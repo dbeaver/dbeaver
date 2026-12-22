@@ -93,6 +93,7 @@ public class OracleView extends OracleTableBase implements OracleSourceObject, D
         }
     }
 
+    private final boolean insertSupported;
     private final AdditionalInfo additionalInfo = new AdditionalInfo();
     protected String viewText;
     // Generated from ALL_VIEWS
@@ -101,6 +102,7 @@ public class OracleView extends OracleTableBase implements OracleSourceObject, D
 
     public OracleView(OracleSchema schema, String name) {
         super(schema, name, false);
+        insertSupported = true;
     }
 
     public OracleView(
@@ -108,7 +110,7 @@ public class OracleView extends OracleTableBase implements OracleSourceObject, D
         ResultSet dbResult
     ) {
         super(schema, dbResult);
-        setInsertSupported(!"NO".equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE")));
+        insertSupported = !"NO".equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE"));
     }
 
     @NotNull
@@ -116,6 +118,11 @@ public class OracleView extends OracleTableBase implements OracleSourceObject, D
     @Override
     public String getName() {
         return super.getName();
+    }
+
+    @Override
+    public boolean supportsInsert() {
+        return insertSupported;
     }
 
     @Override

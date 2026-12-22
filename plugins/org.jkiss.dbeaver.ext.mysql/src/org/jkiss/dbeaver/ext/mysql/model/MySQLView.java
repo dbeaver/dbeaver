@@ -83,7 +83,7 @@ public class MySQLView extends MySQLTableBase implements DBSView
         private volatile boolean loaded = false;
         private String definition;
         private CheckOption checkOption;
-        private volatile boolean updatable;
+        private volatile Boolean updatable;
         private String definer;
         public String algorithm;
 
@@ -96,7 +96,7 @@ public class MySQLView extends MySQLTableBase implements DBSView
         @Property(viewable = true, editable = true, updatable = true, order = 4) public CheckOption getCheckOption() { return checkOption; }
         public void setCheckOption(CheckOption checkOption) { this.checkOption = checkOption; }
 
-        @Property(viewable = true, order = 5) public boolean isUpdatable() { return updatable; }
+        @Property(viewable = true, order = 5) public boolean isUpdatable() { return Boolean.TRUE.equals(updatable); }
         public void setUpdatable(boolean updatable) { this.updatable = updatable; }
         @Property(viewable = true, order = 6) public String getDefiner() { return definer; }
         public void setDefiner(String definer) { this.definer = definer; }
@@ -127,11 +127,15 @@ public class MySQLView extends MySQLTableBase implements DBSView
         }
     }
 
+    @Override
+    public boolean supportsInsert() {
+        return !Boolean.FALSE.equals(additionalInfo.updatable);
+    }
+
     private void readUpdatableFlag(@NotNull ResultSet dbResult) {
         String flag = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_IS_UPDATABLE);
         if ("YES".equals(flag) || "NO".equals(flag)) {
             additionalInfo.setUpdatable("YES".equals(flag));
-            setInsertSupported(additionalInfo.isUpdatable());
         }
     }
 

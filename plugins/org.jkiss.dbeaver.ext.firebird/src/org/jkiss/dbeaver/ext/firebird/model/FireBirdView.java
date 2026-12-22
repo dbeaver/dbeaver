@@ -35,15 +35,22 @@ import java.util.*;
 
 public class FireBirdView extends GenericView implements FireBirdTableBase, DBSObjectWithScript, DBSView {
 
+    private final boolean insertable;
     private String ownerName;
     private Map<String, FireBirdColumnDomain> columnDomains;
 
     public FireBirdView(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
 
+        insertable = dbResult == null || !"0".equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE"));
         if (dbResult != null) {
             ownerName = JDBCUtils.safeGetStringTrimmed(dbResult, "RDB$OWNER_NAME");
         }
+    }
+
+    @Override
+    public boolean supportsInsert() {
+        return insertable;
     }
 
     @Override

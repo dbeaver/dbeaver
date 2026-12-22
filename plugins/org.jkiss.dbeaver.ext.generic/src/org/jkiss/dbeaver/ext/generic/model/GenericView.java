@@ -19,21 +19,17 @@ package org.jkiss.dbeaver.ext.generic.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectWithScript;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 import org.jkiss.utils.CommonUtils;
 
-import java.sql.ResultSet;
-import java.sql.ResultSetMetaData;
-import java.sql.SQLException;
 import java.util.Map;
 
 /**
@@ -41,8 +37,7 @@ import java.util.Map;
  */
 public class GenericView extends GenericTableBase implements DBSObjectWithScript, DBSView {
 
-    private static final Log log = Log.getLog(GenericView.class);
-
+    private final boolean insertSupported;
     private String ddl;
 
     public GenericView(
@@ -52,37 +47,17 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         @Nullable JDBCResultSet dbResult)
     {
         super(container, tableName, tableType, dbResult);
-        if (dbResult != null) {
-            readInsertSupport(dbResult.getOriginal());
+        if (dbResult != null && getDataSource().getMetaModel() instanceof GenericMetaModel.WithTableQuery model
+            && model.useTableQuery(container)) {
+            insertSupported = !"NO".equals(JDBCUtils.safeGetStringTrimmed(dbResult, "IS_INSERTABLE"));
+        } else {
+            insertSupported = true;
         }
     }
 
-    private void readInsertSupport(@Nullable ResultSet row) {
-        if (row == null) {
-            return;
-        }
-        // Inspect only the returned labels. JDBC getTables may provide neither of these optional columns.
-        try {
-            ResultSetMetaData columns = row.getMetaData();
-            if (columns == null) {
-                return;
-            }
-            for (int i = columns.getColumnCount(); i > 0; i--) {
-                String label = columns.getColumnLabel(i);
-                if ("IS_INSERTABLE".equalsIgnoreCase(label)) {
-                    String flag = JDBCUtils.safeGetStringTrimmed(row, i);
-                    setInsertSupported(!"NO".equalsIgnoreCase(flag) && !"0".equals(flag));
-                    return;
-                }
-                if ("VIEW_DEFINITION".equalsIgnoreCase(label)) {
-                    String definition = JDBCUtils.safeGetString(row, i);
-                    setInsertSupported(SQLSemanticProcessor.isViewInsertable(getDataSource().getSQLDialect(), definition, false));
-                    return;
-                }
-            }
-        } catch (SQLException e) {
-            log.debug("Could not read view metadata", e);
-        }
+    @Override
+    public boolean supportsInsert() {
+        return insertSupported;
     }
 
     @Override
@@ -127,7 +102,11 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
             @Nullable JDBCResultSet dbResult
         ) {
             super(container, tableName, tableType, dbResult);
-            setInsertSupported(false);
+        }
+
+        @Override
+        public boolean supportsInsert() {
+            return false;
         }
     }
 }

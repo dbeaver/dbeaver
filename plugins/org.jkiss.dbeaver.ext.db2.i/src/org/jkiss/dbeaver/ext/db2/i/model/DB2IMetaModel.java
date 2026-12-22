@@ -42,7 +42,7 @@ import java.util.Map;
 /**
  * DB2IMetaModel
  */
-public class DB2IMetaModel extends GenericMetaModel
+public class DB2IMetaModel extends GenericMetaModel.WithTableQuery
 {
     private static final Log log = Log.getLog(DB2IMetaModel.class);
 

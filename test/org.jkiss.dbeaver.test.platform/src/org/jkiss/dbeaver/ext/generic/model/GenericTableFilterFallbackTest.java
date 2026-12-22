@@ -22,10 +22,24 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 public class GenericTableFilterFallbackTest {
+
+    @Test
+    public void jdbcViewsDoNotProbeForOptionalColumns() throws Exception {
+        GenericDataSource source = Mockito.mock(GenericDataSource.class);
+        Mockito.when(source.getMetaModel()).thenReturn(new GenericMetaModel());
+        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        GenericView view = new GenericView(new GenericSchema(source, null, "S"), "V", "VIEW", row);
+
+        Assertions.assertTrue(view.supportsInsert());
+        Mockito.verify(row, Mockito.never()).getMetaData();
+        Mockito.verify(row, Mockito.never()).getOriginal();
+        Mockito.verify(row, Mockito.never()).getString("IS_INSERTABLE");
+    }
 
     @Test
     public void subtypeOnlyTableFilterDoesNotRestrictSharedMetadataQuery() throws Exception {

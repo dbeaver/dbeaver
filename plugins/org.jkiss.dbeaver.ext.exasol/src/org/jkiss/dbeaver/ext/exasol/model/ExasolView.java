@@ -55,19 +55,17 @@ public class ExasolView extends ExasolTableBase implements ExasolSourceObject, D
 
     public ExasolView(ExasolSchema schema, String name, boolean persisted) {
         super(schema, name, persisted);
-        setInsertSupported(false);
     }
 
     public ExasolView(DBRProgressMonitor monitor, ExasolSchema schema, ResultSet dbResult) {
         super(monitor, schema, dbResult);
-        setInsertSupported(false);
         hasRead=false;
 
     }
     
     public ExasolView(ExasolSchema schema)
     {
-        this(schema, null, false);
+        super(schema,null,false);
         text = "";
         hasRead = true;
     }
@@ -127,6 +125,11 @@ public class ExasolView extends ExasolTableBase implements ExasolSourceObject, D
             
         }
         
+    }
+
+    @Override
+    public boolean supportsInsert() {
+        return false;
     }
 
     @Override

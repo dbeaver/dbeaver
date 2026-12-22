@@ -40,6 +40,7 @@ import java.util.List;
  */
 public class DB2View extends DB2ViewBase implements DB2SourceObject {
 
+    private final boolean insertSupported;
     private DB2ViewCheck viewCheck;
     private Boolean      readOnly;
 
@@ -53,12 +54,17 @@ public class DB2View extends DB2ViewBase implements DB2SourceObject {
 
         this.viewCheck = CommonUtils.valueOf(DB2ViewCheck.class, JDBCUtils.safeGetString(dbResult, "VIEWCHECK"));
         this.readOnly = JDBCUtils.safeGetBoolean(dbResult, "READONLY", DB2YesNo.Y.name());
-        setInsertSupported(!DB2YesNo.N.name().equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE")));
+        insertSupported = !DB2YesNo.N.name().equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE"));
     }
 
     // -----------------
     // Business Contract
     // -----------------
+
+    @Override
+    public boolean supportsInsert() {
+        return insertSupported;
+    }
 
     @Override
     public boolean isView()

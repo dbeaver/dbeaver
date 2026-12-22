@@ -51,16 +51,18 @@ import java.util.Map;
  */
 public abstract class PostgreViewBase extends PostgreTableReal implements DBSView {
 
+    private final boolean insertSupported;
     private String source;
 
     public PostgreViewBase(PostgreSchema catalog)
     {
         super(catalog);
+        insertSupported = true;
     }
 
     public PostgreViewBase(@NotNull PostgreSchema catalog, @NotNull ResultSet dbResult) {
         super(catalog, dbResult);
-        setInsertSupported(!Boolean.FALSE.equals(JDBCUtils.safeGetObject(dbResult, "is_insertable")));
+        insertSupported = !Boolean.FALSE.equals(JDBCUtils.safeGetObject(dbResult, "is_insertable"));
     }
 
     @NotNull
@@ -69,6 +71,11 @@ public abstract class PostgreViewBase extends PostgreTableReal implements DBSVie
     public String getName()
     {
         return super.getName();
+    }
+
+    @Override
+    public boolean supportsInsert() {
+        return insertSupported;
     }
 
     @Override

@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 
 public class SQLiteView extends GenericView implements DBPNamedObject2 {
 
+    private final boolean insertable;
     // Name used in the CREATE VIEW template generated for a new view
     @Nullable
     private String definitionViewName;
@@ -44,11 +45,21 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
         if (dbResult != null && container.getDataSource() instanceof SQLiteDataSource source && source.supportsStrictTyping()) {
             String triggers = JDBCUtils.safeGetString(dbResult, "VIEW_TRIGGERS");
             String database = JDBCUtils.safeGetString(dbResult, "DB_NAME");
-            setInsertSupported(triggers == null || database == null || hasInsertTrigger(source.getSQLDialect(), database, triggers));
+            insertable = triggers == null || database == null || hasInsertTrigger(source.getSQLDialect(), database, triggers);
+        } else {
+            insertable = true;
         }
     }
 
+    @Override
+    public boolean supportsInsert() {
+        return insertable;
+    }
+
     static boolean hasInsertTrigger(@NotNull SQLDialect dialect, @NotNull String database, @NotNull String triggers) {
+        if (triggers.isEmpty()) {
+            return false;
+        }
         // Only inspect the header. An UPDATE trigger may contain INSERT statements in its body.
         for (String ddl : triggers.split("\0")) {
             if (ddl.isEmpty()) {

@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 /**
  * HANAMetaModel
  */
-public class HANAMetaModel extends GenericMetaModel
+public class HANAMetaModel extends GenericMetaModel.WithTableQuery
 {
     private static final Log log = Log.getLog(HANAMetaModel.class);
     private static Pattern ERROR_POSITION_PATTERN = Pattern.compile(" \\(at pos ([0-9]+)\\)");
