@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ui.datadam.management;
 
+import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.swt.widgets.Shell;
@@ -26,6 +28,7 @@ import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.model.impl.GlobalPropertyTester;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
@@ -33,11 +36,13 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectSyncPropertyTester;
 import org.jkiss.dbeaver.utils.PrefUtils;
+import org.jkiss.utils.ArrayUtils;
 
 import java.lang.reflect.InvocationTargetException;
 
@@ -48,8 +53,13 @@ public final class DDManagementActions {
     }
 
     public static void configure() {
-        UIUtils.showPreferencesFor(UIUtils.getActiveWorkbenchShell(), null,
-            PREFERENCE_PAGE, PREFERENCE_PAGE + ".projects");
+        String[] pages = {PREFERENCE_PAGE, PREFERENCE_PAGE + ".projects"};
+        DDRemoteDamSettings settings = DBDamSettingsStore.getInstance().getSettings();
+        if (DDProductConfig.isIntegrationEnabled() && settings != null
+            && settings.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false)) {
+            pages = ArrayUtils.add(String.class, pages, McpConnectionsPreferencePage.PAGE_ID);
+        }
+        UIUtils.showPreferencesFor(UIUtils.getActiveWorkbenchShell(), null, pages);
     }
 
     public static void setIntegrationEnabled(boolean enabled) {

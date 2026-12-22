@@ -65,6 +65,11 @@ public final class DBDamKeyBundleService implements DBDamAccessListener {
         return accountHolder.isLoaded();
     }
 
+    @Nullable
+    public UUID getAccountId() {
+        return accountHolder.getAccountId();
+    }
+
     public void loadAccount() throws DBException {
         UUID previous = accountHolder.getAccountId();
         try {

@@ -16,14 +16,17 @@
  */
 package org.jkiss.dbeaver.model.datadam.mcp;
 
-import com.dbeaver.datadam.mcp.api.model.DDMcpListDatasourcesResult;
-import com.dbeaver.datadam.mcp.api.model.DDMcpListProjectsResult;
+import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
+import org.jkiss.dbeaver.model.ai.AIFunctionPurpose;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
+import org.jkiss.dbeaver.model.ai.registry.AIToolboxInternalDescriptor;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.connection.DBPDataSourceType;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
-import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListDatasourcesFunction;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -59,29 +62,86 @@ class DDMcpProjectDiscoveryTest {
     }
 
     @Test
+    void chatAndDataDamRegisterTheSameImplementationForTheirOwnPurposes() {
+        var toolbox = new AIToolboxInternalDescriptor();
+        var chat = toolbox.getFunctionById(ListConnectionsFunction.ID);
+        var dataDam = toolbox.getFunctionById(DDMcpFunctionIds.LIST_DATASOURCES);
+        Assertions.assertNotNull(chat);
+        Assertions.assertNotNull(dataDam);
+        Assertions.assertEquals(AIFunctionPurpose.TOOL, chat.getPurpose());
+        Assertions.assertEquals(AIFunctionPurpose.DAM, dataDam.getPurpose());
+        Assertions.assertInstanceOf(ListConnectionsFunction.class, chat.getInstance());
+        Assertions.assertInstanceOf(ListConnectionsFunction.class, dataDam.getInstance());
+    }
+
+    @Test
+    void advertisesOnlyTheExistingDataDamDiscoveryContract() throws Exception {
+        var functions = new DDMcpDesktopFunctionService().getFunctions();
+        var descriptors = functions.stream().filter(function -> function.id().equals("listDatasources")).toList();
+        Assertions.assertEquals(1, descriptors.size());
+        var descriptor = descriptors.getFirst();
+        Assertions.assertEquals(List.of(new DDMcpFunctionParameter("projectId", DDMcpFunctionParameter.Type.STRING,
+            "ID from listProjects. Omit for all projects.", false, null, null)), descriptor.parameters());
+        Assertions.assertTrue(descriptor.readOnlyHint());
+        Assertions.assertFalse(descriptor.destructiveHint());
+        Assertions.assertTrue(descriptor.idempotentHint());
+        Assertions.assertFalse(functions.stream().anyMatch(f -> f.id().equals(ListConnectionsFunction.ID)));
+        Assertions.assertTrue(functions.stream().anyMatch(f -> f.id().equals("listProjects")));
+    }
+
+    @Test
     void filtersDatasourcesByProjectAndPreservesUnfilteredCalls() throws Exception {
         var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
         try (var singleton = Mockito.mockStatic(DDMcpConnectionCatalog.class)) {
             singleton.when(DDMcpConnectionCatalog::getInstance).thenReturn(catalog);
             var first = connection("first");
             var second = connection("second");
-            Mockito.when(catalog.getAllowedConnections(null)).thenReturn(List.of(first, second));
+            var type = Mockito.mock(DBPDataSourceType.class);
+            Mockito.when(type.getName()).thenReturn("PostgreSQL");
+            Mockito.when(first.connection().getDriver().getDataSourceType()).thenReturn(type);
+            Mockito.when(first.connection().isConnected()).thenReturn(true);
+            Mockito.when(catalog.getAllowedConnections(null)).thenReturn(List.of(first, second)).thenReturn(List.of());
             Mockito.when(catalog.getAllowedConnections("second")).thenReturn(List.of(second));
             Mockito.when(catalog.getAllowedConnections("unknown")).thenReturn(List.of());
-            var function = new DDMcpListDatasourcesFunction();
-            var context = Mockito.mock(AIFunctionContext.class);
-
-            Assertions.assertEquals(2, Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
-                function.callFunction(context, Map.of()).getValue()).datasources().size());
-            var filtered = Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
-                function.callFunction(context, Map.of("projectId", "second")).getValue()).datasources();
-            Assertions.assertEquals(1, filtered.size());
-            Assertions.assertEquals("second", filtered.get(0).projectId());
-            Assertions.assertTrue(Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class,
-                function.callFunction(context, Map.of("projectId", "unknown")).getValue()).datasources().isEmpty());
+            var service = new DDMcpDesktopFunctionService();
+            var all = listDatasources(service, Map.of());
+            Assertions.assertEquals(2, all.size());
+            Assertions.assertEquals(new DDMcpDatasource("connection-first", "Connection first", "first",
+                "Project first", "PostgreSQL", false), all.getFirst());
+            Assertions.assertTrue(listDatasources(service, Map.of()).isEmpty());
+            var filtered = listDatasources(service, Map.of("projectId", "second"));
+            Assertions.assertEquals("connection-second", filtered.getFirst().datasourceId());
+            Assertions.assertEquals(List.of(new DDMcpDatasource("connection-second", "Connection second", "second",
+                "Project second", "Driver second", true)), filtered);
+            Assertions.assertTrue(listDatasources(service, Map.of("projectId", "unknown")).isEmpty());
             Mockito.verify(catalog).getAllowedConnections("second");
             Mockito.verify(catalog).getAllowedConnections("unknown");
+            Mockito.verify(second.connection(), Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
         }
+    }
+
+    @Test
+    void rejectsInvalidProjectIdsBeforeLookingUpConnections() {
+        var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
+        try (var singleton = Mockito.mockStatic(DDMcpConnectionCatalog.class)) {
+            singleton.when(DDMcpConnectionCatalog::getInstance).thenReturn(catalog);
+            var service = new DDMcpDesktopFunctionService();
+            for (Object invalid : List.of(" ", 42)) {
+                var error = Assertions.assertThrows(DDMcpFunctionException.class,
+                    () -> listDatasources(service, Map.of("projectId", invalid)));
+                Assertions.assertEquals(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, error.getCode());
+            }
+            Mockito.verifyNoInteractions(catalog);
+        }
+    }
+
+    @NotNull
+    private List<DDMcpDatasource> listDatasources(
+        @NotNull DDMcpDesktopFunctionService service,
+        @NotNull Map<String, Object> arguments
+    ) throws DDMcpFunctionException {
+        var result = service.callFunction(new DDMcpFunctionCall("listDatasources", arguments));
+        return Assertions.assertInstanceOf(DDMcpListDatasourcesResult.class, result.value()).datasources();
     }
 
     @NotNull
@@ -92,7 +152,10 @@ class DDMcpProjectDiscoveryTest {
         var connection = Mockito.mock(DBPDataSourceContainer.class);
         Mockito.when(connection.getId()).thenReturn("connection-" + projectId);
         Mockito.when(connection.getName()).thenReturn("Connection " + projectId);
-        Mockito.when(connection.getDriver()).thenReturn(Mockito.mock(DBPDriver.class));
+        Mockito.when(connection.getProject()).thenReturn(project);
+        var driver = Mockito.mock(DBPDriver.class);
+        Mockito.when(driver.getName()).thenReturn("Driver " + projectId);
+        Mockito.when(connection.getDriver()).thenReturn(driver);
         return new DDMcpConnectionCatalog.AvailableConnection(project, connection, true);
     }
 }

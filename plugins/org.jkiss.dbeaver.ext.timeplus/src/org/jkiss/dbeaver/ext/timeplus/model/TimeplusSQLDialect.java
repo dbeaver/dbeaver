@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 
 import java.sql.JDBCType;
+import java.sql.Types;
 import java.util.Locale;
 import java.util.Map;
 
@@ -44,6 +45,15 @@ public class TimeplusSQLDialect extends GenericSQLDialect {
         JDBCType.DOUBLE.getName(), "float64"
     );
 
+    // REAL is absent: a 32-bit source value is matched with float32 by the generic mapping
+    private static final Map<Integer, String> JDBC_TYPE_MAPPING = Map.of(
+        Types.TINYINT, "int8",
+        Types.SMALLINT, "int16",
+        Types.INTEGER, "int32",
+        Types.BIGINT, "int64",
+        Types.DOUBLE, "float64"
+    );
+
     @Nullable
     @Override
     public String convertExternalDataType(
@@ -54,7 +64,11 @@ public class TimeplusSQLDialect extends GenericSQLDialect {
         if (sourceTypedObject.getDataKind() == DBPDataKind.NUMERIC) {
             String typeName = sourceTypedObject.getTypeName();
             if (typeName != null) {
-                String mappedType = NUMERIC_TYPE_MAPPING.get(typeName.toUpperCase(Locale.ENGLISH));
+                String upperTypeName = typeName.toUpperCase(Locale.ENGLISH);
+                String mappedType = NUMERIC_TYPE_MAPPING.get(upperTypeName);
+                if (mappedType == null && !upperTypeName.startsWith("U") && !upperTypeName.contains("UNSIGNED")) {
+                    mappedType = JDBC_TYPE_MAPPING.get(sourceTypedObject.getTypeID());
+                }
                 if (mappedType != null) {
                     // CSV uses REAL for values parsed as Double, so preserve 64-bit precision.
                     return mappedType;

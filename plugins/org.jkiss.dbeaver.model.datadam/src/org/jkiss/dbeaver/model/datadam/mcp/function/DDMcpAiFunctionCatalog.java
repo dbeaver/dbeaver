@@ -28,14 +28,14 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import java.util.*;
 
 public class DDMcpAiFunctionCatalog {
-    public static final String PROJECT_ID_PARAMETER = "project_id";
-    public static final String DATASOURCE_ID_PARAMETER = "datasource_id";
+    public static final String PROJECT_ID_PARAMETER = "projectId";
+    public static final String DATASOURCE_ID_PARAMETER = "datasourceId";
 
     private static final List<DDMcpFunctionParameter> CONNECTION_PARAMETERS = List.of(
         new DDMcpFunctionParameter(PROJECT_ID_PARAMETER, DDMcpFunctionParameter.Type.STRING,
-            "Project ID from listDatasources", true, null, null),
+            "projectId from listDatasources.", true, null, null),
         new DDMcpFunctionParameter(DATASOURCE_ID_PARAMETER, DDMcpFunctionParameter.Type.STRING,
-            "Datasource ID from the same listDatasources entry as project_id", true, null, null)
+            "datasourceId from the same listDatasources entry.", true, null, null)
     );
     private static DDMcpAiFunctionCatalog instance;
 
@@ -67,7 +67,7 @@ public class DDMcpAiFunctionCatalog {
     @NotNull
     public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
         return functions.values().stream()
-            .map(function -> describe(function, function.getPurpose() == AIFunctionPurpose.DAM ? List.of() : CONNECTION_PARAMETERS))
+            .map(function -> describe(function, function.getPurpose().isDataDamOnly() ? List.of() : CONNECTION_PARAMETERS))
             .toList();
     }
 
@@ -92,7 +92,7 @@ public class DDMcpAiFunctionCatalog {
     @NotNull
     private String getFunctionId(@NotNull AIFunctionDescriptor function) {
         // Keep the existing DataDam discovery IDs on the wire.
-        return function.getPurpose() == AIFunctionPurpose.DAM ? function.getId() : function.getFullId();
+        return function.getPurpose().isDataDamOnly() ? function.getId() : function.getFullId();
     }
 
     @NotNull

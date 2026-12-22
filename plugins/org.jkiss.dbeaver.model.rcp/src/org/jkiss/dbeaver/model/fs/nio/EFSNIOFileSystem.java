@@ -46,6 +46,7 @@ import java.nio.file.Path;
 public class EFSNIOFileSystem extends FileSystem {
 
     public static final String DBVFS_FS_ID = "dbvfs";
+    static final String EXACT_PATH_QUERY_PREFIX = "pathUri=";
 
     private static final Log log = Log.getLog(EFSNIOFileSystem.class);
 
@@ -80,8 +81,8 @@ public class EFSNIOFileSystem extends FileSystem {
         String projectName = CommonUtils.toString(uri.getHost(), uri.getAuthority());
         String[] vfsPath = CommonUtils.removeTrailingSlash(CommonUtils.removeLeadingSlash(uri.getPath()))
             .split("/");
-        String relPath = uri.getQuery();
-        if (!CommonUtils.isEmpty(projectName) && vfsPath.length == 3 && !CommonUtils.isEmpty(relPath)) {
+        String query = uri.getRawQuery();
+        if (!CommonUtils.isEmpty(projectName) && vfsPath.length == 3 && !CommonUtils.isEmpty(query)) {
             DBPProject project = DBWorkbench.getPlatform().getWorkspace().getProject(projectName);
             if (project != null) {
                 String fsType = vfsPath[0];
@@ -91,25 +92,28 @@ public class EFSNIOFileSystem extends FileSystem {
                 DBNFileSystems fileSystemsNode = DBWorkbench.getPlatform().getNavigatorModel().getRoot().getExtraNode(DBNFileSystems.class);
                 if (fileSystemsNode != null) {
                     try {
-                        if (fileSystemsNode.getChildren(monitor) == null && monitor.isForceCacheUsage()) {
-                            return null;
-                        }
-                        DBNFileSystem fsNode = fileSystemsNode.getFileSystem(fsType, fsId);
-                        if (fsNode != null) {
-                            if (fsNode.getChildren(monitor) == null && monitor.isForceCacheUsage()) {
-                                return null;
-                            }
-                            DBNFileSystemRoot fsNodeRoot = fsNode.getRoot(fsRootPath);
-                            if (fsNodeRoot != null) {
+                        DBNFileSystemRoot fsNodeRoot = fileSystemsNode.getRootFolder(monitor, fsType, fsId, fsRootPath);
+                        if (fsNodeRoot != null) {
+                            var fileSystem = fsNodeRoot.getRoot().getFileSystem();
+                            if (query.startsWith(EXACT_PATH_QUERY_PREFIX) && fileSystem.supportsExactPathUris()) {
+                                URI pathUri = URI.create(URLDecoder.decode(
+                                    query.substring(EXACT_PATH_QUERY_PREFIX.length()), StandardCharsets.UTF_8));
+                                path = fileSystem.getPathByURI(monitor, pathUri);
+                            } else {
+                                String relPath = CommonUtils.removeLeadingSlash(uri.getQuery());
                                 try {
-                                    relPath = CommonUtils.removeLeadingSlash(relPath);
-                                    relPath = URLDecoder.decode(relPath, StandardCharsets.UTF_8);
-                                    path = fsNodeRoot.getPath().resolve(relPath);
+                                    path = fsNodeRoot.getPath().resolve(URLDecoder.decode(relPath, StandardCharsets.UTF_8));
                                 } catch (Exception e) {
                                     throw new IllegalArgumentException("Error resolving path '" + relPath + "'", e);
                                 }
                             }
                         } else {
+                            if (monitor.isForceCacheUsage()) {
+                                DBNFileSystem fsNode = fileSystemsNode.getFileSystem(fsType, fsId);
+                                if (fileSystemsNode.needsInitialization() || (fsNode != null && fsNode.needsInitialization())) {
+                                    return null;
+                                }
+                            }
                             log.debug("File system '" + fsType + ":" + fsId + "' not found");
                         }
                     } catch (Exception e) {
