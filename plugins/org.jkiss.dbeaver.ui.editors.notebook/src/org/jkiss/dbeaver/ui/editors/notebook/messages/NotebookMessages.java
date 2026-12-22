@@ -28,7 +28,6 @@ public final class NotebookMessages extends NLS {
     public static String save;
     public static String edit;
     public static String preview;
-    public static String open;
     public static String saveCopy;
     public static String saveConflict;
     public static String run;

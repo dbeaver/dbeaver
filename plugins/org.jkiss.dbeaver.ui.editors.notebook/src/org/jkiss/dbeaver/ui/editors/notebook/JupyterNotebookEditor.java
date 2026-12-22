@@ -151,8 +151,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public void createPartControl(@NotNull Composite parent) {
-        var toolbarLayout = new GridLayout(2, false);
-        parent.setLayout(toolbarLayout);
+        parent.setLayout(new GridLayout(2, false));
         connection = new SelectDataSourceCombo(parent);
         connection.addProjectDataSources();
         connection.addSelectionListener(this::selectConnection);
@@ -164,20 +163,16 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
         });
         connection.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
         connection.setToolTipText(NotebookMessages.connection);
-        var open = new Button(parent, SWT.PUSH);
-        open.setText(NotebookMessages.open);
-        open.addListener(SWT.Selection, event -> openNotebook());
+        save = UIUtils.createPushButton(parent, NotebookMessages.save, DBeaverIcons.getImage(UIIcon.SAVE));
+        save.setEnabled(isDirty());
+        save.addListener(SWT.Selection, event -> getSite().getPage().saveEditor(this, false));
         content = new Composite(parent, SWT.NONE);
         content.setLayout(new FillLayout());
-        content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, toolbarLayout.numColumns, 1));
+        content.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
         if (SQLEditorUtils.isAttachScriptsToConnections()) {
             applyConnection(EditorUtils.getInputDataSource(getEditorInput()));
         }
         view = new JupyterNotebookWidget(content, this);
-        save = UIUtils.createPushButton(parent, NotebookMessages.save, DBeaverIcons.getImage(UIIcon.SAVE));
-        save.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false, toolbarLayout.numColumns, 1));
-        save.setEnabled(isDirty());
-        save.addListener(SWT.Selection, event -> getSite().getPage().saveEditor(this, false));
     }
 
     void selectConnection(@Nullable DBPDataSourceContainer source) {
@@ -340,19 +335,6 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
     @Override
     public void setFocus() {
         view.setFocus();
-    }
-
-    private void openNotebook() {
-        var dialog = new FileDialog(getSite().getShell(), SWT.OPEN);
-        dialog.setFilterExtensions(new String[] {"*.ipynb"});
-        String path = dialog.open();
-        if (path != null) {
-            try {
-                getSite().getPage().openEditor(inputFor(Path.of(path)), ID);
-            } catch (PartInitException e) {
-                MessageDialog.openError(getSite().getShell(), NotebookMessages.error, e.getMessage());
-            }
-        }
     }
 
     @NotNull
