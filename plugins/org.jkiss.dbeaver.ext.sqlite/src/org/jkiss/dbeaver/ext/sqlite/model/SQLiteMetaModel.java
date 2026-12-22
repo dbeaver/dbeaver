@@ -89,7 +89,7 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
         // An unqualified INSERT resolves a temporary object before a main object with the same name.
         String sql = """
             WITH temp_objects AS (
-                SELECT name, type FROM sqlite_temp_master WHERE type IN ('table', 'view')
+                SELECT rowid AS object_id, name, type FROM sqlite_temp_master WHERE type IN ('table', 'view')
             )
             SELECT
                 NULL AS TABLE_CAT,
@@ -146,7 +146,10 @@ public class SQLiteMetaModel extends GenericMetaModel implements DBCQueryTransfo
                         SELECT tbl_name, sql FROM sqlite_schema WHERE type = 'trigger'
                           AND tbl_name COLLATE NOCASE NOT IN (SELECT name FROM temp_objects)
                         UNION ALL
-                        SELECT tbl_name, sql FROM sqlite_temp_master WHERE type = 'trigger'
+                        -- A trigger created before a shadowing TEMP view still belongs to the original object.
+                        SELECT t.tbl_name, t.sql FROM sqlite_temp_master t
+                        LEFT JOIN temp_objects o ON o.name = t.tbl_name COLLATE NOCASE
+                        WHERE t.type = 'trigger' AND (o.object_id IS NULL OR t.rowid > o.object_id)
                     ) GROUP BY tbl_name COLLATE NOCASE
                 ) AS TRIGGERS ON TABLES.TYPE = 'VIEW' AND TRIGGERS.tbl_name = TABLES.NAME COLLATE NOCASE
             """;

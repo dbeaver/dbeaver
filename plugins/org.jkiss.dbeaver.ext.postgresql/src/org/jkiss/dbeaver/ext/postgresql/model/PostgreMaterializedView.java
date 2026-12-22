@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -50,6 +50,11 @@ public class PostgreMaterializedView extends PostgreViewBase
         super(catalog, dbResult);
         this.withData = JDBCUtils.safeGetBoolean(dbResult, "relispopulated");
         this.tablespaceId = JDBCUtils.safeGetLong(dbResult, "reltablespace");
+    }
+
+    @Override
+    public boolean supportsInsert() {
+        return false;
     }
 
     public boolean isWithData() {

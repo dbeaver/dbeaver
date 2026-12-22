@@ -37,7 +37,7 @@ import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
-import org.jkiss.dbeaver.model.struct.rdb.DBSView;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.runtime.properties.ObjectPropertyDescriptor;
@@ -71,7 +71,7 @@ public class DatabaseTransferUtils {
         return object instanceof DBSDataManipulator target
             && !(object instanceof DBSSequence)
             && !(object instanceof DBSEntity entity && entity.getEntityType() == DBSEntityType.SEQUENCE)
-            && (!(object instanceof DBSView view) || view.supportsInsert())
+            && (!(object instanceof DBSTable table) || table.supportsInsert())
             && target.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT);
     }
 

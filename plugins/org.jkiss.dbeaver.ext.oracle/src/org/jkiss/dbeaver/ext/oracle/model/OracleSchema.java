@@ -747,15 +747,26 @@ public class OracleSchema extends OracleGlobalObject implements
         private volatile boolean listFilterApplied;
 
         @NotNull
-        private String getViewInsertabilityColumn() {
+        private String getInsertabilityColumn() {
             String prefix = OracleUtils.getSysSchemaPrefix(getDataSource());
-            return "CASE WHEN o.OBJECT_TYPE = 'VIEW' THEN CASE\n" +
+            return "CASE WHEN o.OBJECT_TYPE = 'MATERIALIZED VIEW' THEN\n" +
+                " (SELECT DECODE(m.UPDATABLE, 'Y', 'YES', 'NO') FROM " + prefix + "ALL_MVIEWS m\n" +
+                " WHERE m.OWNER = o.OWNER AND m.MVIEW_NAME = o.OBJECT_NAME)\n" +
+                " WHEN o.OBJECT_TYPE = 'VIEW' THEN CASE\n" +
                 " WHEN EXISTS (SELECT 1 FROM " + prefix + "ALL_TRIGGERS tr\n" +
                 " WHERE tr.TABLE_OWNER = o.OWNER AND tr.TABLE_NAME = o.OBJECT_NAME AND tr.BASE_OBJECT_TYPE = 'VIEW'\n" +
                 " AND tr.STATUS = 'ENABLED' AND tr.TRIGGER_TYPE IN ('INSTEAD OF', 'COMPOUND')\n" +
                 " AND tr.TRIGGERING_EVENT LIKE '%INSERT%') THEN 'YES'\n" +
                 " ELSE (SELECT MAX(uc.INSERTABLE) FROM " + prefix + "ALL_UPDATABLE_COLUMNS uc\n" +
-                " WHERE uc.OWNER = o.OWNER AND uc.TABLE_NAME = o.OBJECT_NAME) END END AS IS_INSERTABLE\n";
+                " WHERE uc.OWNER = o.OWNER AND uc.TABLE_NAME = o.OBJECT_NAME) END\n" +
+                " ELSE " + getStorageTableCheck("o.OWNER", "o.OBJECT_NAME") + " END AS IS_INSERTABLE\n";
+        }
+
+        @NotNull
+        private String getStorageTableCheck(@NotNull String owner, @NotNull String name) {
+            // Oracle also exposes the storage table of a materialized view as a separate TABLE row.
+            return "CASE WHEN (" + owner + ", " + name + ") IN (SELECT OWNER, CONTAINER_NAME FROM " +
+                OracleUtils.getSysSchemaPrefix(getDataSource()) + "ALL_MVIEWS) THEN 'NO' END";
         }
 
         protected TableCache() {
@@ -797,7 +808,7 @@ public class OracleSchema extends OracleGlobalObject implements
                 StringBuilder sql = new StringBuilder(
                     "SELECT " + OracleUtils.getSysCatalogHint(owner.getDataSource()) + " O.*,\n" +
                     tableTypeColumns + ",t.TABLESPACE_NAME,t.PARTITIONED,t.IOT_TYPE,t.IOT_NAME," +
-                    "t.TEMPORARY,t.SECONDARY,t.NESTED,t.NUM_ROWS,\n" + getViewInsertabilityColumn() +
+                    "t.TEMPORARY,t.SECONDARY,t.NESTED,t.NUM_ROWS,\n" + getInsertabilityColumn() +
                     "FROM " + OracleUtils.getAdminAllViewPrefix(session.getProgressMonitor(), getDataSource(), "OBJECTS") + " O\n" +
                     ", " + OracleUtils.getAdminAllViewPrefix(session.getProgressMonitor(), owner.getDataSource(), tablesSource) +
                     " t WHERE t.OWNER(+) = O.OWNER AND t.TABLE_NAME(+) = o.OBJECT_NAME\n" +
@@ -1088,17 +1099,18 @@ public class OracleSchema extends OracleGlobalObject implements
             StringBuilder sql = new StringBuilder();
             String tableQuery = "SELECT t.OWNER, t.TABLE_NAME AS OBJECT_NAME, 'TABLE' AS OBJECT_TYPE, 'VALID' AS STATUS," +
                 tableTypeColumns + ", t.TABLESPACE_NAME,\n" +
-                "t.PARTITIONED, t.IOT_TYPE, t.IOT_NAME, t.TEMPORARY, t.SECONDARY, t.NESTED, t.NUM_ROWS, NULL AS IS_INSERTABLE\n" +
+                "t.PARTITIONED, t.IOT_TYPE, t.IOT_NAME, t.TEMPORARY, t.SECONDARY, t.NESTED, t.NUM_ROWS,\n" +
+                getStorageTableCheck("t.OWNER", "t.TABLE_NAME") + " AS IS_INSERTABLE\n" +
                 "FROM " + OracleUtils.getAdminAllViewPrefix(session.getProgressMonitor(), owner.getDataSource(), tablesSource) + " t\n" +
                 "WHERE t.OWNER =?\n" +
                 "AND NESTED = 'NO'\n";
             String viewQuery = "SELECT o.OWNER, o.OBJECT_NAME, 'VIEW' AS OBJECT_TYPE, o.STATUS," +
-                " NULL, NULL, NULL, 'NO', NULL, NULL, o.TEMPORARY, o.SECONDARY, 'NO', 0,\n" + getViewInsertabilityColumn() +
+                " NULL, NULL, NULL, 'NO', NULL, NULL, o.TEMPORARY, o.SECONDARY, 'NO', 0,\n" + getInsertabilityColumn() +
                 "FROM " + OracleUtils.getAdminAllViewPrefix(session.getProgressMonitor(), getDataSource(), "OBJECTS") + " o\n" +
                 "WHERE o.OWNER =?\n" +
                 "AND o.OBJECT_TYPE = 'VIEW'\n";
             String mviewQuery = "SELECT o.OWNER, o.OBJECT_NAME, 'MATERIALIZED VIEW' AS OBJECT_TYPE, o.STATUS," +
-                " NULL, NULL, NULL, 'NO', NULL, NULL, o.TEMPORARY, o.SECONDARY, 'NO', 0, NULL AS IS_INSERTABLE\n" +
+                " NULL, NULL, NULL, 'NO', NULL, NULL, o.TEMPORARY, o.SECONDARY, 'NO', 0,\n" + getInsertabilityColumn() +
                 "FROM " + OracleUtils.getAdminAllViewPrefix(session.getProgressMonitor(), getDataSource(), "OBJECTS") + " o\n" +
                 "WHERE o.OWNER =?\n" +
                 "AND o.OBJECT_TYPE = 'MATERIALIZED VIEW'";

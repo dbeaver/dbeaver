@@ -82,6 +82,7 @@ public abstract class OracleTableBase extends JDBCTable<OracleDataSource, Oracle
 
     protected abstract String getTableTypeName();
 
+    private boolean insertSupported = true;
     protected boolean valid;
     private Date created;
     private Date lastDDLTime;
@@ -95,6 +96,7 @@ public abstract class OracleTableBase extends JDBCTable<OracleDataSource, Oracle
     protected OracleTableBase(OracleSchema oracleSchema, ResultSet dbResult)
     {
         super(oracleSchema, true);
+        insertSupported = !"NO".equals(JDBCUtils.safeGetString(dbResult, "IS_INSERTABLE"));
         setName(JDBCUtils.safeGetString(dbResult, OracleConstants.COLUMN_OBJECT_NAME));
         this.valid = OracleConstants.RESULT_STATUS_VALID.equals(JDBCUtils.safeGetString(dbResult, OracleConstants.COLUMN_STATUS));
         this.created = JDBCUtils.safeGetTimestamp(dbResult, OracleConstants.COLUMN_CREATED);
@@ -107,6 +109,11 @@ public abstract class OracleTableBase extends JDBCTable<OracleDataSource, Oracle
         super(oracleSchema, true);
         setName(name);
         this.valid = true;
+    }
+
+    @Override
+    public boolean supportsInsert() {
+        return insertSupported;
     }
 
     @Override

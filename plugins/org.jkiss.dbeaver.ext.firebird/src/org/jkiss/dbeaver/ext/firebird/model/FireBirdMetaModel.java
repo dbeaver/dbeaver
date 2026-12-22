@@ -285,19 +285,18 @@ public class FireBirdMetaModel extends GenericMetaModel
 
     @Override
     public JDBCStatement prepareTableLoadStatement(@NotNull JDBCSession session, @NotNull GenericStructContainer owner, @Nullable GenericTableBase object, @Nullable String objectName) throws SQLException {
-        String distinctView = session.getDataSource().isServerVersionAtLeast(2, 5)
-            ? "WHEN UPPER(TRIM(r.RDB$VIEW_SOURCE)) SIMILAR TO 'SELECT[[:SPACE:]]+DISTINCT[[:SPACE:](]%' THEN 0"
-            : "";
         String sql = """
             SELECT r.*, CASE WHEN r.RDB$VIEW_BLR IS NOT NULL THEN CASE
                 WHEN EXISTS (SELECT 1 FROM RDB$TRIGGERS t WHERE t.RDB$RELATION_NAME = r.RDB$RELATION_NAME
-                    AND COALESCE(t.RDB$TRIGGER_INACTIVE, 0) = 0 AND t.RDB$TRIGGER_TYPE IN (%s)) THEN 1
-                %s
-                WHEN (SELECT COUNT(*) FROM RDB$VIEW_RELATIONS v WHERE v.RDB$VIEW_NAME = r.RDB$RELATION_NAME) = 1
-                    THEN (SELECT MAX(f.RDB$UPDATE_FLAG) FROM RDB$RELATION_FIELDS f WHERE f.RDB$RELATION_NAME = r.RDB$RELATION_NAME)
-                ELSE 0 END END AS IS_INSERTABLE
+                    AND COALESCE(t.RDB$TRIGGER_INACTIVE, 0) = 0 AND t.RDB$TRIGGER_TYPE IN (%s)) THEN ''
+                WHEN EXISTS (SELECT 1 FROM RDB$RELATION_FIELDS f WHERE f.RDB$RELATION_NAME = r.RDB$RELATION_NAME AND f.RDB$UPDATE_FLAG = 1)
+                    THEN (SELECT MAX(v.RDB$RELATION_NAME) FROM RDB$VIEW_RELATIONS v
+                        WHERE v.RDB$VIEW_NAME = r.RDB$RELATION_NAME HAVING COUNT(*) = 1)
+                END END AS INSERT_SOURCE,
+                CASE WHEN r.RDB$VIEW_SOURCE CONTAINING 'DISTINCT'
+                    THEN CAST(SUBSTRING(r.RDB$VIEW_SOURCE FROM 1 FOR 1024) AS VARCHAR(1024)) END AS VIEW_HEADER
             FROM RDB$RELATIONS r
-            """.formatted(INSERT_TRIGGER_TYPES, distinctView);
+            """.formatted(INSERT_TRIGGER_TYPES);
         if (object == null && objectName == null) {
             sql += "\nORDER BY RDB$RELATION_NAME";
         } else {

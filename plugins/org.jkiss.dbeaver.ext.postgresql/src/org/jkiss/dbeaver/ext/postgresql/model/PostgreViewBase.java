@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2025 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -51,18 +51,18 @@ import java.util.Map;
  */
 public abstract class PostgreViewBase extends PostgreTableReal implements DBSView {
 
-    private final boolean insertSupported;
     private String source;
 
     public PostgreViewBase(PostgreSchema catalog)
     {
         super(catalog);
-        insertSupported = true;
     }
 
-    public PostgreViewBase(@NotNull PostgreSchema catalog, @NotNull ResultSet dbResult) {
+    public PostgreViewBase(
+        PostgreSchema catalog,
+        ResultSet dbResult)
+    {
         super(catalog, dbResult);
-        insertSupported = !Boolean.FALSE.equals(JDBCUtils.safeGetObject(dbResult, "is_insertable"));
     }
 
     @NotNull
@@ -71,11 +71,6 @@ public abstract class PostgreViewBase extends PostgreTableReal implements DBSVie
     public String getName()
     {
         return super.getName();
-    }
-
-    @Override
-    public boolean supportsInsert() {
-        return insertSupported;
     }
 
     @Override

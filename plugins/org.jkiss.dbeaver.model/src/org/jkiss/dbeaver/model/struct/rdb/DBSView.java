@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2024 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,14 +20,9 @@ import org.jkiss.dbeaver.model.DBPQualifiedObject;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 
 /**
- * Database view
+ * Table
  */
-public interface DBSView extends DBSEntity, DBPQualifiedObject {
-    /**
-     * Whether cached metadata allows INSERT. Keep views eligible when the driver cannot tell.
-     * Implementations must not load additional metadata.
-     */
-    default boolean supportsInsert() {
-        return true;
-    }
+public interface DBSView extends DBSEntity, DBPQualifiedObject
+{
+
 }
