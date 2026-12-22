@@ -319,6 +319,10 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         return locked;
     }
 
+    public boolean canChangeLockState(boolean lock) {
+        return isPersisted() && isLocked() != lock && dataSource.supportsAccountLock() && !DBUtils.isReadOnly(this);
+    }
+
     public void setLocked(boolean locked) {
         this.locked = locked;
     }
@@ -378,13 +382,18 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException
     {
         grants = null;
+        refreshLockState(monitor, locked);
+        return this;
+    }
+
+    public void refreshLockState(@NotNull DBRProgressMonitor monitor, boolean fallback) {
+        // MariaDB may allow ALTER USER but deny access to mysql.global_priv.
+        locked = fallback;
         try {
             refreshObjectState(monitor);
         } catch (DBCException e) {
-            // The lock flag is optional metadata: a server that hides it must not break the user refresh
             log.debug("Can't read lock state of user " + getName(), e);
         }
-        return this;
     }
 
     @NotNull

@@ -18,10 +18,17 @@ package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBIcon;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourceInfo;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
+import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.sql.ResultSet;
 
 public class MySQLUserAccountTest extends DBeaverUnitTest {
 
@@ -52,6 +59,43 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         Assertions.assertEquals(DBSObjectState.NORMAL, user.getObjectState());
         user.setLocked(true);
         Assertions.assertEquals(DBIcon.OVER_LOCK, user.getObjectState().getOverlayImage());
+    }
+
+    @Test
+    public void onlyEditableAccountsOnSupportedServersCanChangeLockState() {
+        MySQLDataSource dataSource = Mockito.mock(MySQLDataSource.class);
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        DBPDataSourceInfo info = Mockito.mock(DBPDataSourceInfo.class);
+        Mockito.when(dataSource.getContainer()).thenReturn(container);
+        Mockito.when(dataSource.getInfo()).thenReturn(info);
+        MySQLUser user = new MySQLUser(dataSource, Mockito.mock(ResultSet.class));
+
+        Mockito.when(dataSource.supportsAccountLock()).thenReturn(true);
+        Assertions.assertFalse(user.canChangeLockState(true));
+        Mockito.when(container.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_METADATA)).thenReturn(true);
+        Assertions.assertTrue(user.canChangeLockState(true));
+        Assertions.assertFalse(user.canChangeLockState(false));
+        user.setLocked(true);
+        Assertions.assertFalse(user.canChangeLockState(true));
+        Assertions.assertTrue(user.canChangeLockState(false));
+        Assertions.assertFalse(new MySQLUser(dataSource, null).canChangeLockState(true));
+
+        Mockito.when(info.isReadOnlyMetaData()).thenReturn(true);
+        Assertions.assertFalse(user.canChangeLockState(false));
+        Mockito.when(info.isReadOnlyMetaData()).thenReturn(false);
+        Mockito.when(dataSource.supportsAccountLock()).thenReturn(false);
+        Assertions.assertFalse(user.canChangeLockState(false));
+    }
+
+    @Test
+    public void successfulLockChangeSurvivesUnavailableMetadata() throws DBCException {
+        MySQLUser user = Mockito.spy(user("app", "%"));
+        Mockito.doThrow(new DBCException("Access denied")).when(user).refreshObjectState(monitor);
+
+        user.refreshLockState(monitor, true);
+        Assertions.assertTrue(user.isLocked());
+        user.refreshLockState(monitor, false);
+        Assertions.assertFalse(user.isLocked());
     }
 
     @Test

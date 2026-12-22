@@ -126,7 +126,7 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
                 } else if (element instanceof MySQLUser selectedUser) {
                     user = selectedUser;
                 }
-                if (user != null && user.isLocked() != lock) {
+                if (user != null && user.canChangeLockState(lock)) {
                     users.add(user);
                 }
             }
@@ -145,6 +145,10 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
                 if (monitor.isCanceled()) {
                     break;
                 }
+                if (!user.canChangeLockState(lock)) {
+                    monitor.worked(1);
+                    continue;
+                }
                 monitor.subTask(user.getName());
                 try (JDBCSession session = DBUtils.openUtilSession(monitor, user, "Change account lock of " + user.getName())) {
                     try (DBCStatement dbStat = session.prepareStatement(
@@ -153,8 +157,7 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
                         dbStat.executeStatement();
                     }
                 }
-                // Re-read the flag from the server rather than assuming it, then redraw the lock overlay
-                user.refreshObjectState(monitor);
+                user.refreshLockState(monitor, lock);
                 DBUtils.fireObjectUpdate(user);
                 monitor.worked(1);
             }

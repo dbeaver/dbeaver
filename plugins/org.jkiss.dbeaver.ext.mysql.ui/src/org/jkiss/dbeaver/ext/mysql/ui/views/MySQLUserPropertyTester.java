@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.ext.mysql.ui.views;
 
 import org.eclipse.core.expressions.PropertyTester;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLUser;
 
 /**
@@ -29,13 +31,13 @@ public class MySQLUserPropertyTester extends PropertyTester {
     public static final String PROP_UNLOCKABLE = "unlockable"; //$NON-NLS-1$
 
     @Override
-    public boolean test(Object receiver, String property, Object[] args, Object expectedValue) {
-        if (!(receiver instanceof MySQLUser user) || !user.isPersisted() || !user.getDataSource().supportsAccountLock()) {
+    public boolean test(@NotNull Object receiver, @NotNull String property, @NotNull Object[] args, @Nullable Object expectedValue) {
+        if (!(receiver instanceof MySQLUser user)) {
             return false;
         }
         return switch (property) {
-            case PROP_LOCKABLE -> !user.isLocked();
-            case PROP_UNLOCKABLE -> user.isLocked();
+            case PROP_LOCKABLE -> user.canChangeLockState(true);
+            case PROP_UNLOCKABLE -> user.canChangeLockState(false);
             default -> false;
         };
     }
