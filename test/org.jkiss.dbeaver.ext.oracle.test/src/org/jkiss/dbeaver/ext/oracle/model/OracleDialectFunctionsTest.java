@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.oracle.model;
 
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.impl.sql.edit.struct.SQLTableManager;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -45,6 +46,17 @@ public class OracleDialectFunctionsTest extends DBeaverUnitTest {
         dataSource = new OracleDataSource(mockDataSourceContainer);
         dataSource.getDataTypeCache().cacheObject(new OracleDataType(dataSource, "JSON", true));
         dataSource.getDataTypeCache().cacheObject(new OracleDataType(dataSource, "NUMBER", true));
+    }
+
+    @Test
+    public void keepsCommentMarkersInAlternativeQuotedDefaults() {
+        for (String value : new String[]{"q'[it's /* Bob's]'", "Q'!it's -- Bob's!'", "nq'{it's -- Bob's}'"}) {
+            String declaration = "QTY NUMBER DEFAULT length(" + value + ")";
+            StringBuilder query = new StringBuilder(declaration + " -- note");
+            Assertions.assertEquals(declaration, SQLTableManager.removeLineComments(query.toString(), dialect));
+            SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+            Assertions.assertEquals(declaration + ", -- note", query.toString());
+        }
     }
 
     @Test

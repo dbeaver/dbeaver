@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialectDDLExtension;
 import org.jkiss.dbeaver.model.sql.SQLDialectSchemaController;
+import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserActionKind;
 import org.jkiss.dbeaver.model.sql.parser.tokens.SQLTokenType;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateFactory;
@@ -349,6 +350,11 @@ public class AltibaseSQLDialect extends JDBCSQLDialect
     public AltibaseSQLDialect() {
         super("Altibase", "altibase");
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
+    }
+
+    @Override
+    public int findLineCommentPos(@NotNull String sql, int start) {
+        return SQLUtils.findLineCommentWithAlternativeQuotes(sql, start, supportsNestedComments());
     }
 
     @NotNull
