@@ -42,6 +42,12 @@ public class AthenaDataSourceProvider extends GenericDataSourceProvider<AthenaDa
 
     @NotNull
     @Override
+    public Class<?> getQueryTransformerMetaModelClass(@NotNull DBPDriver driver) {
+        return AthenaMetaModel.class;
+    }
+
+    @NotNull
+    @Override
     public AthenaDataSource openDataSource(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSourceContainer container

@@ -32,6 +32,8 @@ import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.data.order.OrderingPolicy;
 import org.jkiss.dbeaver.model.data.order.OrderingStrategy;
+import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
+import org.jkiss.dbeaver.model.exec.QueryTransformerRegistry;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -59,6 +61,7 @@ public class PrefPageResultSetMain extends TargetPrefPage {
     private Button rereadOnScrollingCheck;
     private Text resultSetSize;
     private Button resultSetUseSQLCheck;
+    private boolean sqlLimitSupported;
     private Combo orderingStrategyCombo;
     private Combo orderingPolicyCombo;
     private Text queryCancelTimeout;
@@ -151,6 +154,10 @@ public class PrefPageResultSetMain extends TargetPrefPage {
             autoFetchNextSegmentCheck = UIUtils.createCheckbox(queriesGroup, ResultSetMessages.pref_page_database_resultsets_label_auto_fetch_segment, ResultSetMessages.pref_page_database_resultsets_label_auto_fetch_segment_tip, true, 2);
             rereadOnScrollingCheck = UIUtils.createCheckbox(queriesGroup, ResultSetMessages.pref_page_database_resultsets_label_reread_on_scrolling, ResultSetMessages.pref_page_database_resultsets_label_reread_on_scrolling_tip, true, 2);
             resultSetUseSQLCheck = UIUtils.createCheckbox(queriesGroup, ResultSetMessages.pref_page_database_resultsets_label_use_sql, ResultSetMessages.pref_page_database_resultsets_label_use_sql_tip, false, 2);
+            DBPDataSourceContainer container = getDataSourceContainer();
+            sqlLimitSupported = container == null ||
+                QueryTransformerRegistry.getInstance().supports(container.getDriver(), DBCQueryTransformType.RESULT_SET_LIMIT);
+            resultSetUseSQLCheck.setEnabled(sqlLimitSupported);
 
             orderingStrategyCombo = UIUtils.createLabelCombo(
                 queriesGroup,
@@ -290,7 +297,7 @@ public class PrefPageResultSetMain extends TargetPrefPage {
                 rsSegmentSize = ResultSetPreferences.MIN_SEGMENT_SIZE;
             }
             resultSetSize.setText(String.valueOf(rsSegmentSize));
-            resultSetUseSQLCheck.setSelection(store.getBoolean(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL));
+            resultSetUseSQLCheck.setSelection(sqlLimitSupported && store.getBoolean(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL));
             automaticRowCountCheck.setSelection(store.getBoolean(ResultSetPreferences.RESULT_SET_AUTOMATIC_ROW_COUNT));
             orderingStrategyCombo.select(CommonUtils.valueOf(
                 OrderingStrategy.class,
@@ -336,7 +343,9 @@ public class PrefPageResultSetMain extends TargetPrefPage {
             store.setValue(ResultSetPreferences.RESULT_SET_AUTO_FETCH_NEXT_SEGMENT, autoFetchNextSegmentCheck.getSelection());
             store.setValue(ModelPreferences.RESULT_SET_REREAD_ON_SCROLLING, rereadOnScrollingCheck.getSelection());
             store.setValue(ModelPreferences.RESULT_SET_MAX_ROWS, resultSetSize.getText());
-            store.setValue(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL, resultSetUseSQLCheck.getSelection());
+            if (sqlLimitSupported) {
+                store.setValue(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL, resultSetUseSQLCheck.getSelection());
+            }
             store.setValue(ResultSetPreferences.RESULT_SET_AUTOMATIC_ROW_COUNT, automaticRowCountCheck.getSelection());
             store.setValue(
                 ModelPreferences.RESULT_SET_ORDERING_STRATEGY,
@@ -414,7 +423,7 @@ public class PrefPageResultSetMain extends TargetPrefPage {
         autoFetchNextSegmentCheck.setSelection(store.getDefaultBoolean(ResultSetPreferences.RESULT_SET_AUTO_FETCH_NEXT_SEGMENT));
         rereadOnScrollingCheck.setSelection(store.getDefaultBoolean(ModelPreferences.RESULT_SET_REREAD_ON_SCROLLING));
         resultSetSize.setText(String.valueOf(store.getDefaultInt(ModelPreferences.RESULT_SET_MAX_ROWS)));
-        resultSetUseSQLCheck.setSelection(store.getDefaultBoolean(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL));
+        resultSetUseSQLCheck.setSelection(sqlLimitSupported && store.getDefaultBoolean(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL));
         automaticRowCountCheck.setSelection(store.getDefaultBoolean(ResultSetPreferences.RESULT_SET_AUTOMATIC_ROW_COUNT));
         orderingStrategyCombo.select(OrderingStrategy.SMART.ordinal());
         queryCancelTimeout.setText(String.valueOf(store.getDefaultInt(ResultSetPreferences.RESULT_SET_CANCEL_TIMEOUT)));

@@ -26,9 +26,6 @@ import org.jkiss.dbeaver.ext.vertica.VerticaConstants;
 import org.jkiss.dbeaver.ext.vertica.VerticaUtils;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
-import org.jkiss.dbeaver.model.exec.DBCQueryTransformProvider;
-import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
-import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -44,7 +41,7 @@ import java.util.Map;
 /**
  * VerticaMetaModel
  */
-public class VerticaMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
+public class VerticaMetaModel extends GenericMetaModel {
 
     public VerticaMetaModel() {
         super();
@@ -269,15 +266,6 @@ public class VerticaMetaModel extends GenericMetaModel implements DBCQueryTransf
             JDBCUtils.safeGetLong(dbResult, "session_cache_count"),
             JDBCUtils.safeGetBoolean(dbResult, "allow_cycle")
         );
-    }
-
-    @Nullable
-    @Override
-    public DBCQueryTransformer createQueryTransformer(@NotNull DBCQueryTransformType type) {
-        if (type == DBCQueryTransformType.RESULT_SET_LIMIT) {
-            return new QueryTransformerLimitVertica();
-        }
-        return null;
     }
 
     @Override

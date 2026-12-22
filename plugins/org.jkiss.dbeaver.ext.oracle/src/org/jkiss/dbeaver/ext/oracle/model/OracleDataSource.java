@@ -814,15 +814,6 @@ public class OracleDataSource extends JDBCDataSource implements DBPObjectStatist
         return tableName;
     }
 
-    @Nullable
-    @Override
-    public DBCQueryTransformer createQueryTransformer(@NotNull DBCQueryTransformType type) {
-        if (type == DBCQueryTransformType.RESULT_SET_LIMIT) {
-            //return new QueryTransformerRowNum();
-        }
-        return super.createQueryTransformer(type);
-    }
-
     private final static Pattern ERROR_POSITION_PATTERN = Pattern.compile(".+\\s+line ([0-9]+), column ([0-9]+)");
     private final static Pattern ERROR_POSITION_PATTERN_2 = Pattern.compile(".+\\s+at line ([0-9]+)");
     private final static Pattern ERROR_POSITION_PATTERN_3 = Pattern.compile(".+\\s+at position\\: ([0-9]+)");
