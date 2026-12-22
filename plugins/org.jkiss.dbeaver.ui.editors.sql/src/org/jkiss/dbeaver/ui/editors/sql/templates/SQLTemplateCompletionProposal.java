@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.editors.sql.templates;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.text.*;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
+import org.eclipse.jface.text.contentassist.ICompletionProposalExtension4;
 import org.eclipse.jface.text.link.*;
 import org.eclipse.jface.text.templates.*;
 import org.eclipse.swt.graphics.Image;
@@ -35,19 +36,47 @@ import org.jkiss.dbeaver.ui.editors.sql.util.ExclusivePositionUpdater;
  *
  * @since 3.0
  */
-public class SQLTemplateCompletionProposal extends TemplateProposal {
+public class SQLTemplateCompletionProposal extends TemplateProposal implements ICompletionProposalExtension4 {
 
     private static final Log log = Log.getLog(SQLTemplateCompletionProposal.class);
 
     private IRegion selectedRegion;
     private IPositionUpdater positionUpdater;
+    private final boolean autoInsertable;
 
     public SQLTemplateCompletionProposal(Template template, TemplateContext context, IRegion region, Image image) {
         this(template, context, region, image, 0);
     }
 
     public SQLTemplateCompletionProposal(Template template, TemplateContext context, IRegion region, Image image, int relevance) {
+        this(template, context, region, image, relevance, true);
+    }
+
+    public SQLTemplateCompletionProposal(
+        Template template,
+        TemplateContext context,
+        IRegion region,
+        Image image,
+        boolean autoInsertable
+    ) {
+        this(template, context, region, image, 0, autoInsertable);
+    }
+
+    public SQLTemplateCompletionProposal(
+        Template template,
+        TemplateContext context,
+        IRegion region,
+        Image image,
+        int relevance,
+        boolean autoInsertable
+    ) {
         super(template, context, region, image, relevance);
+        this.autoInsertable = autoInsertable;
+    }
+
+    @Override
+    public boolean isAutoInsertable() {
+        return autoInsertable;
     }
 
     @Override
