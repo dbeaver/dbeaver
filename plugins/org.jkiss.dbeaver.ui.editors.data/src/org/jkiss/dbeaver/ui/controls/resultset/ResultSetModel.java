@@ -341,8 +341,10 @@ public class ResultSetModel implements DBDResultSetModel {
             constraint.setVisible(visible);
             if (attribute.getParentObject() == null || attribute.getParentObject() == documentAttribute) {
                 if (visible) {
-                    final int position = Math.min(constraint.getVisualPosition(), visibleAttributes.size());
-                    visibleAttributes.add(position, attribute);
+                    if (!visibleAttributes.contains(attribute)) {
+                        final int position = Math.min(constraint.getVisualPosition(), visibleAttributes.size());
+                        visibleAttributes.add(position, attribute);
+                    }
                 } else {
                     visibleAttributes.remove(attribute);
                 }
@@ -1364,19 +1366,13 @@ public class ResultSetModel implements DBDResultSetModel {
         if (!missingConstraints.isEmpty()) {
             this.dataFilter.addConstraints(missingConstraints);
         }
-
-        if (filter.getConstraintsCount() != attributes.length) {
-            // Update visibility
-            for (Iterator<DBDAttributeBinding> iter = visibleAttributes.iterator(); iter.hasNext(); ) {
-                final DBDAttributeBinding attr = iter.next();
-                if (filter.getConstraint(attr, true) == null) {
-                    // No constraint for this attribute: use default visibility
-                    if (!DBDAttributeConstraint.isVisibleByDefault(attr)) {
-                        iter.remove();
-                    }
-                }
-            }
-        }
+        // Partial filters may omit attributes; use the merged constraints to determine visibility.
+        visibleAttributes.removeIf(attribute -> {
+            DBDAttributeConstraint constraint = this.dataFilter.getConstraint(attribute);
+            return constraint != null
+                ? !constraint.isVisible()
+                : !DBDAttributeConstraint.isVisibleByDefault(attribute);
+        });
 
         this.visibleAttributes.sort(POSITION_SORTER);
 
