@@ -39,6 +39,7 @@ import org.jkiss.util.SQLEditorTestUtil;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 
@@ -148,6 +149,31 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
         SQLScriptElement element = SQLScriptParser.extractQueryAtPos(context, script.indexOf("update test"), false);
         Assertions.assertNotNull(element);
         Assertions.assertEquals(trigger, element.getText());
+    }
+
+    /**
+     * The semicolon before the END of a trigger body must still close the body after the editor stops
+     * treating it as a delimiter, which it was when the connection opened.
+     */
+    @Test
+    public void parseSQLiteTriggerAfterDelimiterChange() throws DBException {
+        SQLDialect dialect = setDialect("sqlite");
+        DBPPreferenceStore preferenceStore = Mockito.mock(
+            DBPPreferenceStore.class,
+            AdditionalAnswers.delegatesTo(dataSourceContainer.getPreferenceStore())
+        );
+        Mockito.doReturn(true).when(preferenceStore).getBoolean(ModelPreferences.SCRIPT_IGNORE_NATIVE_DELIMITER);
+        Mockito.doReturn("$$").when(preferenceStore).getString(ModelPreferences.SCRIPT_STATEMENT_DELIMITER);
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferenceStore);
+
+        String trigger = "CREATE TRIGGER TestTrigger\nAFTER INSERT ON Test\nBEGIN\n    SELECT 1;\nEND";
+        String script = "CREATE TABLE Test (Id INTEGER PRIMARY KEY)\n$$\n" + trigger + "\n$$\nSELECT 2\n$$\n";
+        SQLParserContext context = createParserContext(dialect, script);
+        List<String> queries = SQLScriptParser.extractScriptQueries(context, 0, script.length(), false, false, false)
+            .stream()
+            .map(element -> element.getText().strip())
+            .toList();
+        Assertions.assertEquals(List.of("CREATE TABLE Test (Id INTEGER PRIMARY KEY)", trigger, "SELECT 2"), queries);
     }
 
     /**

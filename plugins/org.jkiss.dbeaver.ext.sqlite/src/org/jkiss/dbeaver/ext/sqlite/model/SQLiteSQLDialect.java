@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserActionKind;
+import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.SQLTokenEntry;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateFactory;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateNode;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateSet;
@@ -78,14 +79,17 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
         // A trigger body is the only BEGIN ... END block in SQLite, elsewhere BEGIN starts a transaction.
         // So the block opens at BEGIN only in CREATE TRIGGER. Each statement of the body ends with a semicolon,
         // so the END after a semicolon closes the body, while the END of a CASE expression never follows one.
+        // The semicolon is matched by its text alone, because the editor may stop treating it as a delimiter
+        // after these predicates are built.
         TokenPredicateNode createTrigger = tt.sequence(
             "CREATE",
             tt.optional(tt.alternative("TEMP", "TEMPORARY")),
             "TRIGGER"
         );
+        TokenPredicateNode semicolon = new SQLTokenEntry(";", null, false);
         return TokenPredicateSet.of(
             new TokenPredicatesCondition(SQLParserActionKind.BEGIN_BLOCK, createTrigger, tt.sequence("BEGIN")),
-            new TokenPredicatesCondition(SQLParserActionKind.END_BLOCK, createTrigger, tt.sequence(";", "END"))
+            new TokenPredicatesCondition(SQLParserActionKind.END_BLOCK, createTrigger, tt.sequence(semicolon, "END"))
         );
     }
 
