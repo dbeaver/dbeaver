@@ -275,9 +275,9 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
             AIContextSettingsDataSource settings = new AIContextSettingsDataSource(source);
             AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, source, executionContext);
             if (connection != source) {
-                DDMcpScopeUtils.copyScope(settings, source, connection);
+                DDMcpScopeUtils.remapScope(settings, source, connection);
             }
-            AIDatabaseContext.Builder builder = new AIDatabaseContext.Builder(new DBSLogicalDataSource(connection))
+            AIDatabaseContext.Builder builder = new AIDatabaseContext.Builder(new DBSLogicalDataSource(connection), settings)
                 .setExecutionContext(executionContext);
             if (connection != source) {
                 builder.setReportedDataSourceId(source.getId());

@@ -31,19 +31,23 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
+import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
 import org.jkiss.dbeaver.model.ai.AIFunction;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionDescriptor;
 import org.jkiss.dbeaver.model.ai.AIFunctionPurpose;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
+import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
+import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.net.DBWHandlerConfiguration;
 import org.jkiss.dbeaver.model.net.DBWHandlerDescriptor;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -139,6 +143,8 @@ class DDMcpDesktopFunctionServiceTest {
         var handler = new DBWHandlerConfiguration(descriptor, source);
         var configuration = new DBPConnectionConfiguration();
         configuration.updateHandler(handler);
+        configuration.setUserName("saved-user");
+        Mockito.when(driver.getDefaultUser()).thenReturn("driver-user");
         Mockito.when(source.getConnectionConfiguration()).thenReturn(configuration);
         Mockito.when(source.getId()).thenReturn("connection");
         Mockito.when(source.getRegistry()).thenReturn(registry);
@@ -192,6 +198,10 @@ class DDMcpDesktopFunctionServiceTest {
                 Assertions.assertNotNull(challenge);
                 Assertions.assertEquals(Boolean.TRUE, challenge.authenticatedResume());
                 var requestId = challenge.databaseAuthenticationRequestId();
+                var lookup = new Request("native", "db_executeDQL", requestId, Map.of());
+                var pending = service.authenticateDatabase(lookup);
+                Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("saved-user"), pending.authentication());
+                Mockito.verify(registry, Mockito.never()).createDataSource(source);
                 var request = new Request("native", "db_executeDQL", requestId,
                     Map.of("userName", "db-user", "userPassword", "db-password"));
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(request).status());
@@ -224,6 +234,32 @@ class DDMcpDesktopFunctionServiceTest {
                 }
                 Mockito.verify(source, Mockito.never()).getDataSource();
             }
+        }
+    }
+
+    @Test
+    void usesOnlyRemappedScopeWithoutWritingProtectedSettings() throws DBException {
+        var source = Mockito.mock(DBPDataSourceContainer.class);
+        var target = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(source.getId()).thenReturn("source");
+        Mockito.when(target.getId()).thenReturn("isolated");
+        var settings = Mockito.spy(new AIContextSettingsDataSource(source));
+        settings.setScope(AIDatabaseScope.CUSTOM);
+        settings.setCustomObjectIds(new String[] {"source/allowed", "source-other/denied"});
+        DDMcpScopeUtils.remapScope(settings, source, target);
+        Mockito.verify(settings, Mockito.never()).saveSettingsToDataSource(target);
+        var allowed = Mockito.mock(DBSObject.class);
+        var denied = Mockito.mock(DBSObject.class);
+        var context = new AIDatabaseContext.Builder(new DBSLogicalDataSource(target), settings)
+            .setExecutionContext(Mockito.mock(DBCExecutionContext.class))
+            .setScope(AIDatabaseScope.CUSTOM)
+            .setCustomEntities(List.of(allowed))
+            .build();
+        try (var objects = Mockito.mockStatic(DBUtils.class)) {
+            objects.when(() -> DBUtils.getObjectFullId(allowed)).thenReturn("isolated/allowed");
+            objects.when(() -> DBUtils.getObjectFullId(denied)).thenReturn("isolated/denied");
+            Assertions.assertTrue(context.isObjectAllowed(allowed));
+            Assertions.assertFalse(context.isObjectAllowed(denied));
         }
     }
 

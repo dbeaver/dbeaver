@@ -204,9 +204,12 @@ public class AIDatabaseContext {
         private AISchemaGenerationOptions schemaGenerationOptions;
 
         public Builder(@NotNull DBSLogicalDataSource dataSource) {
+            this(dataSource, new AIContextSettingsDataSource(dataSource.getDataSourceContainer()));
+        }
+
+        /** Use the source connection's scope snapshot for an isolated connection without persisting its settings. */
+        public Builder(@NotNull DBSLogicalDataSource dataSource, @NotNull AIContextSettingsDataSource dataSourceSettings) {
             this.dataSource = dataSource;
-            AIContextSettingsDataSource dataSourceSettings =
-                new AIContextSettingsDataSource(dataSource.getDataSourceContainer());
             this.dataSourceCustomScope = dataSourceSettings.getScope() == AIDatabaseScope.CUSTOM;
             String[] customObjectIds = dataSourceSettings.getCustomObjectIds();
             this.dataSourceCustomObjectIds = customObjectIds == null

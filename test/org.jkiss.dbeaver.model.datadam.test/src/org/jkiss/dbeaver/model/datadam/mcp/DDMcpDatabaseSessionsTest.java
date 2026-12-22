@@ -73,8 +73,13 @@ class DDMcpDatabaseSessionsTest {
             var nativeCredentials = Map.of("userName", "test-user", "userPassword", "${literal-password}");
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(
                 new Request("native", "other-tool", requestId, nativeCredentials), catalog).status());
-            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.PENDING, sessions.authenticate(
-                new Request("native", "query", requestId, Map.of()), catalog).status());
+            var lookup = new Request("native", "query", requestId, Map.of());
+            var pending = sessions.authenticate(lookup, catalog);
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.PENDING, pending.status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm(null), pending.authentication());
+            Mockito.when(driver.getDefaultUser()).thenReturn("driver-user");
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("driver-user"),
+                sessions.authenticate(lookup, catalog).authentication());
             var credentials = new Request("native", "query", requestId, nativeCredentials);
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());

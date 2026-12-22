@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.access.DBACredentialsProvider;
+import org.jkiss.dbeaver.model.access.DBAUserCredentialsProvider;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
@@ -144,7 +145,8 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             }
             var credentials = request.credentials();
             if (credentials.isEmpty()) {
-                return response(DDMcpDatabaseAuthentication.Status.PENDING, source);
+                return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.PENDING, source.getName(),
+                    DDMcpDatabaseAuthentication.Authentication.nativeForm(suggestedUsername(source)));
             }
             session.attempts++;
             var isolated = open(source, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME),
@@ -253,6 +255,20 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     @NotNull
     private static DDMcpDatabaseAuthentication.Response expired() {
         return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.EXPIRED, null);
+    }
+
+    @Nullable
+    private static String suggestedUsername(@NotNull DBPDataSourceContainer source) {
+        var driver = source.getDriver();
+        var configuration = source.getConnectionConfiguration();
+        // Follow native authentication's username lookup without loading the password.
+        String username = driver.getDataSourceProvider() instanceof DBAUserCredentialsProvider provider
+            ? provider.getConnectionUserName(configuration) : configuration.getUserName();
+        if (username == null || username.isBlank()) {
+            username = driver.getDefaultUser();
+        }
+        return username == null || username.isBlank() || username.length() > 1024
+            || username.contains("\r") || username.contains("\n") ? null : username;
     }
 
     @NotNull

@@ -69,7 +69,7 @@ public class DDMcpScopeUtils {
         return AITextUtils.loadCustomEntities(monitor, dataSource, ids);
     }
 
-    static void copyScope(
+    static void remapScope(
         @NotNull AIContextSettingsDataSource settings, @NotNull DBPDataSourceContainer source,
         @NotNull DBPDataSourceContainer target
     ) {
@@ -81,7 +81,6 @@ public class DDMcpScopeUtils {
                 .map(id -> target.getId() + id.substring(originalId.length()))
                 .toArray(String[]::new));
         }
-        settings.saveSettingsToDataSource(target);
     }
 
     @NotNull
