@@ -22,10 +22,12 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.RunnableWithResult;
 import org.jkiss.dbeaver.model.security.DBKeychainException;
@@ -53,7 +55,7 @@ public class DBDamTokenUIManager {
     }
 
     public void signIn(@NotNull DBRProgressMonitor monitor) throws DBException, InterruptedException {
-        tokens.signIn(monitor, failure -> {
+        boolean signedIn = tokens.signIn(monitor, failure -> {
             DBKeychainException.Reset reset = failure.getReset();
             KeyringChoice choice = promptKeyringRecovery(reset != null);
             if (monitor.isCanceled() || choice == KeyringChoice.CANCEL) {
@@ -68,6 +70,16 @@ public class DBDamTokenUIManager {
             }
             return true;
         });
+        if (!signedIn || monitor.isCanceled() || !DDProductConfig.isIntegrationEnabled()) {
+            return;
+        }
+        try {
+            DBDamSessionService.getInstance().recoverRegistrationAfterSignIn(() ->
+                UIUtils.asyncExec(() -> DDUIUtils.showNotification(DDTrackingUIMessages.sync_preference_page_title,
+                    DDTrackingUIMessages.dam_reconnected, DBPMessageType.INFORMATION, null)));
+        } catch (DBException e) {
+            log.warn("Could not recover DataDam registration", e);
+        }
     }
 
     private enum KeyringChoice { RETRY, RESET, CANCEL }

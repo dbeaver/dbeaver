@@ -647,6 +647,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             retry.listener.onClose(retry.socket, DDRemoteDamProtocol.RESUME_REJECTED, reason);
             clients.expectNoAttempt();
             Assertions.assertEquals(reason, channel.getMonitor().getRegistrationRejection());
+            Assertions.assertFalse(channel.getMonitor().isDamRegistrationRejected());
 
             channel.start();
             ready(clients, events, "new-session");
@@ -679,7 +680,13 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
             Assertions.assertEquals(DDConnectionMessages.dam_registration_rejected, channel.getMonitor().getRegistrationRejection());
             Assertions.assertEquals(DDConnectionMessages.dam_registration_rejected, channel.getMonitor().snapshot().error());
+            Assertions.assertTrue(channel.getMonitor().isDamRegistrationRejected());
             clients.expectNoAttempt();
+
+            channel.start();
+            ready(clients, events, "registered-again");
+            Assertions.assertFalse(channel.getMonitor().isDamRegistrationRejected());
+            Assertions.assertNull(channel.getMonitor().getRegistrationRejection());
         }
     }
 

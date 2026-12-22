@@ -62,7 +62,7 @@ class DBDamTokenManagerTest {
         var recovery = Mockito.mock(DBDamTokenManager.KeyringRecovery.class);
         Mockito.when(recovery.retry(denied)).thenReturn(retry);
 
-        manager.signIn(monitor, recovery);
+        Assertions.assertEquals(retry, manager.signIn(monitor, recovery));
 
         Mockito.verify(login).login(Mockito.any(), Mockito.isNull(), Mockito.any(), Mockito.eq(monitor), Mockito.any());
         Mockito.verify(recovery, Mockito.times(retry ? 2 : 1)).retry(denied);

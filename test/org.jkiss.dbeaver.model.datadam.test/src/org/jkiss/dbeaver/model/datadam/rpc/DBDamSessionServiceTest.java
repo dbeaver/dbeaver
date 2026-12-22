@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSessionInfo;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
@@ -23,6 +24,7 @@ import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import com.google.gson.JsonObject;
+import org.eclipse.core.runtime.jobs.Job;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyStore;
@@ -42,18 +44,23 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 @Timeout(15)
 class DBDamSessionServiceTest {
     private static final UUID ACCOUNT_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
+        "deployment", "current", "workspace", "client", "DBeaver", "1.0");
 
     private final DBDamChannel channel = Mockito.mock(DBDamChannel.class);
     private final DBDamTokenManager sessionTokens = Mockito.mock(DBDamTokenManager.class);
     private final DBDamRpcRegistrationRegistry registrations = Mockito.mock(DBDamRpcRegistrationRegistry.class);
-    private final DBDamSessionService service = new DBDamSessionService(sessionTokens, channel, registrations);
+    private final DBDamRegistrationRecovery recovery = Mockito.mock(DBDamRegistrationRecovery.class);
+    private final DBDamSessionService service = new DBDamSessionService(sessionTokens, channel, registrations, recovery);
     private final AtomicReference<DDRemoteDamChannelStatus> status = new AtomicReference<>(
         new DDRemoteDamChannelStatus(DDRemoteDamChannelState.DISCONNECTED, null));
 
@@ -71,6 +78,109 @@ class DBDamSessionServiceTest {
     @AfterEach
     void close() {
         service.close();
+    }
+
+    @Test
+    void deletesOnlyTheMatchingOfflineRegistrationByServerId() throws Exception {
+        var registration = new JsonObject();
+        String id = UUID.randomUUID().toString();
+        registration.addProperty("damId", id);
+        registration.addProperty("clientDamId", "client");
+        registration.addProperty("workspaceId", "workspace");
+        registration.addProperty("appDeploymentId", "deployment");
+        registration.addProperty("appInstanceId", "previous");
+        registration.addProperty("online", false);
+        var response = new JsonObject();
+        response.add("connectedRemoteDamByClientId", registration);
+        DBDamRegistrationRecovery.Account lookupOnly = (query, key) -> {
+            Assertions.assertTrue(query.startsWith("query"));
+            Assertions.assertEquals("client", key);
+            return response;
+        };
+        for (String field : List.of("clientDamId", "workspaceId", "appDeploymentId", "appInstanceId", "online")) {
+            var original = registration.get(field);
+            if (field.equals("online")) {
+                registration.addProperty(field, true);
+            } else {
+                registration.addProperty(field, "current");
+            }
+            Assertions.assertFalse(DBDamRegistrationRecovery.removeOfflineRegistration(lookupOnly, HELLO, () -> true));
+            registration.add(field, original);
+        }
+        Assertions.assertFalse(DBDamRegistrationRecovery.removeOfflineRegistration(lookupOnly, HELLO, () -> false));
+        Assertions.assertTrue(DBDamRegistrationRecovery.removeOfflineRegistration((query, key) -> {
+            if (query.startsWith("query")) {
+                return lookupOnly.execute(query, key);
+            }
+            Assertions.assertTrue(query.contains("deleteConnectedRemoteDam"));
+            Assertions.assertEquals(id, key);
+            var deleted = new JsonObject();
+            deleted.addProperty("deleteConnectedRemoteDam", true);
+            return deleted;
+        }, HELLO, () -> true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void retriesRejectedRegistrationOnceAndNotifiesOnlyOnSuccess(boolean success) throws Exception {
+        service.start();
+        var monitor = Mockito.mock(DDConnectionMonitor.class);
+        Mockito.when(channel.getMonitor()).thenReturn(monitor);
+        Mockito.when(channel.getHandshake()).thenReturn(HELLO);
+        var jobs = new LinkedBlockingQueue<Job>();
+        Mockito.when(recovery.recover(Mockito.eq(sessionTokens), Mockito.eq(HELLO), Mockito.any())).thenAnswer(invocation -> {
+            jobs.add(Job.getJobManager().currentJob());
+            return true;
+        });
+        var observer = new AtomicReference<Consumer<DDRemoteDamChannelStatus>>();
+        Mockito.when(channel.observeState(Mockito.any())).thenAnswer(invocation -> {
+            observer.set(invocation.getArgument(0));
+            observer.get().accept(new DDRemoteDamChannelStatus(DDRemoteDamChannelState.CONNECTING, null));
+            return (DDRemoteDamSubscription) () -> {};
+        });
+        Runnable notify = Mockito.mock(Runnable.class);
+        service.recoverRegistrationAfterSignIn(notify);
+        Mockito.verifyNoInteractions(recovery, notify);
+        Mockito.when(monitor.isDamRegistrationRejected()).thenReturn(true);
+        observer.getAndSet(null).accept(status.get());
+        var job = jobs.poll(3, TimeUnit.SECONDS);
+        Assertions.assertNotNull(job);
+        // Let the job attach its completion callback before delivering the second handshake result.
+        Assertions.assertTrue(job.join(3_000, null));
+        Mockito.verifyNoInteractions(notify);
+        if (success) {
+            ready("recovered");
+        }
+        observer.get().accept(status.get());
+        Mockito.verify(notify, Mockito.times(success ? 1 : 0)).run();
+        Mockito.verify(recovery).recover(Mockito.eq(sessionTokens), Mockito.eq(HELLO), Mockito.any());
+        Mockito.verify(channel, Mockito.times(2)).start();
+    }
+
+    @Test
+    void accessChangeDuringLookupPreventsDeletionAndRetry() throws Exception {
+        service.start();
+        var monitor = Mockito.mock(DDConnectionMonitor.class);
+        Mockito.when(channel.getMonitor()).thenReturn(monitor);
+        Mockito.when(monitor.isDamRegistrationRejected()).thenReturn(true);
+        Mockito.when(channel.getHandshake()).thenReturn(HELLO);
+        Mockito.when(channel.observeState(Mockito.any())).thenAnswer(invocation -> {
+            Consumer<DDRemoteDamChannelStatus> observer = invocation.getArgument(0);
+            observer.accept(status.get());
+            return (DDRemoteDamSubscription) () -> {};
+        });
+        var listener = ArgumentCaptor.forClass(DBDamAccessListener.class);
+        Mockito.verify(sessionTokens).addAccessListener(listener.capture());
+        var allowed = new LinkedBlockingQueue<Boolean>();
+        Mockito.when(recovery.recover(Mockito.any(), Mockito.any(), Mockito.any())).thenAnswer(invocation -> {
+            BooleanSupplier current = invocation.getArgument(2);
+            listener.getValue().accessChanging();
+            allowed.add(current.getAsBoolean());
+            return false;
+        });
+        service.recoverRegistrationAfterSignIn(() -> Assertions.fail("Unexpected recovery"));
+        Assertions.assertEquals(Boolean.FALSE, allowed.poll(3, TimeUnit.SECONDS));
+        Mockito.verify(channel).start();
     }
 
     @Test

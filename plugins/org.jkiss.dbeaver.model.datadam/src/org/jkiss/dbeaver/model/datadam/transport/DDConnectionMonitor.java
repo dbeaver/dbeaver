@@ -52,6 +52,7 @@ public final class DDConnectionMonitor {
 
     enum RegistrationRejection {
         GENERAL,
+        DAM_REGISTRATION,
         UNSUPPORTED_PROTOCOL_VERSION
     }
 
@@ -223,6 +224,10 @@ public final class DDConnectionMonitor {
     @Nullable
     public synchronized String getRegistrationRejection() {
         return registrationRejection;
+    }
+
+    public synchronized boolean isDamRegistrationRejected() {
+        return registrationRejectionKind == RegistrationRejection.DAM_REGISTRATION;
     }
 
     @Nullable

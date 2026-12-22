@@ -240,6 +240,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     }
 
     @NotNull
+    public DDRemoteDamHandshakeRequest getHandshake() {
+        return hello;
+    }
+
+    @NotNull
     public DDConnectionMonitor getMonitor() {
         return monitor;
     }
@@ -929,7 +934,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             if (statusCode == DDRemoteDamProtocol.DAM_REGISTRATION_REJECTED) {
                 finish(attempt, false, DDConnectionMessages.dam_registration_rejected, null,
-                    DDConnectionMonitor.RegistrationRejection.GENERAL);
+                    DDConnectionMonitor.RegistrationRejection.DAM_REGISTRATION);
                 return;
             }
             String failure = NLS.bind(DDConnectionMessages.remote_closed, Integer.toString(statusCode));

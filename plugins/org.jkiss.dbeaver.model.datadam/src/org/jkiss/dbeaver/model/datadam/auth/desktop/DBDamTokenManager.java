@@ -220,7 +220,7 @@ public class DBDamTokenManager {
         boolean retry(@NotNull DBKeychainException failure) throws DBException;
     }
 
-    private void signIn(
+    private boolean signIn(
         @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery
     ) throws DBException, InterruptedException {
         notifyListeners(DBDamAccessListener::accessChanging);
@@ -230,14 +230,14 @@ public class DBDamTokenManager {
             while (true) {
                 try {
                     saveToken(saved);
-                    return;
+                    return true;
                 } catch (DBException e) {
                     var failure = CommonUtils.getCauseOfType(e, DBKeychainException.class);
                     if (failure == null || recovery == null) {
                         throw e;
                     }
                     if (monitor.isCanceled() || !recovery.retry(failure) || monitor.isCanceled()) {
-                        return;
+                        return false;
                     }
                     if (validator.isExpired(saved)) {
                         throw new DBException("DataDam desktop token has expired");
@@ -253,8 +253,9 @@ public class DBDamTokenManager {
         signIn(monitor, null);
     }
 
-    public void signIn(@NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery) throws DBException, InterruptedException {
-        signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor, recovery);
+    public boolean signIn(@NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery)
+        throws DBException, InterruptedException {
+        return signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor, recovery);
     }
 
     @NotNull

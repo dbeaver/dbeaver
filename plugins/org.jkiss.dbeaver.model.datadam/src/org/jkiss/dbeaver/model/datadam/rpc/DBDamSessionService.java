@@ -18,6 +18,8 @@ package org.jkiss.dbeaver.model.datadam.rpc;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelStatus;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import com.google.gson.JsonObject;
@@ -48,7 +50,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class DBDamSessionService implements AutoCloseable {
@@ -65,8 +70,10 @@ public final class DBDamSessionService implements AutoCloseable {
     private final DBDamTokenManager tokens;
     private final DBDamChannel channel;
     private final DBDamRpcService rpc;
+    private final DBDamRegistrationRecovery registrationRecovery;
     private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicLong accessGeneration = new AtomicLong();
     private volatile boolean connectionEnabled = true;
     private DBDamTokenManager.Status accessStatus = DBDamTokenManager.Status.UNLOADED;
     private String accessIdentity = "";
@@ -93,6 +100,7 @@ public final class DBDamSessionService implements AutoCloseable {
 
         @Override
         public void accessChanging() {
+            accessGeneration.incrementAndGet();
             accessStatus = tokens.getStatus();
             cancelExpiry();
             rpc.suspend(false);
@@ -136,9 +144,19 @@ public final class DBDamSessionService implements AutoCloseable {
         @NotNull DBDamChannel channel,
         @NotNull DBDamRpcRegistrationRegistry registrations
     ) {
+        this(tokens, channel, registrations, new DBDamRegistrationRecovery());
+    }
+
+    DBDamSessionService(
+        @NotNull DBDamTokenManager tokens,
+        @NotNull DBDamChannel channel,
+        @NotNull DBDamRpcRegistrationRegistry registrations,
+        @NotNull DBDamRegistrationRecovery registrationRecovery
+    ) {
         this.tokens = tokens;
         this.channel = channel;
         this.rpc = new DBDamRpcService(channel, registrations);
+        this.registrationRecovery = registrationRecovery;
     }
 
     @NotNull
@@ -317,6 +335,61 @@ public final class DBDamSessionService implements AutoCloseable {
         return channel.getMonitor();
     }
 
+    /** Watch only the registration started by interactive sign-in, never a later reconnect. */
+    public void recoverRegistrationAfterSignIn(@NotNull Runnable onRecovered) {
+        if (!started.get() || closed.get() || !connectionEnabled) {
+            return;
+        }
+        long generation = accessGeneration.get();
+        registrationResult().thenAccept(status -> {
+            if (status.state() == DDRemoteDamChannelState.DISCONNECTED && canRecover(generation)) {
+                Job.createSystem("Recover DataDam registration", monitor -> {
+                    recoverRegistration(generation, onRecovered);
+                }).schedule();
+            }
+        });
+    }
+
+    private boolean canRecover(long generation) {
+        return generation == accessGeneration.get() && !closed.get() && connectionEnabled
+            && tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN && channel.getMonitor().isDamRegistrationRejected();
+    }
+
+    private void recoverRegistration(long generation, @NotNull Runnable onRecovered) {
+        try {
+            if (!canRecover(generation) || !registrationRecovery.recover(tokens, channel.getHandshake(), () -> canRecover(generation))) {
+                return;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        } catch (DBException e) {
+            log.warn("Could not recover DataDam registration", e);
+            return;
+        }
+        if (!canRecover(generation)) {
+            return;
+        }
+        updateAccess(false);
+        registrationResult().thenAccept(status -> {
+            if (status.isReady() && generation == accessGeneration.get()) {
+                onRecovered.run();
+            }
+        });
+    }
+
+    @NotNull
+    private CompletionStage<DDRemoteDamChannelStatus> registrationResult() {
+        var result = new CompletableFuture<DDRemoteDamChannelStatus>();
+        // observeState also delivers the current state if the handshake has already finished.
+        var subscription = channel.observeState(status -> {
+            if (status.state() != DDRemoteDamChannelState.CONNECTING) {
+                result.complete(status);
+            }
+        });
+        return result.whenComplete((status, error) -> subscription.close());
+    }
+
     @NotNull
     private String getUserIdentity() {
         JsonObject claims = tokens.getUnverifiedTokenClaims();
@@ -331,6 +404,7 @@ public final class DBDamSessionService implements AutoCloseable {
         }
         connectionEnabled = enabled;
         if (!enabled) {
+            accessGeneration.incrementAndGet();
             cancelExpiry();
             rpcInitializationRetry.cancel();
             rpc.suspend(false);
