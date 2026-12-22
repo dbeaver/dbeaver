@@ -1198,7 +1198,7 @@ public class GenericMetaModel {
     }
 
     /** Supplies the JDBC table columns and IS_INSERTABLE in a single catalog query. */
-    public abstract static class WithTableQuery extends GenericMetaModel {
+    public abstract static class WithTableQuery extends WithInsertableViews {
         public boolean useTableQuery(@NotNull GenericStructContainer owner) {
             return owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema());
         }
@@ -1207,7 +1207,7 @@ public class GenericMetaModel {
         protected abstract String getTableQuery(@NotNull GenericStructContainer owner);
     }
 
-    public abstract static class WithReadOnlyViews extends GenericMetaModel {
+    public abstract static class WithInsertableViews extends GenericMetaModel {
         @NotNull
         @Override
         public GenericTableBase createTableOrViewImpl(
@@ -1217,7 +1217,7 @@ public class GenericMetaModel {
             @Nullable JDBCResultSet dbResult
         ) {
             return tableType != null && isView(tableType)
-                ? new GenericView.ReadOnly(container, tableName, tableType, dbResult)
+                ? new GenericView.Insertable(container, tableName, tableType, dbResult)
                 : new GenericTable(container, tableName, tableType, dbResult);
         }
     }

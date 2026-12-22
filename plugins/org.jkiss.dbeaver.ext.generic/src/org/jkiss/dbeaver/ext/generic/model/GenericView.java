@@ -37,7 +37,6 @@ import java.util.Map;
  */
 public class GenericView extends GenericTableBase implements DBSObjectWithScript, DBSView {
 
-    private final boolean insertSupported;
     private String ddl;
 
     public GenericView(
@@ -47,17 +46,11 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         @Nullable JDBCResultSet dbResult)
     {
         super(container, tableName, tableType, dbResult);
-        if (dbResult != null && getDataSource().getMetaModel() instanceof GenericMetaModel.WithTableQuery model
-            && model.useTableQuery(container)) {
-            insertSupported = !"NO".equals(JDBCUtils.safeGetStringTrimmed(dbResult, "IS_INSERTABLE"));
-        } else {
-            insertSupported = true;
-        }
     }
 
     @Override
     public boolean supportsInsert() {
-        return insertSupported;
+        return false;
     }
 
     @Override
@@ -94,19 +87,28 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         return super.refreshObject(monitor);
     }
 
-    public static class ReadOnly extends GenericView {
-        public ReadOnly(
+    /** For drivers that support inserts into views unless the catalog rules them out. */
+    public static class Insertable extends GenericView {
+        private final boolean insertSupported;
+
+        public Insertable(
             @NotNull GenericStructContainer container,
             @Nullable String tableName,
             @Nullable String tableType,
             @Nullable JDBCResultSet dbResult
         ) {
             super(container, tableName, tableType, dbResult);
+            if (dbResult != null && getDataSource().getMetaModel() instanceof GenericMetaModel.WithTableQuery model
+                && model.useTableQuery(container)) {
+                insertSupported = !"NO".equals(JDBCUtils.safeGetStringTrimmed(dbResult, "IS_INSERTABLE"));
+            } else {
+                insertSupported = true;
+            }
         }
 
         @Override
         public boolean supportsInsert() {
-            return false;
+            return insertSupported;
         }
     }
 }

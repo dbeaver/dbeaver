@@ -36,7 +36,7 @@ import java.util.Date;
 /**
  * VerticaView
  */
-public class VerticaView extends GenericView.ReadOnly implements DBPSystemObject, DBPObjectWithLazyDescription {
+public class VerticaView extends GenericView implements DBPSystemObject, DBPObjectWithLazyDescription {
 
     private Date createTime;
     private boolean isTempTable;

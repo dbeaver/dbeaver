@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
 /**
  * BigQuery meta model
  */
-public class BQMetaModel extends GenericMetaModel.WithReadOnlyViews implements DBCQueryTransformProvider {
+public class BQMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
 
     private Pattern ERROR_POSITION_PATTERN = Pattern.compile(" at \\[([0-9]+)\\:([0-9]+)\\]");
 

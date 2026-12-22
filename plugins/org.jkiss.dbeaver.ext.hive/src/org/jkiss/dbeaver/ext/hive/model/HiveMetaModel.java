@@ -65,7 +65,7 @@ public class HiveMetaModel extends GenericMetaModel
     @Override
     public GenericTableBase createTableOrViewImpl(@NotNull GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         if (tableType != null && isView(tableType)) {
-            return new GenericView.ReadOnly(
+            return new GenericView(
                     container,
                     tableName,
                     tableType,

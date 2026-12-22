@@ -38,7 +38,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import java.sql.SQLException;
 import java.util.Map;
 
-public class GreptimeMetaModel extends GenericMetaModel.WithReadOnlyViews {
+public class GreptimeMetaModel extends GenericMetaModel {
 
     private static final String ORDINAL_POSITION = "ORDINAL_POSITION"; //$NON-NLS-1$
 

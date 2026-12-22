@@ -79,7 +79,7 @@ public class DamengMetaModel extends GenericMetaModel {
     @Override
     public GenericTableBase createTableOrViewImpl(@NotNull GenericStructContainer container, String tableName, String tableType, JDBCResultSet dbResult) {
         if (tableType != null && isView(tableType)) {
-            return new GenericView(
+            return new GenericView.Insertable(
                     container,
                     tableName,
                     tableType,

@@ -29,13 +29,14 @@ import org.mockito.Mockito;
 public class GenericTableFilterFallbackTest {
 
     @Test
-    public void jdbcViewsDoNotProbeForOptionalColumns() throws Exception {
+    public void genericViewsDefaultToReadOnlyWithoutProbingMetadata() throws Exception {
         GenericDataSource source = Mockito.mock(GenericDataSource.class);
         Mockito.when(source.getMetaModel()).thenReturn(new GenericMetaModel());
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
-        GenericView view = new GenericView(new GenericSchema(source, null, "S"), "V", "VIEW", row);
+        GenericSchema schema = new GenericSchema(source, null, "S");
 
-        Assertions.assertTrue(view.supportsInsert());
+        Assertions.assertFalse(new GenericView(schema, "V", "VIEW", row).supportsInsert());
+        Assertions.assertTrue(new GenericView.Insertable(schema, "V", "VIEW", row).supportsInsert());
         Mockito.verify(row, Mockito.never()).getMetaData();
         Mockito.verify(row, Mockito.never()).getOriginal();
         Mockito.verify(row, Mockito.never()).getString("IS_INSERTABLE");

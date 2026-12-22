@@ -43,7 +43,7 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.Set;
 
-public class DuckMetaModel extends GenericMetaModel.WithReadOnlyViews implements DBCQueryTransformProvider {
+public class DuckMetaModel extends GenericMetaModel implements DBCQueryTransformProvider {
 
     private static final Log log = Log.getLog(DuckMetaModel.class);
 
