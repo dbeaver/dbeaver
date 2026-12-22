@@ -96,7 +96,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             PlatformUI.getWorkbench().getThemeManager().removePropertyChangeListener(themeChangeListener);
             cssInitializer.close();
         });
-        renderer = new WebViewMessageRenderer(browser, thumbnailBrowser, this::getDataSource, cssInitializer);
+        renderer = new WebViewMessageRenderer(browser, this::getDataSource, cssInitializer);
 
         messageChunkBuffer = new AIMessageChunkBuffer(getDisplay(), renderer::addMessageChunk, this::isDisposed);
         chat.getChatSession().addListener(new AIChatListener() {
@@ -129,11 +129,13 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
                         Map<String, Object> resultArgs = new HashMap<>();
                         resultArgs.put("messageId", message.id());
                         resultArgs.put("functionName", fc.getFunctionName());
+                        resultArgs.put("functionCallId", fc.getId().toString());
                         resultArgs.put("result", CommonUtils.notEmpty(result));
                         resultArgs.put("resultLabel", AIChatMessagesUI.ai_chat_confirm_result);
                         AIFunctionResult functionResult = message.message().getFunctionResult();
                         if (functionResult != null && functionResult.getException() != null) {
                             resultArgs.put("hasException", true);
+                            resultArgs.put("toolName", fc.getFunctionDisplayName());
                             resultArgs.put("text", NLS.bind(AIChatMessagesUI.ai_chat_confirm_failed, fc.getFunctionDisplayName()));
                             resultArgs.put("paramsLabel", AIChatMessagesUI.ai_chat_confirm_params);
                             Map<String, Object> arguments = fc.getArguments();
@@ -321,7 +323,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             if (arguments.length < 1) {
                 throw new IllegalArgumentException("executeInEditor requires at least one argument");
             }
-            AIChatUtils.executeInEditor(chat.getController(), arguments[0].toString());
+            AIChatUtils.executeInEditor(chat, arguments[0].toString());
             return null;
         });
 
@@ -381,14 +383,14 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
                     @Override
                     protected IStatus run(@NotNull DBRProgressMonitor monitor) {
                         try {
-                            if (functionResult != null && functionResult.getCallback() != null) {
+                            AIDatabaseContext databaseContext = chat.getChatSession().createDatabaseContext(monitor, conversation);
+                            AIFunctionContext functionContext = chat.getChatSession()
+                                .createFunctionContext(monitor, conversation, databaseContext);
+                            if (functionCall != null && functionCall.getFunction() != null) {
+                                functionCall.getFunction().getToolbox().callFunction(
+                                    functionContext, functionCall.getFunction(), functionCall.getArguments());
+                            } else if (functionResult != null && functionResult.getCallback() != null) {
                                 functionResult.getCallback().runTask(monitor);
-                            } else if (functionCall != null && functionCall.getFunction() != null) {
-                                AIDatabaseContext databaseContext = chat.getChatSession().createDatabaseContext(monitor, conversation);
-                                functionCall.getFunction().getInstance().callFunction(
-                                    new AIFunctionContext(monitor, databaseContext, conversation.getPromptGenerator()),
-                                    functionCall.getArguments()
-                                );
                             }
                         } catch (DBException e) {
                             return GeneralUtils.makeExceptionStatus(e);
@@ -437,11 +439,15 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
                     if (Files.exists(file)) {
                         ShellUtils.showInSystemExplorer(file.toFile());
                     } else {
-                        DBWorkbench.getPlatformUI().showError("File not found", NLS.bind("The file does not exist: {0}", file));
+                        DBWorkbench.getPlatformUI().showError(
+                            AIChatMessagesUI.ai_chat_file_not_found_title,
+                            NLS.bind(AIChatMessagesUI.ai_chat_file_not_found_message, file));
                     }
                 } catch (Exception e) {
                     log.error("Error opening file in explorer: " + file, e);
-                    DBWorkbench.getPlatformUI().showError("Error", NLS.bind("Failed to open file in explorer: {0}", e.getMessage()));
+                    DBWorkbench.getPlatformUI().showError(
+                        AIChatMessagesUI.ai_chat_message_role_error_label,
+                        NLS.bind(AIChatMessagesUI.ai_chat_file_explorer_error, e.getMessage()));
                 }
             });
 
@@ -534,7 +540,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
         createFunction("traverseOut", arguments -> {
             boolean forward = arguments.length < 1 || CommonUtils.toBoolean(arguments[0]);
             UIUtils.asyncExec(() -> {
-                if (browser.isDisposed()) {
+                if (browser.isDisposed() || browser.getShell() != browser.getDisplay().getActiveShell()) {
                     return;
                 }
                 if (forward) {
@@ -681,7 +687,9 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             Map<String, Object> args = new HashMap<>();
             args.put("messageId", message.id());
             args.put("text", text);
+            args.put("toolName", toolName);
             args.put("functionName", functionName);
+            args.put("functionCallId", fc.getId().toString());
             args.put("confirmed", true);
             args.put("paramsLabel", AIChatMessagesUI.ai_chat_confirm_params);
             args.put("resultLabel", AIChatMessagesUI.ai_chat_confirm_result);
@@ -718,6 +726,7 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             args.put("agentName", agentName);
             args.put("toolName", toolName);
             args.put("functionName", fc.getFunctionName());
+            args.put("functionCallId", fc.getId().toString());
             args.put("allowText", AIChatMessagesUI.ai_chat_confirm_approve);
             args.put("declineText", AIChatMessagesUI.ai_chat_confirm_deny);
             args.put("approvedText", NLS.bind(AIChatMessagesUI.ai_chat_confirm_approved, toolName));
@@ -794,7 +803,11 @@ public class WebViewMessageList extends Composite implements AISettingsEventList
             }
         }
 
-        submission.whenComplete((ignored, error) -> chat.getChatSession().setBusy(false));
+        submission.whenComplete((ignored, error) -> UIUtils.asyncExec(() -> {
+            if (!chat.isDisposed() && chat.getActiveConversation() == conversation) {
+                chat.getChatSession().setBusy(false);
+            }
+        }));
     }
 
     @NotNull

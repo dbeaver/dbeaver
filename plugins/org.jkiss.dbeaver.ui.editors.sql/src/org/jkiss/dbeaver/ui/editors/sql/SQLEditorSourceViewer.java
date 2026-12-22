@@ -197,6 +197,52 @@ public class SQLEditorSourceViewer extends ProjectionViewer {
     }
 
     @Override
+    public void doOperation(int operation) {
+        // A block selection is restored by the source viewer itself
+        if (operation == FORMAT && getDocument() != null && getTextWidget() != null
+            && !getTextWidget().getBlockSelection()) {
+            formatKeepingSelection();
+            return;
+        }
+        super.doOperation(operation);
+    }
+
+    /**
+     * Formats the text and keeps the caret and the selection at the same places in the formatted text.
+     * The formatter replaces the text at once, so document positions do not survive it.
+     */
+    private void formatKeepingSelection() {
+        IDocument document = getDocument();
+        StyledText textWidget = getTextWidget();
+        Point selection = getSelectedRange();
+        boolean caretAtStart = selection.y > 0 && textWidget.getCaretOffset() == textWidget.getSelection().x;
+        String text = document.get();
+        try {
+            super.doOperation(FORMAT);
+        } catch (RuntimeException e) {
+            // The text was restored, restore the selection too
+            if (text.equals(document.get())) {
+                selectRange(selection, caretAtStart);
+            }
+            throw e;
+        }
+        // The formatter replaces the text even if nothing changed, so the selection is always mapped
+        SQLFormatOffsetMapper mapper = new SQLFormatOffsetMapper(text, document.get());
+        int end = mapper.map(selection.x + selection.y);
+        int start = selection.y == 0 ? end : Math.min(mapper.map(selection.x), end);
+        selectRange(new Point(start, end - start), caretAtStart);
+        revealRange(caretAtStart ? start : end, 0);
+    }
+
+    private void selectRange(@NotNull Point selection, boolean caretAtStart) {
+        if (caretAtStart) {
+            setSelectedRange(selection.x + selection.y, -selection.y);
+        } else {
+            setSelectedRange(selection.x, selection.y);
+        }
+    }
+
+    @Override
     public boolean canDoOperation(int operation) {
         if (getTextWidget() == null) {
             return false;

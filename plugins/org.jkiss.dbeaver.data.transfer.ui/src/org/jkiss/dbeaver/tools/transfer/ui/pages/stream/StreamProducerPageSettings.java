@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.tools.transfer.ui.pages.stream;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.dialogs.IMessageProvider;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.SelectionListener;
@@ -26,9 +27,11 @@ import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.fs.DBFFileSystemManager;
 import org.jkiss.dbeaver.model.fs.DBFUtils;
 import org.jkiss.dbeaver.model.navigator.fs.DBNPathBase;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
@@ -44,7 +47,6 @@ import org.jkiss.dbeaver.tools.transfer.*;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseConsumerSettings;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseMappingContainer;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferConsumer;
-import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamEntityMapping;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamProducerSettings;
@@ -58,9 +60,14 @@ import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.ui.properties.PropertyTreeViewer;
 import org.jkiss.dbeaver.utils.HelpUtils;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.IOUtils;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.net.URI;
+import java.nio.file.AccessMode;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.List;
@@ -75,16 +82,16 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
 
     private boolean showRemoteFS;
     private Table filesTable;
-    private Button tiOpenLocal;
-    private Button tiOpenRemote;
+    private ToolItem tiOpenLocal;
+    private ToolItem tiOpenRemote;
     private Button openFSBrowserCheckbox;
 
     private String noneItemSelectedText = DTUIMessages.stream_consumer_page_settings_item_text_none;
 
     public StreamProducerPageSettings() {
-        super(DTMessages.data_transfer_wizard_page_input_files_name);
-        setTitle(DTMessages.data_transfer_wizard_page_input_files_title);
-        setDescription(DTMessages.data_transfer_wizard_page_input_files_description);
+        super(DTUIMessages.data_transfer_wizard_page_input_files_name);
+        setTitle(DTUIMessages.data_transfer_wizard_page_input_files_title);
+        setDescription(DTUIMessages.data_transfer_wizard_page_input_files_description);
         setPageComplete(false);
     }
 
@@ -140,7 +147,7 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
                 }
 
                 @Override
-                protected void saveEditorValue(Control control, int index, TableItem item) {
+                protected void saveEditorValue(@NotNull Control control, int index, @NotNull TableItem item) {
                     if (control instanceof Text text) {
                         if (text.getData("saved") != null) {
                             // Avoid double-apply on Mac
@@ -154,13 +161,15 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
                             return;
                         }
                         try {
-                            Path path = DBFUtils.resolvePathFromString(new VoidProgressMonitor(), pipe.getConsumer().getProject(), fileName);
-                            if (!Files.exists(path)) {
+                            DBRProgressMonitor monitor = new VoidProgressMonitor();
+                            DBPProject fileProject = pipe.getConsumer().getProject();
+                            Path path = DBFUtils.resolvePathFromString(monitor, fileProject, fileName);
+                            if (!inputFileExists(monitor, fileProject, fileName, path)) {
                                 DBWorkbench.getPlatformUI().showError(
                                     DTUIMessages.stream_producer_column_mapping_error_title,
-                                    "File '" + fileName + "' doesn't exist");
+                                    NLS.bind(DTUIMessages.stream_producer_file_not_found_message, fileName));
                             } else {
-                                updateSingleConsumer(new VoidProgressMonitor(), pipe, path);
+                                updateSingleConsumer(monitor, pipe, path);
                                 item.setText(0, DBFUtils.convertPathToString(path));
                                 reloadPipes();
                                 updatePageCompletion();
@@ -168,7 +177,7 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
                         } catch (Exception e) {
                             DBWorkbench.getPlatformUI().showError(
                                 DTUIMessages.stream_producer_column_mapping_error_title,
-                                "Error resolving file",
+                                DTUIMessages.stream_producer_file_resolve_error_message,
                                 e);
                         }
                     }
@@ -179,7 +188,7 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
 
         {
             Composite exporterSettings = UIUtils.createComposite(settingsDivider, 1);
-            UIUtils.createControlLabel(exporterSettings, DTMessages.data_transfer_wizard_settings_group_importer);
+            UIUtils.createControlLabel(exporterSettings, DTUIMessages.data_transfer_wizard_settings_group_importer);
 
             propsEditor = new PropertyTreeViewer(exporterSettings, SWT.BORDER);
             Object layoutData = propsEditor.getControl().getLayoutData();
@@ -199,6 +208,30 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
         setControl(settingsDivider);
 
         updatePageCompletion();
+    }
+
+    private static boolean inputFileExists(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable DBPProject project,
+        @NotNull String fileName,
+        @NotNull Path path
+    ) throws DBException, IOException {
+        if (project != null && DBFFileSystemManager.URI_SCHEME_PREFIX.matcher(fileName).matches()) {
+            URI uri = URI.create(fileName);
+            String authority = uri.getAuthority();
+            if (authority != null && !IOUtils.isLocalURI(uri)
+                && project.getFileSystemManager().getVirtualFileSystems(monitor).stream().anyMatch(fs ->
+                    fs.supportsExactPathUris() && uri.getScheme().equalsIgnoreCase(fs.getType()) && authority.equals(fs.getId())
+                )) {
+                try {
+                    path.getFileSystem().provider().checkAccess(path, AccessMode.READ);
+                    return true;
+                } catch (NoSuchFileException e) {
+                    return false;
+                }
+            }
+        }
+        return Files.exists(path);
     }
 
     @Override
@@ -242,7 +275,9 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
             );
             saveOpenFSBrowserPreference();
         } catch (InvocationTargetException e) {
-            DBWorkbench.getPlatformUI().showError("Error updating stream settings", "Error updating settings", e.getTargetException());
+            DBWorkbench.getPlatformUI().showError(
+                DTUIMessages.stream_producer_settings_update_error_title,
+                DTUIMessages.stream_producer_settings_update_error_message, e.getTargetException());
         } catch (InterruptedException e) {
             // ignore
         }
@@ -272,11 +307,12 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
     @NotNull
     private Composite createFileSelectionToolBar(@NotNull Composite inputFilesTableGroup) {
         final Composite toolbar = new Composite(inputFilesTableGroup, SWT.NONE);
-        toolbar.setLayout(new GridLayout(4, false));
-        UIUtils.createControlLabel(toolbar, DTMessages.data_transfer_wizard_settings_group_input_files);
+        toolbar.setLayout(new GridLayout(3, false));
+        UIUtils.createControlLabel(toolbar, DTUIMessages.data_transfer_wizard_settings_group_input_files);
 
-        tiOpenLocal = UIUtils.createPushButton(
-            toolbar,
+        ToolBar browseToolBar = new ToolBar(toolbar, SWT.FLAT | SWT.HORIZONTAL | SWT.RIGHT);
+        tiOpenLocal = UIUtils.createToolItem(
+            browseToolBar,
             UIMessages.text_with_open_dialog_browse,
             UIMessages.text_with_open_dialog_browse,
             UIIcon.OPEN,
@@ -284,8 +320,8 @@ public class StreamProducerPageSettings extends DataTransferPageNodeSettings {
         );
 
         if (showRemoteFS) {
-            tiOpenRemote = UIUtils.createPushButton(
-                toolbar,
+            tiOpenRemote = UIUtils.createToolItem(
+                browseToolBar,
                 UIMessages.text_with_open_dialog_browse_remote,
                 UIMessages.text_with_open_dialog_browse_remote,
                 UIIcon.OPEN_EXTERNAL,

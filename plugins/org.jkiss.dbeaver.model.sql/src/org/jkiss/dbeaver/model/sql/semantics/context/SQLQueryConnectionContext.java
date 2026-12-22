@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -108,15 +108,66 @@ public abstract class SQLQueryConnectionContext {
         @NotNull DBSObjectType objectType,
         @NotNull List<String> objectName
     ) {
-        List<? extends DBSObject> objs = this.findRealObjectsImpl(monitor, objectName);
-        if (objs.isEmpty()) {
+        List<? extends DBSObject> objects = this.findRealObjectsImpl(monitor, objectName);
+        Class<? extends DBSObject> type = objectType.getTypeClass();
+        if (objects.isEmpty()) {
             return Collections.emptyList();
-        } else if (objs.size() == 1) {
-            return objectType.getTypeClass().isInstance(objs.getFirst()) ? objs : Collections.emptyList();
+        } else if (objects.size() == 1) {
+            return type.isInstance(objects.getFirst()) ? objects : Collections.emptyList();
         } else {
-            return objs.stream().filter(o ->  objectType.getTypeClass().isInstance(o)).toList();
+            List<DBSObject> matches = new ArrayList<>(objects.size());
+            for (DBSObject object : objects) {
+                if (type.isInstance(object)) {
+                    matches.add(object);
+                }
+            }
+            return matches;
         }
     }
+
+    /**
+     * Find real objects by name and retain candidates of any of the requested types.
+     */
+    @NotNull
+    public final List<? extends DBSObject> findRealObjects(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull Collection<Class<? extends DBSObject>> objectTypes,
+        @NotNull List<String> objectName
+    ) {
+        List<? extends DBSObject> objects = objectTypes.isEmpty()
+            ? Collections.emptyList()
+            : this.findRealObjectsImpl(monitor, objectName);
+        if (objects.isEmpty()) {
+            return Collections.emptyList();
+        } else if (objects.size() == 1) {
+            return matchesAnyType(objects.getFirst(), objectTypes) ? objects : Collections.emptyList();
+        } else {
+            List<DBSObject> matches = new ArrayList<>(objects.size());
+            for (DBSObject object : objects) {
+                if (matchesAnyType(object, objectTypes)) {
+                    matches.add(object);
+                }
+            }
+            return matches;
+        }
+    }
+
+    private static boolean matchesAnyType(
+        @NotNull DBSObject object,
+        @NotNull Collection<Class<? extends DBSObject>> objectTypes
+    ) {
+        for (Class<? extends DBSObject> type : objectTypes) {
+            if (type.isInstance(object)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Resolve a complete data type spelling, including arguments, when supported by the connection. */
+    @Nullable
+    public abstract DBSDataType resolveDataType(@NotNull DBRProgressMonitor monitor, @NotNull String fullTypeName)
+        throws DBException;
 
     public abstract boolean isDummy();
 

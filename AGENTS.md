@@ -15,7 +15,7 @@ The commercial products share the same model layer as DBeaver CE + browser-based
 
 ## Codebase
 
-- Language: Java (21)
+- Language: Java (25)
 - Platform: OSGi / Eclipse Equinox
 - UI: Eclipse RCP (SWT + JFace)
 - DB connectivity: JDBC or custom implementation (e.g. WMI)

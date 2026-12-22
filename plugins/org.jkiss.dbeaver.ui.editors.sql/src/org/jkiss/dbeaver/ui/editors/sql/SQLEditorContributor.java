@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,10 +22,12 @@ import org.eclipse.ui.editors.text.TextEditorActionContributor;
 import org.eclipse.ui.texteditor.ITextEditorActionDefinitionIds;
 import org.eclipse.ui.texteditor.RetargetTextEditorAction;
 import org.eclipse.ui.texteditor.StatusLineContributionItem;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.editors.BaseTextEditorCommands;
+import org.jkiss.dbeaver.ui.editors.TextEditorUtils;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorMessages;
 
 import java.util.ResourceBundle;
@@ -44,7 +46,7 @@ public class SQLEditorContributor extends TextEditorActionContributor
 
     // It cannot be static! Otherwise item state cache become corrupted (I guess)
     private final StatusLineContributionItem STATUS_FIELD_SELECTION_STATE
-        = new StatusLineContributionItem(SQLEditorBase.STATS_CATEGORY_SELECTION_STATE, true, 12);
+        = new StatusLineContributionItem(SQLEditorBase.STATS_CATEGORY_SELECTION_STATE, true, 20);
     private final StatusLineContributionItem STATUS_FIELD_TRANSACTION_TIMEOUT
         = new StatusLineContributionItem(SQLEditor.STATS_CATEGORY_TRANSACTION_TIMEOUT, true, 25);
 
@@ -99,9 +101,11 @@ public class SQLEditorContributor extends TextEditorActionContributor
     }
 
     @Override
-    public void setActiveEditor(IEditorPart targetEditor)
-    {
-        super.setActiveEditor(targetEditor);
+    public void setActiveEditor(@Nullable IEditorPart targetEditor) {
+        // The workbench activates editor actions after restoring widget focus.
+        // Don't reinstall the SQL text actions if the focused control already suppressed them.
+        boolean suppressTextActions = targetEditor != null && TextEditorUtils.areHostEditorKeyBindingsSuppressed(targetEditor);
+        super.setActiveEditor(suppressTextActions ? null : targetEditor);
 
         if (activeEditorPart == targetEditor) {
             return;

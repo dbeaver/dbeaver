@@ -19,15 +19,22 @@ package org.jkiss.dbeaver.tasks.ui.sql.script;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.jface.layout.GridDataFactory;
+import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.viewers.*;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ModelPreferences.SeparateConnectionBehavior;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPImage;
@@ -46,10 +53,10 @@ import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.rm.RMControllerProvider;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DefaultProgressMonitor;
+import org.jkiss.dbeaver.registry.driver.DriverUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.sql.SQLScriptExecuteSettings;
 import org.jkiss.dbeaver.tools.transfer.DTUtils;
-import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
@@ -71,26 +78,33 @@ import java.util.List;
 class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurationWizard> {
 
     private static final Log log = Log.getLog(SQLScriptTaskPageSettings.class);
+    private static final int DEFAULT_TABLES_WIDTH_IN_CHARS = 80;
+    private static final List<SeparateConnectionBehavior> SEPARATE_CONNECTION_VALUES = List.of(
+        SeparateConnectionBehavior.ALWAYS,
+        SeparateConnectionBehavior.DEFAULT,
+        SeparateConnectionBehavior.NEVER
+    );
 
     private final SQLScriptTaskConfigurationWizard sqlWizard;
     private Button ignoreErrorsCheck;
     private Button dumpQueryCheck;
     private Button autoCommitCheck;
+    private Combo separateConnectionCombo;
     private TableViewer scriptsViewer;
     private TableViewer dataSourceViewer;
 
     private final List<DBNNode> selectedScripts = new ArrayList<>();
     private final List<DBNDataSource> selectedDataSources = new ArrayList<>();
 
-    SQLScriptTaskPageSettings(SQLScriptTaskConfigurationWizard wizard) {
-        super(DTMessages.sql_script_task_title);
-        setTitle(DTMessages.sql_script_task_page_settings_title);
-        setDescription(DTMessages.sql_script_task_page_settings_description);
+    SQLScriptTaskPageSettings(@NotNull SQLScriptTaskConfigurationWizard wizard) {
+        super(DTUIMessages.sql_script_task_title);
+        setTitle(DTUIMessages.sql_script_task_page_settings_title);
+        setDescription(DTUIMessages.sql_script_task_page_settings_description);
         this.sqlWizard = wizard;
     }
 
     @Override
-    public void createControl(Composite parent) {
+    public void createControl(@NotNull Composite parent) {
         initializeDialogUnits(parent);
 
         Composite composite = UIUtils.createComposite(parent, 2);
@@ -100,7 +114,9 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
 
         SashForm mainGroup = new SashForm(composite, SWT.NONE);
         mainGroup.setSashWidth(5);
-        mainGroup.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1));
+        GridData mainGroupData = new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1);
+        mainGroupData.widthHint = convertWidthInCharsToPixels(DEFAULT_TABLES_WIDTH_IN_CHARS);
+        mainGroup.setLayoutData(mainGroupData);
 
         DBPProject project = sqlWizard.getProject();
         DBNProject projectNode = project.getNavigatorModel().getRoot().getProjectNode(project);
@@ -108,14 +124,15 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         {
             Composite filesGroup = UIUtils.createComposite(mainGroup, 2);
             filesGroup.setLayoutData(new GridData(GridData.FILL_BOTH));
-            UIUtils.createControlLabel(filesGroup, DTMessages.sql_script_task_page_settings_group_files, 2);
+            UIUtils.createControlLabel(filesGroup, DTUIMessages.sql_script_task_page_settings_group_files, 2);
 
             scriptsViewer = new TableViewer(filesGroup, SWT.BORDER | SWT.MULTI | SWT.FULL_SELECTION);
             scriptsViewer.setContentProvider(new ListContentProvider());
             scriptsViewer.getTable().setHeaderVisible(true);
             scriptsViewer.setLabelProvider(new ColumnLabelProvider() {
+                @NotNull
                 @Override
-                public String getText(Object element) {
+                public String getText(@NotNull Object element) {
                     if (element instanceof DBNPathBase pathNode) {
                         return DBFUtils.convertPathToString(pathNode.getPath());
                     }
@@ -129,8 +146,10 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                     }
                     return "";
                 }
+
+                @Nullable
                 @Override
-                public Image getImage(Object element) {
+                public Image getImage(@NotNull Object element) {
                     DBNNode node = (DBNNode) element;
                     DBPImage icon;
                     if (node instanceof DBNPathBase) {
@@ -150,7 +169,9 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                         try {
                             handler.openResource(resource);
                         } catch (Exception e) {
-                            DBWorkbench.getPlatformUI().showError("Error opening resource", "Failed to open resource " + resource, e);
+                            DBWorkbench.getPlatformUI().showError(
+                                DTUIMessages.sql_script_resource_open_error_title,
+                                NLS.bind(DTUIMessages.sql_script_resource_open_error_message, resource), e);
                         }
                     }
                 }
@@ -263,20 +284,23 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                 mainGroup,
                 2);
             connectionsGroup.setLayoutData(new GridData(GridData.FILL_BOTH));
-            UIUtils.createControlLabel(connectionsGroup, DTMessages.sql_script_task_page_settings_group_connections, 2);
+            UIUtils.createControlLabel(connectionsGroup, DTUIMessages.sql_script_task_page_settings_group_connections, 2);
 
 
             dataSourceViewer = new TableViewer(connectionsGroup, SWT.BORDER | SWT.MULTI | SWT.FULL_SELECTION);
             dataSourceViewer.setContentProvider(new ListContentProvider());
             //dataSourceViewer.getTable().setHeaderVisible(true);
             dataSourceViewer.setLabelProvider(new ColumnLabelProvider() {
+                @NotNull
                 @Override
-                public String getText(Object element) {
+                public String getText(@NotNull Object element) {
                     return ((DBNDataSource) element).getNodeDisplayName();
                 }
+
+                @Nullable
                 @Override
-                public Image getImage(Object element) {
-                    return DBeaverIcons.getImage(((DBNDataSource)element).getNodeIcon());
+                public Image getImage(@NotNull Object element) {
+                    return DBeaverIcons.getImage(((DBNDataSource) element).getNodeIcon());
                 }
             });
             GridData gd = new GridData(GridData.FILL_BOTH);
@@ -365,20 +389,47 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         {
             Composite settingsGroup = UIUtils.createTitledComposite(
                 composite,
-                DTMessages.sql_script_task_page_settings_group_script,
-                3,
-                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
-            );
-
-            ignoreErrorsCheck = UIUtils.createCheckbox(settingsGroup, DTMessages.sql_script_task_page_settings_option_ignore_errors, "", dtSettings.isIgnoreErrors(), 1);
-            dumpQueryCheck = UIUtils.createCheckbox(settingsGroup, DTMessages.sql_script_task_page_settings_option_dump_results, "", dtSettings.isDumpQueryResultsToLog(), 1);
-            autoCommitCheck = UIUtils.createCheckbox(
-                settingsGroup,
-                DTMessages.sql_script_task_page_settings_option_auto_commit,
-                DTMessages.sql_script_task_page_settings_option_auto_commit_tip,
-                dtSettings.isAutoCommit(),
+                DTUIMessages.sql_script_task_page_settings_group_script,
+                1,
+                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING,
                 1
             );
+            settingsGroup.setLayout(new GridLayout(2, false));
+
+            ignoreErrorsCheck = UIUtils.createCheckbox(
+                settingsGroup,
+                DTUIMessages.sql_script_task_page_settings_option_ignore_errors,
+                "",
+                dtSettings.isIgnoreErrors(),
+                1
+            );
+            dumpQueryCheck = UIUtils.createCheckbox(
+                settingsGroup,
+                DTUIMessages.sql_script_task_page_settings_option_dump_results,
+                "",
+                dtSettings.isDumpQueryResultsToLog(),
+                1
+            );
+            autoCommitCheck = UIUtils.createCheckbox(
+                settingsGroup,
+                DTUIMessages.sql_script_task_page_settings_option_auto_commit,
+                DTUIMessages.sql_script_task_page_settings_option_auto_commit_tip,
+                dtSettings.isAutoCommit(),
+                2
+            );
+
+            UIUtils.createPlaceholder(settingsGroup, 1);
+
+            Composite separateConnectionGroup = new Composite(settingsGroup, SWT.NONE);
+            GridDataFactory.generate(separateConnectionGroup, 2, 1);
+            GridLayoutFactory.fillDefaults().margins(0, 0).numColumns(2).equalWidth(false).applyTo(separateConnectionGroup);
+            Label separateConnectionLabel = new Label(separateConnectionGroup, SWT.NONE);
+            separateConnectionLabel.setText(DTUIMessages.sql_script_task_page_settings_option_separate_connection);
+            this.separateConnectionCombo = new Combo(separateConnectionGroup, SWT.READ_ONLY);
+            this.separateConnectionCombo.setItems(SEPARATE_CONNECTION_VALUES.stream()
+                .map(SeparateConnectionBehavior::getTitle).toArray(String[]::new));
+            this.separateConnectionCombo.select(SEPARATE_CONNECTION_VALUES.indexOf(dtSettings.getSeparateConnection()));
+            UIUtils.installScrollableHover(this.separateConnectionCombo, SQLScriptTaskPageSettings::getConnectionWarningText);
         }
 
         getWizard().createVariablesEditButton(composite);
@@ -467,7 +518,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         return true;
     }
 
-    public void loadSettings(DBRProgressMonitor monitor) throws DBException {
+    public void loadSettings(@NotNull DBRProgressMonitor monitor) throws DBException {
         SQLScriptExecuteSettings settings = sqlWizard.getSettings();
 
         DBPProject project = getWizard().getProject();
@@ -528,7 +579,8 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         });
     }
 
-    private DBNDataSource getDataSourceNode(DBPDataSourceContainer dataSource) {
+    @Nullable
+    private DBNDataSource getDataSourceNode(@NotNull DBPDataSourceContainer dataSource) {
         DBPProject dataSourceProject = dataSource.getProject();
         DBNProject dataSourceProjectNode = dataSourceProject.getNavigatorModel().getRoot().getProjectNode(dataSourceProject);
         return dataSourceProjectNode == null ? null : dataSourceProjectNode.getDatabases().getDataSource(dataSource);
@@ -571,6 +623,18 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         if (autoCommitCheck != null) {
             settings.setAutoCommit(autoCommitCheck.getSelection());
         }
+        if (this.separateConnectionCombo != null && this.separateConnectionCombo.getSelectionIndex() >= 0) {
+            settings.setSeparateConnection(SEPARATE_CONNECTION_VALUES.get(this.separateConnectionCombo.getSelectionIndex()));
+        }
+    }
+
+    @NotNull
+    private static String getConnectionWarningText() {
+        String warning = DTUIMessages.sql_script_task_page_settings_option_separate_connection_warning;
+        String drivers = DriverUtils.collectSingleConnectionDrivers();
+        return warning + "\n\n" + (drivers.isEmpty()
+            ? DTUIMessages.sql_script_task_page_settings_option_separate_connection_tip
+            : NLS.bind(DTUIMessages.sql_script_task_page_settings_option_separate_connection_default_drivers, drivers));
     }
 
 }

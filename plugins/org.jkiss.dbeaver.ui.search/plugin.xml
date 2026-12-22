@@ -27,13 +27,13 @@
                 definitionId="org.jkiss.dbeaver.search.OpenDataSearchPage"
                 menubarPath="org.eclipse.search.menu/dialogGroup"
                 label="%search.page.label.db.fulltext"
-                icon="icons/search/data.png"
+                icon="icons/search/search_data.svg"
                 class="org.jkiss.dbeaver.ui.search.data.OpenDataSearchPageAction"/>
             <action id="org.jkiss.dbeaver.search.OpenMetadataSearchPage"
                 definitionId="org.jkiss.dbeaver.search.OpenMetadataSearchPage"
                 menubarPath="org.eclipse.search.menu/dialogGroup"
                 label="%search.page.label.db.metadata"
-                icon="icons/search/metadata.png"
+                icon="icons/search/search_metadata.svg"
                 class="org.jkiss.dbeaver.ui.search.metadata.OpenMetadataSearchPageAction"/>
             <!-- This doesn't work anyway -->
 <!--
@@ -41,7 +41,7 @@
                 definitionId="org.jkiss.dbeaver.search.OpenQuickSearch"
                 menubarPath="org.eclipse.search.menu/dialogGroup"
                 label="Quick Search"
-                icon="icons/search/quick.png"
+                icon="platform:/plugin/org.jkiss.dbeaver.ui/icons/misc/search.svg"
                 class="org.jkiss.dbeaver.ui.search.OpenQuickSearchAction"/>
 -->
         </actionSet>
@@ -52,14 +52,14 @@
         <page
             class="org.jkiss.dbeaver.ui.search.metadata.SearchMetadataPage"
             enabled="true"
-            icon="icons/search/metadata.png"
+            icon="icons/search/search_metadata.svg"
             id="org.jkiss.dbeaver.ui.search.metadata.SearchMetadataPage"
             label="%search.page.label.db.metadata">
         </page>
         <page
             class="org.jkiss.dbeaver.ui.search.data.SearchDataPage"
             enabled="true"
-            icon="icons/search/data.png"
+            icon="icons/search/search_data.svg"
             id="org.jkiss.dbeaver.ui.search.data.SearchDataPage"
             label="%search.page.label.db.fulltext">
         </page>
@@ -68,14 +68,14 @@
         point="org.eclipse.search.searchResultViewPages">
         <viewPage
             class="org.jkiss.dbeaver.ui.search.metadata.SearchMetadataResultsPage"
-            icon="icons/search/metadata.png"
+            icon="icons/search/search_metadata.svg"
             id="org.jkiss.dbeaver.ui.search.metadata.SearchMetadataResultsPage"
             label="%search.result.view.page.metadata.result.name"
             searchResultClass="org.jkiss.dbeaver.ui.search.metadata.SearchMetadataResult">
         </viewPage>
         <viewPage
             class="org.jkiss.dbeaver.ui.search.data.SearchDataResultsPage"
-            icon="icons/search/data.png"
+            icon="icons/search/search_data.svg"
             id="org.jkiss.dbeaver.ui.search.data.SearchDataResultsPage"
             label="%search.result.view.page.data.result.name"
             searchResultClass="org.jkiss.dbeaver.ui.search.data.SearchDataResult">

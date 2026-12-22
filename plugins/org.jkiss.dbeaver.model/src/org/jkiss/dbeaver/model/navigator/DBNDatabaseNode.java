@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.model.navigator;
 
 import org.eclipse.core.runtime.Status;
+import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -1034,7 +1035,7 @@ public abstract class DBNDatabaseNode extends DBNNode implements DBNLazyNode, DB
                 return getter.invoke(object);
             } else if (paramTypes.length == 1 && paramTypes[0] == DBRProgressMonitor.class) {
                 // Read with progress monitor
-                monitor.subTask(ModelMessages.model_navigator_load_.trim() + " " + propertyName);
+                monitor.subTask(NLS.bind(ModelMessages.model_navigator_load_property, propertyName));
                 return getter.invoke(object, monitor);
             } else {
                 log.warn("Can't read property '" + propertyName + "' - bad method signature: " + getter);

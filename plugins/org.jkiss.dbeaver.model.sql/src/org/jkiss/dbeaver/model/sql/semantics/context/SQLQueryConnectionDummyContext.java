@@ -336,6 +336,7 @@ public class SQLQueryConnectionDummyContext extends SQLQueryConnectionContext {
     private final Set<String> knownTableNames;
     private final Set<String> knownSchemaNames;
     private final Set<String> knownCatalogNames;
+    private final Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns;
 
     public SQLQueryConnectionDummyContext(
         @NotNull SQLDialect dialect,
@@ -343,8 +344,19 @@ public class SQLQueryConnectionDummyContext extends SQLQueryConnectionContext {
         @NotNull Set<String> knownColumnNames,
         @NotNull Set<List<String>> knownTableNames
     ) {
+        this(dialect, variablesSubset, knownColumnNames, knownTableNames, Map.of());
+    }
+
+    public SQLQueryConnectionDummyContext(
+        @NotNull SQLDialect dialect,
+        @NotNull SQLQueryVariablesSubset variablesSubset,
+        @NotNull Set<String> knownColumnNames,
+        @NotNull Set<List<String>> knownTableNames,
+        @NotNull Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns
+    ) {
         super(dialect, variablesSubset);
 
+        this.globalPseudoColumns = globalPseudoColumns;
         this.knownColumnNames = knownColumnNames;
         this.knownTableNames = new HashSet<>();
         this.knownSchemaNames = new HashSet<>();
@@ -480,13 +492,19 @@ public class SQLQueryConnectionDummyContext extends SQLQueryConnectionContext {
 
     @Nullable
     @Override
-    public SQLQueryResultPseudoColumn resolveGlobalPseudoColumn(@NotNull String name) {
+    public DBSDataType resolveDataType(@NotNull DBRProgressMonitor monitor, @NotNull String fullTypeName) {
         return null;
+    }
+
+    @Nullable
+    @Override
+    public SQLQueryResultPseudoColumn resolveGlobalPseudoColumn(@NotNull String name) {
+        return this.globalPseudoColumns.get(name);
     }
 
     @NotNull
     @Override
     public Collection<SQLQueryResultPseudoColumn> getGlobalPseudoColumns() {
-        return Collections.emptyList();
+        return this.globalPseudoColumns.values();
     }
 }

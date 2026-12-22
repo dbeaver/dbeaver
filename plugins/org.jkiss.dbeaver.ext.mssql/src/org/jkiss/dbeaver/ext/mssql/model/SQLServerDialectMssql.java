@@ -16,10 +16,59 @@
  */
 package org.jkiss.dbeaver.ext.mssql.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.mssql.SQLServerMessages;
+import org.jkiss.dbeaver.model.DBPDataKind;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
+
+import java.util.Set;
+
 public class SQLServerDialectMssql extends SQLServerDialectBase {
 
     public SQLServerDialectMssql() {
         super("SQLServer", "sqlserver");
+    }
+
+    @NotNull
+    @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return DialectFeatures.INSTANCE;
+    }
+
+    private static class DialectFeatures extends SQLServerDialectBase.DialectFeatures {
+        private static final DialectFeatures INSTANCE = new DialectFeatures();
+        private static final GlobalVariableInfo[] GLOBAL_VARIABLES = {
+            new GlobalVariableInfo("CURRENT_USER", SQLServerMessages.global_variable_current_user_description, DBPDataKind.STRING),
+            new GlobalVariableInfo("SYSTEM_USER", SQLServerMessages.global_variable_system_user_description, DBPDataKind.STRING)
+        };
+
+        @NotNull
+        @Override
+        public GlobalVariableInfo[] getGlobalVariables() {
+            return GLOBAL_VARIABLES;
+        }
+
+        @NotNull
+        @Override
+        public Set<String> getSignatureModifierKeywords() {
+            return Set.of("OUT", "OUTPUT", "READONLY");
+        }
+
+        @NotNull
+        @Override
+        public ProceduralSyntaxFamily getProceduralSyntaxFamily() {
+            return ProceduralSyntaxFamily.TSQL;
+        }
+
+        /** T-SQL variables declared inside a procedure remain visible across nested BEGIN/END blocks.
+         *
+         * @see <a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/declare-local-variable-transact-sql">DECLARE</a>
+         */
+        @NotNull
+        @Override
+        public LocalVariableVisibility getLocalVariableVisibility(@NotNull LocalVariableKind kind) {
+            return LocalVariableVisibility.PROGRAM;
+        }
     }
 
 }

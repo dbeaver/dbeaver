@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.sql.SQLSearchUtils;
 import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryVariablesSubset;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
+import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.DBSVisibilityScopeProvider;
@@ -47,7 +48,7 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
     @NotNull
     private final DBCExecutionContext executionContext;
     @NotNull
-    private final Map<String, SQLQueryResultPseudoColumn> globalPseudoColumnsByCanonicalName;
+    private final Map<String, SQLQueryResultPseudoColumn> globalPseudoColumns;
     @NotNull
     private final Function<SQLQueryRowsSourceModel, List<SQLQueryResultPseudoColumn>> rowsetPseudoColumnsProvider;
 
@@ -64,7 +65,7 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
         this.validateFunctions = validateFunctions;
         this.identifierDetector = identifierDetector;
         this.executionContext = executionContext;
-        this.globalPseudoColumnsByCanonicalName = globalPseudoColumns;
+        this.globalPseudoColumns = globalPseudoColumns;
         this.rowsetPseudoColumnsProvider = rowsetPseudoColumnsProvider;
     }
 
@@ -76,12 +77,18 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
     @NotNull
     @Override
     public Collection<SQLQueryResultPseudoColumn> getGlobalPseudoColumns() {
-        return this.globalPseudoColumnsByCanonicalName.values();
+        return this.globalPseudoColumns.values();
     }
 
     @Override
     public boolean isDummy() {
         return false;
+    }
+
+    @Nullable
+    @Override
+    public DBSDataType resolveDataType(@NotNull DBRProgressMonitor monitor, @NotNull String fullTypeName) throws DBException {
+        return DBUtils.resolveDataType(monitor, this.executionContext.getDataSource(), fullTypeName);
     }
 
     @NotNull
@@ -139,6 +146,6 @@ public class SQLQueryConnectionRealContext extends SQLQueryConnectionContext {
     @Nullable
     @Override
     public SQLQueryResultPseudoColumn resolveGlobalPseudoColumn(@NotNull String name) {
-        return this.globalPseudoColumnsByCanonicalName.get(name);
+        return this.globalPseudoColumns.get(name);
     }
 }

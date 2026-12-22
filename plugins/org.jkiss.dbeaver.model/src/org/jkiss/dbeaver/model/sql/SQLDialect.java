@@ -37,7 +37,6 @@ import org.jkiss.utils.Pair;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -60,17 +59,6 @@ public interface SQLDialect {
         INSERT_ALL
     }
 
-    enum ProjectionAliasVisibilityScope {
-        WHERE,
-        HAVING,
-        GROUP_BY,
-        ORDER_BY
-    }
-
-    record GlobalVariableInfo(String name, String description, DBPDataKind type) {
-        public static GlobalVariableInfo[] EMPTY_ARRAY = new GlobalVariableInfo[0];
-    }
-
     @NotNull
     SQLQueryGenerator getQueryGenerator();
 
@@ -83,6 +71,12 @@ public interface SQLDialect {
      */
     @NotNull
     String getDialectName();
+
+    /**
+     * Rejects statements the dialect cannot execute through a SQL-only tool.
+     */
+    default void validateSQLToolStatement(@NotNull String statement, @NotNull SQLQueryCategory category) throws DBException {
+    }
 
     /**
      * Retrieves strings used to quote SQL identifiers.
@@ -148,6 +142,10 @@ public interface SQLDialect {
 
     @NotNull
     Collection<String> getFunctions();
+
+    /** Whether a function is registered by this dialect, regardless of identifier case. */
+    boolean isFunction(@NotNull String name);
+
     @NotNull
     Collection<String> getDataTypes(@Nullable DBPDataSource dataSource);
     @Nullable
@@ -345,6 +343,13 @@ public interface SQLDialect {
 
     boolean supportsOrderByIndex();
 
+    /**
+     * Whether generated ascending ORDER BY items must include the ASC keyword.
+     */
+    default boolean requiresExplicitOrderByAsc() {
+        return false;
+    }
+
     boolean supportsNestedComments();
 
     /**
@@ -475,6 +480,12 @@ public interface SQLDialect {
      */
     String[] getSingleLineComments();
 
+    /** Prefixes of comments whose contents the server may execute. */
+    @NotNull
+    default List<String> getExecutableCommentPrefixes() {
+        return List.of();
+    }
+
     /**
      * True if anonymous SQL blocks must be finished with delimiter
      */
@@ -551,8 +562,8 @@ public interface SQLDialect {
      * Generates stored procedure call. Parameters (optionally) can be surrounded by cast(:param as paramType).
      */
     void generateStoredProcedureCall(
-        StringBuilder sql, 
-        DBSProcedure proc, 
+        StringBuilder sql,
+        DBSProcedure proc,
         Collection<? extends DBSProcedureParameter> parameters,
         boolean castParams
     );
@@ -575,14 +586,14 @@ public interface SQLDialect {
     @NotNull
     SQLTokenPredicateSet getSkipTokenPredicates();
 
-    default EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
-        return EnumSet.of(
-            ProjectionAliasVisibilityScope.WHERE,
-            ProjectionAliasVisibilityScope.GROUP_BY,
-            ProjectionAliasVisibilityScope.HAVING,
-            ProjectionAliasVisibilityScope.ORDER_BY
-        );
-    }
+    /**
+     * Returns the dialect features object containing semantic-analyzer-only configuration.
+     * <p>
+     * Dialects that need custom behaviour create a nested subclass of
+     * {@link SQLDialectFeatures} and return it from here.
+     */
+    @NotNull
+    SQLDialectFeatures getDialectFeatures();
 
     default void afterDataSourceInitialization(@NotNull DBPDataSource dataSource) {
     }

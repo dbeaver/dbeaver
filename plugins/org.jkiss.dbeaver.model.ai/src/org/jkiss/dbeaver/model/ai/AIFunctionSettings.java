@@ -27,8 +27,11 @@ import java.util.*;
  * initialized categories tracking.
  */
 public final class AIFunctionSettings {
-    @SerializedName("enabled")
-    private boolean functionsEnabled = true;
+    private static final Map<String, String> LEGACY_FUNCTION_NAMES = Map.of(
+        "readTableSampleRows", "readTableData",
+        "executeSQL", "executeDQL"
+    );
+
     @SerializedName("mcpEncrypted")
     private boolean mcpConfigEncrypted = false;
     private final Map<String, ToolboxSettings> functions = new LinkedHashMap<>();
@@ -69,6 +72,9 @@ public final class AIFunctionSettings {
         }
 
         public void setEnabled(boolean enabled) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.enabled = enabled;
         }
 
@@ -78,6 +84,9 @@ public final class AIFunctionSettings {
         }
 
         public void setEnabledFunctions(@NotNull Collection<String> enabledFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.enabledFunctions = new LinkedHashSet<>(enabledFunctions);
         }
 
@@ -87,6 +96,9 @@ public final class AIFunctionSettings {
         }
 
         public void setDisabledFunctions(@NotNull Collection<String> disabledFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.disabledFunctions = new LinkedHashSet<>(disabledFunctions);
         }
 
@@ -99,6 +111,9 @@ public final class AIFunctionSettings {
         }
 
         public void setFunctionEnabled(@NotNull AIFunctionDescriptor function, boolean enabled) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             Set<String> functionIds = functionIds(function);
             enabledFunctions.removeAll(functionIds);
             disabledFunctions.removeAll(functionIds);
@@ -119,6 +134,9 @@ public final class AIFunctionSettings {
         }
 
         public void setAlwaysAllowedFunctions(@NotNull Collection<String> alwaysAllowedFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.alwaysAllowedFunctions = new LinkedHashSet<>(alwaysAllowedFunctions);
         }
 
@@ -128,6 +146,9 @@ public final class AIFunctionSettings {
         }
 
         public void setAskFunctions(@NotNull Collection<String> askFunctions) {
+            if (AISettingsPolicy.isLocked()) {
+                return;
+            }
             this.askFunctions = new LinkedHashSet<>(askFunctions);
         }
 
@@ -150,7 +171,7 @@ public final class AIFunctionSettings {
             @NotNull AIFunctionDescriptor function,
             @NotNull AIFunctionAllowMode allowMode
         ) {
-            if (function.isOmitConfirmation()) {
+            if (AISettingsPolicy.isLocked() || function.isOmitConfirmation()) {
                 return;
             }
             Set<String> functionIds = functionIds(function);
@@ -177,20 +198,30 @@ public final class AIFunctionSettings {
         }
     }
 
-    public boolean isFunctionsEnabled() {
-        return functionsEnabled;
-    }
-
-    public void setFunctionsEnabled(boolean functionsEnabled) {
-        this.functionsEnabled = functionsEnabled;
-    }
-
     public boolean isMcpConfigEncrypted() {
         return mcpConfigEncrypted;
     }
 
     public void setMcpConfigEncrypted(boolean mcpConfigEncrypted) {
         this.mcpConfigEncrypted = mcpConfigEncrypted;
+    }
+
+    public void finishSettingsLoading() {
+        ToolboxSettings internalSettings = functions.get(AIConstants.INTERNAL_TOOLBOX_ID);
+        if (internalSettings != null) {
+            migrateFunctionNames(internalSettings.getEnabledFunctions());
+            migrateFunctionNames(internalSettings.getDisabledFunctions());
+            migrateFunctionNames(internalSettings.getAlwaysAllowedFunctions());
+            migrateFunctionNames(internalSettings.getAskFunctions());
+        }
+    }
+
+    private static void migrateFunctionNames(@NotNull Set<String> functionNames) {
+        for (Map.Entry<String, String> entry : LEGACY_FUNCTION_NAMES.entrySet()) {
+            if (functionNames.remove(entry.getKey())) {
+                functionNames.add(entry.getValue());
+            }
+        }
     }
 
     @NotNull

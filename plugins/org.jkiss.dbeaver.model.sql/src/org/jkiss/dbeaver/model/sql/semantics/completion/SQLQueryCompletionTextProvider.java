@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,11 +28,13 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLTableAliasInsertMode;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionAnalyzer;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionContext;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionRequest;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbol;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
 import org.jkiss.dbeaver.model.sql.semantics.completion.SQLQueryCompletionItem.*;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsLocalTableModel;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameter;
@@ -41,6 +43,7 @@ import org.jkiss.utils.CommonUtils;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -76,7 +79,11 @@ public class SQLQueryCompletionTextProvider implements SQLQueryCompletionItemVis
     @NotNull
     @Override
     public String visitSubqueryAlias(@NotNull SQLRowsSourceAliasCompletionItem subqueryAlias) {
-        return this.prepareDefiningEntryName(subqueryAlias.symbol);
+        if (subqueryAlias.sourceInfo.source instanceof SQLQueryRowsLocalTableModel localTable) {
+            return localTable.getName().getRawName();
+        } else {
+            return this.prepareDefiningEntryName(subqueryAlias.symbol);
+        }
     }
 
     @NotNull
@@ -121,7 +128,12 @@ public class SQLQueryCompletionTextProvider implements SQLQueryCompletionItemVis
     @NotNull
     @Override
     public String visitGlobalPseudoColumn(@NotNull SQLGlobalPseudoColumnCompletionItem pseudoColumn) {
-        return this.convertCaseIfNeeded(pseudoColumn.columnInfo.symbol.getName());
+        String name = pseudoColumn.columnInfo.symbol.getName();
+        return switch (this.request.getContext().getInsertCase()) {
+            case SQLCompletionContext.PROPOSAL_CASE_UPPER -> name.toUpperCase(Locale.ROOT);
+            case SQLCompletionContext.PROPOSAL_CASE_LOWER -> name.toLowerCase(Locale.ROOT);
+            default -> this.request.getContext().getSyntaxManager().getKeywordCase().transform(name);
+        };
     }
 
     @NotNull
@@ -296,5 +308,11 @@ public class SQLQueryCompletionTextProvider implements SQLQueryCompletionItemVis
     @Nullable
     public String visitScriptVariable(@NotNull SQLScriptVariableCompletionItem scriptVariable) {
         return scriptVariable.variableDefinition.rawName();
+    }
+
+    @NotNull
+    @Override
+    public String visitLocalVariable(@NotNull SQLLocalVariableCompletionItem localVariable) {
+        return localVariable.binding.declaration().getRawName();
     }
 }
