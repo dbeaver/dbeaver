@@ -94,8 +94,10 @@ public class GenericViewManager extends SQLObjectEditor<GenericTableBase, Generi
         GenericTableBase viewImpl = structContainer.getDataSource().getMetaModel().createTableOrViewImpl(structContainer, tableName,
                 GenericConstants.TABLE_TYPE_VIEW,
                 null);
-        if (viewImpl instanceof GenericView) {
-            ((GenericView) viewImpl).setObjectDefinitionText("CREATE VIEW " + viewImpl.getFullyQualifiedName(DBPEvaluationContext.DDL) + " AS SELECT 1 as A\n");
+        if (viewImpl instanceof GenericView view) {
+            view.setObjectDefinitionText(
+                GenericConstants.CREATE_VIEW_PREFIX + view.getFullyQualifiedName(DBPEvaluationContext.DDL) + " AS SELECT 1 as A\n"
+            );
         }
         return viewImpl;
     }
