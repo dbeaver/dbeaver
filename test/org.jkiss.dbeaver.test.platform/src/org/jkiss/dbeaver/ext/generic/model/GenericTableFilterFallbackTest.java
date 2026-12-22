@@ -17,7 +17,6 @@
 package org.jkiss.dbeaver.ext.generic.model;
 
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
-import org.jkiss.dbeaver.ext.h2.model.H2DataSource;
 import org.jkiss.dbeaver.ext.h2.model.H2MetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
@@ -46,9 +45,9 @@ public class GenericTableFilterFallbackTest {
 
     @Test
     public void insertFlagIsReadOnceAndOnlyForCatalogQueries() throws Exception {
-        H2DataSource source = Mockito.mock(H2DataSource.class);
+        GenericDataSource source = Mockito.mock(GenericDataSource.class);
         Mockito.when(source.getMetaModel()).thenReturn(new H2MetaModel());
-        Mockito.when(source.supportsTableQuery()).thenReturn(true);
+        Mockito.when(source.isServerVersionAtLeast(2, 0)).thenReturn(true);
         GenericSchema schema = new GenericSchema(source, null, "S");
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
         Mockito.when(row.getString("IS_INSERTABLE")).thenReturn("NO");
@@ -57,7 +56,8 @@ public class GenericTableFilterFallbackTest {
         Assertions.assertFalse(view.supportsInsert());
         Assertions.assertFalse(view.supportsInsert());
         schema.setVirtual(true);
-        Assertions.assertTrue(new GenericView.Insertable(schema, "V", "VIEW", row).supportsInsert());
+        GenericView fallback = (GenericView) source.getMetaModel().createTableOrViewImpl(schema, "V", "VIEW", row);
+        Assertions.assertTrue(fallback.supportsInsert());
         Mockito.verify(row).getString("IS_INSERTABLE");
         Mockito.verify(row, Mockito.never()).getMetaData();
     }

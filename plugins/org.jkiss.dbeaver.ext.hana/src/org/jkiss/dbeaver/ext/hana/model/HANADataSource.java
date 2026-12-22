@@ -23,7 +23,6 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
-import org.jkiss.dbeaver.ext.generic.model.TableCache;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.ext.hana.model.plan.HANAPlanAnalyser;
 import org.jkiss.dbeaver.model.DBPDataKind;
@@ -62,7 +61,7 @@ import java.sql.Statement;
 import java.util.HashMap;
 import java.util.Map;
 
-public class HANADataSource extends GenericDataSource implements DBCQueryPlanner, TableCache.TableQueryProvider {
+public class HANADataSource extends GenericDataSource implements DBCQueryPlanner {
 
     private static final Log log = Log.getLog(HANADataSource.class);
 
@@ -340,22 +339,5 @@ public class HANADataSource extends GenericDataSource implements DBCQueryPlanner
     String getSysViewColumnUnit(String objectName, String columnName)
     {
         return sysViewColumnUnits.get(objectName+"."+columnName);
-    }
-
-    @NotNull
-    @Override
-    public String getTableQuery() {
-        return """
-            SELECT NULL AS TABLE_CAT, SCHEMA_NAME AS TABLE_SCHEM, TABLE_NAME, 'TABLE' AS TABLE_TYPE,
-                   COMMENTS AS REMARKS, NULL AS IS_INSERTABLE FROM SYS.TABLES
-            UNION ALL
-            SELECT NULL, v.SCHEMA_NAME, v.VIEW_NAME, 'VIEW', v.COMMENTS,
-                   CASE WHEN v.IS_READ_ONLY = 'TRUE' AND NOT EXISTS (
-                       SELECT 1 FROM SYS.TRIGGERS r WHERE r.SUBJECT_TABLE_SCHEMA = v.SCHEMA_NAME
-                         AND r.SUBJECT_TABLE_NAME = v.VIEW_NAME AND r.TRIGGER_ACTION_TIME = 'INSTEAD OF'
-                         AND r.TRIGGER_EVENT LIKE '%INSERT%' AND r.IS_ENABLED = 'TRUE' AND r.IS_VALID = 'TRUE'
-                   ) THEN 'NO' ELSE 'YES' END
-            FROM SYS.VIEWS v
-            """;
     }
 }

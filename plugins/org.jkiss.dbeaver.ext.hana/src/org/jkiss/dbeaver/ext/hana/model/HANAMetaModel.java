@@ -56,8 +56,30 @@ public class HANAMetaModel extends GenericMetaModel
     private static final Log log = Log.getLog(HANAMetaModel.class);
     private static Pattern ERROR_POSITION_PATTERN = Pattern.compile(" \\(at pos ([0-9]+)\\)");
     
-    public HANAMetaModel() {
-        super();
+    @NotNull
+    @Override
+    public JDBCStatement prepareTableLoadStatement(
+        @NotNull JDBCSession session,
+        @NotNull GenericStructContainer owner,
+        @Nullable GenericTableBase object,
+        @Nullable String objectName
+    ) throws SQLException {
+        if (!GenericUtils.hasPhysicalSchema(owner)) {
+            return super.prepareTableLoadStatement(session, owner, object, objectName);
+        }
+        String tables = """
+            SELECT NULL AS TABLE_CAT, SCHEMA_NAME AS TABLE_SCHEM, TABLE_NAME, 'TABLE' AS TABLE_TYPE,
+                   COMMENTS AS REMARKS, NULL AS IS_INSERTABLE FROM SYS.TABLES
+            UNION ALL
+            SELECT NULL, v.SCHEMA_NAME, v.VIEW_NAME, 'VIEW', v.COMMENTS,
+                   CASE WHEN v.IS_READ_ONLY = 'TRUE' AND NOT EXISTS (
+                       SELECT 1 FROM SYS.TRIGGERS r WHERE r.SUBJECT_TABLE_SCHEMA = v.SCHEMA_NAME
+                         AND r.SUBJECT_TABLE_NAME = v.VIEW_NAME AND r.TRIGGER_ACTION_TIME = 'INSTEAD OF'
+                         AND r.TRIGGER_EVENT LIKE '%INSERT%' AND r.IS_ENABLED = 'TRUE' AND r.IS_VALID = 'TRUE'
+                   ) THEN 'NO' ELSE 'YES' END
+            FROM SYS.VIEWS v
+            """;
+        return GenericUtils.prepareTableQuery(session, owner, object, objectName, tables);
     }
 
     @NotNull

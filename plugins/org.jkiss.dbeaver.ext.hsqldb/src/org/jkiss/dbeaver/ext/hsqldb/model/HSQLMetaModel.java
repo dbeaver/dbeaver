@@ -55,15 +55,43 @@ public class HSQLMetaModel extends GenericMetaModel
 
     @NotNull
     @Override
+    public JDBCStatement prepareTableLoadStatement(
+        @NotNull JDBCSession session,
+        @NotNull GenericStructContainer owner,
+        @Nullable GenericTableBase object,
+        @Nullable String objectName
+    ) throws SQLException {
+        if (!GenericUtils.hasPhysicalSchema(owner) || !owner.getDataSource().isServerVersionAtLeast(2, 0)) {
+            return super.prepareTableLoadStatement(session, owner, object, objectName);
+        }
+        // HSQLDB 2.0 exposes the trigger flag but leaves it null.
+        String tables = """
+            SELECT t.TABLE_CAT, t.TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE, t.REMARKS,
+                   CASE WHEN v.INSERTABLE_INTO = 'NO' AND (v.IS_TRIGGER_INSERTABLE_INTO = 'NO'
+                       OR (v.IS_TRIGGER_INSERTABLE_INTO IS NULL AND NOT EXISTS (
+                           SELECT 1 FROM INFORMATION_SCHEMA.TRIGGERS r WHERE r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEM
+                             AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME AND r.ACTION_TIMING = 'INSTEAD OF' AND r.EVENT_MANIPULATION = 'INSERT'
+                       ))) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
+            FROM INFORMATION_SCHEMA.SYSTEM_TABLES t
+            LEFT JOIN INFORMATION_SCHEMA.VIEWS v ON v.TABLE_SCHEMA = t.TABLE_SCHEM AND v.TABLE_NAME = t.TABLE_NAME
+            """;
+        return GenericUtils.prepareTableQuery(session, owner, object, objectName, tables);
+    }
+
+    @NotNull
+    @Override
     public GenericTableBase createTableOrViewImpl(
         @NotNull GenericStructContainer container,
         @Nullable String tableName,
         @Nullable String tableType,
         @Nullable JDBCResultSet dbResult
     ) {
-        return tableType != null && isView(tableType)
-            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
-            : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
+        if (tableType != null && isView(tableType)) {
+            return container.getDataSource().isServerVersionAtLeast(2, 0)
+                ? new GenericViewWithInsertFlag(container, tableName, tableType, dbResult)
+                : new GenericView.Insertable(container, tableName, tableType, dbResult);
+        }
+        return super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 
     @NotNull

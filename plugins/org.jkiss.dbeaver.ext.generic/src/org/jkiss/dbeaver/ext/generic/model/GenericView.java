@@ -21,7 +21,6 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
-import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -86,10 +85,8 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         return super.refreshObject(monitor);
     }
 
-    /** For drivers that support inserts into views unless the catalog rules them out. */
+    /** For drivers that support inserts into views without a per-view flag. */
     public static class Insertable extends GenericView {
-        private final boolean insertSupported;
-
         public Insertable(
             @NotNull GenericStructContainer container,
             @Nullable String tableName,
@@ -97,13 +94,11 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
             @Nullable JDBCResultSet dbResult
         ) {
             super(container, tableName, tableType, dbResult);
-            insertSupported = dbResult == null || TableCache.getQueryProvider(container) == null
-                || !"NO".equals(JDBCUtils.safeGetStringTrimmed(dbResult, "IS_INSERTABLE"));
         }
 
         @Override
         public boolean supportsInsert() {
-            return insertSupported;
+            return true;
         }
     }
 }

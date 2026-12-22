@@ -24,13 +24,16 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
+import org.jkiss.dbeaver.ext.generic.model.GenericUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
+import org.jkiss.dbeaver.ext.generic.model.GenericViewWithInsertFlag;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 import java.sql.Clob;
@@ -46,6 +49,34 @@ public class DB2ZOSMetaModel extends GenericMetaModel
 
     @NotNull
     @Override
+    public JDBCStatement prepareTableLoadStatement(
+        @NotNull JDBCSession session,
+        @NotNull GenericStructContainer owner,
+        @Nullable GenericTableBase object,
+        @Nullable String objectName
+    ) throws SQLException {
+        if (!GenericUtils.hasPhysicalSchema(owner)) {
+            return super.prepareTableLoadStatement(session, owner, object, objectName);
+        }
+        String tables = """
+            SELECT CAST(NULL AS VARCHAR(128)) AS TABLE_CAT, t.CREATOR AS TABLE_SCHEM, t.NAME AS TABLE_NAME,
+                   CASE t.TYPE WHEN 'V' THEN 'VIEW' WHEN 'A' THEN 'ALIAS' WHEN 'M' THEN 'MATERIALIZED QUERY TABLE'
+                       WHEN 'G' THEN 'GLOBAL TEMPORARY' ELSE 'TABLE' END AS TABLE_TYPE, t.REMARKS,
+                   CASE WHEN t.TYPE = 'V' AND NOT EXISTS (
+                       SELECT 1 FROM SYSIBM.SYSTRIGGERS r WHERE r.TBOWNER = t.CREATOR AND r.TBNAME = t.NAME
+                         AND r.TRIGTIME = 'I' AND r.TRIGEVENT = 'I'%s
+                   ) AND NOT EXISTS (
+                       SELECT 1 FROM SYSIBM.SYSCOLUMNS c WHERE c.TBCREATOR = t.CREATOR
+                         AND c.TBNAME = t.NAME AND c.UPDATES = 'Y'
+                   ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
+            FROM SYSIBM.SYSTABLES t
+            WHERE t.TYPE IN ('T', 'V', 'A', 'M', 'G')
+            """.formatted(owner.getDataSource().isServerVersionAtLeast(12, 0) ? " AND r.ACTIVE <> 'N'" : "");
+        return GenericUtils.prepareTableQuery(session, owner, object, objectName, tables);
+    }
+
+    @NotNull
+    @Override
     public GenericTableBase createTableOrViewImpl(
         @NotNull GenericStructContainer container,
         @Nullable String tableName,
@@ -53,7 +84,7 @@ public class DB2ZOSMetaModel extends GenericMetaModel
         @Nullable JDBCResultSet dbResult
     ) {
         return tableType != null && isView(tableType)
-            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
+            ? new GenericViewWithInsertFlag(container, tableName, tableType, dbResult)
             : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 

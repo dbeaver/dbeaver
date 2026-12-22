@@ -46,8 +46,31 @@ public class DB2IMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(DB2IMetaModel.class);
 
-    public DB2IMetaModel() {
-        super();
+    @NotNull
+    @Override
+    public JDBCStatement prepareTableLoadStatement(
+        @NotNull JDBCSession session,
+        @NotNull GenericStructContainer owner,
+        @Nullable GenericTableBase object,
+        @Nullable String objectName
+    ) throws SQLException {
+        if (!GenericUtils.hasPhysicalSchema(owner)) {
+            return super.prepareTableLoadStatement(session, owner, object, objectName);
+        }
+        String tables = """
+            SELECT CAST(NULL AS VARCHAR(128)) AS TABLE_CAT, t.TABLE_SCHEMA AS TABLE_SCHEM, t.TABLE_NAME,
+                   CASE t.TABLE_TYPE WHEN 'V' THEN 'VIEW' WHEN 'A' THEN 'ALIAS' WHEN 'L' THEN 'LOGICAL FILE'
+                       WHEN 'P' THEN 'PHYSICAL FILE' WHEN 'M' THEN 'MATERIALIZED QUERY TABLE' ELSE 'TABLE' END AS TABLE_TYPE,
+                   COALESCE(t.LONG_COMMENT, t.TABLE_TEXT) AS REMARKS,
+                   CASE WHEN v.IS_INSERTABLE_INTO = 'NO' AND NOT EXISTS (
+                       SELECT 1 FROM QSYS2.SYSTRIGGERS r WHERE r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEMA
+                         AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME AND r.ACTION_TIMING = 'INSTEAD'
+                         AND r.EVENTINSERT = 'Y' AND r.ENABLED = 'Y'
+                   ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
+            FROM QSYS2.SYSTABLES t
+            LEFT JOIN QSYS2.SYSVIEWS v ON v.TABLE_SCHEMA = t.TABLE_SCHEMA AND v.TABLE_NAME = t.TABLE_NAME
+            """;
+        return GenericUtils.prepareTableQuery(session, owner, object, objectName, tables);
     }
 
     @NotNull
@@ -66,7 +89,7 @@ public class DB2IMetaModel extends GenericMetaModel
     @Override
     public GenericTableBase createTableOrViewImpl(@NotNull GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         if (tableType != null && isView(tableType)) {
-            return new GenericView.Insertable(container, tableName, tableType, dbResult);
+            return new GenericViewWithInsertFlag(container, tableName, tableType, dbResult);
         }
         return new DB2ITable(container, tableName, tableType, dbResult);
     }
