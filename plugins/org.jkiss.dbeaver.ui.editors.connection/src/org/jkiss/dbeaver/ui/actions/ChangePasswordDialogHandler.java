@@ -57,7 +57,8 @@ public class ChangePasswordDialogHandler extends AbstractHandler {
             return null;
         }
         DBPDataSourceContainer container = dataSource.getDataSourceContainer();
-        if (!DBAuthUtils.canChangeCurrentUserPassword(container)) {
+        if (ApplicationPolicyProvider.getInstance().isPolicyEnabled(ApplicationPolicyProvider.POLICY_DB_USER_PASSWORD_CHANGE_DISABLED)
+            || !DBAuthUtils.canChangeCurrentUserPassword(container)) {
             return null;
         }
         DBPDataSource originalDataSource = container.getDataSource();
@@ -73,6 +74,7 @@ public class ChangePasswordDialogHandler extends AbstractHandler {
                 (passwordMonitor, userName, newPassword, oldPassword) -> {
                     if (container.getDataSource() != originalDataSource
                         || container.getRegistry().getDataSource(container.getId()) != container
+                        || ApplicationPolicyProvider.getInstance().isPolicyEnabled(ApplicationPolicyProvider.POLICY_DB_USER_PASSWORD_CHANGE_DISABLED)
                         || !DBAuthUtils.canChangeCurrentUserPassword(container)
                         || !originalConfiguration.equals(container.getConnectionConfiguration())
                         || !originalActualConfiguration.equals(container.getActualConnectionConfiguration())) {
