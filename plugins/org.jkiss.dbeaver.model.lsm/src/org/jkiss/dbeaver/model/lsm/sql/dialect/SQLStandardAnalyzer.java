@@ -98,19 +98,18 @@ public class SQLStandardAnalyzer extends LSMAnalyzerImpl<SQLStandardLexer, SQLSt
         TokenStream tokens = parser.getInputStream();
         int bufferedIndex = tokens.index();
         int bufferedSize = tokens.size();
-        int nextTokenType = tokens.LA(1);
+        if (bufferedIndex >= bufferedSize) {
+            return SllResultDecision.REUSE_TOKENS;
+        }
+        int nextTokenType = tokens.get(bufferedIndex).getType();
         if (nextTokenType == Token.EOF) {
             return SllResultDecision.ACCEPT;
         }
         if (nextTokenType == SQLStandardLexer.Semicolon) {
-            if (tokens.LA(2) == Token.EOF) {
-                // Match the LL path: it scans already buffered tokens from the statement end before
-                // the delimiter. Lookahead performed by this check must not add extra buffered tokens.
-                appendTrailingErrorNodes(result, tokens, bufferedIndex, bufferedSize);
-                return SllResultDecision.ACCEPT;
-            }
-            // Extra lookahead may have changed the token buffer; recreate the parser from source on fallback.
-            return SllResultDecision.RECREATE_PARSER;
+            // Match the LL path, which only scans tokens already buffered at the statement end before
+            // the delimiter. Do not fetch more tokens here: that would advance the source cursor.
+            appendTrailingErrorNodes(result, tokens, bufferedIndex, bufferedSize);
+            return SllResultDecision.ACCEPT;
         }
         return SllResultDecision.REUSE_TOKENS;
     }

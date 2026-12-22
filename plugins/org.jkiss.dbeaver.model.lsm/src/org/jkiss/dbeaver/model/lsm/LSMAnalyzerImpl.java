@@ -38,9 +38,6 @@ import org.jkiss.dbeaver.model.stm.STMSource;
 import org.jkiss.dbeaver.model.stm.STMTreeRuleNode;
 import org.jkiss.utils.Pair;
 
-import java.util.ArrayList;
-import java.util.List;
-
 public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMParserOverrides> implements LSMAnalyzer {
 
     private static final Log log = Log.getLog(LSMAnalyzerImpl.class);
@@ -176,18 +173,18 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
             // The bail strategy prevents nested parser recovery error nodes in the tentative pass; analyzers
             // that can produce nested error nodes must report them through the parser/listener, or they will
             // not be detected by this direct root check.
-            if (sllParser.getNumberOfSyntaxErrors() == 0 && !sllErrors.hasErrors()) {
+            if (sllParser.getNumberOfSyntaxErrors() == 0 && !sllErrors.hasLexerErrors()) {
                 SllResultDecision decision = evaluateSllResult(sllParser, result);
                 if (decision == SllResultDecision.ACCEPT
                     && sllParser.getNumberOfSyntaxErrors() == 0
-                    && !sllErrors.hasErrors()
+                    && !sllErrors.hasLexerErrors()
                 ) {
                     result.fixup(sllParser);
                     return result;
                 }
                 if (decision == SllResultDecision.RECREATE_PARSER
                     || sllParser.getNumberOfSyntaxErrors() > 0
-                    || sllErrors.hasErrors()
+                    || sllErrors.hasLexerErrors()
                 ) {
                     // Evaluating the result may have consumed extra lookahead; do not let the fallback reuse it.
                     reuseTokenStream = false;
@@ -200,18 +197,18 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
             log.debug("SLL parsing failed, falling back to LL", e);
         }
 
-        // Reuse the already lexed tokens whenever possible. This avoids tokenizing the same input twice
-        // on the LL fallback.
-        if (reuseTokenStream && sllParser != null && sllParser.getTokenStream() instanceof BufferedTokenStream bufferedTokens) {
+        // Reuse the already lexed tokens only when the tentative SLL pass did not report lexer errors.
+        // Lexer errors fall back to a fresh lexer/parser so the caller observes the same recognizer state
+        // and event order as an LL-only parse.
+        if (reuseTokenStream
+            && !sllErrors.hasLexerErrors()
+            && sllParser != null
+            && sllParser.getTokenStream() instanceof BufferedTokenStream bufferedTokens
+        ) {
             bufferedTokens.seek(0);
             TParser llParser = prepareParserForReuse(bufferedTokens, errorListener);
             if (llParser != null) {
                 try {
-                    // The SLL trial does not forward errors to the caller, so replay the lexer errors it collected.
-                    // Errors from tokens not lexed yet will be reported by the reused lexer during the LL parse.
-                    sllErrors.replayLexerErrors(
-                        errorListener != null ? errorListener : ConsoleErrorListener.INSTANCE
-                    );
                     STMTreeRuleNode result = parseSqlQueryImpl(llParser);
                     result.fixup(llParser);
                     return result;
@@ -238,11 +235,11 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
 
     /**
      * Error listener for the tentative SLL pass. Parser errors are tracked by the parser syntax error count, while
-     * lexer errors are recorded: the LL pass may reuse the token stream and would otherwise never report them.
+     * lexer errors are tracked to force a fresh lexer/parser on fallback so the caller does not observe replayed
+     * errors with stale recognizer state or reordered events.
      */
     private static final class SllErrorListener extends STMSkippingErrorListener {
-        @Nullable
-        private List<LexerError> lexerErrors;
+        private boolean hasLexerErrors;
 
         @Override
         public void syntaxError(
@@ -254,46 +251,12 @@ public abstract class LSMAnalyzerImpl<TLexer extends Lexer, TParser extends STMP
             @Nullable RecognitionException e
         ) {
             if (recognizer instanceof Lexer) {
-                if (lexerErrors == null) {
-                    lexerErrors = new ArrayList<>();
-                }
-                lexerErrors.add(new LexerError(recognizer, offendingSymbol, line, charPositionInLine, msg, e));
+                hasLexerErrors = true;
             }
         }
 
-        boolean hasErrors() {
-            return lexerErrors != null && !lexerErrors.isEmpty();
-        }
-
-        /**
-         * Replays lexer errors collected during the tentative SLL prefetch. Messages and coordinates match a fresh
-         * lex, but all replayed events precede LL parser errors, and the recognizer stream may already be advanced
-         * by the prefetch. Callers that require fresh-lex event interleaving or recognizer position must avoid
-         * token-stream reuse.
-         */
-        void replayLexerErrors(@NotNull ANTLRErrorListener errorListener) {
-            if (lexerErrors != null) {
-                for (LexerError error : lexerErrors) {
-                    errorListener.syntaxError(
-                        error.recognizer(),
-                        error.offendingSymbol(),
-                        error.line(),
-                        error.charPositionInLine(),
-                        error.message(),
-                        error.exception()
-                    );
-                }
-            }
-        }
-
-        private record LexerError(
-            @NotNull Recognizer<?, ?> recognizer,
-            @Nullable Object offendingSymbol,
-            int line,
-            int charPositionInLine,
-            @NotNull String message,
-            @Nullable RecognitionException exception
-        ) {
+        boolean hasLexerErrors() {
+            return hasLexerErrors;
         }
     }
 

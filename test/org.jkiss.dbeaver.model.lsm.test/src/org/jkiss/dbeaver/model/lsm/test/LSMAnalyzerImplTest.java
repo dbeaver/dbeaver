@@ -20,6 +20,7 @@ import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.Lexer;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.TokenStream;
@@ -135,26 +136,55 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
 
         parse(analyzer, STMSource.fromString("DROP TABLE foo^"), listener);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
-        Assertions.assertEquals(1, analyzer.reusedParserCount);
+        Assertions.assertEquals(0, analyzer.reusedParserCount);
         Assertions.assertEquals(1, listener.errorCount);
     }
 
     @Test
-    public void reportsSameLexerErrorsAsFreshLexerWhenReusingTokens() {
+    public void reportsSameLexerErrorEventsAsFreshLexer() {
         for (String sql : List.of(
-            "DROP TABLE foo^",
+            "DROP TABLE foo^^",
             "SELECT !x FROM t",
             "SELECT \\ FROM t",
             "SELECT café FROM t",
             ") SELECT ^",
             "^1 ^2 ^3"
         )) {
-            List<String> reused = parseErrors(new TrackingAnalyzer(PARAMETERS), sql);
-            List<String> fresh = parseErrors(new NoReuseAnalyzer(PARAMETERS), sql);
+            List<ErrorEvent> tracked = parseErrors(new TrackingAnalyzer(PARAMETERS), sql);
+            List<ErrorEvent> fresh = parseErrors(new NoReuseAnalyzer(PARAMETERS), sql);
 
-            Assertions.assertEquals(fresh, reused, sql);
-            Assertions.assertFalse(reused.isEmpty(), sql);
+            Assertions.assertEquals(fresh, tracked, sql);
+            Assertions.assertFalse(tracked.isEmpty(), sql);
         }
+    }
+
+    @Test
+    public void reportsLexerErrorsWithFreshLexerState() throws Exception {
+        String sql = "DROP TABLE foo^^";
+        for (STMSource source : List.of(
+            STMSource.fromString(sql),
+            STMSource.fromReader(new StringReader(sql))
+        )) {
+            RecordingErrorListener listener = new RecordingErrorListener();
+            TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+
+            parse(analyzer, source, listener);
+            Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
+            Assertions.assertEquals(0, analyzer.reusedParserCount);
+            Assertions.assertEquals(List.of(14, 15), lexerStreamIndexes(listener));
+            Assertions.assertEquals(List.of(14, 15), listener.errors.stream().map(ErrorEvent::charPositionInLine).toList());
+        }
+    }
+
+    @Test
+    public void reportsLexerErrorsAtOffsetWithFreshLexerState() {
+        RecordingErrorListener listener = new RecordingErrorListener();
+        TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+
+        parse(analyzer, new OffsetSource("xxxxxDROP TABLE foo^^", 5), listener);
+        Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
+        Assertions.assertEquals(0, analyzer.reusedParserCount);
+        Assertions.assertEquals(List.of(19, 20), lexerStreamIndexes(listener));
     }
 
     @Test
@@ -163,7 +193,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
 
         parse(analyzer, STMSource.fromString("DROP TABLE foo^"), null);
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
-        Assertions.assertEquals(1, analyzer.reusedParserCount);
+        Assertions.assertEquals(0, analyzer.reusedParserCount);
     }
 
     @Test
@@ -178,7 +208,7 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void reusesTokenStreamWhenSourceComesFromReaderAndLexerFails() throws Exception {
+    public void relexesWhenSourceComesFromReaderAndLexerFails() throws Exception {
         RecordingErrorListener listener = new RecordingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
 
@@ -187,8 +217,8 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
             listener
         );
         Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
-        Assertions.assertEquals(1, analyzer.reusedParserCount);
-        Assertions.assertEquals(1, listener.errors.size());
+        Assertions.assertEquals(0, analyzer.reusedParserCount);
+        Assertions.assertEquals(List.of(14), lexerStreamIndexes(listener));
     }
 
     @Test
@@ -234,16 +264,50 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void acceptsTrailingSemicolonWithoutLlFallback() {
+    public void acceptsTrailingSemicolonWithoutLlFallbackOrAdvancingSource() {
         for (String sql : List.of("SELECT 1;", "SELECT 1;   ", "SELECT 1; -- comment\n")) {
             CountingErrorListener listener = new CountingErrorListener();
             TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+            OffsetSource source = new OffsetSource(sql, 0);
 
-            STMTreeRuleNode tree = parse(analyzer, STMSource.fromString(sql), listener);
+            STMTreeRuleNode tree = parse(analyzer, source, listener);
             Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions, sql);
             Assertions.assertEquals(0, analyzer.reusedParserCount, sql);
             Assertions.assertEquals(0, listener.errorCount, sql);
             Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon), sql);
+            Assertions.assertEquals(sql.indexOf(';') + 1, source.getStream().index(), sql);
+        }
+    }
+
+    @Test
+    public void acceptsTrailingSemicolonWithoutAdvancingReaderSource() throws Exception {
+        for (String sql : List.of("SELECT 1; -- comment", "SELECT 1; /* comment */", "SELECT 1;   \n")) {
+            CountingErrorListener listener = new CountingErrorListener();
+            TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+            STMSource source = STMSource.fromReader(new StringReader(sql));
+
+            STMTreeRuleNode tree = parse(analyzer, source, listener);
+            Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions, sql);
+            Assertions.assertEquals(0, analyzer.reusedParserCount, sql);
+            Assertions.assertEquals(0, listener.errorCount, sql);
+            Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon), sql);
+            Assertions.assertEquals(sql.indexOf(';') + 1, source.getStream().index(), sql);
+        }
+    }
+
+    @Test
+    public void doesNotLexTrailingInputAfterSemicolon() {
+        for (String sql : List.of("SELECT 1; ^", "SELECT 1; -- bad^")) {
+            RecordingErrorListener listener = new RecordingErrorListener();
+            TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+            OffsetSource source = new OffsetSource(sql, 0);
+
+            STMTreeRuleNode tree = parse(analyzer, source, listener);
+            Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions, sql);
+            Assertions.assertEquals(0, analyzer.reusedParserCount, sql);
+            Assertions.assertEquals(0, listener.errors.size(), sql);
+            Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon), sql);
+            Assertions.assertEquals(9, source.getStream().index(), sql);
         }
     }
 
@@ -266,15 +330,17 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void fallsBackForTokensAfterTrailingSemicolon() {
+    public void doesNotLookPastTrailingSemicolon() {
         CountingErrorListener listener = new CountingErrorListener();
         TrackingAnalyzer analyzer = new TrackingAnalyzer(PARAMETERS);
+        OffsetSource source = new OffsetSource("SELECT 1; SELECT 2", 0);
 
-        STMTreeRuleNode tree = parse(analyzer, STMSource.fromString("SELECT 1; SELECT 2"), listener);
-        Assertions.assertEquals(List.of(PredictionMode.SLL, PredictionMode.LL), analyzer.predictions);
+        STMTreeRuleNode tree = parse(analyzer, source, listener);
+        Assertions.assertEquals(List.of(PredictionMode.SLL), analyzer.predictions);
         Assertions.assertEquals(0, analyzer.reusedParserCount);
         Assertions.assertEquals(0, listener.errorCount);
         Assertions.assertEquals(1, countErrorChildren(tree, SQLStandardLexer.Semicolon));
+        Assertions.assertEquals(9, source.getStream().index());
     }
 
     private static int countErrorChildren(STMTreeRuleNode tree, int tokenType) {
@@ -299,10 +365,17 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         return tree;
     }
 
-    private static List<String> parseErrors(SQLStandardAnalyzer analyzer, String sql) {
+    private static List<ErrorEvent> parseErrors(SQLStandardAnalyzer analyzer, String sql) {
         RecordingErrorListener listener = new RecordingErrorListener();
         analyzer.parseSqlQueryTree(STMSource.fromString(sql), listener);
         return listener.errors;
+    }
+
+    private static List<Integer> lexerStreamIndexes(@NotNull RecordingErrorListener listener) {
+        return listener.errors.stream()
+            .filter(ErrorEvent::lexer)
+            .map(ErrorEvent::streamIndex)
+            .toList();
     }
 
     private static final class TrackingAnalyzer extends SQLStandardAnalyzer {
@@ -469,8 +542,17 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
         }
     }
 
+    private record ErrorEvent(
+        boolean lexer,
+        int streamIndex,
+        int line,
+        int charPositionInLine,
+        @NotNull String message
+    ) {
+    }
+
     private static final class RecordingErrorListener extends BaseErrorListener implements STMErrorListener {
-        private final List<String> errors = new ArrayList<>();
+        private final List<ErrorEvent> errors = new ArrayList<>();
 
         @Override
         public void syntaxError(
@@ -481,7 +563,9 @@ public class LSMAnalyzerImplTest extends DBeaverUnitTest {
             @NotNull String msg,
             @Nullable RecognitionException e
         ) {
-            errors.add(line + ":" + charPositionInLine + ":" + msg);
+            boolean lexer = recognizer instanceof Lexer;
+            int streamIndex = lexer ? ((Lexer) recognizer).getInputStream().index() : -1;
+            errors.add(new ErrorEvent(lexer, streamIndex, line, charPositionInLine, msg));
         }
     }
 
