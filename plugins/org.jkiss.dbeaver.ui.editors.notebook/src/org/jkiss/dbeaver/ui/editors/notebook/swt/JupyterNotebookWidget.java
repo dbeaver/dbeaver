@@ -77,6 +77,8 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     private final ToolBar codeActions;
     private CellRow insertion;
     private CellRow hovered;
+    private CellRow dragged;
+    private boolean overAction;
     private Composite dropRow;
     private final Runnable finishResize = this::finishResize;
     private Control resizeAnchor;
@@ -126,12 +128,15 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             setHover(null, append);
         }
         body.addPaintListener(event -> {
-            if (hovered != null) {
+            var row = dragged != null ? dragged : hovered;
+            if (row != null && (dragged != null || overAction)) {
                 event.gc.setForeground(tint(45));
-                event.gc.drawRectangle(hovered.outline());
-                // Native flat toolbars can be transparent on macOS.
-                event.gc.setBackground(body.getBackground());
-                event.gc.fillRectangle(hovered.actions().getBounds());
+                event.gc.drawRectangle(row.outline());
+                if (dragged == null) {
+                    // Native flat toolbars can be transparent on macOS.
+                    event.gc.setBackground(body.getBackground());
+                    event.gc.fillRectangle(row.actions().getBounds());
+                }
             }
         });
         // Mouse events from the embedded SQL editor and result grid do not bubble up to the notebook.
@@ -184,6 +189,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     }
 
     private void addDelete(@NotNull ToolBar bar) {
+        outlineOnHover(bar);
         var delete = new ToolItem(bar, SWT.PUSH);
         delete.setToolTipText(NotebookMessages.deleteCell);
         delete.setImage(DBeaverIcons.getImage(UIIcon.DELETE));
@@ -234,8 +240,19 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         }
     }
 
+    private void outlineOnHover(@NotNull Control control) {
+        control.addListener(SWT.MouseEnter, event -> {
+            overAction = true;
+            body.redraw();
+        });
+        control.addListener(SWT.MouseExit, event -> {
+            overAction = false;
+            body.redraw();
+        });
+    }
+
     private void trackHover(@NotNull Event event) {
-        if (dropRow != null || host.cells().isEmpty() || !(event.widget instanceof Control control) || !isVisible()) {
+        if (dragged != null || host.cells().isEmpty() || !(event.widget instanceof Control control) || !isVisible()) {
             return;
         }
         while (control != null && control != body && control.getParent() != body) {
@@ -262,6 +279,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         if (hovered != null && (cell == null || hovered.actions() != cell.actions())) {
             hovered.actions().setVisible(false);
         }
+        overAction = false;
         hovered = cell;
         insertion = target;
         positionOverlays();
@@ -333,6 +351,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         data.verticalAlignment = SWT.TOP;
         grip.setLayoutData(data);
         grip.setData(CELL_ROW, row);
+        outlineOnHover(grip);
         grip.setToolTipText(NotebookMessages.moveCell);
         grip.setCursor(body.getDisplay().getSystemCursor(SWT.CURSOR_SIZEALL));
         grip.setDragDetect(false);
@@ -382,6 +401,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
                     if (Math.abs(point.y - start.y) < 4) {
                         return;
                     }
+                    dragged = rows.get(cell);
                     setHover(null, null);
                     grip.getDisplay().timerExec(32, autoScroll);
                 }
@@ -464,6 +484,10 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
                 return;
             }
             start = pointer = null;
+            if (dragged != null) {
+                dragged = null;
+                body.redraw();
+            }
             grip.getDisplay().timerExec(-1, autoScroll);
             grip.setCapture(false);
             Composite target = dropRow;
