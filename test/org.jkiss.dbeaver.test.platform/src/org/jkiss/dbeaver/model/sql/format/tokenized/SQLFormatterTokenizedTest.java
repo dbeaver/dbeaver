@@ -17,13 +17,16 @@
 package org.jkiss.dbeaver.model.sql.format.tokenized;
 
 import org.jkiss.dbeaver.ModelPreferences;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
+import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.format.SQLFormatterConfiguration;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +64,19 @@ public class SQLFormatterTokenizedTest extends DBeaverUnitTest {
         Mockito.when(configuration.getIndentString()).thenReturn("\t");
         Mockito.doReturn(preferenceStore).when(configuration).getPreferenceStore();
 
+    }
+
+    @Test
+    public void shouldKeepMultiwordDelimiterCommandsOnSeparateLines() {
+        SQLDialect firebird = Mockito.spy(dialect);
+        Mockito.when(firebird.getScriptDelimiterRedefiner()).thenReturn("SET TERM");
+        Mockito.when(syntaxManager.getDialect()).thenReturn(firebird);
+        String script = SQLUtils.wrapWithDelimiterRedefinition(firebird, "CREATE PROCEDURE p AS BEGIN EXIT; END", lineBreak);
+        Assertions.assertNotNull(script);
+
+        String formatted = format(script);
+        Assertions.assertTrue(formatted.startsWith("SET TERM $$" + lineBreak), formatted);
+        Assertions.assertTrue(formatted.stripTrailing().endsWith(lineBreak + "SET TERM ;"), formatted);
     }
 
     @Test
@@ -103,6 +119,21 @@ public class SQLFormatterTokenizedTest extends DBeaverUnitTest {
 
         //then
         Assertions.assertEquals(expectedString, formattedString);
+    }
+
+    @Test
+    void formatsCorrelatedExistsInMySqlSelectList() throws DBException {
+        var metadata = DBWorkbench.getPlatform().getSQLDialectRegistry().getDialect("mysql");
+        Assertions.assertNotNull(metadata, "MySQL dialect must be registered");
+        Mockito.when(syntaxManager.getDialect()).thenReturn(metadata.createInstance());
+        String sql = "SELECT f.title, EXISTS(SELECT 1 FROM sakila.film_actor fa JOIN sakila.actor a ON a.actor_id = fa.actor_id "
+            + "WHERE fa.film_id = f.film_id AND a.last_name = 'AKROYD') AS has_actor, f.description "
+            + "FROM sakila.film f WHERE f.rating = 'PG';";
+
+        String formatted = format(sql);
+
+        Assertions.assertTrue(formatted.contains(lineBreak), formatted);
+        Assertions.assertEquals(sql.replaceAll("\\s+", ""), formatted.replaceAll("\\s+", ""), formatted);
     }
 
     @Test

@@ -57,6 +57,8 @@ public class FireBirdDataSource extends GenericDataSource
     private static final SQLQueryParameterParser PARAMETER_PARSER = new FireBirdQueryParameterParser();
     private static final DBCStatementProducer STATEMENT_PRODUCER = new FireBirdStatementProducer();
 
+    public static final String PLANNER_PARAM_VERBOSE = "VERBOSE";
+
     private static class MetaFieldInfo {
         int type;
         String name;
@@ -170,6 +172,10 @@ public class FireBirdDataSource extends GenericDataSource
         return super.refreshObject(monitor);
     }
 
+    public boolean supportsVerbosePlans() {
+        return isServerVersionAtLeast(3, 0);
+    }
+
     @NotNull
     @Override
     public DBCPlan planQueryExecution(
@@ -177,7 +183,8 @@ public class FireBirdDataSource extends GenericDataSource
         @NotNull String query,
         @NotNull DBCQueryPlannerConfiguration configuration
     ) throws DBException {
-        FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query);
+        boolean verbose = supportsVerbosePlans() && Boolean.TRUE.equals(configuration.getParameters().get(PLANNER_PARAM_VERBOSE));
+        FireBirdPlanAnalyser plan = new FireBirdPlanAnalyser((JDBCSession) session, query, verbose);
         plan.explain();
         return plan;
     }
@@ -271,6 +278,16 @@ public class FireBirdDataSource extends GenericDataSource
     @Override
     public List<FireBirdProcedure> getProcedures(@NotNull DBRProgressMonitor monitor) throws DBException {
         return (List<FireBirdProcedure>) super.getProcedures(monitor);
+    }
+
+    /**
+     * The precise element type lets the navigator find {@code FireBirdSequenceManager} to create sequences.
+     */
+    @Nullable
+    @Override
+    @SuppressWarnings("unchecked")
+    public Collection<FireBirdSequence> getSequences(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return (Collection<FireBirdSequence>) super.getSequences(monitor);
     }
 
     @NotNull

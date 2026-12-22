@@ -18,9 +18,14 @@ package org.jkiss.dbeaver.tools.transfer;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.postgresql.model.PostgreDataSource;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.exec.DBCResultSet;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.tools.transfer.database.DatabaseConsumerSettings;
+import org.jkiss.dbeaver.tools.transfer.database.DatabaseMappingAttribute;
+import org.jkiss.dbeaver.tools.transfer.database.DatabaseMappingContainer;
+import org.jkiss.dbeaver.tools.transfer.database.DatabaseMappingType;
 import org.jkiss.dbeaver.tools.transfer.stream.IStreamDataImporterSite;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamDataImporterColumnInfo;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamEntityMapping;
@@ -112,6 +117,53 @@ public class CSVImporterTest  extends DBeaverUnitTest {
     	Assertions.assertEquals(0,  columnsInfo.size());
     }
     
+
+    @Test
+    public void mapSampledStringsToPostgreSQLText() throws DBException, IOException {
+        properties.put("columnTypeSamplesCount", 1);
+        properties.put("columnTypeMinimalLength", 50);
+        List<DatabaseMappingAttribute> columns = mapColumns(
+            "short,текст,1,true\n" + "x".repeat(100) + ",value,2,false"
+        );
+        PostgreDataSource postgres = new PostgreDataSource(configureTestContainer("postgres-jdbc"), "PG Test", "postgres");
+
+        Assertions.assertEquals(50, mapping.getStreamColumns().getFirst().getMaxLength());
+        Assertions.assertEquals("text", columns.getFirst().getTargetType(postgres, true));
+        Assertions.assertEquals("text", columns.get(1).getTargetType(postgres, false));
+        Assertions.assertEquals("text", columns.get(1).getTargetType(postgres, true));
+        Assertions.assertEquals("INTEGER", columns.get(2).getTargetType(postgres, true));
+        Assertions.assertEquals("BOOLEAN", columns.get(3).getTargetType(postgres, true));
+
+        columns.getFirst().setTargetType("varchar(200)");
+        Assertions.assertEquals("varchar(200)", columns.getFirst().getTargetType(postgres, true));
+    }
+
+    @Test
+    public void mapLongStringsToPostgreSQLText() throws DBException, IOException {
+        DatabaseMappingAttribute column = mapColumns("x".repeat(DTConstants.DEFAULT_MAX_TYPE_LENGTH + 1)).getFirst();
+        PostgreDataSource postgres = new PostgreDataSource(configureTestContainer("postgres-jdbc"), "PG Test", "postgres");
+
+        Assertions.assertEquals("text", column.getTargetType(postgres, true));
+    }
+
+    @Test
+    public void retainSampledLengthForOtherServersAndExistingMappings() throws DBException, IOException {
+        properties.put("columnTypeMinimalLength", 50);
+        DatabaseMappingAttribute column = mapColumns("short").getFirst();
+        PostgreDataSource cockroach = new PostgreDataSource(configureTestContainer("postgres-cockroach-jdbc"), "Test", "defaultdb");
+        Assertions.assertEquals("VARCHAR(50)", column.getTargetType(cockroach, true));
+
+        column.setMappingType(DatabaseMappingType.existing);
+        PostgreDataSource postgres = new PostgreDataSource(configureTestContainer("postgres-jdbc"), "PG Test", "postgres");
+        Assertions.assertEquals("VARCHAR(50)", column.getTargetType(postgres, true));
+    }
+
+    @NotNull
+    private List<DatabaseMappingAttribute> mapColumns(@NotNull String data) throws DBException, IOException {
+        mapping.getStreamColumns().addAll(readColumnsInfo(data, false));
+        DatabaseMappingContainer container = new DatabaseMappingContainer(new DatabaseConsumerSettings(), mapping);
+        return List.copyOf(container.getAttributeMappings(monitor));
+    }
 
     @Test
     public void guessColumnTypesOverSamples() throws DBException, IOException {

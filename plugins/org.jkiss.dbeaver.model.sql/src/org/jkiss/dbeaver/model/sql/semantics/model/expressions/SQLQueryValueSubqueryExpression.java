@@ -31,10 +31,20 @@ import org.jkiss.dbeaver.model.stm.STMTreeNode;
 public class SQLQueryValueSubqueryExpression extends SQLQueryValueExpression {
     @NotNull
     private final SQLQueryRowsSourceModel source;
+    private final boolean scalar;
 
     public SQLQueryValueSubqueryExpression(@NotNull STMTreeNode syntaxNode, @NotNull SQLQueryRowsSourceModel source) {
+        this(syntaxNode, source, true);
+    }
+
+    public SQLQueryValueSubqueryExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull SQLQueryRowsSourceModel source,
+        boolean scalar
+    ) {
         super(syntaxNode, source);
         this.source = source;
+        this.scalar = scalar;
     }
 
     @NotNull
@@ -58,7 +68,7 @@ public class SQLQueryValueSubqueryExpression extends SQLQueryValueExpression {
         @NotNull SQLQueryRowsDataContext context,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        if (this.source.tryResolveValueRelations(context, statistics)) {
+        if (this.source.tryResolveValueRelations(context, statistics) && this.scalar) {
             return SQLQueryExprType.forScalarSubquery(this.source);
         } else {
             return SQLQueryExprType.UNKNOWN;

@@ -29,6 +29,11 @@ public class FireBirdUIMessages extends NLS {
     public static String page_embedded_dialog_title;
     public static String page_embedded_dialog_message;
 
+    public static String dialog_query_planner_settings_title;
+    public static String dialog_query_planner_settings;
+    public static String dialog_query_planner_settings_verbose;
+    public static String dialog_query_planner_settings_verbose_tip;
+
     static {
         // initialize resource bundle
         NLS.initializeMessages(BUNDLE_NAME, FireBirdUIMessages.class);

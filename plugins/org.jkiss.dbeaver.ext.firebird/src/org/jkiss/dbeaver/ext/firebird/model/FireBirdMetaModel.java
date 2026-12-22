@@ -34,6 +34,9 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
+import org.jkiss.dbeaver.model.struct.DBSEntityReferrer;
+import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyDeferability;
+import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.utils.CommonUtils;
@@ -118,16 +121,18 @@ public class FireBirdMetaModel extends GenericMetaModel
         }
         String description = JDBCUtils.safeGetStringTrimmed(dbResult, "RDB$DESCRIPTION");
         boolean isSystem = JDBCUtils.safeGetBoolean(dbResult, "RDB$SYSTEM_FLAG");
-        return new FireBirdSequence(
-            container,
-            name,
-            description,
-            null,
-            0,
-            -1,
-            1,
-            isSystem
-        );
+        Long startValue = null;
+        Long incrementBy = FireBirdConstants.SEQUENCE_DEFAULT_INCREMENT;
+        if (container.getDataSource().isServerVersionAtLeast(3, 0)) {
+            // Start value and increment are stored since Firebird 3, older versions always increment by 1
+            startValue = JDBCUtils.safeGetLong(dbResult, "RDB$INITIAL_VALUE");
+            incrementBy = (long) JDBCUtils.safeGetInt(dbResult, "RDB$GENERATOR_INCREMENT");
+            if (!container.getDataSource().isServerVersionAtLeast(4, 0)) {
+                // Firebird 3 stores START WITH as the current value, the first NEXT VALUE FOR adds the increment to it
+                startValue += incrementBy;
+            }
+        }
+        return new FireBirdSequence(container, name, description, startValue, incrementBy, isSystem);
     }
 
     @Override
@@ -488,6 +493,21 @@ public class FireBirdMetaModel extends GenericMetaModel
     public DBSEntityConstraintType getUniqueConstraintType(@NotNull JDBCResultSet dbResult) throws DBException, SQLException {
         String constraintType = JDBCUtils.safeGetString(dbResult, "CONSTRAINT_TYPE");
         return "PRIMARY KEY".equals(constraintType) ? DBSEntityConstraintType.PRIMARY_KEY : DBSEntityConstraintType.UNIQUE_KEY;
+    }
+
+    @NotNull
+    @Override
+    public GenericTableForeignKey createTableForeignKeyImpl(
+        @NotNull GenericTableBase table,
+        String name,
+        @Nullable String remarks,
+        DBSEntityReferrer referencedKey,
+        DBSForeignKeyModifyRule deleteRule,
+        DBSForeignKeyModifyRule updateRule,
+        DBSForeignKeyDeferability deferability,
+        boolean persisted
+    ) {
+        return new FireBirdTableForeignKey(table, name, remarks, referencedKey, deleteRule, updateRule, deferability, persisted);
     }
 
     @NotNull
