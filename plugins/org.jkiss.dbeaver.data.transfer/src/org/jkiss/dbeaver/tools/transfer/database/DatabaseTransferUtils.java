@@ -794,10 +794,6 @@ public class DatabaseTransferUtils {
         Map<String, Object> options = new HashMap<>();
         options.put(SQLObjectEditor.OPTION_SKIP_CONFIGURATION, true);
         if (recreate && containerMapping.getTarget() != null) {
-            if (createOnInsert) {
-                // Do not drop the existing object before the first row has even been validated.
-                throw new DBException("Recreating a target that is created on first insert is not supported");
-            }
             if (!(containerMapping.getTarget() instanceof DBSEntity entity)) {
                 throw new DBException("Target is not a database entity: " + containerMapping.getTargetName());
             }
@@ -817,10 +813,7 @@ public class DatabaseTransferUtils {
             commandContext.saveChanges(monitor, options);
         }
         if (targetEntity instanceof DBSDataManipulator dataManipulator) {
-            if (createOnInsert || (targetEntity instanceof DBSDocumentContainer && tableManager.getObjectsCache(targetEntity) == null)) {
-                return dataManipulator;
-            }
-            return null;
+            return createOnInsert ? dataManipulator : null;
         }
         throw new DBException("Target entity doesn't support data manipulation: '" + targetEntity.getClass().getName() + "'");
     }
