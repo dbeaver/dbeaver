@@ -55,6 +55,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 public final class DBDamChannel implements DDRemoteDamChannel {
@@ -80,6 +81,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final Supplier<BaseWebSocketClient> clients;
     private final Duration heartbeatTimeout;
     private final long retryDelayMillis;
+    private final LongSupplier nanoTime;
     private final List<Registration<DDRemoteDamMessageListener>> messageListeners = new ArrayList<>();
     private final List<StateObservation> stateObservers = new ArrayList<>();
     private final ChannelJob delivery = new ChannelJob("Deliver Desktop messages", this::deliver);
@@ -142,6 +144,19 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull Duration heartbeatTimeout,
         @NotNull Duration retryDelay
     ) throws DBException {
+        this(endpoint, hello, tokens, damSecrets, clients, heartbeatTimeout, retryDelay, System::nanoTime);
+    }
+
+    DBDamChannel(
+        @NotNull URI endpoint,
+        @NotNull DDRemoteDamHandshakeRequest hello,
+        @NotNull TokenProvider tokens,
+        @NotNull DamSecretProvider damSecrets,
+        @NotNull Supplier<BaseWebSocketClient> clients,
+        @NotNull Duration heartbeatTimeout,
+        @NotNull Duration retryDelay,
+        @NotNull LongSupplier nanoTime
+    ) throws DBException {
         DDEndpoints.requireSecureWebSocketTransport(endpoint);
         this.endpoint = endpoint;
         this.hello = hello;
@@ -150,6 +165,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         this.clients = clients;
         this.heartbeatTimeout = heartbeatTimeout;
         this.retryDelayMillis = retryDelay.toMillis();
+        this.nanoTime = nanoTime;
         if (DDRemoteDamProtocol.encodeHandshakeRequest(hello).getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
             throw new DBException("Desktop hello exceeds the message size limit");
         }
@@ -442,7 +458,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             attempt.socket = socket;
             monitor.opened();
             attempt.readyDeadline.schedule(READY_TIMEOUT_MILLIS);
-            attempt.lastActivityNanos = System.nanoTime();
+            attempt.lastActivityNanos = nanoTime.getAsLong();
             if (heartbeatTimeout.isPositive()) {
                 attempt.idleCheck.schedule(Math.max(1, heartbeatTimeout.toMillis()));
             }
@@ -661,7 +677,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (current != attempt) {
                 return;
             }
-            long remaining = heartbeatTimeout.toNanos() - (System.nanoTime() - attempt.lastActivityNanos);
+            long remaining = heartbeatTimeout.toNanos() - (nanoTime.getAsLong() - attempt.lastActivityNanos);
             if (remaining > 0) {
                 attempt.idleCheck.schedule(Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining)));
                 return;
@@ -844,7 +860,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         public void activity(@NotNull WebSocket socket) {
             synchronized (lock) {
                 if (current == attempt) {
-                    attempt.lastActivityNanos = System.nanoTime();
+                    attempt.lastActivityNanos = nanoTime.getAsLong();
                 }
             }
         }
