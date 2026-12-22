@@ -63,41 +63,50 @@ public abstract class FunctionNumeric implements IAggregateFunction {
     }
 
     @Nullable
-    protected static BigDecimal getBigDecimal(@Nullable Object value) {
+    protected static Number getNumericForAggregation(@Nullable Object value) {
         if (value == null) {
             return null;
         }
 
-        try {
-            if (value instanceof BigDecimal decimal) {
-                return decimal;
-            }
-            if (value instanceof BigInteger integer) {
-                return new BigDecimal(integer);
-            }
-            if (value instanceof Byte || value instanceof Short
-                || value instanceof Integer || value instanceof Long) {
-                return BigDecimal.valueOf(((Number) value).longValue());
-            }
-
-            return new BigDecimal(value.toString().trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    @Nullable
-    protected static Number getNumericForAggregation(@Nullable Object value) {
-        if (value instanceof Number number) {
-            return number;
-        }
-
-        BigDecimal decimal = getBigDecimal(value);
-        if (decimal != null) {
+        if (value instanceof BigDecimal decimal) {
             return decimal;
         }
 
-        // Preserve support for special numeric strings such as NaN and Infinity.
-        return getNumeric(value);
+        if (value instanceof BigInteger integer) {
+            return new BigDecimal(integer);
+        }
+
+        if (value instanceof Byte || value instanceof Short
+            || value instanceof Integer || value instanceof Long) {
+            return BigDecimal.valueOf(((Number) value).longValue());
+        }
+
+        String strValue = value.toString();
+
+        if (strValue == null) {
+            return null;
+        }
+
+        try {
+            return new BigDecimal(strValue.trim());
+        } catch (NumberFormatException e) {
+            double numericValue;
+
+            if (value instanceof Number number) {
+                numericValue = number.doubleValue();
+            } else {
+                try {
+                    numericValue = Double.parseDouble(strValue);
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+
+            if (Double.isFinite(numericValue)) {
+                return BigDecimal.valueOf(numericValue);
+            }
+
+            return numericValue;
+        }
     }
 }

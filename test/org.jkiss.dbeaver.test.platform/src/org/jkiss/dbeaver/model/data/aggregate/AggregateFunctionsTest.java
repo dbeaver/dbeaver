@@ -320,4 +320,130 @@ public class AggregateFunctionsTest extends DBeaverUnitTest {
             )
         );
     }
+
+    @Test
+    public void testSumWithExtremeExponent() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("1e2147483647", false));
+        Assertions.assertTrue(sum.accumulate("0.1", false));
+
+        Assertions.assertEquals(
+            Double.POSITIVE_INFINITY,
+            sum.getResult(2)
+        );
+    }
+
+    @Test
+    public void testAverageWithExtremeExponent() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate("1e2147483647", false));
+        Assertions.assertTrue(average.accumulate("0.1", false));
+
+        Assertions.assertEquals(
+            Double.POSITIVE_INFINITY,
+            average.getResult(2)
+        );
+    }
+
+    @Test
+    public void testSumRecoversAfterNaN() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("NaN", false));
+        Assertions.assertTrue(sum.accumulate(6, false));
+
+        Assertions.assertEquals(
+            new BigDecimal("6"),
+            sum.getResult(2)
+        );
+    }
+
+    @Test
+    public void testAverageRecoversAfterNaN() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate("NaN", false));
+        Assertions.assertTrue(average.accumulate(6, false));
+
+        Assertions.assertEquals(
+            new BigDecimal("3"),
+            average.getResult(2)
+        );
+    }
+
+    @Test
+    public void testSumWithOppositeInfinities() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("+Infinity", false));
+        Assertions.assertTrue(sum.accumulate("-Infinity", false));
+
+        Assertions.assertNull(sum.getResult(2));
+    }
+
+    @Test
+    public void testAverageWithOppositeInfinities() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate("+Infinity", false));
+        Assertions.assertTrue(average.accumulate("-Infinity", false));
+
+        Assertions.assertNull(average.getResult(2));
+    }
+
+    @Test
+    public void testSumWithNegativeInfinityAndFiniteValue() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("-Infinity", false));
+        Assertions.assertTrue(sum.accumulate(6, false));
+
+        Assertions.assertEquals(
+            Double.NEGATIVE_INFINITY,
+            sum.getResult(2)
+        );
+    }
+
+    @Test
+    public void testAverageWithNegativeInfinityAndFiniteValue() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate("-Infinity", false));
+        Assertions.assertTrue(average.accumulate(6, false));
+
+        Assertions.assertEquals(
+            Double.NEGATIVE_INFINITY,
+            average.getResult(2)
+        );
+    }
+
+    @Test
+    public void testSumRecoversAfterOppositeInfinities() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("+Infinity", false));
+        Assertions.assertTrue(sum.accumulate("-Infinity", false));
+        Assertions.assertTrue(sum.accumulate(6, false));
+
+        Assertions.assertEquals(
+            new BigDecimal("6"),
+            sum.getResult(3)
+        );
+    }
+
+    @Test
+    public void testAverageRecoversAfterOppositeInfinities() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate("+Infinity", false));
+        Assertions.assertTrue(average.accumulate("-Infinity", false));
+        Assertions.assertTrue(average.accumulate(6, false));
+
+        Assertions.assertEquals(
+            new BigDecimal("2"),
+            average.getResult(3)
+        );
+    }
 }

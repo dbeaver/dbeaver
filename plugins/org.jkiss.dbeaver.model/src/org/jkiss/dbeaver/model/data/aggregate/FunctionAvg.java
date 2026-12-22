@@ -26,44 +26,11 @@ import java.math.MathContext;
  */
 public class FunctionAvg extends FunctionNumeric {
 
-    private BigDecimal preciseResult;
-
-    private double specialResult;
-    private boolean hasSpecialValue;
+    private final FunctionSum sum = new FunctionSum();
 
     @Override
     public boolean accumulate(@Nullable Object value, boolean aggregateAsStrings) {
-        Number num = getNumericForAggregation(value);
-        if (num == null) {
-            return false;
-        }
-
-        BigDecimal decimal = getBigDecimal(value);
-
-        if (decimal != null) {
-            if (preciseResult == null) {
-                preciseResult = decimal;
-            } else {
-                preciseResult = preciseResult.add(decimal);
-            }
-        } else {
-            double numericValue = num.doubleValue();
-
-            if (Double.isFinite(numericValue)) {
-                BigDecimal finiteDecimal = BigDecimal.valueOf(numericValue);
-
-                if (preciseResult == null) {
-                    preciseResult = finiteDecimal;
-                } else {
-                    preciseResult = preciseResult.add(finiteDecimal);
-                }
-            } else {
-                specialResult += numericValue;
-                hasSpecialValue = true;
-            }
-        }
-
-        return true;
+        return sum.accumulate(value, aggregateAsStrings);
     }
 
     @Nullable
@@ -73,35 +40,26 @@ public class FunctionAvg extends FunctionNumeric {
             return null;
         }
 
-        BigDecimal result = preciseResult;
+        Object result = sum.getResult(valueCount);
 
-        if (hasSpecialValue) {
-            if (Double.isNaN(specialResult)) {
-                return null;
+        if (result instanceof BigDecimal decimal) {
+            BigDecimal divisor = BigDecimal.valueOf(valueCount);
+
+            try {
+                return decimal.divide(divisor);
+            } catch (ArithmeticException e) {
+                try {
+                    return decimal.divide(divisor, MathContext.DECIMAL128);
+                } catch (ArithmeticException ignored) {
+                    return decimal.doubleValue() / valueCount;
+                }
             }
-
-            if (Double.isInfinite(specialResult)) {
-                return specialResult / valueCount;
-            }
-
-            BigDecimal specialDecimal = BigDecimal.valueOf(specialResult);
-
-            result = result == null
-                ? specialDecimal
-                : result.add(specialDecimal);
         }
 
-        if (result == null) {
-            return null;
+        if (result instanceof Number number) {
+            return number.doubleValue() / valueCount;
         }
 
-        try {
-            return result.divide(BigDecimal.valueOf(valueCount));
-        } catch (ArithmeticException e) {
-            return result.divide(
-                BigDecimal.valueOf(valueCount),
-                MathContext.DECIMAL128
-            );
-        }
+        return null;
     }
 }

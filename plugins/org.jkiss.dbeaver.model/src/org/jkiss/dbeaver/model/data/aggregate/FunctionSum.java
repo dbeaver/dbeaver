@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.data.aggregate;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 
 import java.math.BigDecimal;
@@ -25,10 +26,7 @@ import java.math.BigDecimal;
  */
 public class FunctionSum extends FunctionNumeric {
 
-    private BigDecimal preciseResult;
-
-    private double specialResult;
-    private boolean hasSpecialValue;
+    private Number result;
 
     @Override
     public boolean accumulate(@Nullable Object value, boolean aggregateAsStrings) {
@@ -37,52 +35,58 @@ public class FunctionSum extends FunctionNumeric {
             return false;
         }
 
-        BigDecimal decimal = getBigDecimal(value);
-
-        if (decimal != null) {
-            if (preciseResult == null) {
-                preciseResult = decimal;
-            } else {
-                preciseResult = preciseResult.add(decimal);
-            }
-        } else {
-            double numericValue = num.doubleValue();
-
-            if (Double.isFinite(numericValue)) {
-                BigDecimal finiteDecimal = BigDecimal.valueOf(numericValue);
-
-                if (preciseResult == null) {
-                    preciseResult = finiteDecimal;
-                } else {
-                    preciseResult = preciseResult.add(finiteDecimal);
-                }
-            } else {
-                specialResult += numericValue;
-                hasSpecialValue = true;
-            }
+        if (result == null
+            || (result instanceof Double special && Double.isNaN(special))) {
+            result = num;
+            return true;
         }
+
+        if (result instanceof BigDecimal current
+            && num instanceof BigDecimal decimal) {
+            result = addDecimals(current, decimal);
+        } else if (result instanceof BigDecimal) {
+            result = num;
+        } else if (num instanceof Double) {
+            result = result.doubleValue() + num.doubleValue();
+        } else if (Double.isFinite(result.doubleValue())) {
+            result = addDecimals(
+                BigDecimal.valueOf(result.doubleValue()),
+                (BigDecimal) num
+            );
+        }
+
         return true;
+    }
+
+    @NotNull
+    private static Number addDecimals(
+        @NotNull BigDecimal current,
+        @NotNull BigDecimal decimal
+    ) {
+        long scaleDifference = Math.abs(
+            (long) current.scale() - decimal.scale()
+        );
+
+        // Avoid excessive memory allocation when aligning extreme decimal scales.
+        // Fall back to double arithmetic when exact addition is impractical.
+        if (scaleDifference > 10_000) {
+            return current.doubleValue() + decimal.doubleValue();
+        }
+
+        try {
+            return current.add(decimal);
+        } catch (ArithmeticException e) {
+            return current.doubleValue() + decimal.doubleValue();
+        }
     }
 
     @Override
     @Nullable
     public Object getResult(int valueCount) {
-        if (!hasSpecialValue) {
-            return preciseResult;
-        }
-
-        if (Double.isNaN(specialResult)) {
+        if (result instanceof Double special && Double.isNaN(special)) {
             return null;
         }
 
-        if (Double.isInfinite(specialResult)) {
-            return specialResult;
-        }
-
-        BigDecimal result = preciseResult == null
-            ? BigDecimal.ZERO
-            : preciseResult;
-
-        return result.add(BigDecimal.valueOf(specialResult));
+        return result;
     }
 }
