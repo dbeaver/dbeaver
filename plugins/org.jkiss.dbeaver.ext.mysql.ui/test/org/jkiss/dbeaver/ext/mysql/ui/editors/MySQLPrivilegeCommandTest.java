@@ -35,8 +35,8 @@ import org.jkiss.dbeaver.model.edit.DBECommand;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.edit.AbstractCommandContext;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,7 +48,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-public class MySQLPrivilegeCommandTest extends DBeaverUnitTest {
+public class MySQLPrivilegeCommandTest {
     private final MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
     private final MySQLCatalog schema = Mockito.mock(MySQLCatalog.class);
     private final MySQLTableBase table = Mockito.mock(MySQLTableBase.class);
@@ -104,7 +104,8 @@ public class MySQLPrivilegeCommandTest extends DBeaverUnitTest {
 
     @NotNull
     private List<String> scripts(@NotNull DBECommand<?> command) throws DBException {
-        DBEPersistAction[] actions = command.getPersistActions(monitor, Mockito.mock(DBCExecutionContext.class), Map.of());
+        DBEPersistAction[] actions = command.getPersistActions(
+            new VoidProgressMonitor(), Mockito.mock(DBCExecutionContext.class), Map.of());
         Assertions.assertNotNull(actions);
         return Arrays.stream(actions).map(DBEPersistAction::getScript).toList();
     }

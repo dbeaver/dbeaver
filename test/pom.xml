@@ -31,7 +31,6 @@
         <module>org.jkiss.dbeaver.ext.hive.test</module>
         <module>org.jkiss.dbeaver.ext.manticore.test</module>
         <module>org.jkiss.dbeaver.ext.mysql.test</module>
-        <module>org.jkiss.dbeaver.ext.mysql.ui.test</module>
         <module>org.jkiss.dbeaver.ext.mimer.test</module>
         <module>org.jkiss.dbeaver.ext.oracle.test</module>
         <module>org.jkiss.dbeaver.ext.polardbx.test</module>

@@ -24,7 +24,6 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
 import org.jkiss.dbeaver.ext.mysql.ui.controls.PrivilegeTableControl;
-import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -32,7 +31,7 @@ import org.mockito.Mockito;
 
 import java.util.List;
 
-public class MySQLPrivilegeLayoutTest extends DBeaverUnitTest {
+public class MySQLPrivilegeLayoutTest {
     @Test
     public void shortSchemaPageUsesTheFullHeightOfBothPanes() {
         PixelConverter pixels = Mockito.mock(PixelConverter.class);
