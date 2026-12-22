@@ -19,8 +19,8 @@ package org.jkiss.dbeaver.ext.firebird.edit;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableColumn;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableForeignKey;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableIndex;
 import org.jkiss.dbeaver.ext.generic.edit.GenericTableManager;
-import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
@@ -30,7 +30,7 @@ public class FireBirdTableManager extends GenericTableManager {
         FireBirdTableColumn.class,
         GenericUniqueKey.class,
         FireBirdTableForeignKey.class,
-        GenericTableIndex.class
+        FireBirdTableIndex.class
     );
 
     @NotNull

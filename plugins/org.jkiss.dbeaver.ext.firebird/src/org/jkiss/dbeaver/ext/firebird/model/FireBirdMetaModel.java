@@ -37,6 +37,7 @@ import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.DBSEntityReferrer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyDeferability;
 import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
+import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.utils.CommonUtils;
 
@@ -507,6 +508,20 @@ public class FireBirdMetaModel extends GenericMetaModel
         boolean persisted
     ) {
         return new FireBirdTableForeignKey(table, name, remarks, referencedKey, deleteRule, updateRule, deferability, persisted);
+    }
+
+    @NotNull
+    @Override
+    public GenericTableIndex createIndexImpl(
+        @NotNull GenericTableBase table,
+        boolean nonUnique,
+        String qualifier,
+        long cardinality,
+        String indexName,
+        DBSIndexType indexType,
+        boolean persisted
+    ) {
+        return new FireBirdTableIndex(table, nonUnique, indexName, persisted);
     }
 
     @Override
