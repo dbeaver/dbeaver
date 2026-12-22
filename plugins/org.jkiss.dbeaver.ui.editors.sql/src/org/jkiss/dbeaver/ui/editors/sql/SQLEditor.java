@@ -263,6 +263,9 @@ public class SQLEditor extends SQLEditorBase implements
     private boolean isShowScriptRulerOnExecution = true;
     private Boolean isDisableFetchResultSet = null;
     private boolean datasourceChanged;
+    @Nullable
+    private IMemento pendingWrapRestore;
+    private boolean wrapOnRestore;
     private volatile boolean isPartControlInitialized = false;
 
     private final ArrayList<SQLEditorAddIn> addIns = new ArrayList<>();
@@ -1194,6 +1197,50 @@ public class SQLEditor extends SQLEditorBase implements
             }
         }
         return false;
+    }
+
+    @Override
+    public void restoreState(@Nullable IMemento memento) {
+        super.restoreState(memento);
+        wrapOnRestore = memento != null && containsSavedState(memento) && getInitialWordWrapStatus();
+        pendingWrapRestore = wrapOnRestore ? memento : null;
+    }
+
+    @Override
+    public void setWordWrap(boolean enable) {
+        if (pendingWrapRestore != null) {
+            // Keep the latest request until layout gives SWT a usable wrap width.
+            wrapOnRestore = enable;
+            if (enable) {
+                return;
+            }
+        }
+        super.setWordWrap(enable);
+    }
+
+    @Override
+    protected void doRestoreState(@NotNull IMemento memento) {
+        if (pendingWrapRestore != memento) {
+            super.doRestoreState(memento);
+            return;
+        }
+        restoreWrappedState(getSourceViewer().getTextWidget(), getEditorInput(), memento);
+    }
+
+    private void restoreWrappedState(@NotNull StyledText text, @NotNull IEditorInput input, @NotNull IMemento memento) {
+        if (text.isDisposed() || pendingWrapRestore != memento) {
+            return;
+        }
+        if (wrapOnRestore && text.getClientArea().width <= text.getLeftMargin() + text.getRightMargin()) {
+            // Let the workbench finish layout before computing the saved caret and scroll positions.
+            UIUtils.executeOnResize(text, () -> UIUtils.asyncExec(() -> restoreWrappedState(text, input, memento)));
+            return;
+        }
+        pendingWrapRestore = null;
+        setWordWrap(wrapOnRestore);
+        if (getEditorInput() == input) {
+            super.doRestoreState(memento);
+        }
     }
 
     @Override
