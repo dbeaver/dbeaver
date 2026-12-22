@@ -38,6 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -50,6 +52,17 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 public class AIChatSessionTest extends DBeaverUnitTest {
+    @Test
+    public void conversationTimestampUsesItsFirstMessageRatherThanItsLatestMessage() {
+        LocalDateTime created = LocalDate.of(2026, 11, 5).atTime(9, 5);
+        LocalDateTime latest = created.plusDays(1);
+        AIChatConversation conversation = new AIChatConversation(UUID.randomUUID(), "Chat", Mockito.mock(AIPromptGenerator.class),
+            List.of(new AIChatMessage(1, new AIMessage(AIMessageType.USER, "First", null, created, null)),
+                new AIChatMessage(2, new AIMessage(AIMessageType.ASSISTANT, "Last", null, latest, null))), null, 3, null);
+        Assertions.assertEquals(created, conversation.getTime());
+        Assertions.assertEquals(latest, conversation.getLastMessageTime());
+    }
+
     @Test
     public void lateCompletionDoesNotReactivateCanceledConversation() {
         AIChatConversation conversation = conversation();
@@ -184,6 +197,47 @@ public class AIChatSessionTest extends DBeaverUnitTest {
         session.init(monitor);
         Assertions.assertTrue(session.getAllConversations(null).isEmpty());
         Mockito.verify(storage).findConversationSummaries("session");
+    }
+
+    @Test
+    public void usesInMemoryStorageAndSessionIdWhenQueryManagerIsUnavailable() throws DBException {
+        AIChatStorage storage = Mockito.mock(AIChatStorage.class);
+        AIChatSession.SessionIdProvider sessionIdProvider = Mockito.mock(AIChatSession.SessionIdProvider.class);
+        VoidProgressMonitor monitor = new VoidProgressMonitor();
+        Mockito.when(sessionIdProvider.getSessionId(monitor)).thenThrow(new QMUnavailableException());
+        AIChatSession session = new AIChatSession(
+            Mockito.mock(DBPWorkspace.class), Mockito.mock(AIChatContextProvider.class), storage,
+            sessionIdProvider, Mockito.mock(UserTokenQuotaService.class), () -> true
+        );
+
+        session.init(monitor);
+        AIChatConversation conversation = conversation();
+        session.addConversation(conversation);
+        session.saveConversationSettings(monitor, conversation);
+        session.saveConversationSettings(monitor, conversation);
+
+        Assertions.assertInstanceOf(QMAIChatStorageInMemory.class, session.getStorage());
+        Assertions.assertFalse(session.getStorage().canPersist());
+        Assertions.assertEquals(List.of(conversation), session.getAllConversations(null));
+        Mockito.verify(sessionIdProvider).getSessionId(monitor);
+        Mockito.verifyNoInteractions(storage);
+    }
+
+    @Test
+    public void keepsStorageWhenInitializationIsCanceled() {
+        AIChatStorage storage = Mockito.mock(AIChatStorage.class);
+        VoidProgressMonitor monitor = Mockito.mock(VoidProgressMonitor.class);
+        Mockito.when(monitor.isCanceled()).thenReturn(true);
+        AIChatSession session = new AIChatSession(
+            Mockito.mock(DBPWorkspace.class), Mockito.mock(AIChatContextProvider.class), storage,
+            ignored -> {
+                throw new QMUnavailableException();
+            },
+            Mockito.mock(UserTokenQuotaService.class), () -> true
+        );
+
+        Assertions.assertThrows(QMUnavailableException.class, () -> session.init(monitor));
+        Assertions.assertSame(storage, session.getStorage());
     }
 
     @Test
@@ -357,10 +411,13 @@ public class AIChatSessionTest extends DBeaverUnitTest {
         );
         AIChatResponseConsumer consumer = Mockito.mock(AIChatResponseConsumer.class);
 
-        Assertions.assertSame(
-            conversation,
-            session.processAICompletion(new VoidProgressMonitor(), conversation, consumer, settings, null).join()
-        );
+        try (var permissions = Mockito.mockConstruction(AIContextSettingsDataSource.class, (mock, construction) ->
+            Mockito.when(mock.isMetaTransferConfirmed()).thenReturn(true))) {
+            Assertions.assertSame(
+                conversation,
+                session.processAICompletion(new VoidProgressMonitor(), conversation, consumer, settings, null).join()
+            );
+        }
 
         ArgumentCaptor<Throwable> error = ArgumentCaptor.forClass(Throwable.class);
         Mockito.verify(consumer).error(error.capture());

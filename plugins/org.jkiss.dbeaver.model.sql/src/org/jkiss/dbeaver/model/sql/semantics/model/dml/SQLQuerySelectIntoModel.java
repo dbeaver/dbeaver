@@ -37,6 +37,7 @@ import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpr
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFlattenedExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueVariableExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionDistinctModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
@@ -72,11 +73,15 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
         @NotNull FiltersData<SQLQueryValueExpression> filterExprs,
         @NotNull FiltersData<SQLQueryLexicalScope> filterScopes,
         @NotNull SQLQuerySelectionResultModel result,
-        @Nullable SQLQueryLexicalScope tailScope
+        @Nullable SQLQueryLexicalScope tailScope,
+        @Nullable SQLQueryRowsProjectionDistinctModel distinctOn
     ) {
-        super(syntaxNode, selectListScope, fromSource, fromScope, filterExprs, filterScopes, result, tailScope);
+        super(syntaxNode, selectListScope, fromSource, fromScope, filterExprs, filterScopes, result, tailScope, distinctOn);
         this.intoKeywordSyntaxNode = intoKeywordSyntaxNode;
         this.targets = targets;
+        if (targets != null) {
+            this.registerSubnode(targets);
+        }
     }
 
     @Nullable
@@ -189,7 +194,7 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
     }
 
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitRowsProjectionInto(this, arg);
     }
 
@@ -206,8 +211,11 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
             syntaxNode,
             sourceModels,
             recognizer,
-            (node, selectListScope, sourceModel, fromScope, filterExprs, filtersScope, resultModel, tailScope) ->
-                new SQLQuerySelectIntoModel(node, intoKeywordNode, selectListScope, targetsList, sourceModel, fromScope, filterExprs, filtersScope, resultModel, tailScope)
+            (node, selectListScope, sourceModel, fromScope, filterExprs, filtersScope, resultModel, tailScope, distinctOn) ->
+                new SQLQuerySelectIntoModel(
+                    node, intoKeywordNode, selectListScope, targetsList, sourceModel, fromScope, filterExprs, filtersScope,
+                    resultModel, tailScope, distinctOn
+                )
         );
     }
 
@@ -347,7 +355,7 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
 
         @Nullable
         @Override
-        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, T arg) {
+        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
             return this.table != null ? this.table.apply(visitor, arg)
                 : this.value != null ? this.value.apply(visitor, arg) : null;
         }
@@ -390,7 +398,7 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
         }
 
         @Override
-        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, T arg) {
+        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
             return visitor.visitRowsProjectionIntoTargetsList(this, arg);
         }
     }

@@ -26,10 +26,15 @@ public class SSHUIMessages extends NLS {
     public static String ssh_error_title;
     public static String ssh_host_delete_title;
     public static String ssh_host_delete_message;
+    public static String ssh_hosts_delete_all_title;
+    public static String ssh_hosts_delete_all_message;
+    public static String ssh_hosts_delete_all_keep;
+    public static String ssh_hosts_delete_all_delete;
 
     public static String model_ssh_configurator_group_settings;
     public static String model_ssh_configurator_group_advanced;
     public static String model_ssh_configurator_checkbox_save_pass;
+    public static String model_ssh_configurator_checkbox_use_jump_server;
     public static String model_ssh_configurator_combo_auth_method;
     public static String model_ssh_configurator_combo_password;
     public static String model_ssh_configurator_combo_pub_key;

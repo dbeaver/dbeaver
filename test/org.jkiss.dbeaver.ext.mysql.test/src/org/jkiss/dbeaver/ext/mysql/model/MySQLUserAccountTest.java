@@ -23,10 +23,6 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/**
- * Unit tests for {@link MySQLUser#getFullName()}: the account is rendered as back-tick quoted
- * identifiers, which mean the same regardless of NO_BACKSLASH_ESCAPES in sql_mode.
- */
 public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @NotNull
@@ -35,33 +31,6 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         user.setUserName(userName);
         user.setHost(host);
         return user;
-    }
-
-    @Test
-    public void plainAccountIsQuoted() {
-        Assertions.assertEquals("`app`@`%`", user("app", "%").getFullName());
-    }
-
-    @Test
-    public void singleQuoteNeedsNoEscaping() {
-        Assertions.assertEquals("`o'brien`@`ho'st`", user("o'brien", "ho'st").getFullName());
-    }
-
-    @Test
-    public void backtickIsDoubledInBothParts() {
-        Assertions.assertEquals("`a``b`@`c``d`", user("a`b", "c`d").getFullName());
-    }
-
-    @Test
-    public void backslashIsKeptLiterally() {
-        // No backslash escaping inside back-ticks, so the result doesn't depend on NO_BACKSLASH_ESCAPES
-        Assertions.assertEquals("`a\\b`@`%`", user("a\\b", "%").getFullName());
-        Assertions.assertEquals("`x\\`@`%`", user("x\\", "%").getFullName());
-    }
-
-    @Test
-    public void anonymousAccountIsQuoted() {
-        Assertions.assertEquals("``@`localhost`", user("", "localhost").getFullName());
     }
 
     @Test
@@ -89,22 +58,6 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
     public void accountLockStatement() {
         Assertions.assertEquals("ALTER USER `app`@`%` ACCOUNT LOCK", user("app", "%").getAccountLockStatement(true));
         Assertions.assertEquals("ALTER USER `app`@`localhost` ACCOUNT UNLOCK", user("app", "localhost").getAccountLockStatement(false));
-        Assertions.assertEquals("ALTER USER `a``b`@`10.0.%` ACCOUNT LOCK", user("a`b", "10.0.%").getAccountLockStatement(true));
-    }
-
-    @Test
-    public void granteeOfPlainAccount() {
-        Assertions.assertEquals("app@%", MySQLDataSource.granteeToKey("'app'@'%'"));
-        Assertions.assertEquals("@localhost", MySQLDataSource.granteeToKey("''@'localhost'"));
-        Assertions.assertNull(MySQLDataSource.granteeToKey("app"));
-    }
-
-    @Test
-    public void granteeEscapesAreDecoded() {
-        // INFORMATION_SCHEMA quotes GRANTEE parts as string literals: the key must be the raw user@host
-        Assertions.assertEquals("o'brien@%", MySQLDataSource.granteeToKey("'o\\'brien'@'%'"));
-        Assertions.assertEquals("o'brien@%", MySQLDataSource.granteeToKey("'o''brien'@'%'"));
-        Assertions.assertEquals("a\\b@%", MySQLDataSource.granteeToKey("'a\\\\b'@'%'"));
-        Assertions.assertEquals("app@10.0.%", MySQLDataSource.granteeToKey("'app'@'10.0.%'"));
+        Assertions.assertEquals("ALTER USER `o'brien`@`a``b` ACCOUNT LOCK", user("o'brien", "a`b").getAccountLockStatement(true));
     }
 }

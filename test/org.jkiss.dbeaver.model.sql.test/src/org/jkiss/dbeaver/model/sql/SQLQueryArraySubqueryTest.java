@@ -17,29 +17,172 @@
 package org.jkiss.dbeaver.model.sql;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolClass;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueArrayConstructorExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFunctionExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueIndexingExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueSubqueryExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTypeCastExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCorrelatedSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableProcModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQuerySelectionResultColumnSpec;
+import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.util.List;
 
 public class SQLQueryArraySubqueryTest extends DBeaverUnitTest {
+    @Test
+    void bracketArrayPreservesElementBindingsAndCanBeIndexed() throws DBException {
+        String sql = "SELECT ARRAY[t.id, 2] AS ids, (ARRAY[t.id, 2])[1] AS first_id FROM (SELECT 1 AS id) t";
+        SQLQueryModel model = recognize(BasicSQLDialect.INSTANCE, sql);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var from = Assertions.assertInstanceOf(SQLQueryRowsCorrelatedSourceModel.class, projection.getFromSource());
+        var firstColumn = Assertions.assertInstanceOf(
+            SQLQuerySelectionResultColumnSpec.class, projection.getResult().getSublists().getFirst());
+        var array = Assertions.assertInstanceOf(SQLQueryValueArrayConstructorExpression.class, firstColumn.getValueExpression());
+        Assertions.assertEquals(STMKnownRuleNames.arrayValueConstructor, array.getSyntaxNode().getNodeName());
+        @SuppressWarnings("unchecked")
+        SQLQueryNodeModelVisitor<String, Void> visitor = Mockito.mock(SQLQueryNodeModelVisitor.class);
+        array.apply(visitor, sql);
+        Mockito.verify(visitor).visitValueArrayConstructorExpr(array, sql);
+        Assertions.assertEquals(List.of("t.id", "2"), array.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList());
+        var element = Assertions.assertInstanceOf(SQLQueryValueReferenceExpression.class, array.getOperands().getFirst());
+        var boundColumn = element.getColumnIfTrivialExpression();
+        Assertions.assertNotNull(boundColumn);
+        Assertions.assertSame(from, boundColumn.source);
+        Assertions.assertSame(from.getRowsDataContext().getColumnsList().getFirst().symbol, boundColumn.symbol);
+
+        var indexedColumn = Assertions.assertInstanceOf(
+            SQLQuerySelectionResultColumnSpec.class, projection.getResult().getSublists().getLast());
+        var indexed = Assertions.assertInstanceOf(SQLQueryValueIndexingExpression.class, indexedColumn.getValueExpression());
+        Assertions.assertInstanceOf(SQLQueryValueArrayConstructorExpression.class, indexed.getMemberOwner());
+        var columns = projection.getRowsDataContext().getColumnsList();
+        Assertions.assertEquals(2, columns.size());
+        Assertions.assertEquals(DBPDataKind.ARRAY, columns.getFirst().type.getDataKind());
+        assertArrayElementKind(array, DBPDataKind.NUMERIC);
+        Assertions.assertEquals(DBPDataKind.NUMERIC, columns.getLast().type.getDataKind());
+    }
+
+    @Test
+    void emptyBracketArrayRetainsUnknownElementTypeInsideCast() throws DBException {
+        String sql = "SELECT CAST(ARRAY[] AS ARRAY(INTEGER)) AS ids";
+        SQLQueryModel model = recognize(BasicSQLDialect.INSTANCE, sql);
+        var cast = Assertions.assertInstanceOf(
+            SQLQueryValueTypeCastExpression.class, model.findNodeContaining(sql.indexOf("CAST") + 1));
+        var array = Assertions.assertInstanceOf(SQLQueryValueArrayConstructorExpression.class, cast.getValueExpr());
+        Assertions.assertEquals("ARRAY[]", array.getExprContent());
+        Assertions.assertTrue(array.getOperands().isEmpty());
+        assertArrayElementKind(array, DBPDataKind.UNKNOWN);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NULL, 1", "1, NULL", "((NULL)), 1", "1, (null)"})
+    void nullLiteralsAreNeutralForBracketArrayElementInference(@NotNull String elements) throws DBException {
+        String sql = "SELECT ARRAY[" + elements + "] AS ids";
+        SQLQueryModel model = recognize(BasicSQLDialect.INSTANCE, sql);
+        var array = Assertions.assertInstanceOf(
+            SQLQueryValueArrayConstructorExpression.class, model.findNodeContaining(sql.indexOf("ARRAY") + 1));
+        Assertions.assertEquals(2, array.getOperands().size());
+        assertArrayElementKind(array, DBPDataKind.NUMERIC);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "NULL, (NULL)",
+        "NULL, t.missing_value, 1",
+        "1, t.missing_value, NULL",
+        "NULL, 1, 'NULL'",
+        "'NULL', 1, NULL"
+    })
+    void nullLiteralsDoNotResolveUnknownOrIncompatibleArrayElements(@NotNull String elements) throws DBException {
+        String sql = "SELECT ARRAY[" + elements + "] AS ids FROM (SELECT 2 AS id) t";
+        SQLQueryModel model = recognize(BasicSQLDialect.INSTANCE, sql);
+        var array = Assertions.assertInstanceOf(
+            SQLQueryValueArrayConstructorExpression.class, model.findNodeContaining(sql.indexOf("ARRAY") + 1));
+        assertArrayElementKind(array, DBPDataKind.UNKNOWN);
+    }
+
+    @Test
+    void nestedBracketArrayPreservesInnerListsAndElementTypes() throws DBException {
+        String sql = "SELECT ARRAY[[1, 2], [3, 4]] AS matrix";
+        SQLQueryModel model = recognize(BasicSQLDialect.INSTANCE, sql);
+        var outer = Assertions.assertInstanceOf(
+            SQLQueryValueArrayConstructorExpression.class, model.findNodeContaining(sql.indexOf("ARRAY") + 1));
+        Assertions.assertEquals(List.of("[1, 2]", "[3, 4]"),
+            outer.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList());
+        var elementType = outer.getValueType().findIndexedItemType(new VoidProgressMonitor(), 1, null);
+        Assertions.assertEquals(DBPDataKind.ARRAY, outer.getValueType().getDataKind());
+        Assertions.assertNotNull(elementType);
+        Assertions.assertEquals(DBPDataKind.ARRAY, elementType.getDataKind());
+        var keyword = Assertions.assertInstanceOf(SQLQuerySymbolEntry.class, outer.getValueType().getDeclaratorDefinition());
+        Assertions.assertEquals(sql.indexOf("ARRAY"), keyword.getInterval().a);
+        Assertions.assertEquals("ARRAY", keyword.getRawName());
+        Assertions.assertEquals(SQLQuerySymbolClass.RESERVED, keyword.getSymbolClass());
+        Assertions.assertTrue(model.getAllSymbols().contains(keyword));
+        Assertions.assertSame(keyword, elementType.getDeclaratorDefinition());
+        var scalarType = elementType.findIndexedItemType(new VoidProgressMonitor(), 1, null);
+        Assertions.assertNotNull(scalarType);
+        Assertions.assertEquals(DBPDataKind.NUMERIC, scalarType.getDataKind());
+        for (var operand : outer.getOperands()) {
+            var inner = Assertions.assertInstanceOf(SQLQueryValueArrayConstructorExpression.class, operand);
+            Assertions.assertEquals(2, inner.getOperands().size());
+            assertArrayElementKind(inner, DBPDataKind.NUMERIC);
+        }
+    }
+
+    @Test
+    void anyComparisonKeepsBracketArrayAndItsColumnBinding() throws DBException {
+        String sql = "SELECT t.id FROM (SELECT 1 AS id) t WHERE t.id = ANY (ARRAY[t.id, 2])";
+        SQLQueryModel model = recognize(BasicSQLDialect.INSTANCE, sql);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var where = projection.getWhereClause();
+        Assertions.assertNotNull(where);
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, where.getValueType().getDataKind());
+        var array = Assertions.assertInstanceOf(
+            SQLQueryValueArrayConstructorExpression.class, model.findNodeContaining(sql.indexOf("ARRAY") + 1));
+        var syntax = array.getSyntaxNode().getParentNode();
+        while (syntax != null && !STMKnownRuleNames.quantifiedComparisonPredicate.equals(syntax.getNodeName())) {
+            syntax = syntax.getParentNode();
+        }
+        Assertions.assertNotNull(syntax);
+        Assertions.assertEquals("ANY (ARRAY[t.id, 2])", syntax.getTextContent());
+        assertArrayElementKind(array, DBPDataKind.NUMERIC);
+        var operand = Assertions.assertInstanceOf(SQLQueryValueReferenceExpression.class, array.getOperands().getFirst());
+        var column = operand.getColumnIfTrivialExpression();
+        Assertions.assertNotNull(column);
+        Assertions.assertSame(projection.getFromSource(), column.source);
+    }
+
+    private static void assertArrayElementKind(
+        @NotNull SQLQueryValueArrayConstructorExpression array, @NotNull DBPDataKind expectedKind
+    ) throws DBException {
+        Assertions.assertEquals(DBPDataKind.ARRAY, array.getValueType().getDataKind());
+        var elementType = array.getValueType().findIndexedItemType(new VoidProgressMonitor(), 1, null);
+        Assertions.assertNotNull(elementType);
+        Assertions.assertEquals(expectedKind, elementType.getDataKind());
+    }
+
     @Test
     void arraySubqueryWithInnerCteRetainsTheCteAndItsResultType() {
         String sql = "SELECT ARRAY(WITH selected AS (SELECT 1 AS id) SELECT id FROM selected) AS ids";
@@ -85,6 +228,24 @@ public class SQLQueryArraySubqueryTest extends DBeaverUnitTest {
             Assertions.assertNotNull(array.getValueType().findIndexedItemType(new VoidProgressMonitor(), 1, null), sql);
             Assertions.assertTrue(model.getAllSymbols().stream().anyMatch(s -> s.getRawName().equals("numbers")), sql);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "SELECT (ARRAY(SELECT 1 x ))[1] as xr",
+        "SELECT ((ARRAY(SELECT 1 x ))[1]) as xr"
+    })
+    void postgresIndexedArraySubqueryRetainsAliasAndInfersElementType(@NotNull String sql) throws DBException {
+        var metadata = DBWorkbench.getPlatform().getSQLDialectRegistry().getDialect("postgresql");
+        Assertions.assertNotNull(metadata, "PostgreSQL dialect must be registered");
+        SQLQueryModel model = recognize(metadata.createInstance(), sql);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var columns = projection.getRowsDataContext().getColumnsList();
+        Assertions.assertEquals(1, columns.size());
+        var column = columns.getFirst();
+        var alias = Assertions.assertInstanceOf(SQLQuerySymbolEntry.class, column.symbol.getDefinition());
+        Assertions.assertEquals("xr", alias.getRawName());
+        Assertions.assertEquals(DBPDataKind.NUMERIC, column.type.getDataKind());
     }
 
     @Test

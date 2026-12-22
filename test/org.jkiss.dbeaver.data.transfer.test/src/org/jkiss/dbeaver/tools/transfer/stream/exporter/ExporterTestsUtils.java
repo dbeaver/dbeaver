@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.tools.transfer.stream.IStreamDataExporterSite;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.Map;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -44,15 +45,39 @@ public class ExporterTestsUtils {
         @NotNull StringWriter stringWriter,
         @NotNull String outputEncoding
     ) {
+        return getIStreamDataExporterSiteMockForColumns(tableName, new String[]{columnName}, stringWriter, outputEncoding);
+    }
+
+    @NotNull
+    public static IStreamDataExporterSite getIStreamDataExporterSiteMockForColumns(
+        @NotNull String tableName,
+        @NotNull String[] columnNames,
+        @NotNull StringWriter stringWriter,
+        @NotNull String outputEncoding
+    ) {
+        return getIStreamDataExporterSiteMockForColumns(tableName, columnNames, stringWriter, outputEncoding, true);
+    }
+
+    @NotNull
+    public static IStreamDataExporterSite getIStreamDataExporterSiteMockForColumns(
+        @NotNull String tableName,
+        @NotNull String[] columnNames,
+        @NotNull StringWriter stringWriter,
+        @NotNull String outputEncoding,
+        boolean upperCaseColumnNames
+    ) {
         DBPNamedObject mockSource = mock(DBPNamedObject.class);
         when(mockSource.getName()).thenReturn(tableName);
 
         DBDValueHandler valueHandler = ExporterTestsUtils.getDbdValueHandlerMock();
 
-        DBDAttributeBinding mockBinding = mock(DBDAttributeBinding.class);
-        when(mockBinding.getName()).thenReturn(columnName);
-        when(mockBinding.getValueHandler()).thenReturn(mock(DBDValueHandler.class));
-        when(mockBinding.getValueHandler()).thenReturn(valueHandler);
+        DBDAttributeBinding[] mockBindings = new DBDAttributeBinding[columnNames.length];
+        for (int i = 0; i < columnNames.length; i++) {
+            DBDAttributeBinding mockBinding = mock(DBDAttributeBinding.class);
+            when(mockBinding.getName()).thenReturn(columnNames[i]);
+            when(mockBinding.getValueHandler()).thenReturn(valueHandler);
+            mockBindings[i] = mockBinding;
+        }
 
 
         PrintWriter pw = new PrintWriter(stringWriter);
@@ -60,8 +85,11 @@ public class ExporterTestsUtils {
         IStreamDataExporterSite mockSite = mock(IStreamDataExporterSite.class);
         when(mockSite.getOutputEncoding()).thenReturn(outputEncoding);
         when(mockSite.getWriter()).thenReturn(pw);
-        when(mockSite.getAttributes()).thenReturn(new DBDAttributeBinding[]{mockBinding});
+        when(mockSite.getAttributes()).thenReturn(mockBindings);
         when(mockSite.getSource()).thenReturn(mockSource);
+        if (!upperCaseColumnNames) {
+            when(mockSite.getProperties()).thenReturn(Map.of("upperCaseColumnNames", false));
+        }
         return mockSite;
     }
 

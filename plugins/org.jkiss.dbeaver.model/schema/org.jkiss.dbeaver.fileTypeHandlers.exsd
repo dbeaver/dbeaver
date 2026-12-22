@@ -39,6 +39,13 @@
             </element>
          </sequence>
          <attribute name="id" type="string" use="required"/>
+         <attribute name="name" type="string">
+             <annotation>
+                <appInfo>
+                   <meta.attribute translatable="true"/>
+                </appInfo>
+             </annotation>
+         </attribute>
          <attribute name="class" type="string" use="required">
             <annotation>
                <appInfo>
@@ -49,6 +56,11 @@
          <attribute name="remote" type="boolean"/>
          <attribute name="databaseHandler" type="boolean"/>
          <attribute name="order" type="integer"/>
+         <attribute name="legacyHandlerId" type="string">
+             <annotation>
+                <documentation>Previous handler ID whose saved opening action is used until a choice is saved for this handler.</documentation>
+             </annotation>
+         </attribute>
       </complexType>
    </element>
 

@@ -249,6 +249,12 @@ public class OpenAIProperties extends BaseAIEngineProperties implements OpenAIBa
         return isChatGptAccountAuthentication();
     }
 
+    @NotNull
+    @Override
+    public String getProfileModelCatalogProviderId() {
+        return OpenAIModels.CATALOG_PROVIDER_ID;
+    }
+
     @Override
     public void setAccountAuthentication(boolean accountAuthentication) {
         setAuthentication(accountAuthentication ? AUTHENTICATION_CHATGPT_ACCOUNT : AUTHENTICATION_API_TOKEN);

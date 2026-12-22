@@ -112,9 +112,10 @@ class GridColumnRenderer extends AbstractRenderer {
         }
         if (hintInfo.readOnly) {
             gc.setForeground(grid.getLabelProvider().getHeaderReadOnlyColor());
+            int oldLineWidth = gc.getLineWidth();
             gc.setLineWidth(1);
             gc.drawLine(isFocused ? bounds.x + 1 : bounds.x, bounds.y + bounds.height - 2, bounds.x + bounds.width - 2, bounds.y + bounds.height - 2);
-            gc.setLineWidth(1);
+            gc.setLineWidth(oldLineWidth);
         }
 
         bounds.x += LEFT_MARGIN;

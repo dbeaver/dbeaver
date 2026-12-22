@@ -30,12 +30,13 @@ function initA11y(options) {
 }
 function isTranscriptItem(element) {
     return element instanceof HTMLElement
+        && !element.hidden
         && element.parentElement === chat
         && element.matches('div:not(.status-bar)');
 }
 
 function getNavigableItems() {
-    return Array.from(chat.querySelectorAll(':scope > div:not(.status-bar)'));
+    return Array.from(chat.querySelectorAll(':scope > div:not(.status-bar):not([hidden])'));
 }
 
 function getEnclosingItem(element) {

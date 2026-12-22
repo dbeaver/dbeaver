@@ -89,7 +89,13 @@ public class AIContextSettingsDataSource extends AIContextSettings {
     }
 
     public void saveSettingsToDataSource(@NotNull DBPDataSourceContainer target) {
-        target.setExtensionModel(AI_DS_EXTENSION, settings);
+        PersistentSettings savedSettings = settings;
+        if (AISettingsPolicy.isLocked()) {
+            // Preserve protected values while allowing the independent DataDam MCP setting to change.
+            savedSettings = new AIContextSettingsDataSource(target).settings;
+            savedSettings.datadamMcpEnabled = settings.datadamMcpEnabled;
+        }
+        target.setExtensionModel(AI_DS_EXTENSION, savedSettings);
     }
 
     @Override

@@ -109,6 +109,21 @@ public class DBeaverIcons {
         return getIconDescriptor(image, true).imageDescriptor; 
     }
 
+    @Nullable
+    static ImageDescriptor themeDescriptor(@Nullable ImageDescriptor descriptor) {
+        if (descriptor instanceof IAdaptable adaptable) {
+            DBPImage icon = adaptable.getAdapter(DBPImage.class);
+            if (icon != null) {
+                return getImageDescriptor(icon);
+            }
+            URL url = adaptable.getAdapter(URL.class);
+            if (url != null && SVGUtils.isThemeableSvg(url.toExternalForm())) {
+                return getImageDescriptor(new DBIcon(url.toExternalForm()));
+            }
+        }
+        return descriptor;
+    }
+
     public static boolean isImageAvailable(@Nullable String location) {
         return ResourceUtils.isLocalResourceAvailable(location);
     }
