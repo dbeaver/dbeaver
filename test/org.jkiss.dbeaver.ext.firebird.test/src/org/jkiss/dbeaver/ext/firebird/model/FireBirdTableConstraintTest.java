@@ -17,21 +17,31 @@
 package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.firebird.edit.FireBirdTableColumnManager;
 import org.jkiss.dbeaver.ext.firebird.edit.FireBirdTableManager;
+import org.jkiss.dbeaver.ext.generic.edit.GenericIndexManager;
+import org.jkiss.dbeaver.ext.generic.edit.GenericPrimaryKeyManager;
 import org.jkiss.dbeaver.ext.generic.model.ConstraintKeysCache;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableIndexColumn;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
+import org.jkiss.dbeaver.model.DBPScriptObject;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
+import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 
 public class FireBirdTableConstraintTest extends DBeaverUnitTest {
 
@@ -95,55 +105,101 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void addsCommaAfterCheckWithLineCommentInTableDdl() {
-        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
-        // The comment is inside the CHECK condition, so the comma goes after the closing parenthesis
-        StringBuilder query = new StringBuilder("CREATE TABLE T (\n\tPRICE INTEGER,\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n)");
-        manager.appendDeclarationSeparator(query, dialect, 0);
-        Assertions.assertEquals("CREATE TABLE T (\n\tPRICE INTEGER,\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n),", query.toString());
-        // A comment trailing the last declaration still gets the comma before it
-        query = new StringBuilder("CREATE TABLE T (\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n) -- remark");
-        manager.appendDeclarationSeparator(query, dialect, 0);
-        Assertions.assertEquals("CREATE TABLE T (\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n), -- remark", query.toString());
+    public void addsCommaAfterCheckWithLineCommentInTableDdl() throws Exception {
+        String check = "CONSTRAINT CK CHECK (PRICE >= 0 -- note\n)";
+        Assertions.assertEquals(
+            "CREATE TABLE T (\n\tPRICE INTEGER,\n\t" + check + ",\n\tCHECK (PRICE < 10)\n)",
+            createTable(false, "PRICE INTEGER", check, "CHECK (PRICE < 10)"));
+        Assertions.assertEquals(
+            "CREATE TABLE T (\n\tPRICE INTEGER,\n\t" + check + ", -- remark\n\tCHECK (PRICE < 10)\n)",
+            createTable(false, "PRICE INTEGER", check + " -- remark", "CHECK (PRICE < 10)"));
     }
 
     @Test
-    public void insertsCommaBeforeConsecutiveTrailingComments() {
-        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
-        StringBuilder query = new StringBuilder("CREATE TABLE T (QTY INTEGER DEFAULT 0 -- first\n-- second");
-        int start = manager.appendDeclarationSeparator(query, dialect, 0);
-        Assertions.assertEquals("CREATE TABLE T (QTY INTEGER DEFAULT 0, -- first\n-- second", query.toString());
-
-        query.append("\nCHECK (QTY > 0 -- inside\n) -- first\r\n  -- second\n");
-        manager.appendDeclarationSeparator(query, dialect, start);
-        Assertions.assertEquals("\nCHECK (QTY > 0 -- inside\n), -- first\r\n  -- second\n", query.substring(start));
+    public void insertsCommaBeforeConsecutiveTrailingComments() throws Exception {
+        Assertions.assertEquals(
+            "CREATE TABLE T (\n\tQTY INTEGER DEFAULT 0, -- first\n-- second\n" +
+                "\tCHECK (QTY > 0 -- inside\n), -- first\n  -- second\n\n\tCHECK (QTY < 10)\n)",
+            createTable(false, "QTY INTEGER DEFAULT 0 -- first\n-- second",
+                "CHECK (QTY > 0 -- inside\n) -- first\r\n  -- second\n", "CHECK (QTY < 10)"));
     }
 
     @Test
-    public void ignoresCommentMarkersInsideCheckExpressions() {
-        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
+    public void ignoresCommentMarkersInsideCheckExpressions() throws Exception {
         for (String declaration : List.of(
             "CHECK (PRICE >= 0 /* -- note */)",
-            "CHECK (PRICE >= 0 /* outer /* nested */ -- note */)",
+            "CHECK (PRICE >= 0 /* outer /* -- note */)",
             "CHECK (TXT <> q'{Bob's--here}')"
         )) {
-            StringBuilder query = new StringBuilder("CREATE TABLE T (PRICE INTEGER, ");
-            int start = query.length();
-            query.append(declaration);
-            manager.appendDeclarationSeparator(query, dialect, start);
-            Assertions.assertEquals(declaration + ",", query.substring(start));
-            Assertions.assertEquals(declaration, manager.getCompactDeclaration(declaration, dialect));
+            Assertions.assertEquals("CREATE TABLE T (\n\t" + declaration + ",\n\tCHECK (QTY > 0)\n)",
+                createTable(false, declaration, "CHECK (QTY > 0)"));
+            Assertions.assertEquals("CREATE TABLE T ( " + declaration + ")", createTable(true, declaration));
         }
     }
 
     @Test
-    public void compactDdlKeepsTheRestOfTheCheckAfterLineComments() {
-        FireBirdSQLDialect dialect = new FireBirdSQLDialect();
+    public void compactDdlKeepsTheRestOfTheCheckAfterLineComments() throws Exception {
         Assertions.assertEquals(
-            "CONSTRAINT CK CHECK (PRICE >= 0 AND QTY > 0 )",
-            manager.getCompactDeclaration("CONSTRAINT CK CHECK (PRICE >= 0-- note\nAND QTY > 0-- stock\r\n) -- end", dialect));
-        Assertions.assertEquals("PRICE INTEGER", manager.getCompactDeclaration("PRICE INTEGER-- note", dialect));
-        Assertions.assertEquals("CHECK (PRICE >= 0 )", manager.getCompactDeclaration("CHECK (PRICE >= 0 -- note\r)", dialect));
+            "CREATE TABLE T ( PRICE INTEGER, CONSTRAINT CK CHECK (PRICE >= 0 AND QTY > 0 ), CHECK (PRICE >= 0 ))",
+            createTable(true, "PRICE INTEGER-- note", "CONSTRAINT CK CHECK (PRICE >= 0-- note\nAND QTY > 0-- stock\r\n) -- end",
+                "CHECK (PRICE >= 0 -- note\r)"));
+    }
+
+    @Test
+    public void createsCheckBeforeSeparateIndexAndKeepsSqlAfterBlockComment() throws Exception {
+        FireBirdTable table = Mockito.mock(FireBirdTable.class);
+        FireBirdDataSource source = Mockito.mock(FireBirdDataSource.class);
+        FireBirdSQLDialect dialect = Mockito.mock(FireBirdSQLDialect.class);
+        Mockito.when(dialect.getQuotedIdentifier(Mockito.anyString(), Mockito.anyBoolean(), Mockito.anyBoolean()))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.when(source.getSQLDialect()).thenReturn(dialect);
+        Mockito.when(table.getDataSource()).thenReturn(source);
+        Mockito.when(table.getFullyQualifiedName(Mockito.any())).thenReturn("T");
+        Mockito.when(table.isPersisted()).thenReturn(true);
+        FireBirdTableColumn price = Mockito.mock(FireBirdTableColumn.class);
+        Mockito.when(price.getName()).thenReturn("PRICE");
+        Mockito.when(price.getTable()).thenReturn(table);
+        Mockito.when(price.getParentObject()).thenReturn(table);
+        Mockito.when(price.getDataSource()).thenReturn(source);
+        Mockito.when(price.getDomainName()).thenReturn("INTEGER");
+        String condition = "PRICE >= 0 /* marker /* */ -- comment\nAND PRICE < 10";
+        var check = new FireBirdTableConstraint(table, "CK_PRICE", DBSEntityConstraintType.CHECK, condition, true);
+        var index = new GenericTableIndex(table, true, null, 0, "IX_PRICE", DBSIndexType.OTHER, true);
+        index.addColumn(new GenericTableIndexColumn(index, price, 1, true));
+
+        Map<String, Object> options = Map.of(DBPScriptObject.OPTION_SCRIPT_FORMAT_COMPACT, true);
+        var command = manager.makeCreateCommand(table, options);
+        command.aggregateCommand(new GenericIndexManager().makeCreateCommand(index, options));
+        command.aggregateCommand(new GenericPrimaryKeyManager().makeCreateCommand(check, options));
+        command.aggregateCommand(new FireBirdTableColumnManager().makeCreateCommand(price, options));
+        var actions = command.getPersistActions(new VoidProgressMonitor(), Mockito.mock(DBCExecutionContext.class), options);
+        Assertions.assertNotNull(actions);
+        Assertions.assertEquals(2, actions.length);
+        Assertions.assertEquals(
+            "CREATE TABLE T ( PRICE INTEGER, CONSTRAINT CK_PRICE CHECK(PRICE >= 0 /* marker /* */ AND PRICE < 10))",
+            actions[0].getScript());
+        Assertions.assertEquals("CREATE INDEX IX_PRICE ON T (PRICE)", actions[1].getScript());
+    }
+
+    @NotNull
+    private String createTable(boolean compact, @NotNull String... declarations) throws Exception {
+        FireBirdTable table = Mockito.mock(FireBirdTable.class);
+        Mockito.when(table.getFullyQualifiedName(Mockito.any())).thenReturn("T");
+        Mockito.when(table.isPersisted()).thenReturn(true);
+        Map<String, Object> options = Map.of(DBPScriptObject.OPTION_SCRIPT_FORMAT_COMPACT, compact);
+        var command = manager.makeCreateCommand(table, options);
+        var monitor = new VoidProgressMonitor();
+        GenericPrimaryKeyManager keys = new GenericPrimaryKeyManager();
+        for (String declaration : declarations) {
+            GenericUniqueKey key = Mockito.mock(GenericUniqueKey.class);
+            var child = Mockito.spy(keys.makeCreateCommand(key, options));
+            Mockito.doReturn(declaration).when(child).getNestedDeclaration(Mockito.eq(monitor), Mockito.eq(table), Mockito.anyMap());
+            command.getObjectCommands().put(key, child);
+        }
+        var actions = command.getPersistActions(monitor, Mockito.mock(DBCExecutionContext.class), options);
+        Assertions.assertNotNull(actions);
+        Assertions.assertEquals(1, actions.length);
+        return actions[0].getScript().replace("\r\n", "\n");
     }
 
     @Test

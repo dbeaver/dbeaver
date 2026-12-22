@@ -435,20 +435,9 @@ public class FireBirdSQLDialect extends GenericSQLDialect {
             return getLineEnd(text, pos);
         }
         if (text.startsWith(SQLConstants.ML_COMMENT_START, pos)) {
-            int depth = 1;
-            int i = pos + SQLConstants.ML_COMMENT_START.length();
-            while (i < text.length() && depth > 0) {
-                if (text.startsWith(SQLConstants.ML_COMMENT_START, i)) {
-                    depth++;
-                    i += SQLConstants.ML_COMMENT_START.length();
-                } else if (text.startsWith(SQLConstants.ML_COMMENT_END, i)) {
-                    depth--;
-                    i += SQLConstants.ML_COMMENT_END.length();
-                } else {
-                    i++;
-                }
-            }
-            return i;
+            // Firebird closes a block comment at the first terminator, even after another opening marker.
+            int end = text.indexOf(SQLConstants.ML_COMMENT_END, pos + SQLConstants.ML_COMMENT_START.length());
+            return end < 0 ? text.length() : end + SQLConstants.ML_COMMENT_END.length();
         }
         int alternativeEnd = skipAlternativeQuotedLiteral(text, pos);
         if (alternativeEnd != pos) {

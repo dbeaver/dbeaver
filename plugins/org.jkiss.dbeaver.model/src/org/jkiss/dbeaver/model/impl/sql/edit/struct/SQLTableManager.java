@@ -123,13 +123,16 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
             if (!CommonUtils.isEmpty(nestedDeclaration)) {
 
                 if (isCompact) {
-                    nestedDeclaration = getCompactDeclaration(nestedDeclaration, sqlDialect);
+                    int commentPos = SQLUtils.findLineCommentPos(sqlDialect, nestedDeclaration, 0);
+                    if (commentPos != -1) {
+                        nestedDeclaration = nestedDeclaration.substring(0, commentPos - 1);
+                    }
                 }
 
                 if (hasNestedDeclarations) {
                     if (!isCompact) {
                         // Check for embedded comment
-                        lastComment = appendDeclarationSeparator(createQuery, sqlDialect, lastComment);
+                        lastComment = appendCommaBeforeLastComment(createQuery, sqlDialect, lastComment);
                         createQuery.append(lineSeparator);
                     } else {
                         createQuery.append(","); //$NON-NLS-1$
@@ -412,16 +415,6 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
         return isCompact(options) ? " " : GeneralUtils.getDefaultLineSeparator();
     }
 
-    @NotNull
-    protected String getCompactDeclaration(@NotNull String declaration, @NotNull SQLDialect dialect) {
-        int commentPos = SQLUtils.findLineCommentPos(dialect, declaration, 0);
-        return commentPos == -1 ? declaration : declaration.substring(0, commentPos - 1);
-    }
-
-    protected int appendDeclarationSeparator(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
-        return appendCommaBeforeLastComment(query, dialect, startFrom);
-    }
-
     /**
      * Inserts a comma before the inline comment of the preceding declaration (if needed).
      *
@@ -431,10 +424,7 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
      * @return updated index to be used for the next comment insertion pass
      */
     public static int appendCommaBeforeLastComment(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
-        return insertDeclarationSeparator(query, SQLUtils.findLineCommentPos(dialect, query, startFrom));
-    }
-
-    protected static int insertDeclarationSeparator(@NotNull StringBuilder query, int commentPos) {
+        int commentPos = SQLUtils.findLineCommentPos(dialect, query, startFrom);
         if (commentPos != -1) {
             int insertPos = commentPos;
             while (insertPos > 0 && Character.isWhitespace(query.charAt(insertPos - 1))) {
