@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 import org.mockito.Mockito;
 
 import java.sql.SQLException;
@@ -89,9 +90,15 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         Assertions.assertEquals("app@10.0.%", MySQLDataSource.granteeToKey("'app'@'10.0.%'"));
     }
 
+    @NotNull
+    private static MySQLDataSource mockDataSource() {
+        // In OSGi a generated subclass in a different class loader cannot override package-private grant readers.
+        return Mockito.mock(MySQLDataSource.class, Mockito.withSettings().mockMaker(MockMakers.INLINE));
+    }
+
     @Test
     public void restrictedAccountReadsOnlyItsOwnGrants() throws Exception {
-        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLDataSource source = mockDataSource();
         MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
         JDBCSession session = Mockito.mock(JDBCSession.class);
         mockQuery(session, "SELECT CURRENT_USER()", "service@app@10.%");
@@ -118,7 +125,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @Test
     public void unrelatedSqlErrorsAreNotTreatedAsMissingPrivileges() throws DBException {
-        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLDataSource source = mockDataSource();
         MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
         DBException failure = new DBException("Failed to load accounts", new SQLException("Syntax error", "42000", 1064));
         Mockito.when(source.getObjectGrants(monitor, catalog)).thenCallRealMethod();
@@ -130,7 +137,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @Test
     public void restrictedRoutineGrantsFallBackEvenWhenAccountsAreReadable() throws Exception {
-        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLDataSource source = mockDataSource();
         MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
         Mockito.when(catalog.getName()).thenReturn("tenant1");
         JDBCSession session = Mockito.mock(JDBCSession.class);
@@ -147,7 +154,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         Mockito.when(source.getObjectGrants(monitor, catalog)).thenCallRealMethod();
         Mockito.when(source.getObjectGrantees(monitor, catalog)).thenCallRealMethod();
         Mockito.when(source.readCurrentUser(monitor)).thenCallRealMethod();
-        try (var scope = Mockito.mockStatic(DBUtils.class)) {
+        try (var scope = Mockito.mockStatic(DBUtils.class, Mockito.withSettings().mockMaker(MockMakers.INLINE))) {
             scope.when(() -> DBUtils.openMetaSession(Mockito.eq(monitor), Mockito.eq(source), Mockito.anyString()))
                 .thenReturn(session);
             MySQLDataSource.ObjectGrants result = source.getObjectGrants(monitor, catalog);
@@ -165,7 +172,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @Test
     public void onlyGranteesAreLoadedAndNewAccountsAreDiscovered() throws DBException {
-        MySQLDataSource source = Mockito.mock(MySQLDataSource.class);
+        MySQLDataSource source = mockDataSource();
         MySQLCatalog catalog = Mockito.mock(MySQLCatalog.class);
         MySQLUser old = Mockito.mock(MySQLUser.class);
         MySQLUser added = Mockito.mock(MySQLUser.class);

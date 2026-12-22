@@ -245,16 +245,19 @@ public class MySQLCommandGrantPrivilege extends DBECommandAbstract<MySQLUser> {
                     return prevCommand;
                 }
             }
-            // A table REVOKE also affects columns. Two column lists need only overlap to break the merge.
-            if (!Collections.disjoint(prevGrant.privileges, privileges)
-                && (CommonUtils.isEmpty(columns) || CommonUtils.isEmpty(prevGrant.columns)
-                    || !Collections.disjoint(prevGrant.columns, columns)
-                    || privileges.stream().anyMatch(MySQLPrivilege::isGrantOption))
-            ) {
+            // GRANT OPTION belongs to the whole object, even when different panels synthesize separate privileges.
+            boolean sharedGrantOption = changesGrantOption() && prevGrant.changesGrantOption();
+            boolean overlappingColumns = CommonUtils.isEmpty(columns) || CommonUtils.isEmpty(prevGrant.columns)
+                || !Collections.disjoint(prevGrant.columns, columns);
+            if (sharedGrantOption || (overlappingColumns && !Collections.disjoint(prevGrant.privileges, privileges))) {
                 blocked.add(this);
             }
         }
         return super.merge(prevCommand, userParams);
+    }
+
+    private boolean changesGrantOption() {
+        return withGrantOption || privileges.stream().anyMatch(MySQLPrivilege::isGrantOption);
     }
 
     @NotNull

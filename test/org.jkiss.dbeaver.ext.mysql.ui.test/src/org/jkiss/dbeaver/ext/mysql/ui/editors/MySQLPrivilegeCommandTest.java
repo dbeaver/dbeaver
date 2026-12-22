@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.mysql.ui.editors;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLCatalog;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
@@ -29,6 +30,7 @@ import org.jkiss.dbeaver.ext.mysql.model.MySQLUser;
 import org.jkiss.dbeaver.ext.mysql.ui.config.MySQLCommandGrantPrivilege;
 import org.jkiss.dbeaver.ext.mysql.ui.config.MySQLCommandRevokeObjectGrants;
 import org.jkiss.dbeaver.ext.mysql.ui.config.MySQLUserManager;
+import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.edit.DBECommand;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
@@ -38,6 +40,7 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 import org.mockito.Mockito;
 
 import java.util.ArrayList;
@@ -86,8 +89,10 @@ public class MySQLPrivilegeCommandTest extends DBeaverUnitTest {
 
     @NotNull
     private List<? extends DBECommand<?>> saved(@NotNull MySQLCommandGrantPrivilege... commands) {
-        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.RETURNS_DEEP_STUBS)) {
-            var registry = DBWorkbench.getPlatform().getEditorsRegistry();
+        var platform = Mockito.mock(DBPPlatform.class, Mockito.RETURNS_DEEP_STUBS);
+        try (var workbench = Mockito.mockStatic(DBWorkbench.class, Mockito.withSettings().mockMaker(MockMakers.INLINE))) {
+            workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
+            var registry = platform.getEditorsRegistry();
             Mockito.doReturn(new MySQLUserManager()).when(registry).getObjectManager(MySQLUser.class);
             var context = new AbstractCommandContext(null, false) {};
             for (MySQLCommandGrantPrivilege command : commands) {
@@ -121,6 +126,28 @@ public class MySQLPrivilegeCommandTest extends DBeaverUnitTest {
             var last = toggle(grant, a);
             Assertions.assertEquals(List.of(first, both, last), saved(first, both, last));
         }
+    }
+
+    @Test
+    public void grantOptionChangesAcrossTableAndColumnPanelsKeepTheFinalToggle() {
+        MySQLPrivilege tableOption = privilege(MySQLPrivilege.GRANT_PRIVILEGE);
+        MySQLPrivilege columnOption = privilege(MySQLConstants.PRIVILEGE_GRANT_OPTION_NAME);
+        for (boolean enable : List.of(true, false)) {
+            var first = new MySQLCommandGrantPrivilege(user, enable, enable, schema, table, tableOption);
+            var middle = new MySQLCommandGrantPrivilege(user, !enable, !enable, schema, table, List.of(a), columnOption);
+            var last = new MySQLCommandGrantPrivilege(user, enable, enable, schema, table, tableOption);
+            Assertions.assertEquals(List.of(first, middle, last), saved(first, middle, last));
+        }
+    }
+
+    @Test
+    public void grantOptionIsSharedEvenAcrossDisjointColumnSelections() {
+        MySQLPrivilege option = privilege(MySQLPrivilege.GRANT_PRIVILEGE);
+        MySQLPrivilege otherOption = privilege(MySQLConstants.PRIVILEGE_GRANT_OPTION_NAME);
+        var first = new MySQLCommandGrantPrivilege(user, true, true, schema, table, List.of(a), option);
+        var middle = new MySQLCommandGrantPrivilege(user, false, false, schema, table, List.of(b), otherOption);
+        var last = new MySQLCommandGrantPrivilege(user, true, true, schema, table, List.of(a), option);
+        Assertions.assertEquals(List.of(first, middle, last), saved(first, middle, last));
     }
 
     @Test
