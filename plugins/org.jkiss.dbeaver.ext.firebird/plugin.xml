@@ -45,6 +45,8 @@
             <treeInjection path="generic/catalog/schema/trigger" changeFolderType="org.jkiss.dbeaver.ext.generic.model.GenericContainerTrigger" changeFolderLabel="%tree.databaseTriggers.node.name"/>
             <!-- System tables are listed in "System Info" instead of "Tables" -->
             <treeInjection path="generic/catalog/schema/table" changeProperty="userTables"/>
+            <!-- Create foreign keys from the navigator through FireBirdForeignKeyManager -->
+            <treeInjection path="generic/catalog/schema/table/association" changeFolderType="org.jkiss.dbeaver.ext.firebird.model.FireBirdTableForeignKey"/>
             <!-- Read-only system information, like the "System Info" folder of PostgreSQL. Added after all other folders. -->
             <treeInjection path="generic/catalog/schema">
                 <folder id="information" label="%tree.information.node.name" icon="#folder_info" description="%tree.information.node.tip" adminFolder="true">
@@ -217,6 +219,7 @@
         <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdTableManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdTable"/>
         <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdTableColumnManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdTableColumn"/>
         <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdProcedureManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdProcedure"/>
+        <manager class="org.jkiss.dbeaver.ext.firebird.edit.FireBirdForeignKeyManager" objectType="org.jkiss.dbeaver.ext.firebird.model.FireBirdTableForeignKey"/>
     </extension>
 
     <extension point="org.jkiss.dbeaver.sqlInsertMethod">
