@@ -566,27 +566,6 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return DBUtils.findObject(getUsers(monitor), name);
     }
 
-    private List<MySQLUser> loadUsers(DBRProgressMonitor monitor)
-        throws DBException {
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load users")) {
-            try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT * FROM mysql.user ORDER BY user")) {
-                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                    List<MySQLUser> userList = new ArrayList<>();
-                    while (dbResult.next()) {
-                        MySQLUser user = new MySQLUser(this, dbResult);
-                        userList.add(user);
-                    }
-                    if (isMariaDB() && supportsAccountLock()) {
-                        loadMariaDBLockStates(session, userList);
-                    }
-                    return userList;
-                }
-            }
-        } catch (SQLException ex) {
-            throw new DBDatabaseException(ex, this);
-        }
-    }
-
     /**
      * MariaDB's mysql.user view has no account_locked column, so the flag is read from mysql.global_priv.
      * Users still load if that table is not readable, they just show as unlocked.
@@ -610,11 +589,25 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         }
     }
 
-    /**
-     * ACCOUNT LOCK / ACCOUNT UNLOCK appeared in MySQL 5.7.6 and MariaDB 10.4.2
-     */
-    public boolean supportsAccountLock() {
-        return isMariaDB() ? isServerVersionAtLeast(10, 4) : isServerVersionAtLeast(5, 7);
+    @NotNull
+    private List<MySQLUser> loadUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load users")) {
+            try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT * FROM mysql.user ORDER BY user")) {
+                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    List<MySQLUser> userList = new ArrayList<>();
+                    while (dbResult.next()) {
+                        MySQLUser user = new MySQLUser(this, dbResult);
+                        userList.add(user);
+                    }
+                    if (isMariaDB() && supportsAccountLock()) {
+                        loadMariaDBLockStates(session, userList);
+                    }
+                    return userList;
+                }
+            }
+        } catch (SQLException ex) {
+            throw new DBDatabaseException(ex, this);
+        }
     }
 
     public List<MySQLEngine> getEngines() {
@@ -1036,6 +1029,13 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
 
     public boolean supportsUserManagement() {
         return CommonUtils.getBoolean(getContainer().getDriver().getDriverParameter("supports-users"), true);
+    }
+
+    /**
+     * ACCOUNT LOCK / ACCOUNT UNLOCK appeared in MySQL 5.7.6 and MariaDB 10.4.2
+     */
+    public boolean supportsAccountLock() {
+        return isMariaDB() ? isServerVersionAtLeast(10, 4) : isServerVersionAtLeast(5, 7);
     }
 
     public boolean supportsEvents() {

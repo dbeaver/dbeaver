@@ -59,7 +59,7 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
     private String commandId = CMD_LOCK;
 
     @Override
-    public void setInitializationData(IConfigurationElement config, String propertyName, Object data) {
+    public void setInitializationData(@NotNull IConfigurationElement config, @Nullable String propertyName, @Nullable Object data) {
         // One handler instance is registered per command
         commandId = config.getAttribute("commandId"); //$NON-NLS-1$
     }
@@ -69,7 +69,10 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
         String commandName = ActionUtils.findCommandName(commandId);
         element.setText(commandName);
         ISelectionProvider selectionProvider = UIUtils.getSelectionProvider(element.getServiceLocator());
-        if (selectionProvider != null && selectionProvider.getSelection() instanceof IStructuredSelection selection && selection.size() > 1) {
+        if (selectionProvider != null
+            && selectionProvider.getSelection() instanceof IStructuredSelection selection
+            && selection.size() > 1
+        ) {
             // Like "Delete User (2)": the count is the number of accounts the command will change
             int count = getAffectedUsers(selection, CMD_LOCK.equals(commandId)).size();
             element.setText(NLS.bind(MySQLUIMessages.user_lock_command_with_count, commandName, count));

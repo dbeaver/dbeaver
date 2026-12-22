@@ -378,9 +378,9 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         return value != null && (value.equalsIgnoreCase("Y") || value.equalsIgnoreCase("true") || value.equals("1"));
     }
 
+    @NotNull
     @Override
-    public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException
-    {
+    public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
         grants = null;
         refreshLockState(monitor, locked);
         return this;
