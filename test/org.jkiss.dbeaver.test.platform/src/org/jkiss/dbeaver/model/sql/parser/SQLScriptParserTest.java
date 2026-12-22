@@ -770,6 +770,39 @@ public class SQLScriptParserTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void parseNonProceduralDeclareCursorWithCaseSplitsStatements() throws DBException {
+        SQLDialect dialect = new BasicSQLDialect() {
+            @Override
+            public String[][] getBlockBoundStrings() {
+                return new String[][] {
+                    {SQLConstants.BLOCK_BEGIN, SQLConstants.BLOCK_END},
+                    {SQLConstants.KEYWORD_CASE, SQLConstants.BLOCK_END},
+                    {"LOOP", SQLConstants.BLOCK_END + " LOOP"}
+                };
+            }
+
+            @Override
+            public String[] getBlockHeaderStrings() {
+                return new String[] {SQLConstants.KEYWORD_DECLARE};
+            }
+        };
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(dialect);
+        String script = "DECLARE c CURSOR FOR SELECT CASE WHEN 1=1 THEN 1 ELSE 0 END; SELECT 2;";
+        SQLParserContext context = createParserContext(dialect, script);
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context,
+            0,
+            script.length(),
+            false,
+            false,
+            false
+        );
+        Assertions.assertEquals(2, elements.size());
+        Assertions.assertEquals("DECLARE c CURSOR FOR SELECT CASE WHEN 1=1 THEN 1 ELSE 0 END", elements.get(0).getText().trim());
+        Assertions.assertEquals("SELECT 2", elements.get(1).getText().trim());
+    }
+
+    @Test
     public void parseCurrentControlCommandsCursorHead() throws DBException {
         String query = """
             @set col1 = '1'

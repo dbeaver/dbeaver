@@ -245,15 +245,21 @@ public class SQLScriptParser {
                     // like 'BEGIN ... END' but 'DECLARE ... BEGIN ... END'
                     String beginTokenText = document.get(tokenOffset, tokenLength);
                     // CASE is an expression or a searched CASE statement, not the
-                    // executable section. Keep DECLARE/PACKAGE open so a semicolon
-                    // inside the cursor or the assignment does not end the block
-                    // (issue 43435). BEGIN and LOOP still close the header.
-                    if (curBlock != null && curBlock.isHeader
-                        && !SQLConstants.KEYWORD_CASE.equalsIgnoreCase(beginTokenText)) {
-                        if (curBlock.isPredicateHeaderBlock || !ArrayUtils.containsIgnoreCase(
-                            dialect.getInnerBlockPrefixes(),
+                    // executable section. Keep procedural declaration headers
+                    // (dialects with inner block prefixes like AS/IS, e.g. Oracle
+                    // DECLARE/PACKAGE) open so a semicolon inside a cursor or
+                    // assignment does not end the block (issue 43435). Standalone
+                    // headers in other dialects (e.g. Vertica DECLARE CURSOR) must
+                    // still close on CASE. BEGIN and LOOP still close the header.
+                    if (curBlock != null && curBlock.isHeader) {
+                        String[] innerBlockPrefixes = dialect.getInnerBlockPrefixes();
+                        boolean keepHeaderForCase = SQLConstants.KEYWORD_CASE.equalsIgnoreCase(beginTokenText)
+                            && !curBlock.isPredicateHeaderBlock
+                            && !ArrayUtils.isEmpty(innerBlockPrefixes);
+                        if (!keepHeaderForCase && (curBlock.isPredicateHeaderBlock || !ArrayUtils.containsIgnoreCase(
+                            innerBlockPrefixes,
                             lastKeyword
-                        )) {
+                        ))) {
                             curBlock = curBlock.parent;
                         }
                     }
