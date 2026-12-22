@@ -27,7 +27,9 @@ import org.junit.jupiter.api.Test;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.TimeZone;
+import java.util.concurrent.FutureTask;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -62,6 +64,27 @@ public class PostgreDateTimeValueHandlerTest extends DBeaverUnitTest {
                 handler.getValueDisplayString(column, Timestamp.valueOf("1582-10-04 12:00:00"), DBDDisplayFormat.NATIVE)
             );
         } finally {
+            TimeZone.setDefault(originalZone);
+        }
+    }
+
+    @Test
+    public void nativeFormatIgnoresDefaultLocaleForTimestamptz() throws Exception {
+        when(column.getTypeID()).thenReturn(Types.TIMESTAMP);
+        when(column.getTypeName()).thenReturn(PostgreConstants.TYPE_TIMESTAMPTZ);
+        TimeZone originalZone = TimeZone.getDefault();
+        Locale originalLocale = Locale.getDefault();
+        try {
+            // With the Thai locale SimpleDateFormat uses the Buddhist calendar, so the year would be 2569
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
+            Locale.setDefault(Locale.forLanguageTag("th-TH"));
+            // The handler caches its format per thread, so a new thread is needed to create it with this locale
+            FutureTask<String> task = new FutureTask<>(() ->
+                handler.getValueDisplayString(column, Timestamp.from(Instant.parse("2026-10-14T11:12:34.841Z")), DBDDisplayFormat.NATIVE));
+            new Thread(task).start();
+            Assertions.assertEquals("'2026-10-14 13:12:34.841+02:00'", task.get());
+        } finally {
+            Locale.setDefault(originalLocale);
             TimeZone.setDefault(originalZone);
         }
     }

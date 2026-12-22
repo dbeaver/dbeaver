@@ -43,6 +43,7 @@ import java.time.OffsetTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
+import java.util.Locale;
 import java.util.TimeZone;
 
 /**
@@ -65,8 +66,8 @@ public class PostgreDateTimeValueHandler extends JDBCDateTimeValueHandler {
     // pre-1582 values keep the Julian calendar of java.util.Date, and "xxxxx" adds offset seconds only when present.
     // There is no space before the offset because CrateDB, which also uses this handler, rejects it.
     private static final ThreadLocal<SimpleDateFormat> NATIVE_TIMESTAMPTZ_DATE_FORMAT =
-        ThreadLocal.withInitial(() -> new SimpleDateFormat("''" + DBConstants.DEFAULT_TIMESTAMP_FORMAT));
-    private static final DateTimeFormatter NATIVE_TIMESTAMPTZ_OFFSET_FORMAT = DateTimeFormatter.ofPattern("xxxxx''");
+        ThreadLocal.withInitial(() -> new SimpleDateFormat("''" + DBConstants.DEFAULT_TIMESTAMP_FORMAT, Locale.ROOT));
+    private static final DateTimeFormatter NATIVE_TIMESTAMPTZ_OFFSET_FORMAT = DateTimeFormatter.ofPattern("xxxxx''", Locale.ROOT);
     private static final Format NATIVE_TIMESTAMPTZ_FORMAT = new NativeTimestampTzFormat();
 
     public PostgreDateTimeValueHandler(DBDFormatSettings formatSettings) {
