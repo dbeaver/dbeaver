@@ -935,14 +935,3 @@ dialectKnownValuePrecision: LeftParen (UnsignedInteger | anyValue (Comma anyValu
 explainOptionValue: anyWord|literal|TRUE|FALSE|ON;
 explainTarget: qualifiedName (identifier|StringLiteralContent|Asterisk)? // EXPLAIN table [column or wildcard]
     | FOR anyWord UnsignedInteger;              // MySQL/MariaDB/TiDB FOR CONNECTION
-
-// Strict entry point for rewriting stored routines. Look at the signature/body marker without parsing the body.
-mariaDbRoutineHeader: create=CREATE (OR replace=REPLACE)? (DEFINER EqualsOperator mariaDbRoutineDefiner)?
-    (kind=PROCEDURE | MariaDbAggregate? kind=FUNCTION) (ifNotExists=IF NOT EXISTS)?
-    (catalog=mariaDbRoutineIdentifier Period)? name=mariaDbRoutineIdentifier
-    {this._input.LA(1) == LeftParen || this._input.LA(1) == AS || this._input.LA(1) == IS}?;
-mariaDbRoutineDefiner: (CURRENT_USER | MariaDbCurrentRole) LeftParen RightParen
-    | mariaDbRoutineAccount (At mariaDbRoutineAccount)?;
-mariaDbRoutineAccount: mariaDbRoutineIdentifier | MariaDbAccountString | MariaDbEmptyQuotedIdentifier;
-mariaDbRoutineIdentifier: Identifier | MariaDbQuotedIdentifier | CURRENT_USER | MariaDbCurrentRole | MariaDbAggregate
-    | REPLACE | DEFINER | PROCEDURE | FUNCTION;

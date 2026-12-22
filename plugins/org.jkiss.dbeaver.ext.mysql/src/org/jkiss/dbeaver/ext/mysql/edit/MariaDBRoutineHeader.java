@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.model.lsm.sql.dialect;
+package org.jkiss.dbeaver.ext.mysql.edit;
 
 import org.antlr.v4.runtime.BailErrorStrategy;
 import org.antlr.v4.runtime.CharStreams;
@@ -23,13 +23,11 @@ import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.misc.ParseCancellationException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardLexer;
-import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 
 /**
  * The parts of a MariaDB routine declaration needed to rewrite its header without touching the body.
  */
-public record MariaDBRoutineHeader(
+record MariaDBRoutineHeader(
     int createEnd,
     boolean orReplace,
     @NotNull String kind,
@@ -37,23 +35,23 @@ public record MariaDBRoutineHeader(
     @Nullable Name catalog,
     @NotNull Name name
 ) {
-    public record Name(@NotNull String text, int start, int end) {
+    record Name(@NotNull String text, int start, int end) {
     }
 
     /**
      * Without a session SQL mode, accept only quoting that can be parsed independently of that mode.
      */
     @Nullable
-    public static MariaDBRoutineHeader parse(@NotNull String declaration, @Nullable String sqlMode) {
-        var lexer = new SQLStandardLexer(CharStreams.fromString(declaration));
-        lexer.configureMariaDbRoutineHeader(sqlMode);
+    static MariaDBRoutineHeader parse(@NotNull String declaration, @Nullable String sqlMode) {
+        var lexer = new MariaDBRoutineHeaderSyntaxLexer(CharStreams.fromString(declaration));
+        lexer.configureSqlMode(sqlMode);
 
-        var parser = new SQLStandardParser(new CommonTokenStream(lexer));
+        var parser = new MariaDBRoutineHeaderSyntaxParser(new CommonTokenStream(lexer));
         parser.removeErrorListeners();
         parser.setErrorHandler(new BailErrorStrategy());
 
         try {
-            var header = parser.mariaDbRoutineHeader();
+            var header = parser.routineHeader();
             return new MariaDBRoutineHeader(
                 declaration.offsetByCodePoints(0, header.create.getStopIndex() + 1),
                 header.replace != null,

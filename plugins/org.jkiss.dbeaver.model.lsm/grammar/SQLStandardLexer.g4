@@ -52,10 +52,6 @@ lexer grammar SQLStandardLexer;
     private boolean isNamedParametersEnabled;
     private boolean hashLineCommentsEnabled = true;
 
-    private boolean mariaDbSqlModeKnown;
-    private boolean mariaDbBackslashEscapes;
-    private boolean mariaDbAnsiQuotes;
-
     private boolean useCustomAnonymousParamMark;
     private char customAnonymousParamMark;
 
@@ -79,13 +75,6 @@ lexer grammar SQLStandardLexer;
             ss -> ss.contains(String.valueOf(SQLConstants.DEFAULT_PARAMETER_PREFIX)) ? ss.size() > 1 : ss.size() > 0
         );
         this.customNamedParamPrefixes = parameters.namedParameterPrefixes();
-    }
-
-    public void configureMariaDbRoutineHeader(String sqlMode) {
-        this.mariaDbSqlModeKnown = sqlMode != null;
-        this.mariaDbBackslashEscapes = sqlMode != null && !sqlMode.contains("NO_BACKSLASH_ESCAPES");
-        this.mariaDbAnsiQuotes = sqlMode != null && sqlMode.contains("ANSI_QUOTES");
-        this.mode(MARIADB_ROUTINE_HEADER);
     }
 
     private class QuottedIdentifierConsumer {
@@ -628,48 +617,4 @@ Quotted: Quotted1|Quotted2;
 fragment Quotted1: DoubleQuote ((~["])|(DoubleQuote DoubleQuote))+ DoubleQuote;
 fragment Quotted2: BackQuote ((~[`])|(BackQuote BackQuote))+ BackQuote;
 
-// Restrict this mode to the source rewrite. The normal lexer remains tolerant for editor analysis.
-mode MARIADB_ROUTINE_HEADER;
-
-MariaDbCreate: CREATE -> type(CREATE);
-MariaDbOr: OR -> type(OR);
-MariaDbReplace: REPLACE -> type(REPLACE);
-MariaDbDefiner: DEFINER -> type(DEFINER);
-MariaDbCurrentUser: CURRENT_USER -> type(CURRENT_USER);
-MariaDbCurrentRole: C U R R E N T '_' R O L E;
-MariaDbAggregate: A G G R E G A T E;
-MariaDbProcedure: PROCEDURE -> type(PROCEDURE);
-MariaDbFunction: FUNCTION -> type(FUNCTION);
-MariaDbIf: IF -> type(IF);
-MariaDbNot: NOT -> type(NOT);
-MariaDbExists: EXISTS -> type(EXISTS);
-MariaDbAs: AS -> type(AS);
-MariaDbIs: IS -> type(IS);
-MariaDbAt: At -> type(At);
-MariaDbEquals: EqualsOperator -> type(EqualsOperator);
-MariaDbLeftParen: LeftParen -> type(LeftParen);
-MariaDbRightParen: RightParen -> type(RightParen);
-MariaDbPeriod: Period -> type(Period);
-
-MariaDbIdentifier: [a-zA-Z0-9_$\u0080-\uFFFF]+ -> type(Identifier);
-MariaDbQuotedIdentifier
-    : '`' ('``' | ~[`])+ '`'
-    | {mariaDbAnsiQuotes}? '"' ('""' | ~["])+ '"'
-    ;
-MariaDbEmptyQuotedIdentifier: '``' | {mariaDbAnsiQuotes}? '""';
-MariaDbAccountString
-    : '\'' ('\'\'' | ~['\\] | MariaDbStringBackslash)* '\''
-    | {!mariaDbAnsiQuotes}? '"' ('""' | ~["\\] | MariaDbStringBackslash)* '"'
-    ;
-fragment MariaDbStringBackslash
-    : {mariaDbBackslashEscapes}? '\\' .
-    | {mariaDbSqlModeKnown && !mariaDbBackslashEscapes}? '\\'
-    ;
-
-// Keep executable comments and hints visible: the rewrite must not interpret them as whitespace.
-MariaDbExecutableComment: ('/*!' | '/*' M '!' | '/*+') .*? '*/';
-MariaDbOrdinaryComment: '/*' .*? '*/' -> channel(HIDDEN);
-MariaDbLineComment: ('--' {this._input.LA(1) > 0 && this._input.LA(1) <= ' '}? | '#') ~[\r\n]* -> channel(HIDDEN);
-MariaDbWhitespace: [ \t\r\n\f\u000B]+ -> channel(HIDDEN);
-MariaDbUnexpected: .;
 

@@ -157,11 +157,29 @@ public class MySQLProcedureManagerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void rejectsDoubleQuotedRoutineNamesWithoutAnsiQuotes() throws SQLException {
+        stubSessionSqlMode("");
+        MySQLProcedure routine = createMariaDBRoutine("CREATE PROCEDURE \"testdb\".\"testproc\"() SELECT 2");
+
+        Assertions.assertThrows(DBException.class, () -> manager.modify(monitor, context, routine));
+    }
+
+    @Test
     public void doesNotParseOracleStyleRoutineBody() throws DBException {
         String tail = " PROCEDURE `testdb`.`testproc` AS\nBEGIN\n'not a closed quote";
         MySQLProcedure routine = createMariaDBRoutine("CREATE" + tail);
 
         assertSingleAction("CREATE OR REPLACE" + tail, manager.modify(monitor, context, routine));
+    }
+
+    @Test
+    public void acceptsCurrentRoleAndStopsAtIsMarker() throws DBException {
+        String header = " -- ordinary comment\nDEFINER=CURRENT_ROLE() PROCEDURE `testdb`.`testproc` /* keep */ IS";
+        String body = "\n\"not a closed quote";
+        MySQLProcedure routine = createMariaDBRoutine("CREATE" + header + body);
+
+        assertSingleAction("CREATE OR REPLACE" + header + body, manager.modify(monitor, context, routine));
+        Mockito.verifyNoInteractions(context);
     }
 
     @Test
@@ -194,8 +212,10 @@ public class MySQLProcedureManagerTest extends DBeaverUnitTest {
     public void doesNotRecoverFromUnexpectedTokensOrSkipExecutableCommentsInHeader() {
         MySQLProcedure routine = createMariaDBRoutine(PROCEDURE);
         for (String declaration : List.of(
-            "CREATE /*M!100300 comment */ PROCEDURE `testdb`.`testproc`() SELECT 1",
+            "CREATE /*m!100300 comment */ PROCEDURE `testdb`.`testproc`() SELECT 1",
             "CREATE /*!50000 comment */ PROCEDURE `testdb`.`testproc`() SELECT 1",
+            "CREATE /*+ hint */ PROCEDURE `testdb`.`testproc`() SELECT 1",
+            "CREATE --not a comment\nPROCEDURE `testdb`.`testproc`() SELECT 1",
             "CREATE , PROCEDURE `testdb`.`testproc`() SELECT 1"
         )) {
             routine.setDeclaration(declaration);

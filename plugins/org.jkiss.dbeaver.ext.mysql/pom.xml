@@ -11,4 +11,29 @@
   <artifactId>org.jkiss.dbeaver.ext.mysql</artifactId>
   <version>2.1.279-SNAPSHOT</version>
   <packaging>eclipse-plugin</packaging>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.antlr</groupId>
+        <artifactId>antlr4-maven-plugin</artifactId>
+        <configuration>
+          <visitor>false</visitor>
+          <listener>false</listener>
+        </configuration>
+        <executions>
+          <execution>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>antlr4</goal>
+            </goals>
+            <configuration>
+              <sourceDirectory>grammar</sourceDirectory>
+              <outputDirectory>target/generated-sources/antlr4/org/jkiss/dbeaver/ext/mysql/edit</outputDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>
