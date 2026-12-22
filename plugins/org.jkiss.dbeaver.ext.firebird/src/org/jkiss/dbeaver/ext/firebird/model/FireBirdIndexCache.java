@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 public class FireBirdIndexCache
@@ -135,10 +136,10 @@ public class FireBirdIndexCache
         @Nullable FireBirdTable forParent
     ) throws DBException {
         super.loadObjects(monitor, owner, forParent);
-        // JDBCCompositeCache treats a bulk read with no new rows as unsupported.
-        // Firebird also returns no new rows when the last uncached table has no indexes.
-        if (forParent == null && !monitor.isCanceled() && !monitor.isForceCacheUsage()) {
-            setFullCache(true);
+        // A bulk query that finds no new rows leaves the global list incomplete.
+        // Rebuild it from the per-table entries, including indexes loaded individually.
+        if (forParent == null && !isFullyCached() && !monitor.isCanceled() && !monitor.isForceCacheUsage()) {
+            setCache(new ArrayList<>(getCachedObjects(null)));
         }
     }
 

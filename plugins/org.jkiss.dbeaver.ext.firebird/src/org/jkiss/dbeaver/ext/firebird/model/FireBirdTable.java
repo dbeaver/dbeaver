@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
 
@@ -88,7 +89,12 @@ public class FireBirdTable extends GenericTable implements FireBirdTableBase, DB
     @Nullable
     @Override
     public List<GenericTableIndex> getIndexes(@NotNull DBRProgressMonitor monitor) throws DBException {
-        return ((FireBirdDataSource) getDataSource()).getFireBirdIndexCache().getObjects(monitor, getContainer(), this);
+        FireBirdIndexCache cache = ((FireBirdDataSource) getDataSource()).getFireBirdIndexCache();
+        if (cache.isFullyCached()) {
+            // Rebuilding the cache after a rename omits tables without indexes.
+            return CommonUtils.safeList(cache.getCachedObjects(this));
+        }
+        return cache.getObjects(monitor, getContainer(), this);
     }
 
     @Nullable

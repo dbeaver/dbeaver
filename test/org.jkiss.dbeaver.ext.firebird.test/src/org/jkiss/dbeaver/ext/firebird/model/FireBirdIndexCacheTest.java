@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class FireBirdIndexCacheTest extends DBeaverUnitTest {
@@ -130,6 +131,24 @@ public class FireBirdIndexCacheTest extends DBeaverUnitTest {
             Assertions.assertTrue(second.getIndexes(monitor).isEmpty());
             Assertions.assertEquals(List.of(regular), source.getIndexes(monitor));
             Mockito.verify(statement, Mockito.times(2)).executeStatement();
+
+            // Read an index per table first. The bulk query only encounters cached indexes.
+            cache.clearCache();
+            Mockito.when(result.next()).thenReturn(true, false, true, false);
+            Mockito.when(result.getString("RDB$RELATION_NAME")).thenReturn("T2");
+            FireBirdTableIndex existing = (FireBirdTableIndex) second.getIndexes(monitor).getFirst();
+            Assertions.assertEquals(List.of(existing), source.getIndexes(monitor));
+            Assertions.assertTrue(cache.isFullyCached());
+            Assertions.assertSame(existing, cache.getCachedObject("IX_UPPER"));
+            // Editing a new index name rebuilds the cache from the global list.
+            FireBirdTableIndex created = new FireBirdTableIndex(second, true, "IX_NEW", false);
+            cache.cacheObject(created);
+            created.setName("IX_RENAMED");
+            cache.setCache(new ArrayList<>(cache.getCachedObjects()));
+            Assertions.assertEquals(List.of(existing, created), second.getIndexes(monitor));
+            Assertions.assertSame(created, cache.getCachedObject("IX_RENAMED"));
+            Assertions.assertTrue(empty.getIndexes(monitor).isEmpty());
+            Mockito.verify(statement, Mockito.times(4)).executeStatement();
         }
     }
 
