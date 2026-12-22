@@ -41,12 +41,14 @@ import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.markdown.MarkdownParser;
+import org.jkiss.dbeaver.model.markdown.MarkdownText;
+import org.jkiss.dbeaver.model.notebook.NotebookCell;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.StyledTextUtils.StyledTextAction;
-import org.jkiss.dbeaver.ui.editors.notebook.NotebookCell;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookHost;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookTheme;
 import org.jkiss.dbeaver.ui.editors.notebook.messages.NotebookMessages;
@@ -457,7 +459,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         preview.setData("org.eclipse.e4.ui.css.disabled", Boolean.TRUE);
         preview.setLineSpacing(3);
         preview.addPaintListener(event -> {
-            if (!(preview.getData() instanceof MarkdownPreview markdown)) {
+            if (!(preview.getData() instanceof MarkdownText markdown)) {
                 return;
             }
             // Extend the native line backgrounds into the surrounding gaps without adding text to the clipboard.
@@ -491,11 +493,11 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         toggle.setText(editing ? NotebookMessages.preview : NotebookMessages.edit);
         show(source, editing);
         show(preview, !editing);
-        render(preview, MarkdownPreview.parse(cell.source()));
+        render(preview, MarkdownParser.parse(cell.source()));
         toggle.addListener(SWT.Selection, event -> keepScrollPosition(() -> {
             boolean edit = !source.getVisible();
             if (!edit) {
-                render(preview, MarkdownPreview.parse(cell.source()));
+                render(preview, MarkdownParser.parse(cell.source()));
             }
             toggle.setText(edit ? NotebookMessages.preview : NotebookMessages.edit);
             show(source, edit);
@@ -549,7 +551,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             return;
         }
         for (Control child : body.getChildren()) {
-            if (child instanceof StyledText preview && preview.getData() instanceof MarkdownPreview markdown) {
+            if (child instanceof StyledText preview && preview.getData() instanceof MarkdownText markdown) {
                 stylePreview(preview, markdown);
             }
         }
@@ -563,13 +565,13 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         ));
     }
 
-    private void render(@NotNull StyledText preview, @NotNull MarkdownPreview markdown) {
+    private void render(@NotNull StyledText preview, @NotNull MarkdownText markdown) {
         preview.setData(markdown);
         preview.setText(markdown.text());
         stylePreview(preview, markdown);
     }
 
-    private void stylePreview(@NotNull StyledText preview, @NotNull MarkdownPreview markdown) {
+    private void stylePreview(@NotNull StyledText preview, @NotNull MarkdownText markdown) {
         Color background = body.getBackground();
         preview.setBackground(background);
         Color foreground = UIStyles.getDefaultTextForeground();
@@ -580,7 +582,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         Color codeBackground = tint(7);
         StyleRange[] styles = new StyleRange[markdown.spans().size()];
         int index = 0;
-        for (MarkdownPreview.Span span : markdown.spans()) {
+        for (MarkdownText.Span span : markdown.spans()) {
             StyleRange style = new StyleRange();
             style.start = span.start();
             style.length = span.length();
@@ -627,7 +629,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     }
 
     // Measure styled cells, including proportional fonts, without splitting the selectable text into controls.
-    private void layoutTable(@NotNull StyledText preview, @NotNull MarkdownPreview.Table table) {
+    private void layoutTable(@NotNull StyledText preview, @NotNull MarkdownText.Table table) {
         int first = preview.getLineAtOffset(table.start());
         int[] widths = new int[table.rows().getFirst().size()];
         int[][] measured = new int[table.rows().size()][widths.length];
@@ -659,8 +661,8 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             for (int col = 0; col < widths.length; col++) {
                 var align = table.rows().get(i).get(col).alignment();
                 int space = widths[col] - measured[i][col];
-                tabs[col] = x + (align == MarkdownPreview.Alignment.RIGHT ? space
-                    : align == MarkdownPreview.Alignment.CENTER ? space / 2 : 0);
+                tabs[col] = x + (align == MarkdownText.Alignment.RIGHT ? space
+                    : align == MarkdownText.Alignment.CENTER ? space / 2 : 0);
                 x += widths[col] + 24;
             }
             preview.setLineTabStops(first + i, 1, tabs);

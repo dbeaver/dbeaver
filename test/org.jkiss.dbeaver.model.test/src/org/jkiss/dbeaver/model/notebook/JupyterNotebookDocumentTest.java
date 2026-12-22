@@ -14,15 +14,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.editors.notebook;
+package org.jkiss.dbeaver.model.notebook;
 
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import org.jkiss.code.NotNull;
+import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-public final class JupyterNotebookDocumentTest {
+public final class JupyterNotebookDocumentTest extends DBeaverUnitTest {
     private static final String SQL_NOTEBOOK = """
         {"nbformat":4,"metadata":{"language_info":{"name":"sql"}},"cells":[
           {"cell_type":"markdown","source":"# Tracks"},

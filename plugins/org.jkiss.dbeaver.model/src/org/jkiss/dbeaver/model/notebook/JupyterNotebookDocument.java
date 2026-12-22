@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.editors.notebook;
+package org.jkiss.dbeaver.model.notebook;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** A Jupyter v4 document. Keep metadata, outputs and unknown fields outside the rendering model. */
-final class JupyterNotebookDocument {
+public final class JupyterNotebookDocument {
     private static final Gson GSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
 
     private final JsonObject json;
@@ -41,7 +41,7 @@ final class JupyterNotebookDocument {
     private int nextCellId;
     private final List<NotebookCell> cells = new ArrayList<>();
 
-    JupyterNotebookDocument(@NotNull String text) {
+    public JupyterNotebookDocument(@NotNull String text) {
         json = JsonParser.parseString(text).getAsJsonObject();
         if (!json.has("nbformat") || json.get("nbformat").getAsInt() != 4 || !json.has("cells")) {
             throw new JsonSyntaxException("Expected a Jupyter v4 notebook");
@@ -90,16 +90,16 @@ final class JupyterNotebookDocument {
     }
 
     @NotNull
-    List<NotebookCell> cells() {
+    public List<NotebookCell> cells() {
         return Collections.unmodifiableList(cells);
     }
 
-    boolean isSqlNotebook() {
+    public boolean isSqlNotebook() {
         return NotebookCell.Kind.SQL.language.equalsIgnoreCase(defaultLanguage);
     }
 
     @NotNull
-    NotebookCell insert(@Nullable NotebookCell before, @NotNull NotebookCell.Kind kind) {
+    public NotebookCell insert(@Nullable NotebookCell before, @NotNull NotebookCell.Kind kind) {
         int index = before == null ? cells.size() : cells.indexOf(before);
         if (index < 0 || (kind == NotebookCell.Kind.CODE && isSqlNotebook())) {
             throw new IllegalArgumentException("Invalid notebook insertion");
@@ -126,7 +126,7 @@ final class JupyterNotebookDocument {
         return cell;
     }
 
-    boolean move(@NotNull NotebookCell cell, @Nullable NotebookCell before) {
+    public boolean move(@NotNull NotebookCell cell, @Nullable NotebookCell before) {
         int from = cells.indexOf(cell);
         int to = before == null ? cells.size() : cells.indexOf(before);
         if (from < 0 || to < 0 || from == to || from + 1 == to) {
@@ -141,7 +141,7 @@ final class JupyterNotebookDocument {
         return true;
     }
 
-    boolean delete(@NotNull NotebookCell cell) {
+    public boolean delete(@NotNull NotebookCell cell) {
         int index = cells.indexOf(cell);
         if (index < 0) {
             return false;
@@ -152,7 +152,7 @@ final class JupyterNotebookDocument {
     }
 
     @NotNull
-    String serialize() {
+    public String serialize() {
         JsonObject copy = json.deepCopy();
         for (int i = 0; i < cells.size(); i++) {
             JsonObject entry = copy.getAsJsonArray("cells").get(i).getAsJsonObject();

@@ -14,13 +14,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.editors.notebook;
+package org.jkiss.dbeaver.model.notebook;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 
 public final class NotebookCell {
-    /** Presets offered by the insertion toolbar. */
+    /** Presets for creating a new cell. */
     public enum Kind {
         MARKDOWN("markdown", null),
         SQL("code", "sql"),
@@ -67,7 +67,7 @@ public final class NotebookCell {
         return source;
     }
 
-    void setSource(@NotNull String source) {
+    public void setSource(@NotNull String source) {
         this.source = source;
     }
 

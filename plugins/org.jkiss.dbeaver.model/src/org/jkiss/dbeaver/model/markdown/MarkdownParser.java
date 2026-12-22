@@ -14,16 +14,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.editors.notebook.swt;
+package org.jkiss.dbeaver.model.markdown;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Alignment;
-import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Cell;
-import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.CodeBlock;
-import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Quote;
-import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Span;
-import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Table;
+import org.jkiss.dbeaver.model.markdown.MarkdownText.Alignment;
+import org.jkiss.dbeaver.model.markdown.MarkdownText.Cell;
+import org.jkiss.dbeaver.model.markdown.MarkdownText.CodeBlock;
+import org.jkiss.dbeaver.model.markdown.MarkdownText.Quote;
+import org.jkiss.dbeaver.model.markdown.MarkdownText.Span;
+import org.jkiss.dbeaver.model.markdown.MarkdownText.Table;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,8 +32,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Parses the Markdown subset displayed by StyledText. Offsets are UTF-16 indices in the rendered text. */
-final class MarkdownParser {
+/**
+ * Converts a Markdown subset to plain text with formatting ranges.
+ * Supports headings, lists, quotes, fenced code, tables and inline formatting.
+ * Links are returned as metadata. No external content is loaded.
+ */
+public final class MarkdownParser {
     private static final int MAX_QUOTE_DEPTH = 16;
     private static final int MAX_TABLE_PADDING = 10_000;
     private static final Pattern HEADING = Pattern.compile("(#{1,6})\\s+(.+)");
@@ -63,9 +67,16 @@ final class MarkdownParser {
     private final List<Table> tables = new ArrayList<>();
     private final Map<String, String> references = new HashMap<>();
 
+    private MarkdownParser() {
+    }
+
     @NotNull
-    MarkdownPreview parse(@NotNull String source) {
-        var lines = source.lines().toList();
+    public static MarkdownText parse(@NotNull String source) {
+        return new MarkdownParser().parseLines(source.lines().toList());
+    }
+
+    @NotNull
+    private MarkdownText parseLines(@NotNull List<String> lines) {
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
             var fence = FENCE.matcher(line.strip());
@@ -79,7 +90,7 @@ final class MarkdownParser {
             }
         }
         blocks(lines, 0);
-        return new MarkdownPreview(text.toString(), spans, tables, quotes, codeBlocks);
+        return new MarkdownText(text.toString(), spans, tables, quotes, codeBlocks);
     }
 
     private int fenceEnd(@NotNull List<String> lines, int start, @NotNull String marker) {
