@@ -866,7 +866,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Peer first = ready(clients, events, "first");
             channel.pause();
             channel.start();
-            Peer current = ready(clients, events, "second");
+            final Peer current = ready(clients, events, "second");
             first.listener.onClose(first.socket, 1008, "User deleted");
             Mockito.verify(tokens, Mockito.never()).userDeleted(Mockito.any());
             Assertions.assertTrue(channel.getStatus().isReady());
@@ -897,12 +897,12 @@ public class DBDamChannelTest extends DBeaverUnitTest {
 
     @Test
     void retriesUnauthorizedHandshakeOnlyOnceWithRenewedCredentials() throws Exception {
-        Clients clients = new Clients();
         var tokens = Mockito.mock(DBDamChannel.TokenProvider.class);
         Mockito.when(tokens.getAccessToken(ENDPOINT)).thenReturn("first", "renewed");
         Mockito.when(tokens.refreshRejectedToken(Mockito.anyString())).thenReturn(true);
         HttpResponse<?> response = Mockito.mock(HttpResponse.class);
         Mockito.when(response.statusCode()).thenReturn(401);
+        Clients clients = new Clients();
         try (var channel = channel(clients, tokens)) {
             channel.start();
             clients.next().handshake.completeExceptionally(new WebSocketHandshakeException(response));

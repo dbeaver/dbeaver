@@ -274,7 +274,7 @@ public class DBDamTokenManager {
     }
 
     public synchronized void signOut() throws DBException {
-        signOut(true);
+        clearCredentials(true);
     }
 
     /** Check the originating connection under the same lock that protects credential replacement. */
@@ -282,13 +282,13 @@ public class DBDamTokenManager {
         if (token == null || !isCurrent.getAsBoolean()) {
             return false;
         }
-        signOut(false);
+        clearCredentials(false);
         return true;
     }
 
-    private void signOut(boolean revokeToken) throws DBException {
+    private void clearCredentials(boolean revokeToken) throws DBException {
         log.debug("Signing out of DataDam desktop access");
-        DBDamUserToken previous = token;
+        final DBDamUserToken previous = token;
         // Closing RPC wakes all pending project requests. They must already see the signed-out state.
         status = Status.SIGNED_OUT;
         token = null;
