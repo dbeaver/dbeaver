@@ -21,6 +21,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoClient;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoLogin;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -31,6 +33,44 @@ import java.net.http.HttpConnectTimeoutException;
 import java.util.Set;
 
 class DBDamTokenManagerTest {
+    @Test
+    void retryAfterRepeatedDenialSavesTokenWithoutReopeningBrowser() throws Exception {
+        verifyKeyringRecovery(true);
+    }
+
+    @Test
+    void canceledKeyringPromptDoesNotSignInOrClearCredentials() throws Exception {
+        verifyKeyringRecovery(false);
+    }
+
+    private void verifyKeyringRecovery(boolean retry) throws Exception {
+        var login = Mockito.mock(DBDamSsoLogin.class);
+        var monitor = Mockito.mock(DBRProgressMonitor.class);
+        var response = Mockito.mock(DDSsoTokenResponse.class);
+        Mockito.when(response.accessToken()).thenReturn("access");
+        Mockito.when(response.scope()).thenReturn("mcp:connect");
+        Mockito.when(login.login(Mockito.any(), Mockito.isNull(), Mockito.any(), Mockito.eq(monitor), Mockito.any()))
+            .thenReturn(response);
+        var validator = Mockito.mock(DBDamTokenValidator.class);
+        Mockito.when(validator.getIssuer("access")).thenReturn("https://sso.example.test");
+        Mockito.when(validator.matchesIssuer(Mockito.any())).thenReturn(true);
+        var store = Mockito.mock(DBDamTokenStore.class);
+        var denied = new DBKeychainException("denied");
+        var failure = new DBException("Could not save token", denied);
+        Mockito.doThrow(failure).doThrow(failure).doNothing().when(store).save(Mockito.any());
+        var manager = new DBDamTokenManager(store, validator, login);
+        var recovery = Mockito.mock(DBDamTokenManager.KeyringRecovery.class);
+        Mockito.when(recovery.retry(denied)).thenReturn(retry);
+
+        manager.signIn(monitor, recovery);
+
+        Mockito.verify(login).login(Mockito.any(), Mockito.isNull(), Mockito.any(), Mockito.eq(monitor), Mockito.any());
+        Mockito.verify(recovery, Mockito.times(retry ? 2 : 1)).retry(denied);
+        Mockito.verify(store, Mockito.times(retry ? 3 : 1)).save(Mockito.any());
+        Mockito.verify(store, Mockito.never()).clear();
+        Assertions.assertEquals(retry ? DBDamTokenManager.Status.SIGNED_IN : DBDamTokenManager.Status.UNLOADED, manager.getStatus());
+    }
+
     @Test
     void refreshFailureThrowsWithoutOverwritingSavedCredentials() throws Exception {
         verifyRefreshFailure(new DBException("Offline", new IOException("Connection failed")), false);

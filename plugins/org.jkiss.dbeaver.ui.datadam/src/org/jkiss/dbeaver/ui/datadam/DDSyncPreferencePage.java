@@ -429,7 +429,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     }
 
     private void logIn() {
-        runOperation(DDTrackingUIMessages.sync_preference_page_login_failed, tokens::signIn);
+        runOperation(DDTrackingUIMessages.sync_preference_page_login_failed, DBDamTokenUIManager.getInstance()::signIn);
     }
 
     private void logOut() {
