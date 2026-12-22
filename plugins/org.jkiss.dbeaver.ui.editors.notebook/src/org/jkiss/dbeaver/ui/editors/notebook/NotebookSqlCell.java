@@ -26,7 +26,6 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.model.notebook.NotebookCell;
 
 import java.util.function.IntConsumer;
 
