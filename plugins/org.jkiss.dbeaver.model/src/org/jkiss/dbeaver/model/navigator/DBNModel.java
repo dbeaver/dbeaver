@@ -25,6 +25,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIconComposite;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
@@ -113,6 +114,15 @@ public class DBNModel {
 
     public void setModelAuthContext(SMSessionContext modelAuthContext) {
         this.modelAuthContext = modelAuthContext;
+    }
+
+    @NotNull
+    protected DBNBrowseSettings getBrowseSettings(@NotNull DBPDataSourceContainer connection) {
+        return connection.getNavigatorSettings();
+    }
+
+    protected boolean isObjectFilteringEnabled() {
+        return true;
     }
 
     public boolean isGlobal() {
