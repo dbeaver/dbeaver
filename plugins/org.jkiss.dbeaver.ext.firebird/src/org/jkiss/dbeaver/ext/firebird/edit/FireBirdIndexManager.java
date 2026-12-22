@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.firebird.edit;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.firebird.internal.FireBirdMessages;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdIndexCache;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableIndex;
@@ -136,7 +137,7 @@ public class FireBirdIndexManager extends GenericIndexManager {
     @NotNull
     private static DBEPersistAction getActivationAction(@NotNull FireBirdTableIndex index) {
         return new SQLDatabasePersistAction(
-            "Set index state",
+            FireBirdMessages.action_set_index_state,
             "ALTER INDEX " + DBUtils.getQuotedIdentifier(index) + (index.isInactive() ? " INACTIVE" : " ACTIVE"));
     }
 
@@ -144,7 +145,7 @@ public class FireBirdIndexManager extends GenericIndexManager {
     private static DBEPersistAction getCommentAction(@NotNull GenericTableIndex index) {
         String description = index.getDescription();
         return new SQLDatabasePersistAction(
-            "Comment index",
+            FireBirdMessages.action_comment_index,
             "COMMENT ON INDEX " + DBUtils.getQuotedIdentifier(index) + " IS "
                 + (CommonUtils.isEmpty(description) ? "NULL" : SQLUtils.quoteString(index, description)));
     }

@@ -90,6 +90,15 @@ public class FireBirdTableIndex extends GenericTableIndex {
         return !isPersisted() && columns != null && columns.stream().anyMatch(column -> !column.isAscending());
     }
 
+    @Override
+    public void setPersisted(boolean persisted) {
+        if (persisted && !isPersisted()) {
+            // Preserve the direction selected on the columns when the new index is saved.
+            descending = isDescending();
+        }
+        super.setPersisted(persisted);
+    }
+
     public void setDescending(boolean descending) {
         this.descending = descending;
     }

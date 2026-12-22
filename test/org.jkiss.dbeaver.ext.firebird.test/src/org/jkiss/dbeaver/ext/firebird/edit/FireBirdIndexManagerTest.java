@@ -83,7 +83,11 @@ public class FireBirdIndexManagerTest extends DBeaverUnitTest {
         FireBirdTableIndex index = newIndex("IX_QTY", true, false, null, null, null);
         addColumns(index, false, "QTY");
 
-        Assertions.assertEquals(List.of("CREATE DESCENDING INDEX IX_QTY ON T_IX (QTY)"), getCreateScripts(index));
+        List<String> expected = List.of("CREATE DESCENDING INDEX IX_QTY ON T_IX (QTY)");
+        Assertions.assertEquals(expected, getCreateScripts(index));
+        index.setPersisted(true);
+        Assertions.assertTrue(index.isDescending());
+        Assertions.assertEquals(expected, getCreateScripts(index));
     }
 
     @Test
