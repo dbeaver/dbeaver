@@ -183,14 +183,6 @@ public interface SQLDialect {
     char getStringEscapeCharacter();
 
     /**
-     * Returns the escape character for a string at its opening quote, accounting for dialect-specific prefixes.
-     */
-    default char getStringEscapeCharacter(@NotNull CharSequence sql, int quotePosition) {
-        char escape = getStringEscapeCharacter();
-        return escape == 0 && isEscapeBackslash() ? '\\' : escape;
-    }
-
-    /**
      * Catalog name usage in queries
      * @return catalog usage
      */

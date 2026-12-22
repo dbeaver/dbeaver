@@ -47,7 +47,7 @@ public class DenodoSQLDialect extends GenericSQLDialect implements TPRuleProvide
 
     @Override
     public int findLineCommentPos(@NotNull String sql, int start) {
-        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.PLAIN_DELIMITER);
+        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.PLAIN_DELIMITER, false);
     }
 
     @NotNull

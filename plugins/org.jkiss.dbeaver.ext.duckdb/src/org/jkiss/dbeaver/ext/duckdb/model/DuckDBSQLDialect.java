@@ -45,7 +45,7 @@ public final class DuckDBSQLDialect extends GenericSQLDialect implements TPRuleP
 
     @Override
     public int findLineCommentPos(@NotNull String sql, int start) {
-        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.TAGGED_DELIMITER);
+        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.TAGGED_DELIMITER, true);
     }
 
     @NotNull

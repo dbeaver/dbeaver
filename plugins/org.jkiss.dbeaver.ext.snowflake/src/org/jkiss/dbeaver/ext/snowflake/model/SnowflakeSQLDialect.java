@@ -360,7 +360,7 @@ public class SnowflakeSQLDialect extends GenericSQLDialect implements TPRuleProv
 
     @Override
     public int findLineCommentPos(@NotNull String sql, int start) {
-        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.PLAIN_DELIMITER);
+        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.PLAIN_DELIMITER, false);
     }
 
     @NotNull

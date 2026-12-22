@@ -79,7 +79,14 @@ public class PostgreDialectFunctionsTest extends DBeaverUnitTest {
     @Test
     public void preservesEscapeStringsWhenScanningForTableComments() {
         PostgreDialect dialect = new PostgreDialect();
-        for (String value : new String[]{"E'it\\'s /* Bob\\'s'", "e'it''s Bob\\'s -- name'", "'plain\\'"}) {
+        for (String value : new String[]{
+            "E'it\\'s /* Bob\\'s'",
+            "e'it''s Bob\\'s -- name'",
+            "E'first'\n'it\\'s /* Bob\\'s'",
+            "E'first' -- continued\n'it\\'s /* Bob\\'s'",
+            "E'first'\r\n  'second'\n'Bob\\'s -- name'",
+            "'plain\\'"
+        }) {
             String declaration = "QTY INTEGER DEFAULT length(" + value + ")";
             StringBuilder query = new StringBuilder(declaration + " -- note");
             Assertions.assertEquals(declaration, SQLTableManager.removeLineComments(query.toString(), dialect));

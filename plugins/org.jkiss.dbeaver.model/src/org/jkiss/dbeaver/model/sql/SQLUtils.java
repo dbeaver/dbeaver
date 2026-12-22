@@ -228,17 +228,18 @@ public final class SQLUtils {
      * @return the position of the comment marker, or -1 if there is none
      */
     public static int findLineCommentPos(@NotNull SQLDialect dialect, @NotNull CharSequence sql, int start) {
-        return findLineCommentPos(dialect, sql, start, null);
+        return findLineCommentPos(dialect, sql, start, null, false);
     }
 
     /**
-     * Also skips literals delimited by matching dollar tags in dialects that support them.
+     * Also handles dollar-quoted literals and E-prefixed escape strings in dialects that support them.
      */
     public static int findLineCommentPos(
         @NotNull SQLDialect dialect,
         @NotNull CharSequence sql,
         int start,
-        @Nullable Pattern dollarQuote
+        @Nullable Pattern dollarQuote,
+        boolean supportsEscapeStrings
     ) {
         String[] slComments = dialect.getSingleLineComments();
         if (ArrayUtils.isEmpty(slComments)) {
@@ -248,12 +249,16 @@ public final class SQLUtils {
         boolean hasBlockComments = block != null && !CommonUtils.isEmpty(block.getFirst()) && !CommonUtils.isEmpty(block.getSecond());
         String[][] stringQuotes = dialect.getStringQuoteStrings();
         String[][] identifierQuotes = dialect.getIdentifierQuoteStrings();
+        char escapeChar = dialect.getStringEscapeCharacter();
+        if (escapeChar == 0 && dialect.isEscapeBackslash()) {
+            escapeChar = '\\';
+        }
         int pos = start;
         while (pos < sql.length()) {
             if (dollarQuote != null && sql.charAt(pos) == '$'
                 && (pos == 0 || !Character.isJavaIdentifierPart(sql.charAt(pos - 1)))) {
                 Matcher tag = dollarQuote.matcher(sql).region(pos, sql.length());
-                if (tag.lookingAt()) {
+                if (tag.lookingAt() && tag.end() > pos) {
                     String delimiter = tag.group();
                     pos = skipQuoted(sql, pos, new String[]{delimiter, delimiter}, (char) 0);
                     continue;
@@ -261,7 +266,11 @@ public final class SQLUtils {
             }
             String[] stringQuote = quoteStartingAt(sql, pos, stringQuotes);
             if (stringQuote != null) {
-                pos = skipQuoted(sql, pos, stringQuote, dialect.getStringEscapeCharacter(sql, pos));
+                if (supportsEscapeStrings && isEscapeString(sql, pos)) {
+                    pos = skipEscapeString(sql, pos, stringQuote);
+                } else {
+                    pos = skipQuoted(sql, pos, stringQuote, escapeChar);
+                }
                 continue;
             }
             String[] identifierQuote = identifierQuotes == null
@@ -389,6 +398,35 @@ public final class SQLUtils {
         return null;
     }
 
+    private static boolean isEscapeString(@NotNull CharSequence sql, int pos) {
+        return pos > 0 && sql.charAt(pos) == '\''
+            && Character.toLowerCase(sql.charAt(pos - 1)) == 'e'
+            && (pos == 1 || !Character.isJavaIdentifierPart(sql.charAt(pos - 2)));
+    }
+
+    private static int skipEscapeString(@NotNull CharSequence sql, int pos, @NotNull String[] quote) {
+        // A literal continued across a newline inherits the initial E prefix.
+        while (true) {
+            int end = skipQuoted(sql, pos, quote, '\\');
+            pos = end;
+            boolean newline = false;
+            while (pos < sql.length()) {
+                if (Character.isWhitespace(sql.charAt(pos))) {
+                    char c = sql.charAt(pos++);
+                    newline |= c == '\n' || c == '\r';
+                } else if (startsWith(sql, SQLConstants.SL_COMMENT, pos)) {
+                    // A line comment may separate two parts of the same literal.
+                    pos = getLineEnd(sql, pos);
+                } else {
+                    break;
+                }
+            }
+            if (!newline || !startsWith(sql, SQLConstants.STR_QUOTE_SINGLE, pos)) {
+                return end;
+            }
+        }
+    }
+
     private static int skipQuoted(@NotNull CharSequence sql, int openPos, @NotNull String[] quote, char escapeChar) {
         String close = quote[1];
         int pos = openPos + quote[0].length();
@@ -433,7 +471,7 @@ public final class SQLUtils {
     /**
      * Returns the first CR or LF at or after the given position, or the length of the SQL.
      */
-    public static int getLineEnd(@NotNull String sql, int pos) {
+    public static int getLineEnd(@NotNull CharSequence sql, int pos) {
         while (pos < sql.length() && sql.charAt(pos) != '\n' && sql.charAt(pos) != '\r') {
             pos++;
         }
