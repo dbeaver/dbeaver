@@ -21,6 +21,7 @@ import org.eclipse.osgi.util.NLS;
 public final class DB2ZOSMessages extends NLS {
     private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.db2.zos.DB2ZOSResources"; //$NON-NLS-1$
 
+    public static String ddl_incomplete;
     public static String register_accelerator;
     public static String register_application_compatibility;
     public static String register_application_encoding_scheme;
