@@ -53,7 +53,7 @@ public class PostgreMaterializedView extends PostgreViewBase
     }
 
     @Override
-    public boolean supportsInsert() {
+    protected boolean isInsertSupported() {
         return false;
     }
 

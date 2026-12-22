@@ -59,7 +59,7 @@ public class FireBirdView extends GenericView implements FireBirdTableBase, DBSO
     }
 
     @Override
-    public boolean supportsInsert() {
+    protected boolean isInsertSupported() {
         TableCache cache = getContainer().getTableCache();
         String source = insertSource;
         int remaining = cache.getCacheSize();

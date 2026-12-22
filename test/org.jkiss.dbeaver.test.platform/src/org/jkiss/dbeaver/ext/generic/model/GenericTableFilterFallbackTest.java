@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -31,16 +32,19 @@ public class GenericTableFilterFallbackTest {
 
     @Test
     public void genericViewsRequireDriverOptInWithoutProbingMetadata() throws Exception {
-        GenericDataSource source = Mockito.mock(GenericDataSource.class);
+        GenericDataSource source = Mockito.mock(GenericDataSource.class, Mockito.RETURNS_DEEP_STUBS);
         Mockito.when(source.getMetaModel()).thenReturn(new GenericMetaModel());
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
         GenericSchema schema = new GenericSchema(source, null, "S");
 
-        Assertions.assertFalse(new GenericView(schema, "V", "VIEW", row).supportsInsert());
+        GenericView generic = new GenericView(schema, "V", "VIEW", row);
+        Assertions.assertFalse(generic.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(generic.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_UPDATE));
+        Assertions.assertTrue(generic.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_DELETE));
         H2MetaModel h2 = new H2MetaModel();
         Mockito.when(source.getMetaModel()).thenReturn(h2);
         GenericView view = (GenericView) h2.createTableOrViewImpl(schema, "V", "VIEW", row);
-        Assertions.assertTrue(view.supportsInsert());
+        Assertions.assertTrue(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
         Mockito.verify(row, Mockito.never()).getMetaData();
         Mockito.verify(row, Mockito.never()).getOriginal();
         Mockito.verify(row, Mockito.never()).getString("IS_INSERTABLE");

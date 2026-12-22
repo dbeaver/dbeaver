@@ -27,7 +27,7 @@ public class AltibaseView extends AltibaseViewAbs {
     }
 
     @Override
-    public boolean supportsInsert() {
+    protected boolean isInsertSupported() {
         return true;
     }
 }

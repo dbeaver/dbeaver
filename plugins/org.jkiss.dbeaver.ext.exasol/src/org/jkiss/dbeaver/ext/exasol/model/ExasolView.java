@@ -128,7 +128,7 @@ public class ExasolView extends ExasolTableBase implements ExasolSourceObject, D
     }
 
     @Override
-    public boolean supportsInsert() {
+    protected boolean isInsertSupported() {
         return false;
     }
 

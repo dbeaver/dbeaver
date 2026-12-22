@@ -47,7 +47,7 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
     }
 
     @Override
-    public boolean supportsInsert() {
+    protected boolean isInsertSupported() {
         return false;
     }
 
@@ -97,7 +97,7 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         }
 
         @Override
-        public boolean supportsInsert() {
+        protected boolean isInsertSupported() {
             return true;
         }
     }

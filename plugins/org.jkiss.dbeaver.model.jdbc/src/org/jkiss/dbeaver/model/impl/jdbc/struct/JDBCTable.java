@@ -69,6 +69,10 @@ public abstract class JDBCTable<DATASOURCE extends DBPDataSource, CONTAINER exte
     private static final Log log = Log.getLog(JDBCTable.class);
 
     private static final String DEFAULT_TABLE_ALIAS = "x";
+    private static final String[] BASE_FEATURES = {
+        FEATURE_DATA_COUNT, FEATURE_DATA_FILTER, FEATURE_DATA_SEARCH, FEATURE_DATA_INSERT, FEATURE_DATA_UPDATE, FEATURE_DATA_DELETE
+    };
+    private static final String[] FEATURES_WITHOUT_INSERT = ArrayUtils.remove(String.class, BASE_FEATURES, FEATURE_DATA_INSERT);
 
     private record CachedMetadataEntry(
         @NotNull JDBCSession session,
@@ -128,11 +132,13 @@ public abstract class JDBCTable<DATASOURCE extends DBPDataSource, CONTAINER exte
     @NotNull
     @Override
     public String[] getSupportedFeatures() {
-        if (isTruncateSupported()) {
-            return new String[] {FEATURE_DATA_COUNT, FEATURE_DATA_FILTER, FEATURE_DATA_SEARCH, FEATURE_DATA_INSERT, FEATURE_DATA_UPDATE, FEATURE_DATA_DELETE, FEATURE_DATA_TRUNCATE};
-        } else {
-            return new String[] {FEATURE_DATA_COUNT, FEATURE_DATA_FILTER, FEATURE_DATA_SEARCH, FEATURE_DATA_INSERT, FEATURE_DATA_UPDATE, FEATURE_DATA_DELETE};
-        }
+        String[] features = isInsertSupported() ? BASE_FEATURES : FEATURES_WITHOUT_INSERT;
+        return isTruncateSupported() ? ArrayUtils.add(String.class, features, FEATURE_DATA_TRUNCATE) : features.clone();
+    }
+
+    /** Use cached metadata only. Feature checks also run on the UI thread. */
+    protected boolean isInsertSupported() {
+        return true;
     }
 
     ////////////////////////////////////////////////////////////////////

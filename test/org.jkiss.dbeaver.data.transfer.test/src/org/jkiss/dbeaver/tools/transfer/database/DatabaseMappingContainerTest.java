@@ -73,16 +73,12 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
     public void targetSuggestionsRequireInsertSupportAndExcludeSequences() {
         DBSDataManipulator target = Mockito.mock(DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSTable.class));
         DBSTable table = (DBSTable) target;
-        Mockito.when(table.supportsInsert()).thenCallRealMethod();
         Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.TABLE);
         Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(target));
         Mockito.when(target.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
         Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(target));
         Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.VIEW);
         Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(target));
-        Mockito.when(table.supportsInsert()).thenReturn(false);
-        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(target));
-        Mockito.when(table.supportsInsert()).thenReturn(true);
         Mockito.when(table.getEntityType()).thenReturn(DBSEntityType.SEQUENCE);
         Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(target));
 
@@ -98,9 +94,8 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
             DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSTable.class, DBSView.class)
         );
         Mockito.when(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
-        Mockito.when(((DBSTable) view).supportsInsert()).thenReturn(true);
         Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(view));
-        Mockito.when(((DBSTable) view).supportsInsert()).thenReturn(false);
+        Mockito.when(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(false);
         Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(view));
 
         DBSObjectContainer targetContainer = Mockito.mock(DBSObjectContainer.class);

@@ -57,7 +57,7 @@ public class RedshiftView extends PostgreView
     }
 
     @Override
-    public boolean supportsInsert() {
+    protected boolean isInsertSupported() {
         return false;
     }
 

@@ -62,7 +62,7 @@ public class DB2View extends DB2ViewBase implements DB2SourceObject {
     // -----------------
 
     @Override
-    public boolean supportsInsert() {
+    protected boolean isInsertSupported() {
         return insertSupported;
     }
 
