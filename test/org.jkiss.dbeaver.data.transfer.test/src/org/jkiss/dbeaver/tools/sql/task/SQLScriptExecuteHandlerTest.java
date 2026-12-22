@@ -21,10 +21,15 @@ import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspaceEclipse;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.app.BaseProjectImpl;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBSInstance;
 import org.jkiss.dbeaver.model.task.DBTTask;
 import org.jkiss.dbeaver.model.task.DBTTaskManager;
 import org.jkiss.dbeaver.registry.task.TaskManagerImpl;
@@ -36,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 
 import java.io.ByteArrayInputStream;
 import java.io.StringReader;
@@ -46,6 +52,48 @@ import java.util.UUID;
 
 public class SQLScriptExecuteHandlerTest extends DBeaverUnitTest {
     private final SQLScriptExecuteHandler handler = new SQLScriptExecuteHandler();
+
+    @Test
+    void reusesOneIsolatedContextPerTargetAndClosesAllOnFailure() throws DBException {
+        var monitor = new VoidProgressMonitor();
+        var firstTarget = Mockito.mock(DBPDataSourceContainer.class);
+        var secondTarget = Mockito.mock(DBPDataSourceContainer.class);
+        var firstDataSource = Mockito.mock(DBPDataSource.class);
+        var secondDataSource = Mockito.mock(DBPDataSource.class);
+        var firstInstance = Mockito.mock(DBSInstance.class);
+        var secondInstance = Mockito.mock(DBSInstance.class);
+        var firstDefault = Mockito.mock(DBCExecutionContext.class);
+        var secondDefault = Mockito.mock(DBCExecutionContext.class);
+        var firstIsolated = Mockito.mock(DBCExecutionContext.class);
+        var secondIsolated = Mockito.mock(DBCExecutionContext.class);
+        Mockito.when(firstDataSource.getDefaultInstance()).thenReturn(firstInstance);
+        Mockito.when(secondDataSource.getDefaultInstance()).thenReturn(secondInstance);
+        Mockito.when(firstInstance.getDefaultContext(monitor, false)).thenReturn(firstDefault);
+        Mockito.when(secondInstance.getDefaultContext(monitor, false)).thenReturn(secondDefault);
+        Mockito.when(firstInstance.openIsolatedContext(monitor, "SQL Script task", firstDefault)).thenReturn(firstIsolated);
+        Mockito.when(secondInstance.openIsolatedContext(monitor, "SQL Script task", secondDefault)).thenReturn(secondIsolated);
+        var scriptFailure = new DBException("Second script failed");
+        var cleanupFailure = new DBException("First isolated context failed to close");
+        Mockito.doThrow(cleanupFailure).when(firstIsolated).close();
+
+        var error = Assertions.assertThrows(DBException.class, () -> {
+            try (var contexts = new SQLScriptExecuteHandler.TaskRunContexts()) {
+                Assertions.assertSame(firstIsolated, contexts.getOrOpen(monitor, firstTarget, firstDataSource));
+                Assertions.assertSame(secondIsolated, contexts.getOrOpen(monitor, secondTarget, secondDataSource));
+                Assertions.assertSame(firstIsolated, contexts.getOrOpen(monitor, firstTarget, firstDataSource));
+                throw scriptFailure;
+            }
+        });
+
+        Assertions.assertSame(scriptFailure, error);
+        Assertions.assertSame(cleanupFailure, error.getSuppressed()[0].getCause());
+        Mockito.verify(firstInstance).openIsolatedContext(monitor, "SQL Script task", firstDefault);
+        Mockito.verify(secondInstance).openIsolatedContext(monitor, "SQL Script task", secondDefault);
+        Mockito.verify(firstIsolated).close();
+        Mockito.verify(secondIsolated).close();
+        Mockito.verify(firstDefault, Mockito.never()).close();
+        Mockito.verify(secondDefault, Mockito.never()).close();
+    }
 
     @ParameterizedTest
     @CsvSource({

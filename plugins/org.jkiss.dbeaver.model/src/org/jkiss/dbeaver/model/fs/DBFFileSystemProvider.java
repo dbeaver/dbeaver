@@ -40,6 +40,11 @@ public interface DBFFileSystemProvider extends DBPObject {
         @NotNull DBFFileSystemContainer fsContainer
     ) throws DBException;
 
+    /** Whether paths may be resolved through NIO when this provider has no configured instances. */
+    default boolean supportsUnconfiguredFileSystems() {
+        return true;
+    }
+
     @NotNull
     default Map<String, ?> prepareEnv(@NotNull Map<String, ?> env) {
         return env;

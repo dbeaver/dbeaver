@@ -51,7 +51,7 @@ public class SQLQueryTableAlterModel extends SQLQueryModelContent {
         @Nullable SQLQueryRowsTableDataModel targetTable,
         @NotNull List<SQLQueryTableAlterActionSpec> alterActions
     ) {
-        super(syntaxNode.getRealInterval(), syntaxNode);
+        super(syntaxNode.getRealInterval(), syntaxNode, targetTable);
         this.targetTable = targetTable;
         this.alterActions = List.copyOf(alterActions);
 
