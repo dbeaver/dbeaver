@@ -59,7 +59,8 @@ public class ResultSetModel implements DBDResultSetModel {
     private DBCExecutionSource executionSource;
     @Nullable
     private DBDFormatSettings formatSettings;
-    private Map<String, Object> resultProperties = Map.of();
+    @Nullable
+    private DBCResultSetProperties resultProperties;
 
     private final ResultSetHintContext hintContext;
 
@@ -405,13 +406,9 @@ public class ResultSetModel implements DBDResultSetModel {
         return formatSettings;
     }
 
-    @NotNull
-    public Map<String, Object> getResultProperties() {
+    @Nullable
+    public DBCResultSetProperties getResultProperties() {
         return resultProperties;
-    }
-
-    void setResultProperties(@NotNull Map<String, Object> resultProperties) {
-        this.resultProperties = resultProperties;
     }
 
     @Nullable
@@ -740,6 +737,14 @@ public class ResultSetModel implements DBDResultSetModel {
      * @param newAttributes attributes metadata
      */
     public void setMetaData(@NotNull DBCResultSet resultSet, @NotNull DBDAttributeBinding[] newAttributes) {
+        setMetaData(resultSet, newAttributes, null);
+    }
+
+    void setMetaData(
+        @NotNull DBCResultSet resultSet,
+        @NotNull DBDAttributeBinding[] newAttributes,
+        @Nullable DBCResultSetProperties properties
+    ) {
         DBCStatement sourceStatement = resultSet.getSourceStatement();
         if (sourceStatement != null) {
             this.executionSource = sourceStatement.getStatementSource();
@@ -752,7 +757,7 @@ public class ResultSetModel implements DBDResultSetModel {
             this.trace = null;
         }
         this.formatSettings = resultSet.getSession();
-        this.resultProperties = Map.of();
+        this.resultProperties = properties;
 
         this.clearData();
         this.updateMetaData(newAttributes);
@@ -850,7 +855,7 @@ public class ResultSetModel implements DBDResultSetModel {
     }
 
     void resetMetaData() {
-        this.resultProperties = Map.of();
+        this.resultProperties = null;
         this.attributes = new DBDAttributeBinding[0];
         this.visibleAttributes.clear();
         this.documentAttribute = null;
