@@ -84,6 +84,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.dbeaver.registry.ApplicationPolicyProvider;
 import org.jkiss.dbeaver.registry.confirmation.ConfirmationConstants;
+import org.jkiss.dbeaver.runtime.DBInterruptedException;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.jobs.DataSourceMonitorJob;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
@@ -671,6 +672,20 @@ public class SQLEditor extends SQLEditorBase implements
         UIUtils.asyncExec(() -> fireDataSourceChanged(null));
     }
 
+    @Nullable
+    DBCExecutionContext awaitExecutionContext(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (!UIUtils.isUIThread()) {
+            // The reconnect notification may still be queued on the UI thread. Schedule the context job before joining it.
+            UIUtils.syncExec(() -> updateExecutionContext(null));
+            try {
+                Job.getJobManager().join(this, monitor.getNestedMonitor());
+            } catch (InterruptedException | OperationCanceledException e) {
+                throw new DBInterruptedException("Waiting for SQL editor connection was canceled", e);
+            }
+        }
+        return getExecutionContext();
+    }
+
     private void initSeparateConnection(@NotNull DBPDataSource dataSource, Runnable onSuccess, boolean readDefaultsFromInstance) {
         final OpenContextJob job = new OpenContextJob(dataSource, onSuccess, readDefaultsFromInstance);
         job.schedule();
@@ -911,8 +926,8 @@ public class SQLEditor extends SQLEditorBase implements
         }
 
         @Override
-        public boolean belongsTo(Object family) {
-            if (family == this || family == dataSourceContainer) {
+        public boolean belongsTo(@Nullable Object family) {
+            if (family == this || family == SQLEditor.this || family == dataSourceContainer) {
                 return true;
             }
             return super.belongsTo(family);
