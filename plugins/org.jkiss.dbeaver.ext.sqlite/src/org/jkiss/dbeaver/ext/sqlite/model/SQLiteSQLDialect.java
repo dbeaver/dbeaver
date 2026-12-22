@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserActionKind;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.SQLTokenEntry;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateFactory;
@@ -86,10 +87,10 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
             tt.optional(tt.alternative("TEMP", "TEMPORARY")),
             "TRIGGER"
         );
-        TokenPredicateNode semicolon = new SQLTokenEntry(";", null, false);
+        TokenPredicateNode semicolon = new SQLTokenEntry(SQLConstants.DEFAULT_STATEMENT_DELIMITER, null, false);
         return TokenPredicateSet.of(
-            new TokenPredicatesCondition(SQLParserActionKind.BEGIN_BLOCK, createTrigger, tt.sequence("BEGIN")),
-            new TokenPredicatesCondition(SQLParserActionKind.END_BLOCK, createTrigger, tt.sequence(semicolon, "END"))
+            new TokenPredicatesCondition(SQLParserActionKind.BEGIN_BLOCK, createTrigger, tt.sequence(SQLConstants.BLOCK_BEGIN)),
+            new TokenPredicatesCondition(SQLParserActionKind.END_BLOCK, createTrigger, tt.sequence(semicolon, SQLConstants.BLOCK_END))
         );
     }
 
