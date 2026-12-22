@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnectionInit;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
@@ -121,6 +122,15 @@ public class H2DataSource extends GenericDataSource {
                 throw new DBCException("Opening H2 database files requires an explicitly enabled embedded driver");
             }
             return;
+        }
+        if (getContainer().isTemporary()) {
+            Object path = getContainer().getActualConnectionConfiguration()
+                .getRuntimeAttribute(DBPConnectionConfiguration.ATTRIBUTE_TEMPORARY_DATABASE_PATH);
+            if (path instanceof Path file && file.isAbsolute() &&
+                url.indexOf(';') < 0 && url.equals(H2_URL_PREFIX + "file:" + file)
+            ) {
+                return;
+            }
         }
         // A reconnect can reuse the data source after closing all its contexts.
         if (url.equals(approvedDatabaseUrl) && hasDefaultInstance() &&

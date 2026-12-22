@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.Mockito;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
@@ -86,6 +87,23 @@ public class H2ConnectionValidationTest {
         Mockito.verify(confirmation).confirmDatabaseFile(container, "file:/project/data");
 
         Mockito.when(services.getService(UIServiceConnectionInit.class)).thenReturn(null);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+    }
+
+    @Test
+    public void temporaryConnectionsOnlyTrustTheApplicationCreatedDatabase() throws DBCException {
+        Path path = Path.of("changes").toAbsolutePath();
+        String url = "jdbc:h2:file:" + path;
+        Mockito.when(container.isTemporary()).thenReturn(true);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+
+        configuration.setRuntimeAttribute(DBPConnectionConfiguration.ATTRIBUTE_TEMPORARY_DATABASE_PATH, path);
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url + "-other", new Properties()));
+        Mockito.when(container.isTemporary()).thenReturn(false);
         Assertions.assertThrows(DBCException.class, () ->
             dataSource.validateConnectionParameters(monitor, url, new Properties()));
     }
