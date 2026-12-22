@@ -27,7 +27,10 @@ import org.jkiss.dbeaver.ext.mysql.ui.controls.PrivilegeTableControl;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+
+import java.util.List;
 
 public class MySQLPrivilegeLayoutTest extends DBeaverUnitTest {
     @Test
@@ -68,8 +71,8 @@ public class MySQLPrivilegeLayoutTest extends DBeaverUnitTest {
             .thenReturn(new Point(300, 540), new Point(300, 270));
         MySQLObjectPrivilegesEditor.updateScrollHeight(content);
         MySQLObjectPrivilegesEditor.updateScrollHeight(content);
-        var changes = Mockito.inOrder(scroll);
-        changes.verify(scroll).setMinHeight(540);
-        changes.verify(scroll).setMinHeight(270);
+        ArgumentCaptor<Integer> heights = ArgumentCaptor.forClass(Integer.class);
+        Mockito.verify(scroll, Mockito.times(2)).setMinHeight(heights.capture());
+        Assertions.assertEquals(List.of(540, 270), heights.getAllValues());
     }
 }
