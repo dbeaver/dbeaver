@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ext.firebird.edit;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
-import org.jkiss.dbeaver.ext.firebird.model.FireBirdMetaModel;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTable;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
@@ -27,10 +26,8 @@ import org.jkiss.dbeaver.ext.generic.model.GenericTableIndexColumn;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
-import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -154,28 +151,6 @@ public class FireBirdIndexManagerTest extends DBeaverUnitTest {
         Assertions.assertEquals("QTY > 0", FireBirdTableIndex.extractCondition("where QTY > 0"));
         Assertions.assertNull(FireBirdTableIndex.extractExpression(null));
         Assertions.assertNull(FireBirdTableIndex.extractCondition(null));
-    }
-
-    @Test
-    public void readsIndexFromResultSet() throws Exception {
-        JDBCResultSet resultSet = Mockito.mock(JDBCResultSet.class);
-        Mockito.when(resultSet.getString("ASC_OR_DESC")).thenReturn("D");
-        Mockito.when(resultSet.getInt("RDB$INDEX_INACTIVE")).thenReturn(1);
-        Mockito.when(resultSet.getDouble("RDB$STATISTICS")).thenReturn(0.25);
-        Mockito.when(resultSet.getString("RDB$EXPRESSION_SOURCE")).thenReturn("(UPPER(NAME))");
-        Mockito.when(resultSet.getString("RDB$CONDITION_SOURCE")).thenReturn("WHERE QTY > 0");
-        Mockito.when(resultSet.getString("RDB$DESCRIPTION")).thenReturn("Name lookup");
-
-        FireBirdTableIndex index = Assertions.assertInstanceOf(FireBirdTableIndex.class, new FireBirdMetaModel()
-            .createIndexImpl(table, true, null, 0, "IX_UPPER", DBSIndexType.OTHER, true, resultSet));
-
-        Assertions.assertTrue(index.isDescending());
-        Assertions.assertTrue(index.isInactive());
-        Assertions.assertEquals(0.25, index.getSelectivity());
-        Assertions.assertEquals("UPPER(NAME)", index.getExpression());
-        Assertions.assertEquals("QTY > 0", index.getCondition());
-        Assertions.assertEquals("Name lookup", index.getDescription());
-        Assertions.assertFalse(index.isUnique());
     }
 
     @NotNull

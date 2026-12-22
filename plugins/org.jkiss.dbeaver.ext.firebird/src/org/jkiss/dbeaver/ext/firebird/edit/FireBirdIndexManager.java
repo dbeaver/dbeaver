@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.ext.firebird.edit;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdIndexCache;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableIndex;
 import org.jkiss.dbeaver.ext.generic.edit.GenericIndexManager;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
@@ -45,6 +47,12 @@ import java.util.stream.Collectors;
 public class FireBirdIndexManager extends GenericIndexManager {
 
     private static final String PROP_INACTIVE = "inactive";
+
+    @NotNull
+    @Override
+    public FireBirdIndexCache getObjectsCache(@NotNull GenericTableIndex object) {
+        return ((FireBirdDataSource) object.getDataSource()).getFireBirdIndexCache();
+    }
 
     @Override
     protected void addObjectCreateActions(
