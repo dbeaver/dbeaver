@@ -109,10 +109,6 @@
                         type="java.lang.Object"/>
     </extension>
 
-    <extension point="org.eclipse.ui.startup">
-        <startup class="org.jkiss.dbeaver.ui.ai.internal.AIUIStartup"/>
-    </extension>
-
     <extension point="org.eclipse.ui.commands">
         <category id="com.dbeaver.ai" name="%category.com.dbeaver.ai.name" description="%category.com.dbeaver.ai.description"/>
         <command id="org.jkiss.dbeaver.ui.ai.showCompletion" name="%command.org.jkiss.dbeaver.ui.ai.showCompletion.name" description="%command.org.jkiss.dbeaver.ui.ai.showCompletion.description" categoryId="com.dbeaver.ai"/>

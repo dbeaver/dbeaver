@@ -18,18 +18,29 @@ package org.jkiss.dbeaver.ui.ai;
 
 import org.eclipse.ui.application.IWorkbenchWindowConfigurer;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.IWorkbenchWindowInitializer;
+import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.preferences.AIPreferencePageMain;
 import org.jkiss.dbeaver.ui.workbench.WorkbenchUtils;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 public class AIWorkbenchInitializer implements IWorkbenchWindowInitializer {
+    private static final AtomicBoolean INITIALIZED = new AtomicBoolean();
+
     @Override
     public void initializeWorkbenchWindow(@NotNull IWorkbenchWindowConfigurer configurer) {
         if (!DBWorkbench.isDistributed()
             && !DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER)) {
             WorkbenchUtils.removePreferencePages(AIPreferencePageMain.PAGE_ID);
+        }
+        if (INITIALIZED.compareAndSet(false, true)) {
+            AISettingsManager manager = AISettingsManager.getInstance();
+            manager.addChangedListener(s -> UIUtils.asyncExec(() -> AIPropertyTester.firePropertyChange(AIPropertyTester.PROP_IS_DISABLED)));
+            manager.loadSettingsInBackground();
         }
     }
 }
