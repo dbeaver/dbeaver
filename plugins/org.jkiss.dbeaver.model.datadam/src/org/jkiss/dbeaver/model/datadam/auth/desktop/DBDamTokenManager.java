@@ -175,8 +175,11 @@ public class DBDamTokenManager implements DBDamChannel.TokenProvider {
     }
 
     @Override
-    @NotNull
+    @Nullable
     public synchronized String refreshRejectedToken(@NotNull URI resource, @NotNull String rejectedToken) throws DBException {
+        if (token == null || (token.refreshToken() == null && token.accessToken().equals(rejectedToken))) {
+            return null;
+        }
         return getAccessTokenForResource(resource, rejectedToken);
     }
 

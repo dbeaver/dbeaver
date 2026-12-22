@@ -422,13 +422,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                     throw e;
                 }
                 // Retry this handshake once, within the original connection deadline.
-                String renewed;
-                try {
-                    renewed = tokens.refreshRejectedToken(endpoint, token);
-                } catch (DBException failure) {
-                    finish(attempt, false, DDConnectionMessages.token_failed, failure);
-                    return;
-                }
+                String renewed = tokens.refreshRejectedToken(endpoint, token);
                 if (renewed == null || renewed.isBlank() || !isCurrent(attempt)) {
                     throw e;
                 }
