@@ -149,7 +149,7 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         @Override
         @NotNull
         public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
-            return new DDMcpAiFunctionCatalog().getFunctions();
+            return DDMcpAiFunctionCatalog.getInstance().getFunctions();
         }
 
         @Override

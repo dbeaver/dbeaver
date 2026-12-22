@@ -36,6 +36,8 @@ import java.util.Map;
 
 /** Records MCP requests and responses for the desktop monitoring view. */
 public final class DDMcpTrackingFunctionService implements DDMcpFunctionService {
+    public static final String CALL_FUNCTION_PREFIX = "callFunction: ";
+
     private static final Log log = Log.getLog(DDMcpTrackingFunctionService.class);
 
     private final DDMcpFunctionService delegate;
@@ -60,7 +62,7 @@ public final class DDMcpTrackingFunctionService implements DDMcpFunctionService 
     @Override
     @NotNull
     public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
-        return track("callFunction: " + call.functionId(), call.arguments(), () -> delegate.callFunction(call));
+        return track(CALL_FUNCTION_PREFIX + call.functionId(), call.arguments(), () -> delegate.callFunction(call));
     }
 
     @Override

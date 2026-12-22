@@ -18,10 +18,13 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 
 import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatasource;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionIds;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
+import com.dbeaver.datadam.mcp.api.model.DDMcpListDatasourcesResult;
 import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.equinox.security.storage.StorageException;
@@ -35,6 +38,7 @@ import org.jkiss.dbeaver.model.DBPErrorAssistant;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
@@ -55,7 +59,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
     private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
 
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
-    private final DDMcpAiFunctionCatalog catalog = new DDMcpAiFunctionCatalog();
+    private final DDMcpAiFunctionCatalog catalog = DDMcpAiFunctionCatalog.getInstance();
     private final DDMcpDatabaseSessions databaseSessions;
 
     public DDMcpDesktopFunctionService() {
@@ -125,9 +129,12 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
             }
         });
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
-            if (function.getPurpose() == AIFunctionPurpose.DAM) {
+            if (function.getPurpose().isDataDamOnly()) {
                 if (requiredSession != null) {
                     throw authenticatedSessionUnavailable();
+                }
+                if (DDMcpFunctionIds.LIST_DATASOURCES.equals(call.functionId())) {
+                    return discoverDatasources(function, arguments.get("projectId"), monitor);
                 }
                 return invoke(function, arguments, monitor, null);
             }
@@ -188,6 +195,28 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
             log.debug("Cannot call DBeaver function through DataDam MCP", e);
             throw new DDMcpFunctionException(DDMcpFunctionErrorCode.FUNCTION_ERROR, CommonUtils.getAllExceptionMessages(e));
         }
+    }
+
+    @NotNull
+    private DDMcpFunctionResult discoverDatasources(
+        @NotNull AIFunctionDescriptor function,
+        @Nullable Object projectId,
+        @NotNull DBRProgressMonitor monitor
+    ) throws DBException {
+        if (projectId != null && (!(projectId instanceof String id) || id.isBlank())) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, "Invalid projectId");
+        }
+        var allowed = connections.getAllowedConnections((String) projectId).stream()
+            .map(DDMcpConnectionCatalog.AvailableConnection::connection)
+            .toList();
+        var context = AIFunctionContext.forConnectionDiscovery(monitor, new EmptyPromptGenerator(), allowed);
+        var result = (ListConnectionsFunction.Result) function.getInstance().callFunction(context, Map.of()).getValue();
+        var datasources = result.connections().stream()
+            .map(connection -> new DDMcpDatasource(
+                connection.id(), connection.name(), connection.projectId(), connection.projectName(),
+                connection.databaseType(), connection.requiresManualConnection()))
+            .toList();
+        return new DDMcpFunctionResult(new DDMcpListDatasourcesResult(datasources), false);
     }
 
     @NotNull

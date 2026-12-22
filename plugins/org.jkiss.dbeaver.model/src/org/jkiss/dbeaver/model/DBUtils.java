@@ -2153,6 +2153,16 @@ public final class DBUtils {
         return null;
     }
 
+    public static boolean isOpenSeparateEditorConnection(@NotNull DBPDataSourceContainer container) {
+        return switch (ModelPreferences.SeparateConnectionBehavior.parse(
+            container.getPreferenceStore().getString(ModelPreferences.EDITOR_SEPARATE_CONNECTION)
+        )) {
+            case ALWAYS -> true;
+            case NEVER -> false;
+            case DEFAULT -> !container.isForceUseSingleConnection() && !container.getDriver().isEmbedded();
+        };
+    }
+
     @SuppressWarnings("unchecked")
     @NotNull
     public static <T extends DBCSession> T openMetaSession(@NotNull DBRProgressMonitor monitor, @NotNull DBSObject object, @NotNull String task) throws DBCException {

@@ -16,6 +16,13 @@
  */
 package org.jkiss.dbeaver.ui.editors.sql;
 
+import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.core.commands.ExecutionException;
+import org.eclipse.core.commands.IExecutionListener;
+import org.eclipse.core.commands.IExecutionListenerWithChecks;
+import org.eclipse.core.commands.NotEnabledException;
+import org.eclipse.core.commands.NotHandledException;
+import org.eclipse.core.commands.common.NotDefinedException;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.resources.*;
@@ -27,6 +34,7 @@ import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.text.*;
+import org.eclipse.jface.text.source.ISourceViewer;
 import org.eclipse.jface.text.source.SourceViewer;
 import org.eclipse.jface.viewers.ISelectionProvider;
 import org.eclipse.osgi.util.NLS;
@@ -39,6 +47,8 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.*;
 import org.eclipse.ui.actions.CompoundContributionItem;
+import org.eclipse.ui.commands.ICommandService;
+import org.eclipse.ui.handlers.HandlerUtil;
 import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.internal.WorkbenchMessages;
 import org.eclipse.ui.menus.IMenuService;
@@ -185,6 +195,7 @@ public class SQLEditor extends SQLEditorBase implements
     );
 
     public static final String VIEW_PART_PROP_NAME = "org.jkiss.dbeaver.ui.editors.sql.SQLEditor";
+    private static final String FOCUS_TRACKING_KEY = "org.jkiss.dbeaver.ui.editors.sql.focusTracking";
 
     public static final String DEFAULT_TITLE_PATTERN = "<${" + SQLPreferenceConstants.VAR_CONNECTION_NAME + "}> ${"
         + SQLPreferenceConstants.VAR_FILE_NAME + "}";
@@ -209,6 +220,8 @@ public class SQLEditor extends SQLEditorBase implements
 
     private CTabFolder resultTabs;
     private TabFolderReorder resultTabsReorder;
+    @Nullable
+    private Control lastFocusedControl;
 
     private SQLLogPanel logViewer;
     private SQLEditorOutputViewer outputViewer;
@@ -244,10 +257,15 @@ public class SQLEditor extends SQLEditorBase implements
     private final List<SQLEditorListener> listeners = new ArrayList<>();
     private final List<ServerOutputInfo> serverOutputs = new ArrayList<>();
     private ScriptAutoSaveJob scriptAutoSavejob;
+    private final IExecutionListener saveCommandListener = new SaveCommandListener();
+    private boolean isSaveCommandTarget;
     private boolean isResultSetAutoFocusEnabled = true;
     private boolean isShowScriptRulerOnExecution = true;
     private Boolean isDisableFetchResultSet = null;
     private boolean datasourceChanged;
+    @Nullable
+    private IMemento pendingWrapRestore;
+    private boolean wrapOnRestore;
     private volatile boolean isPartControlInitialized = false;
 
     private final ArrayList<SQLEditorAddIn> addIns = new ArrayList<>();
@@ -1182,6 +1200,50 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     @Override
+    public void restoreState(@Nullable IMemento memento) {
+        super.restoreState(memento);
+        wrapOnRestore = memento != null && containsSavedState(memento) && getInitialWordWrapStatus();
+        pendingWrapRestore = wrapOnRestore ? memento : null;
+    }
+
+    @Override
+    public void setWordWrap(boolean enable) {
+        if (pendingWrapRestore != null) {
+            // Keep the latest request until layout gives SWT a usable wrap width.
+            wrapOnRestore = enable;
+            if (enable) {
+                return;
+            }
+        }
+        super.setWordWrap(enable);
+    }
+
+    @Override
+    protected void doRestoreState(@NotNull IMemento memento) {
+        if (pendingWrapRestore != memento) {
+            super.doRestoreState(memento);
+            return;
+        }
+        restoreWrappedState(getSourceViewer().getTextWidget(), getEditorInput(), memento);
+    }
+
+    private void restoreWrappedState(@NotNull StyledText text, @NotNull IEditorInput input, @NotNull IMemento memento) {
+        if (text.isDisposed() || pendingWrapRestore != memento) {
+            return;
+        }
+        if (wrapOnRestore && text.getClientArea().width <= text.getLeftMargin() + text.getRightMargin()) {
+            // Let the workbench finish layout before computing the saved caret and scroll positions.
+            UIUtils.executeOnResize(text, () -> UIUtils.asyncExec(() -> restoreWrappedState(text, input, memento)));
+            return;
+        }
+        pendingWrapRestore = null;
+        setWordWrap(wrapOnRestore);
+        if (getEditorInput() == input) {
+            super.doRestoreState(memento);
+        }
+    }
+
+    @Override
     public void createPartControl(@NotNull Composite parent) {
         setRangeIndicator(new DefaultRangeIndicator());
 
@@ -1342,6 +1404,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         // Context listener
         EditorUtils.trackControlContext(getSite(), textWidget, SQLEditorContributions.SQL_EDITOR_CONTROL_CONTEXT);
+        trackEditorFocus();
     }
 
     protected boolean isHideQueryText() {
@@ -2577,6 +2640,11 @@ public class SQLEditor extends SQLEditorBase implements
         // AbstractTextEditor.init sets the site before doSetInput checks the initial file load.
         super.init(site, editorInput);
 
+        ICommandService commandService = site.getService(ICommandService.class);
+        if (commandService != null) {
+            commandService.addExecutionListener(saveCommandListener);
+        }
+
         updateResultSetOrientation();
 
         SQLScriptContext parentContext = null;
@@ -2864,8 +2932,69 @@ public class SQLEditor extends SQLEditorBase implements
         ));
     }
 
+    private void trackEditorFocus() {
+        resultsSash.setData(FOCUS_TRACKING_KEY, this);
+        resultsSash.addDisposeListener(event -> lastFocusedControl = null);
+
+        Display display = resultsSash.getDisplay();
+        if (display.getData(FOCUS_TRACKING_KEY) == null) {
+            // Share one filter for the display's lifetime. Focus events don't bubble up from child controls.
+            display.addFilter(SWT.FocusIn, SQLEditor::rememberFocusedControl);
+            display.setData(FOCUS_TRACKING_KEY, Boolean.TRUE);
+        }
+    }
+
+    private static void rememberFocusedControl(@NotNull Event event) {
+        if (event.widget instanceof Control control && !control.isDisposed()) {
+            for (Control ancestor = control; ancestor != null; ancestor = ancestor.getParent()) {
+                if (ancestor.getData(FOCUS_TRACKING_KEY) instanceof SQLEditor editor) {
+                    editor.lastFocusedControl = control;
+                    return;
+                }
+            }
+        }
+    }
+
+    @Nullable
+    private Control getActiveQueryResultControl() {
+        CTabItem tab = getActiveResultsTab();
+        if (tab != null && (tab.getData() instanceof QueryResultsContainer || tab.getData() instanceof SingleTabQueryProcessor)) {
+            return tab.getControl();
+        }
+        return null;
+    }
+
+    @Nullable
+    private Control getRestorableResultFocusControl() {
+        Control control = lastFocusedControl;
+        if (control == null || control.isDisposed() || !control.isVisible() || !control.isEnabled()) {
+            return null;
+        }
+        Control resultControl = getActiveQueryResultControl();
+        return resultControl != null && UIUtils.isParent(resultControl, control) ? control : null;
+    }
+
     @Override
     public void setFocus() {
+        Control control = getRestorableResultFocusControl();
+        if (control == null || !control.setFocus()) {
+            focusQueryEditor();
+        } else {
+            topBarMan.update(true);
+        }
+    }
+
+    @Override
+    public void selectAndReveal(int offset, int length) {
+        super.selectAndReveal(offset, length);
+        // Eclipse search can activate this editor before revealing a text match, restoring result focus first.
+        if (getRestorableResultFocusControl() != null && getSite().getPage().getActivePart() == this) {
+            focusQueryEditor();
+        }
+    }
+
+    void focusQueryEditor() {
+        lastFocusedControl = null;
         super.setFocus();
         topBarMan.update(true);
     }
@@ -3789,6 +3918,11 @@ public class SQLEditor extends SQLEditorBase implements
 
     @Override
     public void dispose() {
+        IWorkbenchPartSite site = getSite();
+        ICommandService commandService = site == null ? null : site.getService(ICommandService.class);
+        if (commandService != null) {
+            commandService.removeExecutionListener(saveCommandListener);
+        }
         if (extraPresentationManager != null) {
             extraPresentationManager.dispose();
         }
@@ -4001,9 +4135,46 @@ public class SQLEditor extends SQLEditorBase implements
         if (extraPresentationManager.activePresentation instanceof ISaveablePart) {
             ((ISaveablePart) extraPresentationManager.activePresentation).doSave(monitor);
         }
+        // Format only the save requested by the Save command, once, and only if the script text was changed
+        boolean formatOnSave = isSaveCommandTarget;
+        isSaveCommandTarget = false;
+        if (formatOnSave && isScriptDirty() && getActivePreferenceStore().getBoolean(SQLPreferenceConstants.FORMAT_ON_SAVE)) {
+            formatScript();
+        }
         super.doSave(monitor);
 
         updateDataSourceContainer();
+    }
+
+    private boolean isScriptDirty() {
+        IDocumentProvider provider = getDocumentProvider();
+        return provider != null && provider.canSaveDocument(getEditorInput());
+    }
+
+    /**
+     * Formats the whole script with the SQL formatter. The source viewer keeps the selection
+     * and the caret, and formatting is a single undo step. If the formatter fails, the error
+     * is logged and the script is saved as it is.
+     */
+    private void formatScript() {
+        ISourceViewer viewer = getSourceViewer();
+        if (viewer == null || viewer.getDocument() == null) {
+            return;
+        }
+        ITextOperationTarget target = viewer.getTextOperationTarget();
+        if (target == null || !target.canDoOperation(ISourceViewer.FORMAT)) {
+            return;
+        }
+        // Neither a selection nor "Format active query only" applies here, the whole script is formatted
+        setFormatWholeScript(true);
+        try {
+            target.doOperation(ISourceViewer.FORMAT);
+        } catch (RuntimeException e) {
+            // A formatter failure must not prevent the script from being saved
+            log.error("Error formatting the script on save", e);
+        } finally {
+            setFormatWholeScript(false);
+        }
     }
 
     @Override
@@ -4937,6 +5108,63 @@ public class SQLEditor extends SQLEditorBase implements
                 viewItem.setImage(image);
             }
 */
+        }
+    }
+
+    /**
+     * Tracks Save and Save All commands, so the script is formatted only on saves started by the user.
+     * Other saves (on query execution, on editor close, on disconnect) call doSave directly.
+     * Save marks only the active editor and Save All only the editors of its window: other editors
+     * may save on their own while the command is running. The mark is used by one save at most.
+     */
+    private class SaveCommandListener implements IExecutionListenerWithChecks {
+        @Override
+        public void preExecute(@NotNull String commandId, @NotNull ExecutionEvent event) {
+            if (IWorkbenchCommandConstants.FILE_SAVE_ALL.equals(commandId)) {
+                IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
+                isSaveCommandTarget = window == null || window == getSite().getWorkbenchWindow();
+            } else if (IWorkbenchCommandConstants.FILE_SAVE.equals(commandId)) {
+                IEditorPart activeEditor = HandlerUtil.getActiveEditor(event);
+                if (activeEditor == null) {
+                    activeEditor = getSite().getPage().getActiveEditor();
+                }
+                isSaveCommandTarget = activeEditor == SQLEditor.this;
+            }
+        }
+
+        @Override
+        public void postExecuteSuccess(@NotNull String commandId, @Nullable Object returnValue) {
+            finishCommand(commandId);
+        }
+
+        @Override
+        public void postExecuteFailure(@NotNull String commandId, @NotNull ExecutionException exception) {
+            finishCommand(commandId);
+        }
+
+        @Override
+        public void notHandled(@NotNull String commandId, @NotNull NotHandledException exception) {
+            finishCommand(commandId);
+        }
+
+        @Override
+        public void notDefined(@NotNull String commandId, @NotNull NotDefinedException exception) {
+            finishCommand(commandId);
+        }
+
+        @Override
+        public void notEnabled(@NotNull String commandId, @NotNull NotEnabledException exception) {
+            finishCommand(commandId);
+        }
+
+        private void finishCommand(@NotNull String commandId) {
+            if (isSaveCommand(commandId)) {
+                isSaveCommandTarget = false;
+            }
+        }
+
+        private boolean isSaveCommand(@NotNull String commandId) {
+            return IWorkbenchCommandConstants.FILE_SAVE.equals(commandId) || IWorkbenchCommandConstants.FILE_SAVE_ALL.equals(commandId);
         }
     }
 

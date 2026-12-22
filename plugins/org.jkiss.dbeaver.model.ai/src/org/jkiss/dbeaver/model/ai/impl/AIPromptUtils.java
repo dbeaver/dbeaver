@@ -16,11 +16,17 @@
  */
 package org.jkiss.dbeaver.model.ai.impl;
 
+import com.google.gson.Gson;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.ai.*;
+import org.jkiss.dbeaver.model.ai.engine.AIDatabaseCapabilities;
+import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
@@ -34,9 +40,13 @@ import org.jkiss.utils.CommonUtils;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class AIPromptUtils {
+    private static final Log log = Log.getLog(AIPromptUtils.class);
+
     public static final String[] SQL_OUTPUT_FORMATS = {
         "Place any explanation or comments before the SQL code block.",
         "Provide the SQL query in a fenced Markdown code block."
@@ -47,6 +57,55 @@ public class AIPromptUtils {
             .filter(it -> it.getRole() == AIMessageType.SYSTEM)
             .mapToInt(it -> it.getContent().length())
             .sum();
+    }
+
+    @NotNull
+    public static String describeConnections(@NotNull AIFunctionContext context) {
+        AIChatConversation conversation = context.getConversation();
+        if (conversation == null) {
+            return "";
+        }
+        StringBuilder connections = new StringBuilder("Available conversation connections (JSON):\n");
+        Gson gson = new Gson();
+        for (var container : conversation.getDataSources()) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("connectionId", container.getId());
+            details.put("name", container.getName());
+            details.put("primary", container == conversation.getDataSource());
+            details.put("connected", container.isConnected());
+            details.put("metadataAvailable", false);
+            details.put("supportsCatalogs", "unknown");
+            details.put("supportsSchemas", "unknown");
+            if (container.isConnected() && context.isMetadataConfirmed(container)) {
+                try {
+                    AIFunctionContext selected = context.inspectConnection(container.getId());
+                    AIDatabaseContext database = selected.getContext();
+                    if (database != null) {
+                        details.put("metadataAvailable", true);
+                        var execution = database.getExecutionContext();
+                        details.put("dialect", execution.getDataSource().getSQLDialect().getDialectName());
+                        AIDatabaseCapabilities capabilities = AIDatabaseCapabilities.read(selected);
+                        details.put("supportsCatalogs", capabilities.catalogs() == null ? "unknown" : capabilities.catalogs());
+                        details.put("supportsSchemas", capabilities.schemas() == null ? "unknown" : capabilities.schemas());
+                        var defaults = execution.getContextDefaults();
+                        if (defaults != null) {
+                            var catalog = defaults.getDefaultCatalog();
+                            if (catalog != null && AIUtils.isCatalogInScope(database, execution, catalog)) {
+                                details.put("defaultCatalog", catalog.getName());
+                            }
+                            var schema = defaults.getDefaultSchema();
+                            if (schema != null && AIUtils.isSchemaInScope(database, execution, schema)) {
+                                details.put("defaultSchema", schema.getName());
+                            }
+                        }
+                    }
+                } catch (DBException exception) {
+                    log.debug("Cannot describe conversation connection capabilities", exception);
+                }
+            }
+            connections.append(gson.toJson(details)).append('\n');
+        }
+        return connections.toString();
     }
 
     @NotNull

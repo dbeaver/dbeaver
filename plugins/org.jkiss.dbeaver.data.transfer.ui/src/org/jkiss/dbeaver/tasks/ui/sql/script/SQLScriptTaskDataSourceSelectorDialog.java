@@ -17,44 +17,53 @@
 package org.jkiss.dbeaver.tasks.ui.sql.script;
 
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.jface.viewers.CheckboxTreeViewer;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
 import org.eclipse.jface.viewers.ColumnViewer;
+import org.eclipse.jface.viewers.ICheckStateProvider;
 import org.eclipse.jface.viewers.ILabelProvider;
 import org.eclipse.jface.viewers.IToolTipProvider;
+import org.eclipse.jface.viewers.ViewerFilter;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.TreeItem;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.navigator.*;
+import org.jkiss.dbeaver.tools.sql.SQLScriptDataSourceSelection;
 import org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages;
 import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 import org.jkiss.dbeaver.ui.navigator.INavigatorFilter;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorTree;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorTreeFilter;
+import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorTreeFilterObjectType;
 import org.jkiss.dbeaver.ui.navigator.database.load.TreeNodeSpecial;
 import org.jkiss.utils.CommonUtils;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
 class SQLScriptTaskDataSourceSelectorDialog extends BaseDialog {
 
-    private DBNProject projectNode;
-    private DatabaseNavigatorTree dataSourceTree;
-    private List<DBNDataSource> selectedDataSources = new ArrayList<>();
+    private final DBNProject projectNode;
+    private final SQLScriptDataSourceSelection selection = new SQLScriptDataSourceSelection();
 
-    SQLScriptTaskDataSourceSelectorDialog(Shell parentShell, DBNProject projectNode) {
+    private DatabaseNavigatorTree dataSourceTree;
+
+    SQLScriptTaskDataSourceSelectorDialog(@NotNull Shell parentShell, @NotNull DBNProject projectNode) {
         super(parentShell, DTUIMessages.sql_script_task_page_settings_group_connections, null);
         this.projectNode = projectNode;
     }
 
     @Override
-    protected Composite createDialogArea(Composite parent) {
+    @NotNull
+    protected Composite createDialogArea(@NotNull Composite parent) {
         Composite dialogArea = super.createDialogArea(parent);
 
         INavigatorFilter dsFilter = new DatabaseNavigatorTreeFilter() {
@@ -77,30 +86,94 @@ class SQLScriptTaskDataSourceSelectorDialog extends BaseDialog {
             projectNode.getDatabases(),
             SWT.SINGLE | SWT.BORDER | SWT.CHECK,
             false,
-            dsFilter);
+            dsFilter
+        ) {
+            @Override
+            protected void onTreeRefresh() {
+                updateSelection(null, false);
+            }
+
+            @Override
+            public void setFilterShowConnected(boolean filterShowConnected) {
+                super.setFilterShowConnected(filterShowConnected);
+                updateSelection(null, false);
+            }
+
+            @Override
+            public void setFilterObjectType(@NotNull DatabaseNavigatorTreeFilterObjectType filterObjectType) {
+                super.setFilterObjectType(filterObjectType);
+                updateSelection(null, false);
+            }
+        };
         GridData gd = new GridData(GridData.FILL_BOTH);
         gd.heightHint = 300;
         gd.widthHint = 400;
         dataSourceTree.setLayoutData(gd);
-        dataSourceTree.getViewer().addSelectionChangedListener(event -> {
-            updateSelectedDataSources();
+        CheckboxTreeViewer viewer = dataSourceTree.getCheckboxViewer();
+        viewer.setCheckStateProvider(new ICheckStateProvider() {
+            @Override
+            public boolean isChecked(@NotNull Object element) {
+                return element instanceof DBNNode node && selection.isChecked(node);
+            }
+
+            @Override
+            public boolean isGrayed(@NotNull Object element) {
+                return element instanceof DBNLocalFolder folder && selection.isGrayed(folder);
+            }
+        });
+        viewer.addCheckStateListener(event -> {
+            if (event.getElement() instanceof DBNNode node) {
+                updateSelection(node, event.getChecked());
+            } else {
+                viewer.setChecked(event.getElement(), false);
+            }
         });
 
         return dialogArea;
     }
 
-    private void updateSelectedDataSources() {
-        selectedDataSources.clear();
-        for (Object element : dataSourceTree.getCheckboxViewer().getCheckedElements()) {
-            if (element instanceof DBNDataSource) {
-                selectedDataSources.add((DBNDataSource) element);
+    private void updateSelection(@Nullable DBNNode changed, boolean checked) {
+        CheckboxTreeViewer viewer = dataSourceTree.getCheckboxViewer();
+        ViewerFilter[] filters = viewer.getFilters();
+        selection.update(projectNode.getDatabases().getDataSources(), changed, checked, dataSource -> {
+            if (dataSource.isDisposed() || dataSource.getDataSourceContainer().isHidden() || !dataSource.getMeta().isNavigable()) {
+                return false;
             }
-        }
-        getButton(IDialogConstants.OK_ID).setEnabled(!selectedDataSources.isEmpty());
+            for (ViewerFilter filter : filters) {
+                if (!filter.select(viewer, dataSource.getParentNode(), dataSource)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+        updateCheckboxes(viewer.getTree().getItems());
+        getButton(IDialogConstants.OK_ID).setEnabled(!selection.isEmpty());
     }
 
+    // A structural refresh would discard pages loaded with "More ...".
+    private void updateCheckboxes(@NotNull TreeItem[] items) {
+        for (TreeItem item : items) {
+            if (item.getData() instanceof DBNNode node) {
+                item.setChecked(selection.isChecked(node));
+                if (node instanceof DBNLocalFolder folder) {
+                    item.setGrayed(selection.isGrayed(folder));
+                    updateCheckboxes(item.getItems());
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void okPressed() {
+        updateSelection(null, false);
+        if (!selection.isEmpty()) {
+            super.okPressed();
+        }
+    }
+
+    @NotNull
     public List<DBNDataSource> getSelectedDataSources() {
-        return selectedDataSources;
+        return selection.getSelectedDataSources();
     }
 
     @Override

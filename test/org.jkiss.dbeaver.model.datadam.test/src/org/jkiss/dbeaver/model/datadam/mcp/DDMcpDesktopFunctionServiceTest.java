@@ -21,6 +21,7 @@ import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication.Request;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
+import com.dbeaver.datadam.mcp.api.model.DDMcpRequestContext;
 import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
@@ -110,8 +111,10 @@ class DDMcpDesktopFunctionServiceTest {
             .thenThrow(new DBException("Invalid projectId",
                 new DDMcpFunctionException(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, "Invalid projectId")));
         try (var connections = Mockito.mockStatic(DDMcpConnectionCatalog.class);
-             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor))) {
+             var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            functions.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor);
             var service = new DDMcpDesktopFunctionService();
             var call = new DDMcpFunctionCall("listProjects", Map.of());
 
@@ -162,15 +165,20 @@ class DDMcpDesktopFunctionServiceTest {
         Mockito.when(isolated.connectWithCredentials(Mockito.any(), Mockito.any())).thenReturn(true);
         var function = Mockito.mock(AIFunctionDescriptor.class);
         try (var catalogs = Mockito.mockStatic(DDMcpConnectionCatalog.class);
-             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("db_executeDQL")).thenReturn(function))) {
+             var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            functions.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            Mockito.when(catalog.getFunction("db_executeDQL")).thenReturn(function);
+            Mockito.when(function.getPurpose()).thenReturn(AIFunctionPurpose.ALL);
             catalogs.when(DDMcpConnectionCatalog::getInstance).thenReturn(connections);
             var browserSignIns = new DDMcpDatabaseSessions.BrowserSignIns();
             try (var service = new DDMcpDesktopFunctionService(browserSignIns)) {
                 var codec = new DDMcpDesktopFunctionCodec(new DDRemoteDamGsonRpcCodec(new Gson()));
-                var arguments = Map.of("project_id", "project", "datasource_id", "connection");
+                var arguments = Map.of("projectId", "project", "datasourceId", "connection");
+                var caller = new DDMcpRequestContext("client", UUID.randomUUID(), null);
                 var call = (DDMcpFunctionCall) codec.decode(Map.of("functionId", "db_executeDQL", "arguments", arguments,
-                    DDMcpDatabaseAuthentication.CLIENT_BINDING_FIELD, "client"), DDMcpFunctionCall.class);
+                    "requestContext", caller, DDMcpDatabaseAuthentication.CLIENT_BINDING_FIELD, "client"), DDMcpFunctionCall.class);
+                Assertions.assertEquals(caller, call.requestContext());
                 Assertions.assertEquals(arguments, call.arguments());
                 Assertions.assertEquals("client", DDMcpDesktopFunctionCodec.clientBinding(call));
                 if (storageLocked) {
@@ -246,8 +254,10 @@ class DDMcpDesktopFunctionServiceTest {
         Mockito.when(descriptor.getPurpose()).thenReturn(AIFunctionPurpose.DAM);
         Mockito.when(descriptor.getInstance()).thenReturn(function);
         try (var connections = Mockito.mockStatic(DDMcpConnectionCatalog.class);
-             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor))) {
+             var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            functions.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            Mockito.when(catalog.getFunction("listProjects")).thenReturn(descriptor);
             var service = new DDMcpDesktopFunctionService();
 
             var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(
@@ -270,13 +280,15 @@ class DDMcpDesktopFunctionServiceTest {
         var descriptor = Mockito.mock(AIFunctionDescriptor.class);
         Mockito.when(descriptor.getPurpose()).thenReturn(AIFunctionPurpose.ALL);
         try (var catalogs = Mockito.mockStatic(DDMcpConnectionCatalog.class);
-             var functions = Mockito.mockConstruction(DDMcpAiFunctionCatalog.class, (catalog, context) ->
-                 Mockito.when(catalog.getFunction("db_listTableNames")).thenReturn(descriptor))) {
+             var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            functions.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            Mockito.when(catalog.getFunction("db_listTableNames")).thenReturn(descriptor);
             catalogs.when(DDMcpConnectionCatalog::getInstance).thenReturn(connections);
             var service = new DDMcpDesktopFunctionService();
 
             var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(
-                new DDMcpFunctionCall("db_listTableNames", Map.of("project_id", "project", "datasource_id", "connection"))));
+                new DDMcpFunctionCall("db_listTableNames", Map.of("projectId", "project", "datasourceId", "connection"))));
 
             Assertions.assertEquals(DDMcpFunctionErrorCode.FUNCTION_ERROR, error.getCode());
             Assertions.assertEquals("Error initializing tunnel:\nFailed to open SSH tunnel:\ndb.example.invalid", error.getMessage());

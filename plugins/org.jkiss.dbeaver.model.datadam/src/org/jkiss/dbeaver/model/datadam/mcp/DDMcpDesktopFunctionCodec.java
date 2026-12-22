@@ -67,7 +67,7 @@ final class DDMcpDesktopFunctionCodec implements MessagingRpcCodec<Object> {
                         throw new JsonParseException("Invalid database session ID");
                     }
                 }
-                return new DDMcpFunctionCall(call.functionId(), new BoundArguments(call.arguments(), text, requiredSession));
+                return new DDMcpFunctionCall(call.functionId(), new BoundArguments(call.arguments(), text, requiredSession), call.requestContext());
             }
         }
         return decoded;
