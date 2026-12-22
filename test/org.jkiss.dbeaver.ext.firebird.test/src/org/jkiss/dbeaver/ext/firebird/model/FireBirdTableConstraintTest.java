@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.firebird.edit.FireBirdTableManager;
 import org.jkiss.dbeaver.ext.generic.model.ConstraintKeysCache;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
@@ -24,7 +25,6 @@ import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
-import org.jkiss.dbeaver.model.impl.sql.edit.struct.SQLTableManager;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -34,6 +34,8 @@ import org.mockito.Mockito;
 import java.util.List;
 
 public class FireBirdTableConstraintTest extends DBeaverUnitTest {
+
+    private final FireBirdTableManager manager = new FireBirdTableManager();
 
     @Test
     public void extractsConditionFromCheckSource() {
@@ -97,11 +99,11 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
         FireBirdSQLDialect dialect = new FireBirdSQLDialect();
         // The comment is inside the CHECK condition, so the comma goes after the closing parenthesis
         StringBuilder query = new StringBuilder("CREATE TABLE T (\n\tPRICE INTEGER,\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n)");
-        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        manager.appendDeclarationSeparator(query, dialect, 0);
         Assertions.assertEquals("CREATE TABLE T (\n\tPRICE INTEGER,\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n),", query.toString());
         // A comment trailing the last declaration still gets the comma before it
         query = new StringBuilder("CREATE TABLE T (\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n) -- remark");
-        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        manager.appendDeclarationSeparator(query, dialect, 0);
         Assertions.assertEquals("CREATE TABLE T (\n\tCONSTRAINT CK CHECK (PRICE >= 0 -- note\n), -- remark", query.toString());
     }
 
@@ -109,11 +111,11 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
     public void insertsCommaBeforeConsecutiveTrailingComments() {
         FireBirdSQLDialect dialect = new FireBirdSQLDialect();
         StringBuilder query = new StringBuilder("CREATE TABLE T (QTY INTEGER DEFAULT 0 -- first\n-- second");
-        int start = SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        int start = manager.appendDeclarationSeparator(query, dialect, 0);
         Assertions.assertEquals("CREATE TABLE T (QTY INTEGER DEFAULT 0, -- first\n-- second", query.toString());
 
         query.append("\nCHECK (QTY > 0 -- inside\n) -- first\r\n  -- second\n");
-        SQLTableManager.appendCommaBeforeLastComment(query, dialect, start);
+        manager.appendDeclarationSeparator(query, dialect, start);
         Assertions.assertEquals("\nCHECK (QTY > 0 -- inside\n), -- first\r\n  -- second\n", query.substring(start));
     }
 
@@ -128,9 +130,9 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
             StringBuilder query = new StringBuilder("CREATE TABLE T (PRICE INTEGER, ");
             int start = query.length();
             query.append(declaration);
-            SQLTableManager.appendCommaBeforeLastComment(query, dialect, start);
+            manager.appendDeclarationSeparator(query, dialect, start);
             Assertions.assertEquals(declaration + ",", query.substring(start));
-            Assertions.assertEquals(declaration, SQLTableManager.removeLineComments(declaration, dialect));
+            Assertions.assertEquals(declaration, manager.getCompactDeclaration(declaration, dialect));
         }
     }
 
@@ -139,9 +141,9 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
         FireBirdSQLDialect dialect = new FireBirdSQLDialect();
         Assertions.assertEquals(
             "CONSTRAINT CK CHECK (PRICE >= 0 AND QTY > 0 )",
-            SQLTableManager.removeLineComments("CONSTRAINT CK CHECK (PRICE >= 0-- note\nAND QTY > 0-- stock\r\n) -- end", dialect));
-        Assertions.assertEquals("PRICE INTEGER", SQLTableManager.removeLineComments("PRICE INTEGER-- note", dialect));
-        Assertions.assertEquals("CHECK (PRICE >= 0 )", SQLTableManager.removeLineComments("CHECK (PRICE >= 0 -- note\r)", dialect));
+            manager.getCompactDeclaration("CONSTRAINT CK CHECK (PRICE >= 0-- note\nAND QTY > 0-- stock\r\n) -- end", dialect));
+        Assertions.assertEquals("PRICE INTEGER", manager.getCompactDeclaration("PRICE INTEGER-- note", dialect));
+        Assertions.assertEquals("CHECK (PRICE >= 0 )", manager.getCompactDeclaration("CHECK (PRICE >= 0 -- note\r)", dialect));
     }
 
     @Test
@@ -151,7 +153,7 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
         ConstraintKeysCache cache = Mockito.mock(ConstraintKeysCache.class);
         Mockito.when(table.getContainer()).thenReturn(container);
         Mockito.when(container.getConstraintKeysCache()).thenReturn(cache);
-        GenericTableColumn column = Mockito.mock(GenericTableColumn.class, Mockito.CALLS_REAL_METHODS);
+        FireBirdTableColumn column = Mockito.mock(FireBirdTableColumn.class, Mockito.CALLS_REAL_METHODS);
         Mockito.doReturn(table).when(column).getTable();
 
         GenericUniqueKey check = constraintWithColumn(column, DBSEntityConstraintType.CHECK);

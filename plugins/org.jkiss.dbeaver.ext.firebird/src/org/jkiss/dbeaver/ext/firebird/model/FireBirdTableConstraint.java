@@ -23,7 +23,6 @@ import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.meta.IPropertyValueValidator;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
-import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableCheckConstraint;
 
@@ -99,7 +98,7 @@ public class FireBirdTableConstraint extends GenericUniqueKey implements DBSTabl
     private static int findClosingParenthesis(@NotNull String text) {
         int depth = 0;
         for (int i = 0; i < text.length(); ) {
-            int next = SQLUtils.skipLiteralOrCommentWithAlternativeQuotes(text, i, true);
+            int next = FireBirdSQLDialect.skipLiteralOrComment(text, i);
             if (next != i) {
                 i = next;
                 continue;

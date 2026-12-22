@@ -123,13 +123,13 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
             if (!CommonUtils.isEmpty(nestedDeclaration)) {
 
                 if (isCompact) {
-                    nestedDeclaration = removeLineComments(nestedDeclaration, sqlDialect);
+                    nestedDeclaration = getCompactDeclaration(nestedDeclaration, sqlDialect);
                 }
 
                 if (hasNestedDeclarations) {
                     if (!isCompact) {
                         // Check for embedded comment
-                        lastComment = appendCommaBeforeLastComment(createQuery, sqlDialect, lastComment);
+                        lastComment = appendDeclarationSeparator(createQuery, sqlDialect, lastComment);
                         createQuery.append(lineSeparator);
                     } else {
                         createQuery.append(","); //$NON-NLS-1$
@@ -412,31 +412,14 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
         return isCompact(options) ? " " : GeneralUtils.getDefaultLineSeparator();
     }
 
-    /**
-     * Removes line comments from compact DDL without losing the rest of a multiline declaration.
-     */
     @NotNull
-    public static String removeLineComments(@NotNull String declaration, @NotNull SQLDialect dialect) {
-        int comment = dialect.findLineCommentPos(declaration, 0);
-        if (comment == -1) {
-            return declaration;
-        }
-        StringBuilder result = new StringBuilder();
-        int start = 0;
-        while (comment != -1) {
-            result.append(declaration, start, comment);
-            int end = SQLUtils.getLineEnd(declaration, comment);
-            if (end == declaration.length()) {
-                return result.toString().stripTrailing();
-            }
-            // Keep tokens on either side of the comment separate.
-            if (!result.isEmpty() && !Character.isWhitespace(result.charAt(result.length() - 1))) {
-                result.append(' ');
-            }
-            start = end + (declaration.startsWith("\r\n", end) ? 2 : 1);
-            comment = dialect.findLineCommentPos(declaration, start);
-        }
-        return result.append(declaration, start, declaration.length()).toString();
+    protected String getCompactDeclaration(@NotNull String declaration, @NotNull SQLDialect dialect) {
+        int commentPos = SQLUtils.findLineCommentPos(dialect, declaration, 0);
+        return commentPos == -1 ? declaration : declaration.substring(0, commentPos - 1);
+    }
+
+    protected int appendDeclarationSeparator(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
+        return appendCommaBeforeLastComment(query, dialect, startFrom);
     }
 
     /**
@@ -448,26 +431,12 @@ public abstract class SQLTableManager<OBJECT_TYPE extends DBSEntity, CONTAINER_T
      * @return updated index to be used for the next comment insertion pass
      */
     public static int appendCommaBeforeLastComment(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
-        String declaration = query.substring(startFrom);
-        int commentPos = dialect.findLineCommentPos(declaration, 0);
-        // Keep the first comment of a trailing group. SQL after a comment (e.g. a CHECK closing
-        // parenthesis) makes that comment part of the declaration instead.
-        int trailingComment = commentPos;
-        while (commentPos != -1) {
-            int next = SQLUtils.getLineEnd(declaration, commentPos);
-            while (next < declaration.length() && Character.isWhitespace(declaration.charAt(next))) {
-                next++;
-            }
-            if (next == declaration.length()) {
-                break;
-            }
-            commentPos = dialect.findLineCommentPos(declaration, next);
-            if (commentPos != next) {
-                trailingComment = commentPos;
-            }
-        }
-        if (trailingComment != -1) {
-            int insertPos = startFrom + trailingComment;
+        return insertDeclarationSeparator(query, SQLUtils.findLineCommentPos(dialect, query, startFrom));
+    }
+
+    protected static int insertDeclarationSeparator(@NotNull StringBuilder query, int commentPos) {
+        if (commentPos != -1) {
+            int insertPos = commentPos;
             while (insertPos > 0 && Character.isWhitespace(query.charAt(insertPos - 1))) {
                 insertPos--;
             }

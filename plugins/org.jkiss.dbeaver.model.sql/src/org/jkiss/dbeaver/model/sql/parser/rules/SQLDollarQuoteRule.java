@@ -20,15 +20,10 @@ import org.jkiss.dbeaver.model.sql.parser.tokens.SQLBlockToggleToken;
 import org.jkiss.dbeaver.model.sql.parser.tokens.SQLTokenType;
 import org.jkiss.dbeaver.model.text.parser.*;
 
-import java.util.regex.Pattern;
-
 /**
  * See <a href="https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-DOLLAR-QUOTING">documentation</a>
  */
 public class SQLDollarQuoteRule implements TPPredicateRule {
-
-    public static final Pattern PLAIN_DELIMITER = Pattern.compile("$$", Pattern.LITERAL);
-    public static final Pattern TAGGED_DELIMITER = Pattern.compile("\\$(?:[\\p{L}_][\\p{L}\\p{N}_]*)?\\$");
 
     private final boolean partitionRule;
     private final boolean allowNamedQuotes;

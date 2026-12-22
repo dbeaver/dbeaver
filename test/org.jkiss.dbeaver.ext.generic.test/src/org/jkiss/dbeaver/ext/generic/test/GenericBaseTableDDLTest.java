@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.ext.generic.test;
 
-import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
@@ -27,7 +26,6 @@ import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.edit.TestCommandContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
-import org.jkiss.dbeaver.model.impl.sql.edit.struct.SQLTableManager;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -73,37 +71,6 @@ public class GenericBaseTableDDLTest extends DBeaverUnitTest {
 
     private DBEObjectMaker getManagerForClass(Class<?> objectClass) {
         return DBWorkbench.getPlatform().getEditorsRegistry().getObjectManager(objectClass, DBEObjectMaker.class);
-    }
-
-    @Test
-    public void keepsBlockCommentsAfterLineCommentsInTableDdl() {
-        GenericSQLDialect dialect = new GenericSQLDialect();
-        String declaration = "QTY INTEGER DEFAULT 0 -- first\n/* -- second */";
-        Assertions.assertEquals("QTY INTEGER DEFAULT 0 /* -- second */", SQLTableManager.removeLineComments(declaration, dialect));
-        StringBuilder query = new StringBuilder(declaration);
-        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
-        Assertions.assertEquals(declaration + ",", query.toString());
-
-        String expression = "DEFAULT '/*' /* can't -- */";
-        Assertions.assertEquals(expression, SQLTableManager.removeLineComments(expression + " -- last", dialect));
-    }
-
-    @Test
-    public void handlesMixedLineCommentPrefixesInTableDdl() {
-        GenericSQLDialect dialect = new GenericSQLDialect() {
-            @NotNull
-            @Override
-            public String[] getSingleLineComments() {
-                return new String[]{"-- ", "--\t", "#"};
-            }
-        };
-        String declaration = "QTY INTEGER DEFAULT 0 -- first\n# second\n--\tthird";
-        Assertions.assertEquals("QTY INTEGER DEFAULT 0", SQLTableManager.removeLineComments(declaration, dialect));
-        StringBuilder query = new StringBuilder(declaration);
-        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
-        Assertions.assertEquals("QTY INTEGER DEFAULT 0, -- first\n# second\n--\tthird", query.toString());
-        Assertions.assertEquals("DEFAULT '#'", SQLTableManager.removeLineComments("DEFAULT '#' # last", dialect));
-        Assertions.assertEquals("DEFAULT 1--2", SQLTableManager.removeLineComments("DEFAULT 1--2", dialect));
     }
 
     @Test

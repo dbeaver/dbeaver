@@ -150,8 +150,7 @@ public class GenericTableColumn extends JDBCTableColumn<GenericTableBase> implem
         final Collection<GenericUniqueKey> uniqueKeysCache = getTable().getContainer().getConstraintKeysCache().getCachedObjects(getTable());
         if (!CommonUtils.isEmpty(uniqueKeysCache)) {
             for (GenericUniqueKey key : uniqueKeysCache) {
-                // The cache may also hold CHECK constraints, which do not make their columns unique
-                if (key.getConstraintType().isUnique() && key.hasColumn(this)) {
+                if (key.hasColumn(this)) {
                     return true;
                 }
             }

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,11 +17,13 @@
 package org.jkiss.dbeaver.ext.firebird.edit;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdSQLDialect;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableColumn;
 import org.jkiss.dbeaver.ext.generic.edit.GenericTableManager;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableForeignKey;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
+import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
 
@@ -37,5 +39,17 @@ public class FireBirdTableManager extends GenericTableManager {
     @Override
     public Class<? extends DBSObject>[] getChildTypes() {
         return CHILD_TYPES;
+    }
+
+    @NotNull
+    @Override
+    public String getCompactDeclaration(@NotNull String declaration, @NotNull SQLDialect dialect) {
+        return FireBirdSQLDialect.removeLineComments(declaration);
+    }
+
+    @Override
+    public int appendDeclarationSeparator(@NotNull StringBuilder query, @NotNull SQLDialect dialect, int startFrom) {
+        int comment = FireBirdSQLDialect.findTrailingComment(query.substring(startFrom));
+        return insertDeclarationSeparator(query, comment < 0 ? -1 : startFrom + comment);
     }
 }

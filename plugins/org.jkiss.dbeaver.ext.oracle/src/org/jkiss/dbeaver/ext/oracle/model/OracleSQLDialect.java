@@ -386,11 +386,6 @@ public class OracleSQLDialect extends JDBCSQLDialect
     }
 
     @Override
-    public int findLineCommentPos(@NotNull String sql, int start) {
-        return SQLUtils.findLineCommentWithAlternativeQuotes(sql, start, supportsNestedComments());
-    }
-
-    @Override
     protected void loadDataTypesFromDatabase(JDBCDataSource dataSource) {
         super.loadDataTypesFromDatabase(dataSource);
         addDataTypes(OracleDataType.PREDEFINED_TYPES.keySet());

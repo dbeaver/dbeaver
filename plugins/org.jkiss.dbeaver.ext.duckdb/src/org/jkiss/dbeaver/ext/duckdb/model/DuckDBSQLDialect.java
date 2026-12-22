@@ -23,7 +23,6 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
-import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.parser.rules.SQLDollarQuoteRule;
 import org.jkiss.dbeaver.model.text.parser.TPRule;
 import org.jkiss.dbeaver.model.text.parser.TPRuleProvider;
@@ -41,11 +40,6 @@ public final class DuckDBSQLDialect extends GenericSQLDialect implements TPRuleP
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {
         super.initDriverSettings(session, dataSource, metaData);
         addSQLKeywords(DUCKDB_KEYWORDS);
-    }
-
-    @Override
-    public int findLineCommentPos(@NotNull String sql, int start) {
-        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.TAGGED_DELIMITER, true);
     }
 
     @NotNull
