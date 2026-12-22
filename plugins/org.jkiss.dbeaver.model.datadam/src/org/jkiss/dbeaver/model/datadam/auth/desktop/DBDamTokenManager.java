@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoClient;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoLogin;
+import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 import java.net.URI;
@@ -41,7 +42,7 @@ import java.util.function.Consumer;
  * Internal owner of desktop tokens. Valid-token reads are not synchronized; expired-token refreshes are.
  * Reading status never starts a browser flow.
  */
-public class DBDamTokenManager {
+public class DBDamTokenManager implements DBDamChannel.TokenProvider {
     public enum Status { UNLOADED, SIGNED_OUT, SIGNED_IN, INVALID_TOKEN }
 
     private static final Log log = Log.getLog(DBDamTokenManager.class);
@@ -140,15 +141,28 @@ public class DBDamTokenManager {
         load(URI.create(DDEndpoints.getStorageBaseUrl()));
     }
 
+    @Override
+    @Nullable
+    public String getAccessToken(@NotNull URI resource) throws DBException {
+        return getStatus() == Status.SIGNED_IN ? getAccessTokenForResource(resource) : null;
+    }
+
     @NotNull
     public String getAccessTokenForResource(@NotNull URI resource) throws DBException {
+        return getAccessTokenForResource(resource, null);
+    }
+
+    @NotNull
+    private String getAccessTokenForResource(@NotNull URI resource, @Nullable String rejectedToken) throws DBException {
         Status previous = getStatus();
         try {
             DBDamUserToken current = requireSignedInToken();
             if (!validator.matchesResource(current, resource)) {
                 throw new DBException("DataDam token is not valid for this endpoint. Relogin to DataDam");
             }
-            if (validator.isExpired(current)) {
+            if (current.accessToken().equals(rejectedToken)) {
+                current = refresh(current);
+            } else if (validator.isExpired(current)) {
                 current = refreshIfExpired();
             }
             return current.accessToken();
@@ -158,6 +172,12 @@ public class DBDamTokenManager {
                 notifyAccessChanged();
             }
         }
+    }
+
+    @Override
+    @NotNull
+    public synchronized String refreshRejectedToken(@NotNull URI resource, @NotNull String rejectedToken) throws DBException {
+        return getAccessTokenForResource(resource, rejectedToken);
     }
 
     @NotNull
@@ -254,30 +274,12 @@ public class DBDamTokenManager {
         log.debug("Stored DataDam desktop token");
     }
 
-    /** A rejected handshake can be the first indication of revoked access after an offline period. */
-    public synchronized boolean refreshRejectedToken(@NotNull String rejectedToken) throws DBException {
-        DBDamUserToken current = token;
-        if (current == null || current.refreshToken() == null) {
-            return false;
-        }
-        if (!current.accessToken().equals(rejectedToken)) {
-            return true;
-        }
-        try {
-            refresh(current);
-            return true;
-        } finally {
-            if (token == null) {
-                notifyAccessChanged();
-            }
-        }
-    }
-
     public synchronized void signOut() throws DBException {
         clearCredentials(true);
     }
 
     /** Check the originating connection under the same lock that protects credential replacement. */
+    @Override
     public synchronized boolean signOutDeletedUser(@NotNull BooleanSupplier isCurrent) throws DBException {
         if (token == null || !isCurrent.getAsBoolean()) {
             return false;

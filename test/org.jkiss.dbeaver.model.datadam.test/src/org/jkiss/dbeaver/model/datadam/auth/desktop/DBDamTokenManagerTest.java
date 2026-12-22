@@ -89,9 +89,9 @@ class DBDamTokenManagerTest {
         manager.addAccessListener(listener);
         try (var clients = Mockito.mockConstruction(DBDamSsoClient.class, (client, context) ->
             Mockito.when(client.refresh("refresh", "mcp:connect")).thenThrow(new DBDamSsoClient.InvalidGrantException()))) {
-            Assertions.assertTrue(manager.refreshRejectedToken("older"));
+            Assertions.assertEquals("access", manager.refreshRejectedToken(RESOURCE, "older"));
             Assertions.assertTrue(clients.constructed().isEmpty());
-            Assertions.assertThrows(DBException.class, () -> manager.refreshRejectedToken("access"));
+            Assertions.assertThrows(DBException.class, () -> manager.refreshRejectedToken(RESOURCE, "access"));
             Mockito.verify(store).clear();
             Mockito.verify(listener).accessChanged(DBDamTokenManager.Status.INVALID_TOKEN);
         }

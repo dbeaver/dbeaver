@@ -31,11 +31,13 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSecretStore;
 import org.jkiss.dbeaver.model.datadam.internal.DDConnectionMessages;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBeaverNotifications;
 import org.jkiss.utils.BaseWebSocketClient;
 import org.jkiss.utils.HttpConstants;
 
@@ -94,7 +96,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private boolean closed;
     private boolean deliveryScheduled;
     private boolean recovering;
-    private boolean triedTokenRefresh;
 
     @Nullable
     private String resumeSessionId;
@@ -105,10 +106,12 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @Nullable
         String getAccessToken(@NotNull URI resource) throws DBException;
 
-        default void userDeleted(@NotNull BooleanSupplier isCurrent) throws DBException {
+        @Nullable
+        default String refreshRejectedToken(@NotNull URI resource, @NotNull String rejectedToken) throws DBException {
+            return null;
         }
 
-        default boolean refreshRejectedToken(@NotNull String rejectedToken) throws DBException {
+        default boolean signOutDeletedUser(@NotNull BooleanSupplier isCurrent) throws DBException {
             return false;
         }
     }
@@ -176,7 +179,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             monitor.clearRegistrationRejection();
             running = true;
-            triedTokenRefresh = false;
             recovering = false;
             scheduleAttempt(0);
         }
@@ -415,10 +417,23 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             try {
                 socket = client.connect(endpoint, headers, attempt.listener);
             } catch (ExecutionException e) {
-                if (handshakeStatus(e) == 401 && restartWithFreshToken(attempt, token)) {
+                if (!(e.getCause() instanceof WebSocketHandshakeException handshake)
+                    || handshake.getResponse().statusCode() != HttpConstants.CODE_UNAUTHORIZED || !isCurrent(attempt)) {
+                    throw e;
+                }
+                // Retry this handshake once, within the original connection deadline.
+                String renewed;
+                try {
+                    renewed = tokens.refreshRejectedToken(endpoint, token);
+                } catch (DBException failure) {
+                    finish(attempt, false, DDConnectionMessages.token_failed, failure);
                     return;
                 }
-                throw e;
+                if (renewed == null || renewed.isBlank() || !isCurrent(attempt)) {
+                    throw e;
+                }
+                headers.put(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + renewed);
+                socket = client.connect(endpoint, headers, attempt.listener);
             }
             if (!isCurrent(attempt)) {
                 socket.abort();
@@ -443,48 +458,18 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             attempt.resumeSessionId, damSecret));
     }
 
-    private boolean restartWithFreshToken(@NotNull Attempt attempt, @NotNull String rejectedToken) {
-        synchronized (lock) {
-            if (current != attempt || triedTokenRefresh) {
-                return false;
-            }
-            triedTokenRefresh = true;
-        }
-        try {
-            if (!tokens.refreshRejectedToken(rejectedToken)) {
-                return false;
-            }
-        } catch (DBException e) {
-            log.debug("Could not refresh rejected DataDam credentials", e);
-            return false;
-        }
-        synchronized (lock) {
-            if (current != attempt) {
-                return true;
-            }
-            detach(attempt, true);
-        }
-        cleanup(attempt, false);
-        notifyStateObservers();
-        return true;
-    }
-
     private static boolean isAuthorizationFailure(@NotNull Throwable error) {
-        int status = handshakeStatus(error);
-        boolean rejected = status == 401 || status == 403;
-        if (rejected) {
-            log.warn("DataDam connection rejected: HTTP " + status);
-        }
-        return rejected;
-    }
-
-    private static int handshakeStatus(@NotNull Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof WebSocketHandshakeException handshake) {
-                return handshake.getResponse().statusCode();
+                int status = handshake.getResponse().statusCode();
+                boolean rejected = status == 401 || status == 403;
+                if (rejected) {
+                    log.warn("DataDam connection rejected: HTTP " + status);
+                }
+                return rejected;
             }
         }
-        return 0;
+        return false;
     }
 
     private boolean acceptSocket(@NotNull Attempt attempt, @NotNull WebSocket socket) {
@@ -624,7 +609,6 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                     return;
                 }
                 resumeSessionId = response.damSessionId();
-                triedTokenRefresh = false;
                 attempt.session = ready;
                 attempt.authenticationRefresh = response.authenticationRefresh();
                 if (attempt.authenticationRequested && attempt.authenticationRefresh) {
@@ -983,8 +967,10 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                     return;
                 }
                 try {
-                    // Sign-out pauses the channel. Never acquire the token lock under the channel lock.
-                    tokens.userDeleted(() -> isCurrent(attempt));
+                    if (tokens.signOutDeletedUser(() -> isCurrent(attempt))) {
+                        DBeaverNotifications.showNotification(
+                            DBeaverNotifications.NT_GENERIC, "DataDam", DDConnectionMessages.user_deleted, DBPMessageType.WARNING, null);
+                    }
                 } catch (DBException e) {
                     log.warn("Could not clear deleted DataDam user credentials", e);
                 } finally {

@@ -868,11 +868,11 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             channel.start();
             final Peer current = ready(clients, events, "second");
             first.listener.onClose(first.socket, 1008, "User deleted");
-            Mockito.verify(tokens, Mockito.never()).userDeleted(Mockito.any());
+            Mockito.verify(tokens, Mockito.never()).signOutDeletedUser(Mockito.any());
             Assertions.assertTrue(channel.getStatus().isReady());
 
             current.listener.onClose(current.socket, 1008, "User deleted");
-            Mockito.verify(tokens).userDeleted(Mockito.any());
+            Mockito.verify(tokens).signOutDeletedUser(Mockito.any());
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
             clients.expectNoAttempt();
         }
@@ -891,27 +891,35 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Peer first = ready(clients, events, "first");
             first.listener.onClose(first.socket, 1008, reason);
             resumed(clients, events, "first");
-            Mockito.verify(tokens, Mockito.never()).userDeleted(Mockito.any());
+            Mockito.verify(tokens, Mockito.never()).signOutDeletedUser(Mockito.any());
         }
     }
 
-    @Test
-    void retriesUnauthorizedHandshakeOnlyOnceWithRenewedCredentials() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void retriesUnauthorizedHandshakeOnlyOnceWithRenewedCredentials(boolean accepted) throws Exception {
         var tokens = Mockito.mock(DBDamChannel.TokenProvider.class);
-        Mockito.when(tokens.getAccessToken(ENDPOINT)).thenReturn("first", "renewed");
-        Mockito.when(tokens.refreshRejectedToken(Mockito.anyString())).thenReturn(true);
+        Mockito.when(tokens.getAccessToken(ENDPOINT)).thenReturn("first");
+        Mockito.when(tokens.refreshRejectedToken(ENDPOINT, "first")).thenReturn("renewed");
         HttpResponse<?> response = Mockito.mock(HttpResponse.class);
         Mockito.when(response.statusCode()).thenReturn(401);
         Clients clients = new Clients();
         try (var channel = channel(clients, tokens)) {
             channel.start();
             clients.next().handshake.completeExceptionally(new WebSocketHandshakeException(response));
-            Peer retry = clients.next();
-            retry.handshake.completeExceptionally(new WebSocketHandshakeException(response));
-            Mockito.verify(retry.client, Mockito.timeout(3_000)).close();
-            Mockito.verify(tokens).refreshRejectedToken("first");
-            Mockito.verify(tokens, Mockito.never()).refreshRejectedToken("renewed");
-            Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            if (accepted) {
+                Events events = new Events();
+                channel.observeState(events);
+                Peer retry = ready(clients, events, "renewed");
+                Assertions.assertEquals("Bearer renewed", retry.headers.get("Authorization"));
+            } else {
+                Peer retry = clients.next();
+                retry.handshake.completeExceptionally(new WebSocketHandshakeException(response));
+                Mockito.verify(retry.client, Mockito.timeout(3_000)).close();
+                Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            }
+            Mockito.verify(tokens).refreshRejectedToken(ENDPOINT, "first");
+            Mockito.verify(tokens, Mockito.never()).refreshRejectedToken(ENDPOINT, "renewed");
         }
     }
 
