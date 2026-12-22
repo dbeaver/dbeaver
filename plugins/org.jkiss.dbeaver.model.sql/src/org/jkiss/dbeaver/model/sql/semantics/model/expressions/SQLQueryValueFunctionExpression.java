@@ -104,6 +104,11 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
     }
 
     @Nullable
+    public DBSProcedure getProcedure() {
+        return this.procedure;
+    }
+
+    @Nullable
     @Override
     public SQLQuerySymbol getColumnNameIfTrivialExpression() {
         return this.procName != null && this.procName.parts.getLast() != null
@@ -372,7 +377,7 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
     }
 
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitValueFunctionExpr(this, arg);
     }
 
