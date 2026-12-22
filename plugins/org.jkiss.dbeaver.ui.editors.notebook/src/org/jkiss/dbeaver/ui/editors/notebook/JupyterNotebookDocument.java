@@ -33,52 +33,47 @@ import java.util.List;
 import java.util.UUID;
 
 /** A Jupyter v4 document. Keep metadata, outputs and unknown fields outside the rendering model. */
-final class NotebookDocument {
+final class JupyterNotebookDocument {
     private static final Gson GSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
 
     private final JsonObject json;
-    private final boolean sql;
+    private final String defaultLanguage;
     private int nextCellId;
     private final List<NotebookCell> cells = new ArrayList<>();
 
-    NotebookDocument(@NotNull String text) {
+    JupyterNotebookDocument(@NotNull String text) {
         json = JsonParser.parseString(text).getAsJsonObject();
         if (!json.has("nbformat") || json.get("nbformat").getAsInt() != 4 || !json.has("cells")) {
             throw new JsonSyntaxException("Expected a Jupyter v4 notebook");
         }
-        JsonObject metadata = metadata(json);
-        sql = isSql(metadata, "language_info", "name") || isSql(metadata, "kernelspec", "language");
+        String language = metadataString(json, "language_info", "name");
+        defaultLanguage = language != null ? language : metadataString(json, "kernelspec", "language");
         for (JsonElement entry : json.getAsJsonArray("cells")) {
-            JsonObject cell = entry.getAsJsonObject();
-            if (!cell.has("cell_type") || !cell.has("source")) {
-                throw new JsonSyntaxException("Missing cell type or source");
-            }
-            String type = cell.get("cell_type").getAsString();
-            NotebookCell.Kind kind = switch (type) {
-                case "markdown" -> NotebookCell.Kind.MARKDOWN;
-                case "code" -> isSqlCell(cell) ? NotebookCell.Kind.SQL : NotebookCell.Kind.CODE;
-                default -> NotebookCell.Kind.CODE;
-            };
-            // Use unique editor input names even when the file contains duplicate cell IDs.
-            cells.add(new NotebookCell("cell-" + nextCellId++, kind, source(cell)));
+            cells.add(readCell(entry.getAsJsonObject()));
         }
     }
 
-    private boolean isSqlCell(@NotNull JsonObject cell) {
-        JsonElement language = metadata(cell).get("language");
-        return language != null && language.isJsonPrimitive() && language.getAsJsonPrimitive().isString()
-            ? "sql".equalsIgnoreCase(language.getAsString())
-            : sql;
-    }
-
     @NotNull
-    private static JsonObject metadata(@NotNull JsonObject object) {
-        return object.has("metadata") ? object.getAsJsonObject("metadata") : new JsonObject();
+    private NotebookCell readCell(@NotNull JsonObject cell) {
+        if (!cell.has("cell_type") || !cell.has("source")) {
+            throw new JsonSyntaxException("Missing cell type or source");
+        }
+        // Use unique editor input names even when the file contains duplicate cell IDs.
+        return new NotebookCell(
+            "cell-" + nextCellId++, cell.get("cell_type").getAsString(), metadataString(cell, "language"), defaultLanguage, source(cell)
+        );
     }
 
-    private static boolean isSql(@NotNull JsonObject metadata, @NotNull String key, @NotNull String field) {
-        return metadata.has(key) && metadata.getAsJsonObject(key).has(field)
-            && "sql".equalsIgnoreCase(metadata.getAsJsonObject(key).get(field).getAsString());
+    @Nullable
+    private static String metadataString(@NotNull JsonObject object, @NotNull String... path) {
+        JsonElement value = object.get("metadata");
+        for (String key : path) {
+            if (value == null || !value.isJsonObject()) {
+                return null;
+            }
+            value = value.getAsJsonObject().get(key);
+        }
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : null;
     }
 
     @NotNull
@@ -100,31 +95,31 @@ final class NotebookDocument {
     }
 
     boolean isSqlNotebook() {
-        return sql;
+        return NotebookCell.Kind.SQL.language.equalsIgnoreCase(defaultLanguage);
     }
 
     @NotNull
     NotebookCell insert(@Nullable NotebookCell before, @NotNull NotebookCell.Kind kind) {
         int index = before == null ? cells.size() : cells.indexOf(before);
-        if (index < 0 || (kind == NotebookCell.Kind.CODE && sql)) {
+        if (index < 0 || (kind == NotebookCell.Kind.CODE && isSqlNotebook())) {
             throw new IllegalArgumentException("Invalid notebook insertion");
         }
-        var cell = new NotebookCell("cell-" + nextCellId++, kind, "");
         var entry = new JsonObject();
         if (json.has("nbformat_minor") && json.get("nbformat_minor").getAsInt() >= 5) {
             entry.addProperty("id", UUID.randomUUID().toString());
         }
         var metadata = new JsonObject();
-        entry.addProperty("cell_type", cell.isMarkdown() ? "markdown" : "code");
+        entry.addProperty("cell_type", kind.type);
         entry.add("metadata", metadata);
         entry.addProperty("source", "");
-        if (!cell.isMarkdown()) {
+        if (kind != NotebookCell.Kind.MARKDOWN) {
             entry.add("outputs", new JsonArray());
             entry.add("execution_count", JsonNull.INSTANCE);
-            if (cell.isSql() && !sql) {
-                metadata.addProperty("language", "sql");
+            if (kind.language != null && !kind.language.equalsIgnoreCase(defaultLanguage)) {
+                metadata.addProperty("language", kind.language);
             }
         }
+        var cell = readCell(entry);
         // Keep the original JSON for every existing cell, including outputs and extension fields.
         json.getAsJsonArray("cells").asList().add(index, entry);
         cells.add(index, cell);

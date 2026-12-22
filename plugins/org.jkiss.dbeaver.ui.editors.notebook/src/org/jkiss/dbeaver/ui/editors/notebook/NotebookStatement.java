@@ -37,6 +37,7 @@ import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptContext;
 import org.jkiss.dbeaver.model.sql.data.SQLQueryDataContainer;
+import org.jkiss.dbeaver.ui.editors.notebook.messages.NotebookMessages;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 

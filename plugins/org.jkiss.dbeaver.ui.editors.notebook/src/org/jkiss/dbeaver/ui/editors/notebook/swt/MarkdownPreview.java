@@ -16,21 +16,9 @@
  */
 package org.jkiss.dbeaver.ui.editors.notebook.swt;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
-import org.eclipse.swt.SWT;
-import org.eclipse.swt.SWTError;
-import org.eclipse.swt.SWTException;
-import org.eclipse.swt.browser.Browser;
-import org.eclipse.swt.widgets.Display;
-import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.Log;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 record MarkdownPreview(
@@ -39,9 +27,6 @@ record MarkdownPreview(
     @NotNull List<Table> tables,
     @NotNull List<Quote> quotes
 ) {
-    private static final String KEY = MarkdownPreview.class.getName() + ".lexer";
-    private static final Gson GSON = new Gson();
-
     enum Alignment { LEFT, CENTER, RIGHT }
 
     record Span(
@@ -61,77 +46,6 @@ record MarkdownPreview(
 
     @NotNull
     static MarkdownPreview parse(@NotNull String source) {
-        return parseAll(List.of(source)).getFirst();
-    }
-
-    @NotNull
-    static List<MarkdownPreview> parseAll(@NotNull List<String> sources) {
-        if (sources.isEmpty()) {
-            return List.of();
-        }
-        var browser = lexer();
-        if (browser == null) {
-            return plainText(sources);
-        }
-        try {
-            // Use one bridge call per batch. Notebook HTML never enters the browser DOM.
-            var result = browser.evaluate("return JSON.stringify(" + GSON.toJson(sources) + ".map(notebookPreview));");
-            if (result instanceof String json) {
-                var previews = GSON.fromJson(json, MarkdownPreview[].class);
-                if (previews != null && previews.length == sources.size()) {
-                    return List.of(previews);
-                }
-            }
-            Log.getLog(MarkdownPreview.class).warn("Incomplete Markdown preview response");
-        } catch (SWTException | JsonParseException e) {
-            Log.getLog(MarkdownPreview.class).warn("Cannot parse Markdown", e);
-        }
-        return plainText(sources);
-    }
-
-    @NotNull
-    private static List<MarkdownPreview> plainText(@NotNull List<String> sources) {
-        return sources.stream().map(source -> new MarkdownPreview(source, List.of(), List.of(), List.of())).toList();
-    }
-
-    @Nullable
-    private static Browser lexer() {
-        var display = Display.getCurrent();
-        Object cached = display.getData(KEY);
-        if (cached instanceof Browser existing && !existing.isDisposed()) {
-            return existing;
-        }
-        if (Boolean.FALSE.equals(cached)) {
-            return null;
-        }
-        var owner = new Shell(display, SWT.NO_TRIM);
-        try {
-            String scripts = webResource("marked.umd.js") + "\n" + webResource("preview.js");
-            var browser = new Browser(owner, SWT.NONE);
-            if (!browser.execute(scripts)) {
-                SWT.error(SWT.ERROR_FAILED_EXEC);
-            }
-            display.setData(KEY, browser);
-            display.disposeExec(owner::dispose);
-            return browser;
-        } catch (SWTError | SWTException | UnsatisfiedLinkError | UncheckedIOException e) {
-            owner.dispose();
-            // Avoid retrying a missing browser backend on every edit.
-            display.setData(KEY, Boolean.FALSE);
-            Log.getLog(MarkdownPreview.class).warn("Markdown preview unavailable", e);
-            return null;
-        }
-    }
-
-    @NotNull
-    private static String webResource(@NotNull String name) {
-        try (var input = MarkdownPreview.class.getResourceAsStream("/web/" + name)) {
-            if (input == null) {
-                throw new IOException("Missing notebook resource: " + name);
-            }
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return new MarkdownParser().parse(source);
     }
 }

@@ -59,7 +59,8 @@ import org.jkiss.dbeaver.ui.controls.SelectDataSourceCombo;
 import org.jkiss.dbeaver.ui.editors.EditorUtils;
 import org.jkiss.dbeaver.ui.editors.IRevertableEditor;
 import org.jkiss.dbeaver.ui.editors.StringEditorInput;
-import org.jkiss.dbeaver.ui.editors.notebook.swt.SwtNotebookRenderer;
+import org.jkiss.dbeaver.ui.editors.notebook.messages.NotebookMessages;
+import org.jkiss.dbeaver.ui.editors.notebook.swt.JupyterNotebookWidget;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorUtils;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants;
 import org.jkiss.dbeaver.ui.editors.sql.handlers.SQLNavigatorContext;
@@ -76,12 +77,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-public final class NotebookEditor extends EditorPart implements NotebookHost, DBPContextProvider, ISaveablePart2, IRevertableEditor {
+public final class JupyterNotebookEditor extends EditorPart implements NotebookHost, DBPContextProvider, ISaveablePart2, IRevertableEditor {
     static final String ID = "org.jkiss.dbeaver.ui.editors.notebook.editor";
 
     private NotebookSqlEditor sqlEditor;
     private Control view;
-    private NotebookDocument document;
+    private JupyterNotebookDocument document;
     private String savedSource;
     private Composite content;
     private SelectDataSourceCombo connection;
@@ -137,7 +138,7 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, DB
                     source = source.substring(1);
                 }
             }
-            document = new NotebookDocument(source);
+            document = new JupyterNotebookDocument(source);
             savedSource = source;
         } catch (IOException | JsonParseException | IllegalStateException | IllegalArgumentException |
                  ClassCastException | UnsupportedOperationException e) {
@@ -169,7 +170,7 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, DB
         if (SQLEditorUtils.isAttachScriptsToConnections()) {
             applyConnection(EditorUtils.getInputDataSource(getEditorInput()));
         }
-        view = SwtNotebookRenderer.create(content, this);
+        view = new JupyterNotebookWidget(content, this);
     }
 
     void selectConnection(@Nullable DBPDataSourceContainer source) {
@@ -439,7 +440,7 @@ public final class NotebookEditor extends EditorPart implements NotebookHost, DB
             return;
         }
         view.dispose();
-        view = SwtNotebookRenderer.create(content, this);
+        view = new JupyterNotebookWidget(content, this);
         content.layout(true, true);
         setDirty(false);
     }

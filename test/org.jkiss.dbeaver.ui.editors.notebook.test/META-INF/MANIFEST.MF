@@ -7,7 +7,4 @@ Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
 Fragment-Host: org.jkiss.dbeaver.ui.editors.notebook
 Require-Bundle: junit-jupiter-api,
- org.jkiss.dbeaver.headless,
- org.jkiss.dbeaver.core,
- org.jkiss.dbeaver.ui.config.sample,
- org.jkiss.dbeaver.ui.editors.connection
+ org.jkiss.dbeaver.headless

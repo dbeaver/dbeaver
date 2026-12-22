@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jkiss.dbeaver.ui.editors.notebook;
+package org.jkiss.dbeaver.ui.editors.notebook.messages;
 
 import org.eclipse.osgi.util.NLS;
 

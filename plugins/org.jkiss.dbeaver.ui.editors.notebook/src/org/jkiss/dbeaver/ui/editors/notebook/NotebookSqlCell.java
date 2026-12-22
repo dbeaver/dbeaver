@@ -44,7 +44,7 @@ final class NotebookSqlCell extends Composite {
 
     NotebookSqlCell(
         @NotNull Composite parent,
-        @NotNull NotebookEditor host,
+        @NotNull JupyterNotebookEditor host,
         @NotNull NotebookCell cell,
         @NotNull IntConsumer heightChanged
     ) {

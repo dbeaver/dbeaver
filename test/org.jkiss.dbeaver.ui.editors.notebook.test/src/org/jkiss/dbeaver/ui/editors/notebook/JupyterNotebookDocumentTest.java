@@ -22,8 +22,8 @@ import org.jkiss.code.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-public final class NotebookDocumentTest {
-    static final String SQL_NOTEBOOK = """
+public final class JupyterNotebookDocumentTest {
+    private static final String SQL_NOTEBOOK = """
         {"nbformat":4,"metadata":{"language_info":{"name":"sql"}},"cells":[
           {"cell_type":"markdown","source":"# Tracks"},
           {"cell_type":"code","source":"SELECT TrackId, Name FROM Track ORDER BY TrackId"},
@@ -35,7 +35,7 @@ public final class NotebookDocumentTest {
 
     @Test
     void roundTripSqlNotebook() {
-        var sql = new NotebookDocument(SQL_NOTEBOOK);
+        var sql = new JupyterNotebookDocument(SQL_NOTEBOOK);
         Assertions.assertTrue(sql.cells().getFirst().isMarkdown());
         Assertions.assertTrue(sql.cells().stream().filter(NotebookCell::isSql).count() == 2);
         Assertions.assertEquals(JsonParser.parseString(SQL_NOTEBOOK), JsonParser.parseString(sql.serialize()));
@@ -52,7 +52,7 @@ public final class NotebookDocumentTest {
               {"cell_type":"code","source":"print(1)","metadata":{"language":"python"}}
             ]}
             """;
-        var extended = new NotebookDocument(extensions);
+        var extended = new JupyterNotebookDocument(extensions);
         Assertions.assertTrue(extended.cells().get(0).isMarkdown() && extended.cells().get(1).isMarkdown());
         Assertions.assertTrue(extended.cells().get(2).isSql() && extended.cells().get(3).isSql());
         Assertions.assertFalse(extended.cells().get(4).isSql());
@@ -67,7 +67,9 @@ public final class NotebookDocumentTest {
               {"cell_type":"code","source":["print(1)","\\n"]}
             ]}
             """;
-        var script = new NotebookDocument(python);
+        var script = new JupyterNotebookDocument(python);
+        Assertions.assertNull(script.cells().getFirst().language());
+        Assertions.assertEquals("python", script.cells().getLast().language());
         Assertions.assertTrue(script.cells().stream().noneMatch(NotebookCell::isSql));
         Assertions.assertEquals(JsonParser.parseString(python), JsonParser.parseString(script.serialize()));
     }
@@ -83,26 +85,49 @@ public final class NotebookDocumentTest {
             """;
         checkInsertion(mixed);
         checkReorder(mixed);
-        var document = new NotebookDocument(mixed);
+        var document = new JupyterNotebookDocument(mixed);
         Assertions.assertTrue(document.cells().getFirst().source().equals("# Hi\nthere"));
+        Assertions.assertEquals("python", document.cells().get(1).language());
+        Assertions.assertEquals("SQL", document.cells().getLast().language());
         Assertions.assertFalse(document.cells().get(1).isSql());
         Assertions.assertTrue(document.cells().getLast().isSql());
         Assertions.assertEquals(JsonParser.parseString(mixed), JsonParser.parseString(document.serialize()));
         document.cells().getFirst().setSource("**Привет**");
-        var reopened = new NotebookDocument(document.serialize());
+        var reopened = new JupyterNotebookDocument(document.serialize());
         Assertions.assertTrue(reopened.cells().getFirst().source().equals("**Привет**"));
         Assertions.assertTrue(JsonParser.parseString(reopened.serialize()).getAsJsonObject().getAsJsonArray("cells").get(1)
             .equals(JsonParser.parseString(mixed).getAsJsonObject().getAsJsonArray("cells").get(1)));
     }
 
     @Test
+    void resolveLanguageOnlyForCodeCells() {
+        String mixed = """
+            {"nbformat":4,"metadata":{"language_info":{"name":"java"},"kernelspec":{"language":"sql"}},"cells":[
+              {"cell_type":"code","source":"int n = 1;"},
+              {"cell_type":"code","metadata":{"language":"Python"},"source":"print(1)"},
+              {"cell_type":"raw","metadata":{"language":"sql"},"source":"SELECT 1"},
+              {"cell_type":"markdown","metadata":{"language":"sql"},"source":"# Notes"}
+            ]}
+            """;
+        var document = new JupyterNotebookDocument(mixed);
+        Assertions.assertEquals("java", document.cells().get(0).language());
+        Assertions.assertEquals("Python", document.cells().get(1).language());
+        Assertions.assertEquals("raw", document.cells().get(2).type());
+        Assertions.assertNull(document.cells().get(2).language());
+        Assertions.assertNull(document.cells().get(3).language());
+        Assertions.assertFalse(document.isSqlNotebook());
+        Assertions.assertTrue(document.cells().stream().noneMatch(NotebookCell::isSql));
+        Assertions.assertEquals(JsonParser.parseString(mixed), JsonParser.parseString(document.serialize()));
+    }
+
+    @Test
     void rejectUnsupportedVersion() {
-        var error = Assertions.assertThrows(JsonSyntaxException.class, () -> new NotebookDocument("{\"nbformat\":3,\"cells\":[]}"));
+        var error = Assertions.assertThrows(JsonSyntaxException.class, () -> new JupyterNotebookDocument("{\"nbformat\":3,\"cells\":[]}"));
         Assertions.assertTrue(error.getMessage().contains("v4"));
     }
 
     private static void checkInsertion(@NotNull String mixed) {
-        var document = new NotebookDocument(mixed);
+        var document = new JupyterNotebookDocument(mixed);
         var original = document.cells().get(1);
         var sql = document.insert(original, NotebookCell.Kind.SQL);
         sql.setSource("SELECT 'Привет'");
@@ -118,12 +143,13 @@ public final class NotebookDocumentTest {
         Assertions.assertTrue(added.getAsJsonArray("outputs").isEmpty() && added.get("execution_count").isJsonNull());
         Assertions.assertTrue(added.getAsJsonObject("metadata").get("language").getAsString().equals("sql"));
         Assertions.assertFalse(added.has("id"));
-        var reopened = new NotebookDocument(saved);
+        var reopened = new JupyterNotebookDocument(saved);
         Assertions.assertTrue(reopened.cells().get(1).isMarkdown() && reopened.cells().get(1).source().equals("# Results"));
         Assertions.assertTrue(reopened.cells().get(2).isSql() && reopened.cells().get(2).source().equals(sql.source()));
+        Assertions.assertEquals("python", reopened.cells().getLast().language());
         Assertions.assertTrue(!reopened.cells().getLast().isSql() && reopened.cells().getLast().source().equals("print(2)"));
 
-        var empty = new NotebookDocument("""
+        var empty = new JupyterNotebookDocument("""
             {"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"language":"sql"}},"cells":[]}
             """);
         Assertions.assertTrue(empty.isSqlNotebook());
@@ -132,11 +158,11 @@ public final class NotebookDocumentTest {
         var cells = JsonParser.parseString(empty.serialize()).getAsJsonObject().getAsJsonArray("cells");
         var id = cells.get(0).getAsJsonObject().get("id").getAsString();
         Assertions.assertTrue(id.matches("[a-zA-Z0-9_-]{1,64}") && !id.equals(cells.get(1).getAsJsonObject().get("id").getAsString()));
-        Assertions.assertTrue(new NotebookDocument(empty.serialize()).cells().getLast().isSql());
+        Assertions.assertTrue(new JupyterNotebookDocument(empty.serialize()).cells().getLast().isSql());
     }
 
     private static void checkReorder(@NotNull String mixed) {
-        var document = new NotebookDocument(mixed);
+        var document = new JupyterNotebookDocument(mixed);
         var first = document.cells().getFirst();
         var code = document.cells().get(1);
         var sql = document.cells().getLast();
@@ -156,9 +182,9 @@ public final class NotebookDocumentTest {
         var entries = JsonParser.parseString(saved).getAsJsonObject().getAsJsonArray("cells");
         Assertions.assertTrue(entries.size() == 3 && entries.get(0).getAsJsonObject().get("id").getAsString().equals("c"));
         Assertions.assertTrue(entries.get(2).equals(JsonParser.parseString(mixed).getAsJsonObject().getAsJsonArray("cells").get(0)));
-        var reopened = new NotebookDocument(saved);
+        var reopened = new JupyterNotebookDocument(saved);
         Assertions.assertTrue(reopened.cells().getFirst().isSql() && reopened.cells().getFirst().source().equals("SELECT 77"));
         Assertions.assertTrue(document.delete(sql) && document.delete(first) && document.delete(added));
-        Assertions.assertTrue(new NotebookDocument(document.serialize()).cells().isEmpty());
+        Assertions.assertTrue(new JupyterNotebookDocument(document.serialize()).cells().isEmpty());
     }
 }

@@ -98,7 +98,7 @@ public final class NotebookResourceHandler extends AbstractResourceHandler imple
     @Override
     public void openResource(@NotNull IResource resource) throws CoreException, DBException {
         if (resource instanceof IFile file) {
-            UIUtils.getActiveWorkbenchWindow().getActivePage().openEditor(new FileEditorInput(file), NotebookEditor.ID);
+            UIUtils.getActiveWorkbenchWindow().getActivePage().openEditor(new FileEditorInput(file), JupyterNotebookEditor.ID);
         } else {
             super.openResource(resource);
         }

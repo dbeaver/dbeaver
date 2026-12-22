@@ -10,29 +10,4 @@
     <artifactId>org.jkiss.dbeaver.ui.editors.notebook</artifactId>
     <version>1.0.0-SNAPSHOT</version>
     <packaging>eclipse-plugin</packaging>
-    <build>
-        <plugins>
-            <plugin>
-                <artifactId>maven-resources-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>notebook-markdown</id>
-                        <phase>generate-resources</phase>
-                        <goals><goal>copy-resources</goal></goals>
-                        <configuration>
-                            <outputDirectory>${project.build.outputDirectory}/web</outputDirectory>
-                            <resources>
-                                <resource>
-                                    <directory>${project.basedir}/../org.jkiss.dbeaver.ui.ai/web</directory>
-                                    <includes>
-                                        <include>marked.umd.js</include>
-                                    </includes>
-                                </resource>
-                            </resources>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
-    </build>
 </project>

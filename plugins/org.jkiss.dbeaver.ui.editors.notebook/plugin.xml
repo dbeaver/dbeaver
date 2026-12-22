@@ -19,7 +19,7 @@
 
     <extension point="org.eclipse.ui.editors">
         <editor id="org.jkiss.dbeaver.ui.editors.notebook.editor" name="%notebook" icon="icons/notebook.svg"
-                extensions="ipynb" class="org.jkiss.dbeaver.ui.editors.notebook.NotebookEditor">
+                extensions="ipynb" class="org.jkiss.dbeaver.ui.editors.notebook.JupyterNotebookEditor">
             <contentTypeBinding contentTypeId="org.jkiss.dbeaver.ui.editors.notebook.ipynb"/>
         </editor>
     </extension>

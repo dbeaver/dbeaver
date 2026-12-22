@@ -17,17 +17,43 @@
 package org.jkiss.dbeaver.ui.editors.notebook;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 
 public final class NotebookCell {
-    public enum Kind { MARKDOWN, SQL, CODE }
+    /** Presets offered by the insertion toolbar. */
+    public enum Kind {
+        MARKDOWN("markdown", null),
+        SQL("code", "sql"),
+        CODE("code", null);
+
+        final String type;
+        final String language;
+
+        Kind(@NotNull String type, @Nullable String language) {
+            this.type = type;
+            this.language = language;
+        }
+    }
 
     private final String id;
-    private final Kind kind;
+    private final String type;
+    private final String language;
     private String source;
 
     public NotebookCell(@NotNull String id, @NotNull Kind kind, @NotNull String source) {
+        this(id, kind.type, kind.language, null, source);
+    }
+
+    NotebookCell(
+        @NotNull String id,
+        @NotNull String type,
+        @Nullable String language,
+        @Nullable String defaultLanguage,
+        @NotNull String source
+    ) {
         this.id = id;
-        this.kind = kind;
+        this.type = type;
+        this.language = Kind.CODE.type.equals(type) ? (language != null ? language : defaultLanguage) : null;
         this.source = source;
     }
 
@@ -45,11 +71,21 @@ public final class NotebookCell {
         this.source = source;
     }
 
+    @NotNull
+    public String type() {
+        return type;
+    }
+
+    @Nullable
+    public String language() {
+        return language;
+    }
+
     public boolean isSql() {
-        return kind == Kind.SQL;
+        return Kind.SQL.language.equalsIgnoreCase(language);
     }
 
     public boolean isMarkdown() {
-        return kind == Kind.MARKDOWN;
+        return Kind.MARKDOWN.type.equals(type);
     }
 }

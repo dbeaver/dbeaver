@@ -57,6 +57,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.QueryResultsDecorator;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetListenerAdapter;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetViewer;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
+import org.jkiss.dbeaver.ui.editors.notebook.messages.NotebookMessages;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditor;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorParametersProvider;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorUtils;
@@ -93,7 +94,7 @@ final class NotebookResult extends Composite implements IResultSetContainer {
 
     NotebookResult(
         @NotNull Composite parent,
-        @NotNull NotebookEditor host,
+        @NotNull JupyterNotebookEditor host,
         @NotNull NotebookCell cell,
         @NotNull IntConsumer heightChanged
     ) {
@@ -146,7 +147,7 @@ final class NotebookResult extends Composite implements IResultSetContainer {
     }
 
     private void execute(
-        @NotNull NotebookEditor host,
+        @NotNull JupyterNotebookEditor host,
         @NotNull NotebookCell cell,
         @NotNull DBPDataSourceContainer selected,
         @NotNull String sql

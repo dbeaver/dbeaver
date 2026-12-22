@@ -44,7 +44,7 @@ import java.util.function.IntConsumer;
 
 /** One scanner and at most one live SQL editor per notebook. */
 final class NotebookSqlEditor {
-    private final NotebookEditor host;
+    private final JupyterNotebookEditor host;
     private final List<NotebookSqlCell> cells = new ArrayList<>();
     private final SQLRuleScanner scanner = new SQLRuleScanner();
     private NotebookSqlAnalysis analysis;
@@ -53,7 +53,7 @@ final class NotebookSqlEditor {
     private Composite editorPane;
     private NotebookSqlCell active;
 
-    NotebookSqlEditor(@NotNull NotebookEditor host, @NotNull Composite owner) {
+    NotebookSqlEditor(@NotNull JupyterNotebookEditor host, @NotNull Composite owner) {
         this.host = host;
         context = host.getExecutionContext();
         reloadPreviewRules();
