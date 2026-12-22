@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.db2.zos.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
@@ -39,27 +40,21 @@ import java.util.Map;
 /**
  * DB2ZOSMetaModel
  */
-public class DB2ZOSMetaModel extends GenericMetaModel.WithTableQuery
+public class DB2ZOSMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(DB2ZOSMetaModel.class);
 
     @NotNull
     @Override
-    protected String getTableQuery(@NotNull GenericStructContainer owner) {
-        return """
-            SELECT CAST(NULL AS VARCHAR(128)) AS TABLE_CAT, t.CREATOR AS TABLE_SCHEM, t.NAME AS TABLE_NAME,
-                   CASE t.TYPE WHEN 'V' THEN 'VIEW' WHEN 'A' THEN 'ALIAS' WHEN 'M' THEN 'MATERIALIZED QUERY TABLE'
-                       WHEN 'G' THEN 'GLOBAL TEMPORARY' ELSE 'TABLE' END AS TABLE_TYPE, t.REMARKS,
-                   CASE WHEN t.TYPE = 'V' AND NOT EXISTS (
-                       SELECT 1 FROM SYSIBM.SYSTRIGGERS r WHERE r.TBOWNER = t.CREATOR AND r.TBNAME = t.NAME
-                         AND r.TRIGTIME = 'I' AND r.TRIGEVENT = 'I'%s
-                   ) AND NOT EXISTS (
-                       SELECT 1 FROM SYSIBM.SYSCOLUMNS c WHERE c.TBCREATOR = t.CREATOR
-                         AND c.TBNAME = t.NAME AND c.UPDATES = 'Y'
-                   ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
-            FROM SYSIBM.SYSTABLES t
-            WHERE t.TYPE IN ('T', 'V', 'A', 'M', 'G')
-            """.formatted(owner.getDataSource().isServerVersionAtLeast(12, 0) ? " AND r.ACTIVE <> 'N'" : "");
+    public GenericTableBase createTableOrViewImpl(
+        @NotNull GenericStructContainer container,
+        @Nullable String tableName,
+        @Nullable String tableType,
+        @Nullable JDBCResultSet dbResult
+    ) {
+        return tableType != null && isView(tableType)
+            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
+            : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 
     @NotNull

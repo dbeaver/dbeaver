@@ -25,7 +25,6 @@ import org.jkiss.dbeaver.ext.generic.GenericConstants;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
-import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
@@ -576,39 +575,22 @@ public class GenericMetaModel {
     public JDBCStatement prepareTableLoadStatement(@NotNull JDBCSession session, @NotNull GenericStructContainer owner, @Nullable GenericTableBase object, @Nullable String objectName)
         throws SQLException
     {
-        String name = object != null ? object.getName() : objectName;
-        String tableNamePattern = name;
-        if (name == null) {
-            DBSObjectFilter filter = session.getDataSource().getContainer().getObjectFilter(GenericTable.class, owner, false);
-            if (filter != null && filter.hasSingleMask()) {
-                tableNamePattern = filter.getSingleMask();
+        String tableNamePattern;
+        if (object == null && objectName == null) {
+            final DBSObjectFilter tableFilters = session.getDataSource().getContainer().getObjectFilter(GenericTable.class, owner, false);
+
+            if (tableFilters != null && tableFilters.hasSingleMask()) {
+                tableNamePattern = tableFilters.getSingleMask();
                 if (!CommonUtils.isEmpty(tableNamePattern)) {
                     tableNamePattern = SQLUtils.makeSQLLike(tableNamePattern);
                 }
             } else {
                 tableNamePattern = owner.getDataSource().getAllObjectsPattern();
             }
+        } else {
+            tableNamePattern = JDBCUtils.escapeWildCards(session, (object != null ? object.getName() : objectName));
         }
 
-        if (this instanceof WithTableQuery model && model.useTableQuery(owner)) {
-            String query = model.getTableQuery(owner);
-            String condition = "";
-            if (name != null) {
-                condition = " AND TABLE_NAME = ?";
-            } else if (!CommonUtils.isEmpty(tableNamePattern) && !"%".equals(tableNamePattern)) {
-                condition = " AND TABLE_NAME LIKE ?";
-            }
-            JDBCPreparedStatement statement = session.prepareStatement(
-                "SELECT * FROM (\n" + query + ") objects WHERE TABLE_SCHEM = ?" + condition + " ORDER BY TABLE_NAME");
-            statement.setString(1, owner.getName());
-            if (!condition.isEmpty()) {
-                statement.setString(2, tableNamePattern);
-            }
-            return statement;
-        }
-        if (name != null) {
-            tableNamePattern = JDBCUtils.escapeWildCards(session, name);
-        }
         return session.getMetaData().getTables(
             owner.getCatalog() == null ? null : owner.getCatalog().getName(),
             owner.getSchema() == null || DBUtils.isVirtualObject(owner.getSchema()) ? null : JDBCUtils.escapeWildCards(session, owner.getSchema().getName()),
@@ -1195,30 +1177,5 @@ public class GenericMetaModel {
     @NotNull
     protected String getDefaultTypeName() {
         return "N/A";  //$NON-NLS-1$
-    }
-
-    /** Supplies the JDBC table columns and IS_INSERTABLE in a single catalog query. */
-    public abstract static class WithTableQuery extends WithInsertableViews {
-        public boolean useTableQuery(@NotNull GenericStructContainer owner) {
-            return owner.getSchema() != null && !DBUtils.isVirtualObject(owner.getSchema());
-        }
-
-        @NotNull
-        protected abstract String getTableQuery(@NotNull GenericStructContainer owner);
-    }
-
-    public abstract static class WithInsertableViews extends GenericMetaModel {
-        @NotNull
-        @Override
-        public GenericTableBase createTableOrViewImpl(
-            @NotNull GenericStructContainer container,
-            @Nullable String tableName,
-            @Nullable String tableType,
-            @Nullable JDBCResultSet dbResult
-        ) {
-            return tableType != null && isView(tableType)
-                ? new GenericView.Insertable(container, tableName, tableType, dbResult)
-                : new GenericTable(container, tableName, tableType, dbResult);
-        }
     }
 }

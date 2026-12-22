@@ -42,12 +42,21 @@ import java.util.Map;
 /**
  * InformixDataSource
  */
-public class InformixMetaModel extends GenericMetaModel.WithInsertableViews
+public class InformixMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(InformixMetaModel.class);
 
-    public InformixMetaModel() {
-        super();
+    @NotNull
+    @Override
+    public GenericTableBase createTableOrViewImpl(
+        @NotNull GenericStructContainer container,
+        @Nullable String tableName,
+        @Nullable String tableType,
+        @Nullable JDBCResultSet dbResult
+    ) {
+        return tableType != null && isView(tableType)
+            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
+            : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 
     public String getViewDDL(

@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.denodo.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
@@ -39,15 +40,24 @@ import java.util.Map;
 /**
  * DenodoMetaModel
  */
-public class DenodoMetaModel extends GenericMetaModel.WithInsertableViews
+public class DenodoMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(DenodoMetaModel.class);
 
     private static final String vqlDescriptionParameter =
             " ('includeDependencies' = 'no', 'dropElements' = 'no')";
 
-    public DenodoMetaModel() {
-        super();
+    @NotNull
+    @Override
+    public GenericTableBase createTableOrViewImpl(
+        @NotNull GenericStructContainer container,
+        @Nullable String tableName,
+        @Nullable String tableType,
+        @Nullable JDBCResultSet dbResult
+    ) {
+        return tableType != null && isView(tableType)
+            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
+            : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 
     @NotNull

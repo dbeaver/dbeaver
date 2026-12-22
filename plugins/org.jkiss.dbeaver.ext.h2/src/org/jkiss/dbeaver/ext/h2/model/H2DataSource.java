@@ -21,6 +21,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericExecutionContext;
+import org.jkiss.dbeaver.ext.generic.model.TableCache;
 import org.jkiss.dbeaver.ext.h2.util.H2InitScriptValidator;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -33,6 +34,8 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnectionInit;
 import org.jkiss.dbeaver.utils.GeneralUtils;
+import org.jkiss.dbeaver.utils.VersionUtils;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.List;
 import java.util.Properties;
@@ -41,7 +44,7 @@ import java.util.function.Predicate;
 /**
  * H2 datasource
  */
-public class H2DataSource extends GenericDataSource {
+public class H2DataSource extends GenericDataSource implements TableCache.TableQueryProvider {
 
     public static final String H2_URL_PREFIX_TCP = "jdbc:h2:tcp:";
     public static final String H2_URL_PREFIX_SSL = "jdbc:h2:ssl:";
@@ -153,5 +156,36 @@ public class H2DataSource extends GenericDataSource {
             return new H2ConnectionImpl(context, monitor, purpose, taskTitle);
         }
         return super.createConnection(monitor, context, purpose, taskTitle);
+    }
+
+    @Override
+    public boolean supportsTableQuery() {
+        // Remote H2 1.x reports the client version. Only JDBC knows the negotiated synonym support.
+        return isServerVersionAtLeast(2, 0) || getContainer().getDriver().isEmbedded();
+    }
+
+    @NotNull
+    @Override
+    public String getTableQuery() {
+        boolean version2 = isServerVersionAtLeast(2, 0);
+        String event = version2
+            ? "r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEMA AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME " +
+              "AND r.ACTION_TIMING = 'INSTEAD OF' AND r.EVENT_MANIPULATION = 'INSERT'"
+            : "r.TABLE_SCHEMA = t.TABLE_SCHEMA AND r.TABLE_NAME = t.TABLE_NAME " +
+              "AND r.TRIGGER_TYPE LIKE '%INSERT%' AND r.SQL LIKE '% INSTEAD OF %'";
+        String tables = """
+            SELECT t.TABLE_CATALOG AS TABLE_CAT, t.TABLE_SCHEMA AS TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE, t.REMARKS,
+                   CASE WHEN t.TABLE_TYPE = 'VIEW' AND NOT EXISTS (
+                       SELECT 1 FROM INFORMATION_SCHEMA.TRIGGERS r WHERE %s
+                   ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
+            FROM INFORMATION_SCHEMA.TABLES t
+            """.formatted(event);
+        if (!version2 && VersionUtils.isVersionLessThan(CommonUtils.notEmpty(getInfo().getDatabaseProductVersion()), "1.4.197")) {
+            return tables;
+        }
+        return tables + """
+            UNION ALL
+            SELECT SYNONYM_CATALOG, SYNONYM_SCHEMA, SYNONYM_NAME, 'SYNONYM', REMARKS, NULL FROM INFORMATION_SCHEMA.SYNONYMS
+            """;
     }
 }

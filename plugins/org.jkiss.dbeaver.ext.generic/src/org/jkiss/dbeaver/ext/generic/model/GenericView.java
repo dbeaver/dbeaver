@@ -19,7 +19,6 @@ package org.jkiss.dbeaver.ext.generic.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
@@ -98,12 +97,8 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
             @Nullable JDBCResultSet dbResult
         ) {
             super(container, tableName, tableType, dbResult);
-            if (dbResult != null && getDataSource().getMetaModel() instanceof GenericMetaModel.WithTableQuery model
-                && model.useTableQuery(container)) {
-                insertSupported = !"NO".equals(JDBCUtils.safeGetStringTrimmed(dbResult, "IS_INSERTABLE"));
-            } else {
-                insertSupported = true;
-            }
+            insertSupported = dbResult == null || TableCache.getQueryProvider(container) == null
+                || !"NO".equals(JDBCUtils.safeGetStringTrimmed(dbResult, "IS_INSERTABLE"));
         }
 
         @Override
