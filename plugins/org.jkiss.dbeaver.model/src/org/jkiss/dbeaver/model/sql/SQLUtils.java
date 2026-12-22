@@ -248,7 +248,6 @@ public final class SQLUtils {
         boolean hasBlockComments = block != null && !CommonUtils.isEmpty(block.getFirst()) && !CommonUtils.isEmpty(block.getSecond());
         String[][] stringQuotes = dialect.getStringQuoteStrings();
         String[][] identifierQuotes = dialect.getIdentifierQuoteStrings();
-        char escapeChar = dialect.getStringEscapeCharacter();
         int pos = start;
         while (pos < sql.length()) {
             if (dollarQuote != null && sql.charAt(pos) == '$'
@@ -262,7 +261,7 @@ public final class SQLUtils {
             }
             String[] stringQuote = quoteStartingAt(sql, pos, stringQuotes);
             if (stringQuote != null) {
-                pos = skipQuoted(sql, pos, stringQuote, escapeChar);
+                pos = skipQuoted(sql, pos, stringQuote, dialect.getStringEscapeCharacter(sql, pos));
                 continue;
             }
             String[] identifierQuote = identifierQuotes == null
@@ -397,6 +396,11 @@ public final class SQLUtils {
             if (escapeChar != 0 && sql.charAt(pos) == escapeChar) {
                 pos += 2;
             } else if (startsWith(sql, close, pos)) {
+                // A doubled apostrophe belongs to the same string and keeps its escape rules.
+                if (SQLConstants.STR_QUOTE_SINGLE.equals(close) && startsWith(sql, close, pos + 1)) {
+                    pos += 2;
+                    continue;
+                }
                 return pos + close.length();
             } else {
                 pos++;

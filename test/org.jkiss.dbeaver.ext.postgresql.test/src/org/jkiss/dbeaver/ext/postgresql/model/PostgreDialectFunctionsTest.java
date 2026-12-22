@@ -77,6 +77,18 @@ public class PostgreDialectFunctionsTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void preservesEscapeStringsWhenScanningForTableComments() {
+        PostgreDialect dialect = new PostgreDialect();
+        for (String value : new String[]{"E'it\\'s /* Bob\\'s'", "e'it''s Bob\\'s -- name'", "'plain\\'"}) {
+            String declaration = "QTY INTEGER DEFAULT length(" + value + ")";
+            StringBuilder query = new StringBuilder(declaration + " -- note");
+            Assertions.assertEquals(declaration, SQLTableManager.removeLineComments(query.toString(), dialect));
+            SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+            Assertions.assertEquals(declaration + ", -- note", query.toString());
+        }
+    }
+
+    @Test
     public void conditionalFunctionsAreRecognizedInAnyCase() {
         PostgreDialect dialect = new PostgreDialect();
         dialect.initDriverSettings(null, null, Mockito.mock(JDBCDatabaseMetaData.class));

@@ -1014,6 +1014,17 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
     }
 
     @Override
+    public char getStringEscapeCharacter(@NotNull CharSequence sql, int quotePosition) {
+        // E-strings use backslash escapes regardless of standard_conforming_strings.
+        if (quotePosition > 0 && sql.charAt(quotePosition) == '\''
+            && Character.toLowerCase(sql.charAt(quotePosition - 1)) == 'e'
+            && (quotePosition == 1 || !Character.isJavaIdentifierPart(sql.charAt(quotePosition - 2)))) {
+            return '\\';
+        }
+        return getStringEscapeCharacter();
+    }
+
+    @Override
     public int getCatalogUsage() {
         return SQLDialect.USAGE_DML;
     }
