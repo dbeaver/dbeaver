@@ -900,11 +900,24 @@ public class ResultSetModel implements DBDResultSetModel {
             Set<String> currentNavigatorHiddenNames = getNavigatorHiddenAttributeNames();
             navigatorHiddenPreviouslyVisibleNames.clear();
 
+            DBDDataFilter suppliedFilter =
+                executionSource instanceof ResultSetExecutionSource source
+                    ? source.getDataFilter()
+                    : null;
+
             for (DBDAttributeBinding attribute : attributes) {
                 if (DBDAttributeConstraint.isVisibleByDefault(attribute) &&
                     currentNavigatorHiddenNames.contains(attribute.getName()))
                 {
-                    navigatorHiddenPreviouslyVisibleNames.add(attribute.getName());
+                    // Respect visibility explicitly supplied by a restored filter.
+                    DBDAttributeConstraint suppliedConstraint =
+                        suppliedFilter == null
+                            ? null
+                            : suppliedFilter.getConstraint(attribute, true);
+
+                    if (suppliedConstraint == null) {
+                        navigatorHiddenPreviouslyVisibleNames.add(attribute.getName());
+                    }
                 }
             }
 
