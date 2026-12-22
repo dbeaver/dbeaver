@@ -34,6 +34,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -253,18 +254,53 @@ public class DBDamTokenManager {
         log.debug("Stored DataDam desktop token");
     }
 
+    /** A rejected handshake can be the first indication of revoked access after an offline period. */
+    public synchronized boolean refreshRejectedToken(@NotNull String rejectedToken) throws DBException {
+        DBDamUserToken current = token;
+        if (current == null || current.refreshToken() == null) {
+            return false;
+        }
+        if (!current.accessToken().equals(rejectedToken)) {
+            return true;
+        }
+        try {
+            refresh(current);
+            return true;
+        } finally {
+            if (token == null) {
+                notifyAccessChanged();
+            }
+        }
+    }
+
     public synchronized void signOut() throws DBException {
-        notifyListeners(DBDamAccessListener::accessChanging);
+        signOut(true);
+    }
+
+    /** Check the originating connection under the same lock that protects credential replacement. */
+    public synchronized boolean signOutDeletedUser(@NotNull BooleanSupplier isCurrent) throws DBException {
+        if (token == null || !isCurrent.getAsBoolean()) {
+            return false;
+        }
+        signOut(false);
+        return true;
+    }
+
+    private void signOut(boolean revokeToken) throws DBException {
         log.debug("Signing out of DataDam desktop access");
         DBDamUserToken previous = token;
+        // Closing RPC wakes all pending project requests. They must already see the signed-out state.
+        status = Status.SIGNED_OUT;
+        token = null;
+        notifyListeners(DBDamAccessListener::accessChanging);
         try {
-            token = null;
-            status = Status.SIGNED_OUT;
             store.clear();
             log.debug("Cleared DataDam desktop token");
         } finally {
             notifyAccessChanged();
-            revoke(previous);
+            if (revokeToken) {
+                revoke(previous);
+            }
         }
     }
 

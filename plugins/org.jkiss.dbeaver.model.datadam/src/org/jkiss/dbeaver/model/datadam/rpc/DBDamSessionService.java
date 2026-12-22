@@ -26,6 +26,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
@@ -37,6 +38,7 @@ import org.jkiss.dbeaver.model.preferences.DBPPreferenceListener;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.SystemJob;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.DBeaverNotifications;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 
@@ -50,6 +52,7 @@ import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 public final class DBDamSessionService implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamSessionService.class);
@@ -93,7 +96,6 @@ public final class DBDamSessionService implements AutoCloseable {
 
         @Override
         public void accessChanging() {
-            accessStatus = tokens.getStatus();
             cancelExpiry();
             rpc.suspend(false);
             rpcInitializationRetry.cancel();
@@ -159,8 +161,7 @@ public final class DBDamSessionService implements AutoCloseable {
             );
             DBDamChannel channel = new DBDamChannel(
                 URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello,
-                resource -> tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
-                    ? tokens.getAccessTokenForResource(resource) : null);
+                tokenProvider(tokens));
             instance = new DBDamSessionService(tokens, channel);
             instance.preferenceStore = DBWorkbench.getPlatform().getPreferenceStore();
             instance.connectionEnabled = DDProductConfig.isIntegrationEnabled();
@@ -168,6 +169,31 @@ public final class DBDamSessionService implements AutoCloseable {
             log.debug("Created DataDam desktop session service");
         }
         return instance;
+    }
+
+    @NotNull
+    static DBDamChannel.TokenProvider tokenProvider(@NotNull DBDamTokenManager tokens) {
+        return new DBDamChannel.TokenProvider() {
+            @Override
+            @Nullable
+            public String getAccessToken(@NotNull URI resource) throws DBException {
+                return tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
+                    ? tokens.getAccessTokenForResource(resource) : null;
+            }
+
+            @Override
+            public void userDeleted(@NotNull BooleanSupplier isCurrent) throws DBException {
+                if (tokens.signOutDeletedUser(isCurrent)) {
+                    DBeaverNotifications.showNotification(
+                        DBeaverNotifications.NT_GENERIC, "DataDam", DDConnectionMessages.user_deleted, DBPMessageType.WARNING, null);
+                }
+            }
+
+            @Override
+            public boolean refreshRejectedToken(@NotNull String rejectedToken) throws DBException {
+                return tokens.refreshRejectedToken(rejectedToken);
+            }
+        };
     }
 
     @NotNull
@@ -199,6 +225,7 @@ public final class DBDamSessionService implements AutoCloseable {
         if (closed.get() || !started.compareAndSet(false, true)) {
             return;
         }
+        accessStatus = tokens.getStatus();
         tokens.addAccessListener(accessListener);
         if (closed.get()) {
             tokens.removeAccessListener(accessListener);

@@ -53,7 +53,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -70,6 +72,10 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private static final long CLOSE_TIMEOUT_MILLIS = 1_000;
     private static final Duration HEARTBEAT_TIMEOUT = Duration.ofSeconds(90);
     private static final long RETRY_MILLIS = 5_000;
+
+    // Remote Dam also uses 1008 for authentication expiry, timeouts and Dam deletion.
+    private static final int POLICY_VIOLATION = 1008;
+    private static final String USER_DELETED = "User deleted";
 
     private final Object lock = new Object();
     private final DDConnectionMonitor monitor = new DDConnectionMonitor();
@@ -88,6 +94,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private boolean closed;
     private boolean deliveryScheduled;
     private boolean recovering;
+    private boolean triedTokenRefresh;
 
     @Nullable
     private String resumeSessionId;
@@ -97,6 +104,13 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     public interface TokenProvider {
         @Nullable
         String getAccessToken(@NotNull URI resource) throws DBException;
+
+        default void userDeleted(@NotNull BooleanSupplier isCurrent) throws DBException {
+        }
+
+        default boolean refreshRejectedToken(@NotNull String rejectedToken) throws DBException {
+            return false;
+        }
     }
 
     @FunctionalInterface
@@ -162,6 +176,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             monitor.clearRegistrationRejection();
             running = true;
+            triedTokenRefresh = false;
             recovering = false;
             scheduleAttempt(0);
         }
@@ -396,7 +411,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             if (hello.protocolVersion() != null) {
                 headers.put(DDProtocolVersion.HTTP_HEADER, hello.protocolVersion());
             }
-            WebSocket socket = client.connect(endpoint, headers, attempt.listener);
+            WebSocket socket;
+            try {
+                socket = client.connect(endpoint, headers, attempt.listener);
+            } catch (ExecutionException e) {
+                if (handshakeStatus(e) == 401 && restartWithFreshToken(attempt, token)) {
+                    return;
+                }
+                throw e;
+            }
             if (!isCurrent(attempt)) {
                 socket.abort();
             }
@@ -420,18 +443,48 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             attempt.resumeSessionId, damSecret));
     }
 
+    private boolean restartWithFreshToken(@NotNull Attempt attempt, @NotNull String rejectedToken) {
+        synchronized (lock) {
+            if (current != attempt || triedTokenRefresh) {
+                return false;
+            }
+            triedTokenRefresh = true;
+        }
+        try {
+            if (!tokens.refreshRejectedToken(rejectedToken)) {
+                return false;
+            }
+        } catch (DBException e) {
+            log.debug("Could not refresh rejected DataDam credentials", e);
+            return false;
+        }
+        synchronized (lock) {
+            if (current != attempt) {
+                return true;
+            }
+            detach(attempt, true);
+        }
+        cleanup(attempt, false);
+        notifyStateObservers();
+        return true;
+    }
+
     private static boolean isAuthorizationFailure(@NotNull Throwable error) {
+        int status = handshakeStatus(error);
+        boolean rejected = status == 401 || status == 403;
+        if (rejected) {
+            log.warn("DataDam connection rejected: HTTP " + status);
+        }
+        return rejected;
+    }
+
+    private static int handshakeStatus(@NotNull Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof WebSocketHandshakeException handshake) {
-                int status = handshake.getResponse().statusCode();
-                boolean rejected = status == 401 || status == 403;
-                if (rejected) {
-                    log.warn("DataDam connection rejected: HTTP " + status);
-                }
-                return rejected;
+                return handshake.getResponse().statusCode();
             }
         }
-        return false;
+        return 0;
     }
 
     private boolean acceptSocket(@NotNull Attempt attempt, @NotNull WebSocket socket) {
@@ -571,6 +624,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
                     return;
                 }
                 resumeSessionId = response.damSessionId();
+                triedTokenRefresh = false;
                 attempt.session = ready;
                 attempt.authenticationRefresh = response.authenticationRefresh();
                 if (attempt.authenticationRequested && attempt.authenticationRefresh) {
@@ -924,6 +978,20 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         @Override
         protected void closed(int statusCode, @NotNull String reason) {
+            if (statusCode == POLICY_VIOLATION && USER_DELETED.equals(reason)) {
+                if (!isCurrent(attempt)) {
+                    return;
+                }
+                try {
+                    // Sign-out pauses the channel. Never acquire the token lock under the channel lock.
+                    tokens.userDeleted(() -> isCurrent(attempt));
+                } catch (DBException e) {
+                    log.warn("Could not clear deleted DataDam user credentials", e);
+                } finally {
+                    finish(attempt, false, DDConnectionMessages.user_deleted);
+                }
+                return;
+            }
             if (statusCode == DDRemoteDamProtocol.RESUME_EXPIRED && restartAfterExpiredResume(attempt)) {
                 return;
             }

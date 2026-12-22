@@ -44,6 +44,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 @Timeout(15)
@@ -71,6 +72,14 @@ class DBDamSessionServiceTest {
     @AfterEach
     void close() {
         service.close();
+    }
+
+    @Test
+    void deletionIsScopedToTheOriginatingConnection() throws Exception {
+        var provider = DBDamSessionService.tokenProvider(sessionTokens);
+        BooleanSupplier current = () -> true;
+        provider.userDeleted(current);
+        Mockito.verify(sessionTokens).signOutDeletedUser(current);
     }
 
     @Test

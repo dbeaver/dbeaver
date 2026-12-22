@@ -31,6 +31,22 @@ import java.net.http.HttpConnectTimeoutException;
 import java.util.Set;
 
 class DBDamTokenManagerTest {
+    private static final URI RESOURCE = URI.create("https://storage.example.test");
+
+    @NotNull
+    private DBDamTokenManager loadValidToken(@NotNull DBDamTokenStore store) throws DBException {
+        var saved = new DBDamUserToken("access", "https://sso.example.test",
+            Set.of(RESOURCE.toString()), Set.of("mcp:connect"), "refresh");
+        Mockito.when(store.hasSavedToken()).thenReturn(true);
+        Mockito.when(store.load()).thenReturn(saved);
+        var validator = Mockito.mock(DBDamTokenValidator.class);
+        Mockito.when(validator.matchesResource(saved, RESOURCE)).thenReturn(true);
+        Mockito.when(validator.matchesIssuer(saved)).thenReturn(true);
+        var manager = new DBDamTokenManager(store, validator, Mockito.mock(DBDamSsoLogin.class));
+        manager.load(RESOURCE);
+        return manager;
+    }
+
     @Test
     void refreshFailureThrowsWithoutOverwritingSavedCredentials() throws Exception {
         verifyRefreshFailure(new DBException("Offline", new IOException("Connection failed")), false);
@@ -39,6 +55,46 @@ class DBDamTokenManagerTest {
     @Test
     void explicitInvalidGrantDeletesSavedCredentials() throws Exception {
         verifyRefreshFailure(new DBDamSsoClient.InvalidGrantException(), true);
+    }
+
+    @Test
+    void deletedUserClearsLocalCredentialsAndNotifiesListeners() throws Exception {
+        var store = Mockito.mock(DBDamTokenStore.class);
+        var manager = loadValidToken(store);
+        var listener = Mockito.mock(DBDamAccessListener.class);
+        manager.addAccessListener(listener);
+
+        Mockito.doAnswer(invocation -> {
+            Assertions.assertEquals(DBDamTokenManager.Status.SIGNED_OUT, manager.getStatus());
+            return null;
+        }).when(listener).accessChanging();
+        Assertions.assertFalse(manager.signOutDeletedUser(() -> false));
+        Assertions.assertEquals(DBDamTokenManager.Status.SIGNED_IN, manager.getStatus());
+        Assertions.assertTrue(manager.signOutDeletedUser(() -> true));
+        Assertions.assertFalse(manager.signOutDeletedUser(() -> true));
+
+        Assertions.assertEquals(DBDamTokenManager.Status.SIGNED_OUT, manager.getStatus());
+        Assertions.assertThrows(DBException.class, () -> manager.getAccessTokenForResource(RESOURCE));
+        var order = Mockito.inOrder(listener, store);
+        order.verify(listener).accessChanging();
+        order.verify(store).clear();
+        order.verify(listener).accessChanged(DBDamTokenManager.Status.SIGNED_OUT);
+    }
+
+    @Test
+    void handshakeRejectionChecksRefreshGrantEvenBeforeTokenExpiry() throws Exception {
+        var store = Mockito.mock(DBDamTokenStore.class);
+        var manager = loadValidToken(store);
+        var listener = Mockito.mock(DBDamAccessListener.class);
+        manager.addAccessListener(listener);
+        try (var clients = Mockito.mockConstruction(DBDamSsoClient.class, (client, context) ->
+            Mockito.when(client.refresh("refresh", "mcp:connect")).thenThrow(new DBDamSsoClient.InvalidGrantException()))) {
+            Assertions.assertTrue(manager.refreshRejectedToken("older"));
+            Assertions.assertTrue(clients.constructed().isEmpty());
+            Assertions.assertThrows(DBException.class, () -> manager.refreshRejectedToken("access"));
+            Mockito.verify(store).clear();
+            Mockito.verify(listener).accessChanged(DBDamTokenManager.Status.INVALID_TOKEN);
+        }
     }
 
     @Test
