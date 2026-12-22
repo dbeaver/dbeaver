@@ -37,6 +37,10 @@ public class AIWorkbenchInitializer implements IWorkbenchWindowInitializer {
             && !DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER)) {
             WorkbenchUtils.removePreferencePages(AIPreferencePageMain.PAGE_ID);
         }
+        initializeAISettings();
+    }
+
+    public static void initializeAISettings() {
         if (INITIALIZED.compareAndSet(false, true)) {
             AISettingsManager manager = AISettingsManager.getInstance();
             manager.addChangedListener(s -> UIUtils.asyncExec(() -> AIPropertyTester.firePropertyChange(AIPropertyTester.PROP_IS_DISABLED)));
