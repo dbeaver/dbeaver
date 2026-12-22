@@ -22,7 +22,10 @@ public final class NotebookMessages extends NLS {
     public static String moveCell;
     public static String deleteCell;
     public static String confirmDelete;
-    public static String code;
+    public static String addSql;
+    public static String addMarkdown;
+    public static String addCode;
+    public static String save;
     public static String edit;
     public static String preview;
     public static String open;

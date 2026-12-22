@@ -30,12 +30,15 @@ import org.eclipse.swt.custom.StyleRange;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.graphics.TextLayout;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IWorkbenchCommandConstants;
@@ -63,12 +66,17 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     private static final int CODE_INDENT = 12;
     private static final int CODE_PADDING = 6;
     private static final int GRIP_WIDTH = 24;
+    private static final String CELL_ROW = "notebook.cellRow";
     private final NotebookHost host;
     private final Composite body;
     private final LocalResourceManager resources;
     // Each insertion row starts a group of controls. The final row (null) is the append target.
-    private final Map<NotebookCell, Composite> rows = new HashMap<>();
-    private ToolBar appendBar;
+    private final Map<NotebookCell, CellRow> rows = new HashMap<>();
+    private final ToolBar insertBar;
+    private final ToolBar markdownActions;
+    private final ToolBar codeActions;
+    private CellRow insertion;
+    private CellRow hovered;
     private Composite dropRow;
     private final Runnable finishResize = this::finishResize;
     private Control resizeAnchor;
@@ -89,14 +97,47 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         layout.marginRight = 14;
         layout.horizontalSpacing = 0;
         layout.marginHeight = 12;
-        layout.verticalSpacing = 2;
+        layout.verticalSpacing = 4;
         body.setLayout(layout);
         resources = new LocalResourceManager(JFaceResources.getResources(), this);
 
+        // The floating controls are excluded from the grid, so hovering never reflows the notebook.
+        insertBar = createOverlay();
+        addItem(NotebookCell.Kind.SQL, NotebookMessages.addSql);
+        addItem(NotebookCell.Kind.MARKDOWN, NotebookMessages.addMarkdown);
+        if (!host.isSqlNotebook()) {
+            addItem(NotebookCell.Kind.CODE, NotebookMessages.addCode);
+        }
+        markdownActions = createOverlay();
+        var toggle = new ToolItem(markdownActions, SWT.PUSH);
+        toggle.addListener(SWT.Selection, event -> {
+            if (hovered != null && hovered.toggle != null) {
+                hovered.toggle.run();
+            }
+        });
+        addDelete(markdownActions);
+        codeActions = createOverlay();
+        addDelete(codeActions);
         for (NotebookCell cell : host.cells()) {
             createCell(cell, false);
         }
-        createInsertionRow(null);
+        var append = new CellRow(null);
+        if (host.cells().isEmpty()) {
+            setHover(null, append);
+        }
+        body.addPaintListener(event -> {
+            if (hovered != null) {
+                event.gc.setForeground(tint(45));
+                event.gc.drawRectangle(hovered.outline());
+                // Native flat toolbars can be transparent on macOS.
+                event.gc.setBackground(body.getBackground());
+                event.gc.fillRectangle(hovered.actions().getBounds());
+            }
+        });
+        // Mouse events from the embedded SQL editor and result grid do not bubble up to the notebook.
+        Listener hover = this::trackHover;
+        getDisplay().addFilter(SWT.MouseEnter, hover);
+        addDisposeListener(event -> event.display.removeFilter(SWT.MouseEnter, hover));
         setContent(body);
         NotebookTheme.onChange(this, this::refreshPreviews);
         // Eclipse CSS can apply its default StyledText background after creation.
@@ -108,8 +149,8 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
 
     @NotNull
     private Control createCell(@NotNull NotebookCell cell, boolean editing) {
-        ToolItem toggle = createInsertionRow(cell);
-        createGrip(cell);
+        var row = new CellRow(cell);
+        createGrip(cell, row);
         if (cell.isSql()) {
             GridData data = new GridData(SWT.FILL, SWT.TOP, true, false);
             data.widthHint = 0;
@@ -119,76 +160,133 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             });
             data.heightHint = sql.computeSize(SWT.DEFAULT, SWT.DEFAULT).y;
             sql.setLayoutData(data);
+            row.attach(sql);
             forwardWheel(sql);
             return sql;
         }
         StyledText source = createSource(cell);
-        if (toggle != null) {
-            createMarkdown(cell, source, toggle, editing);
+        row.attach(source);
+        if (cell.isMarkdown()) {
+            createMarkdown(cell, source, row, editing);
         }
         return source;
     }
 
-    @Nullable
-    private ToolItem createInsertionRow(@Nullable NotebookCell before) {
-        var row = new Composite(body, SWT.NONE);
-        rows.put(before, row);
-        row.setData(before);
-        var data = new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1);
-        data.horizontalIndent = GRIP_WIDTH;
-        row.setLayoutData(data);
-        var layout = new GridLayout(before == null ? 1 : 2, false);
-        layout.marginHeight = layout.marginWidth = 0;
-        row.setLayout(layout);
-        var bar = new ToolBar(row, SWT.FLAT);
-        bar.setLayoutData(new GridData(SWT.CENTER, SWT.CENTER, true, false));
-        addItem(bar, before, NotebookCell.Kind.SQL, "SQL");
-        addItem(bar, before, NotebookCell.Kind.MARKDOWN, "Markdown");
-        if (!host.isSqlNotebook()) {
-            addItem(bar, before, NotebookCell.Kind.CODE, NotebookMessages.code);
-        }
-        forwardWheel(row);
+    @NotNull
+    private ToolBar createOverlay() {
+        var bar = new ToolBar(body, SWT.FLAT);
+        var data = new GridData();
+        data.exclude = true;
+        bar.setLayoutData(data);
+        bar.setVisible(false);
         forwardWheel(bar);
-        row.addPaintListener(event -> {
-            if (dropRow == row) {
-                var area = row.getClientArea();
-                event.gc.setBackground(row.getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION));
-                event.gc.fillRectangle(0, area.height - 3, area.width, 3);
-            }
-        });
-        bar.setVisible(before == null && host.cells().isEmpty());
-        trackHover(row, bar);
-        trackHover(bar, bar);
-        if (before != null) {
-            var actions = new ToolBar(row, SWT.FLAT);
-            final ToolItem toggle = before.isMarkdown() ? new ToolItem(actions, SWT.PUSH) : null;
-            var delete = new ToolItem(actions, SWT.PUSH);
-            delete.setToolTipText(NotebookMessages.deleteCell);
-            delete.setImage(DBeaverIcons.getImage(UIIcon.DELETE));
-            delete.addListener(SWT.Selection, event -> deleteCell(before));
-            forwardWheel(actions);
-            actions.setVisible(false);
-            bar.addListener(SWT.Show, event -> actions.setVisible(true));
-            bar.addListener(SWT.Hide, event -> actions.setVisible(false));
-            trackHover(actions, bar);
-            return toggle;
-        }
-        appendBar = bar;
-        return null;
+        return bar;
     }
 
-    private void trackHover(@NotNull Control control, @NotNull ToolBar bar) {
-        control.addListener(SWT.MouseEnter, event -> {
-            if (dropRow == null) {
-                bar.setVisible(true);
+    private void addDelete(@NotNull ToolBar bar) {
+        var delete = new ToolItem(bar, SWT.PUSH);
+        delete.setToolTipText(NotebookMessages.deleteCell);
+        delete.setImage(DBeaverIcons.getImage(UIIcon.DELETE));
+        delete.addListener(SWT.Selection, event -> {
+            if (hovered != null && hovered.actions() == bar) {
+                deleteCell((NotebookCell) hovered.getData());
             }
         });
-        control.addListener(SWT.MouseExit, event -> {
-            var row = bar.getParent();
-            if (!host.cells().isEmpty() && !row.getClientArea().contains(row.toControl(row.getDisplay().getCursorLocation()))) {
-                bar.setVisible(false);
+    }
+
+    private final class CellRow extends Composite {
+        private Control content;
+        private Runnable toggle;
+
+        CellRow(@Nullable NotebookCell cell) {
+            super(body, SWT.NONE);
+            rows.put(cell, this);
+            setData(cell);
+            var data = new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1);
+            data.horizontalIndent = GRIP_WIDTH;
+            data.heightHint = cell == null ? insertBar.computeSize(SWT.DEFAULT, SWT.DEFAULT).y : 12;
+            setLayoutData(data);
+            forwardWheel(this);
+            addPaintListener(event -> {
+                if (dropRow == this) {
+                    var area = getClientArea();
+                    event.gc.setBackground(getDisplay().getSystemColor(SWT.COLOR_LIST_SELECTION));
+                    event.gc.fillRectangle(0, area.height - 3, area.width, 3);
+                }
+            });
+        }
+
+        @NotNull
+        ToolBar actions() {
+            return toggle == null ? codeActions : markdownActions;
+        }
+
+        void attach(@NotNull Control control) {
+            control.setData(CELL_ROW, this);
+            content = control;
+        }
+
+        @NotNull
+        Rectangle outline() {
+            var bounds = content.getBounds();
+            int left = bounds.x - GRIP_WIDTH - 1;
+            return new Rectangle(left, bounds.y - 3, bounds.width + GRIP_WIDTH + 4, Math.max(bounds.height, 24) + 5);
+        }
+    }
+
+    private void trackHover(@NotNull Event event) {
+        if (dropRow != null || host.cells().isEmpty() || !(event.widget instanceof Control control) || !isVisible()) {
+            return;
+        }
+        while (control != null && control != body && control.getParent() != body) {
+            control = control.getParent();
+        }
+        if (control == insertBar || control == markdownActions || control == codeActions) {
+            return;
+        }
+        if (control == body && hovered != null
+            && hovered.outline().contains(body.toControl(getDisplay().getCursorLocation()))) {
+            return;
+        }
+        if (control instanceof CellRow row) {
+            setHover(null, row);
+        } else {
+            setHover(control == null ? null : (CellRow) control.getData(CELL_ROW), null);
+        }
+    }
+
+    private void setHover(@Nullable CellRow cell, @Nullable CellRow target) {
+        if (hovered == cell && insertion == target) {
+            return;
+        }
+        if (hovered != null && (cell == null || hovered.actions() != cell.actions())) {
+            hovered.actions().setVisible(false);
+        }
+        hovered = cell;
+        insertion = target;
+        positionOverlays();
+        body.redraw();
+    }
+
+    private void positionOverlays() {
+        if (hovered != null) {
+            var bounds = hovered.outline();
+            var actions = hovered.actions();
+            if (actions == markdownActions) {
+                boolean editing = ((StyledText) hovered.content).getEditable();
+                actions.getItem(0).setText(editing ? NotebookMessages.preview : NotebookMessages.edit);
             }
-        });
+            var size = actions.computeSize(SWT.DEFAULT, SWT.DEFAULT);
+            actions.setBounds(Math.max(0, bounds.x + bounds.width - size.x - 6), bounds.y - size.y / 2, size.x, size.y);
+            actions.setVisible(true);
+        }
+        if (insertion != null) {
+            var bounds = insertion.getBounds();
+            var size = insertBar.computeSize(SWT.DEFAULT, SWT.DEFAULT);
+            int x = Math.max(0, bounds.x + (bounds.width - size.x) / 2);
+            insertBar.setBounds(x, bounds.y + (bounds.height - size.y) / 2, size.x, size.y);
+        }
+        insertBar.setVisible(insertion != null);
     }
 
     private void keepScrollPosition(@NotNull Runnable change) {
@@ -209,10 +307,11 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         var group = controlsOf(cell);
         keepScrollPosition(() -> {
             if (host.delete(cell)) {
+                setHover(null, null);
                 rows.remove(cell);
                 group.forEach(Control::dispose);
                 if (host.cells().isEmpty()) {
-                    appendBar.setVisible(true);
+                    insertion = rows.get(null);
                 }
                 layoutCells();
             }
@@ -228,11 +327,12 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         return controls.subList(controls.indexOf(rows.get(cell)), controls.indexOf(end));
     }
 
-    private void createGrip(@NotNull NotebookCell cell) {
+    private void createGrip(@NotNull NotebookCell cell, @NotNull CellRow row) {
         var grip = new Canvas(body, SWT.DOUBLE_BUFFERED);
         var data = new GridData(GRIP_WIDTH, 24);
         data.verticalAlignment = SWT.TOP;
         grip.setLayoutData(data);
+        grip.setData(CELL_ROW, row);
         grip.setToolTipText(NotebookMessages.moveCell);
         grip.setCursor(body.getDisplay().getSystemCursor(SWT.CURSOR_SIZEALL));
         grip.setDragDetect(false);
@@ -282,6 +382,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
                     if (Math.abs(point.y - start.y) < 4) {
                         return;
                     }
+                    setHover(null, null);
                     grip.getDisplay().timerExec(32, autoScroll);
                 }
                 pointer = point;
@@ -384,16 +485,16 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         }
     }
 
-    private void addItem(
-        @NotNull ToolBar bar,
-        @Nullable NotebookCell before,
-        @NotNull NotebookCell.Kind kind,
-        @NotNull String label
-    ) {
-        var item = new ToolItem(bar, SWT.PUSH);
-        item.setText("+ " + label);
+    private void addItem(@NotNull NotebookCell.Kind kind, @NotNull String label) {
+        var item = new ToolItem(insertBar, SWT.PUSH);
+        item.setText(label);
         item.addListener(SWT.Selection, event -> {
-            var row = bar.getParent();
+            var row = insertion;
+            if (row == null) {
+                return;
+            }
+            var before = (NotebookCell) row.getData();
+            setHover(null, null);
             int start = body.getChildren().length;
             final Control editor = createCell(host.insert(before, kind), true);
             // Move only the new controls, keeping existing editors and live result grids intact.
@@ -401,7 +502,6 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             for (int i = start; i < children.length; i++) {
                 children[i].moveAbove(row);
             }
-            bar.setVisible(false);
             layoutCells();
             // The workbench can defer layout. Revealing the initial (0, 0) bounds scrolls to the top.
             body.getDisplay().asyncExec(() -> {
@@ -451,7 +551,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     private void createMarkdown(
         @NotNull NotebookCell cell,
         @NotNull StyledText source,
-        @NotNull ToolItem toggle,
+        @NotNull CellRow row,
         boolean editing
     ) {
         StyledText preview = new StyledText(body, SWT.MULTI | SWT.WRAP | SWT.READ_ONLY);
@@ -490,22 +590,23 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             StyleRange range = offset >= 0 && offset < preview.getCharCount() ? preview.getStyleRangeAtOffset(offset) : null;
             preview.setToolTipText(range != null && range.data instanceof String link ? link : null);
         });
-        toggle.setText(editing ? NotebookMessages.preview : NotebookMessages.edit);
+        preview.setData(CELL_ROW, row);
+        row.content = editing ? source : preview;
         show(source, editing);
         show(preview, !editing);
         render(preview, MarkdownParser.parse(cell.source()));
-        toggle.addListener(SWT.Selection, event -> keepScrollPosition(() -> {
+        row.toggle = () -> keepScrollPosition(() -> {
             boolean edit = !source.getVisible();
             if (!edit) {
                 render(preview, MarkdownParser.parse(cell.source()));
             }
-            toggle.setText(edit ? NotebookMessages.preview : NotebookMessages.edit);
+            row.content = edit ? source : preview;
             show(source, edit);
             show(preview, !edit);
             // Lay out the newly included control before focus can reveal its old (0, 0) bounds.
             layoutCells();
-            (edit ? source : preview).setFocus();
-        }));
+            row.content.setFocus();
+        });
     }
 
     private static void show(@NotNull Control control, boolean visible) {
@@ -514,7 +615,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     }
 
     private void configure(@NotNull StyledText text) {
-        text.setMargins(8, 6, 8, 6);
+        text.setMargins(4 - text.getBorderWidth(), CODE_PADDING, 4, CODE_PADDING);
         text.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
         text.addCaretListener(event -> scheduleUpdate(false));
         forwardWheel(text);
@@ -700,9 +801,9 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         int start = 0;
         int end = children.length;
         for (int i = 0; i < children.length; i++) {
-            if (children[i].getData() instanceof NotebookCell) {
+            if (children[i] instanceof CellRow) {
                 int y = children[i].getLocation().y;
-                if (y <= top) {
+                if (start == 0 || y <= top) {
                     start = i;
                 } else if (y > top + area.height * 3 / 2) {
                     end = i;
@@ -725,6 +826,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
                 }
             }
             body.setSize(area.width, size.y);
+            positionOverlays();
         } finally {
             grid.marginTop = 0;
             skipped.forEach(data -> data.exclude = false);
@@ -761,6 +863,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         } else {
             body.layout(false);
         }
+        positionOverlays();
     }
 
     private void scheduleUpdate(boolean changed) {

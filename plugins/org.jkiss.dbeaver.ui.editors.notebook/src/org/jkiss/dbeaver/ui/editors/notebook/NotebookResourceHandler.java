@@ -30,7 +30,10 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.app.DBPResourceCreator;
 import org.jkiss.dbeaver.model.navigator.DBNResource;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.actions.AbstractDataSourceHandler;
 import org.jkiss.dbeaver.ui.editors.EditorUtils;
+import org.jkiss.dbeaver.ui.editors.sql.SQLEditorUtils;
+import org.jkiss.dbeaver.ui.editors.sql.handlers.SQLNavigatorContext;
 import org.jkiss.dbeaver.ui.resources.AbstractResourceHandler;
 import org.jkiss.dbeaver.utils.ResourceUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
@@ -91,6 +94,15 @@ public final class NotebookResourceHandler extends AbstractResourceHandler imple
         ResourceUtils.checkFolderExists(folder);
         var file = ResourceUtils.getUniqueFile(folder, "Notebook", "ipynb");
         file.create(new ByteArrayInputStream(EMPTY_NOTEBOOK.getBytes(StandardCharsets.UTF_8)), false, null);
+        if (SQLEditorUtils.isAttachScriptsToConnections()) {
+            var editor = UIUtils.getActiveWorkbenchWindow().getActivePage().getActiveEditor();
+            var source = editor instanceof JupyterNotebookEditor notebook
+                ? notebook.selectedConnection() : AbstractDataSourceHandler.getDataSourceContainerFromPart(editor);
+            var input = new FileEditorInput(file);
+            if (source != null && source.getProject() == EditorUtils.getFileProject(input)) {
+                EditorUtils.setInputDataSource(input, new SQLNavigatorContext(source, null));
+            }
+        }
         openResource(file);
         return file;
     }

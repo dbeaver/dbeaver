@@ -53,6 +53,8 @@ import org.jkiss.dbeaver.model.navigator.NavigatorResources;
 import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
+import org.jkiss.dbeaver.ui.DBeaverIcons;
+import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.actions.DataSourcePropertyTester;
 import org.jkiss.dbeaver.ui.controls.SelectDataSourceCombo;
@@ -97,6 +99,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
             });
         }
     };
+    private Button save;
     private boolean dirty;
 
     // Distinguish successive attempts even when both have no waiting SQL cells.
@@ -171,6 +174,10 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
             applyConnection(EditorUtils.getInputDataSource(getEditorInput()));
         }
         view = new JupyterNotebookWidget(content, this);
+        save = UIUtils.createPushButton(parent, NotebookMessages.save, DBeaverIcons.getImage(UIIcon.SAVE));
+        save.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false, toolbarLayout.numColumns, 1));
+        save.setEnabled(isDirty());
+        save.addListener(SWT.Selection, event -> getSite().getPage().saveEditor(this, false));
     }
 
     void selectConnection(@Nullable DBPDataSourceContainer source) {
@@ -533,6 +540,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
         }
         if (value != dirty) {
             dirty = value;
+            save.setEnabled(value);
             firePropertyChange(ISaveablePart2.PROP_DIRTY);
         }
     }
