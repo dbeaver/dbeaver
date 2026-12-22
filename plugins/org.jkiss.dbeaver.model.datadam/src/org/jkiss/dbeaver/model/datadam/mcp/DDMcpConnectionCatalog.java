@@ -21,13 +21,13 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.ai.AIConnectionCatalog;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class DDMcpConnectionCatalog {
@@ -68,25 +68,11 @@ public class DDMcpConnectionCatalog {
 
     @NotNull
     static DiscoveryResult discoverConnections(@NotNull List<? extends DBPProject> projects, @Nullable String projectId) {
-        List<AvailableConnection> connections = new ArrayList<>();
-        int lockedProjects = 0;
-        for (DBPProject project : projects) {
-            if (!project.isOpen() || (projectId != null && !projectId.equals(project.getId()))) {
-                continue;
-            }
-            if (!project.isRegistryLoaded() && project.isPasswordProtected()) {
-                if (projectId == null) {
-                    lockedProjects++;
-                }
-                continue;
-            }
-            for (DBPDataSourceContainer connection : project.getDataSourceRegistry().getDataSources()) {
-                if (isAllowedConnection(connection)) {
-                    connections.add(new AvailableConnection(project, connection, !connection.isConnected()));
-                }
-            }
-        }
-        return new DiscoveryResult(List.copyOf(connections), lockedProjects);
+        var discovery = AIConnectionCatalog.discoverConnections(projects, projectId, DDMcpConnectionCatalog::isAllowedConnection);
+        var connections = discovery.connections().stream()
+            .map(connection -> new AvailableConnection(connection.getProject(), connection, !connection.isConnected()))
+            .toList();
+        return new DiscoveryResult(connections, discovery.lockedProjects());
     }
 
     private static boolean isAllowedConnection(@NotNull DBPDataSourceContainer connection) {

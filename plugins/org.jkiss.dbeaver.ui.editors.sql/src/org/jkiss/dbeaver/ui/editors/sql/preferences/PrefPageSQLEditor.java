@@ -41,6 +41,7 @@ import org.jkiss.dbeaver.ui.preferences.TargetPrefPage;
 import org.jkiss.dbeaver.utils.PrefUtils;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * PrefPageSQLEditor
@@ -60,6 +61,7 @@ public class PrefPageSQLEditor extends TargetPrefPage {
     private Button saveOnQueryExecution;
     private Button autoSaveOnClose;
     private Button autoSaveActiveSchema;
+    private Button formatOnSave;
 
     private Button closeTabOnErrorCheck;
     private Combo resultsOrientationCombo;
@@ -84,6 +86,7 @@ public class PrefPageSQLEditor extends TargetPrefPage {
             store.contains(SQLPreferenceConstants.AUTO_SAVE_ON_CLOSE) ||
             store.contains(SQLPreferenceConstants.AUTO_SAVE_ON_EXECUTE) ||
             store.contains(SQLPreferenceConstants.AUTO_SAVE_ACTIVE_SCHEMA) ||
+            store.contains(SQLPreferenceConstants.FORMAT_ON_SAVE) ||
 
             store.contains(SQLPreferenceConstants.RESULT_SET_CLOSE_ON_ERROR);
     }
@@ -113,22 +116,24 @@ public class PrefPageSQLEditor extends TargetPrefPage {
                 0,
                 2
             );
-            editorSeparateConnectionCombo = UIUtils.createLabelCombo(
-                UIUtils.createComposite(connectionsGroup, 3),
-                SQLEditorMessages.pref_page_sql_editor_label_separate_connection_each_editor,
-                NLS.bind(SQLEditorMessages.pref_page_sql_editor_label_separate_connection_each_editor_tip, DriverUtils.collectSingleConnectionDrivers()),
-                SWT.READ_ONLY | SWT.DROP_DOWN
+            Composite editorConnectionGroup = UIUtils.createComposite(connectionsGroup, 3);
+            Label editorConnectionLabel = UIUtils.createControlLabel(
+                editorConnectionGroup, SQLEditorMessages.pref_page_sql_editor_label_separate_connection_each_editor
             );
+            editorSeparateConnectionCombo = new Combo(editorConnectionGroup, SWT.READ_ONLY | SWT.DROP_DOWN);
             editorSeparateConnectionCombo.setItems(editorUseSeparateConnectionValues.stream()
                 .map(SeparateConnectionBehavior::getTitle).toArray(String[]::new));
             if (this.getDataSourceContainer() != null && this.getDataSourceContainer().getDriver().isEmbedded()) {
                 editorSeparateConnectionCombo.setEnabled(false);
             }
 
-            editorSeparateConnectionCombo.setToolTipText(
-                NLS.bind(SQLEditorMessages.pref_page_sql_editor_label_separate_connection_each_editor_tip, DriverUtils.collectSingleConnectionDrivers())
+            Supplier<String> editorConnectionHover = () -> NLS.bind(
+                SQLEditorMessages.pref_page_sql_editor_label_separate_connection_each_editor_tip,
+                DriverUtils.collectSingleConnectionDrivers()
             );
-            ((GridData) editorSeparateConnectionCombo.getLayoutData()).grabExcessHorizontalSpace = false;
+            UIUtils.installScrollableHover(editorConnectionLabel, editorConnectionHover);
+            UIUtils.installScrollableHover(editorSeparateConnectionCombo, editorConnectionHover);
+            editorSeparateConnectionCombo.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_FILL));
             connectOnActivationCheck = UIUtils.createCheckbox(connectionsGroup, SQLEditorMessages.pref_page_sql_editor_label_connect_on_editor_activation, false);
             connectOnExecuteCheck = UIUtils.createCheckbox(connectionsGroup, SQLEditorMessages.pref_page_sql_editor_label_connect_on_query_execute, false);
         }
@@ -139,6 +144,13 @@ public class PrefPageSQLEditor extends TargetPrefPage {
             autoSaveOnClose = UIUtils.createCheckbox(autoSaveGroup, SQLEditorMessages.pref_page_sql_editor_label_auto_save_on_close, false);
             saveOnQueryExecution = UIUtils.createCheckbox(autoSaveGroup, SQLEditorMessages.pref_page_sql_editor_label_save_on_query_execute, SQLEditorMessages.pref_page_sql_editor_label_save_on_query_execute, false, 1);
             autoSaveActiveSchema = UIUtils.createCheckbox(autoSaveGroup, SQLEditorMessages.pref_page_sql_editor_label_save_active_schema, false);
+            formatOnSave = UIUtils.createCheckbox(
+                autoSaveGroup,
+                SQLEditorMessages.pref_page_sql_editor_label_format_on_save,
+                SQLEditorMessages.pref_page_sql_editor_label_format_on_save_tip,
+                false,
+                1
+            );
         }
 
         {
@@ -242,6 +254,7 @@ public class PrefPageSQLEditor extends TargetPrefPage {
             store.setValue(SQLPreferenceConstants.AUTO_SAVE_ON_CLOSE, autoSaveOnClose.getSelection());
             store.setValue(SQLPreferenceConstants.AUTO_SAVE_ON_EXECUTE, saveOnQueryExecution.getSelection());
             store.setValue(SQLPreferenceConstants.AUTO_SAVE_ACTIVE_SCHEMA, autoSaveActiveSchema.getSelection());
+            store.setValue(SQLPreferenceConstants.FORMAT_ON_SAVE, formatOnSave.getSelection());
 
             store.setValue(SQLPreferenceConstants.RESULT_SET_CLOSE_ON_ERROR, closeTabOnErrorCheck.getSelection());
             store.setValue(SQLPreferenceConstants.RESULT_SET_REPLACE_CURRENT_TAB, replaceCurrentTab.getSelection());
@@ -276,6 +289,7 @@ public class PrefPageSQLEditor extends TargetPrefPage {
         store.setToDefault(SQLPreferenceConstants.AUTO_SAVE_ON_CLOSE);
         store.setToDefault(SQLPreferenceConstants.AUTO_SAVE_ON_EXECUTE);
         store.setToDefault(SQLPreferenceConstants.AUTO_SAVE_ACTIVE_SCHEMA);
+        store.setToDefault(SQLPreferenceConstants.FORMAT_ON_SAVE);
 
         store.setToDefault(SQLPreferenceConstants.RESULT_SET_CLOSE_ON_ERROR);
         store.setToDefault(SQLPreferenceConstants.RESULT_SET_REPLACE_CURRENT_TAB);
@@ -339,6 +353,11 @@ public class PrefPageSQLEditor extends TargetPrefPage {
                 useDefaults
                     ? store.getDefaultBoolean(SQLPreferenceConstants.AUTO_SAVE_ACTIVE_SCHEMA)
                     : store.getBoolean(SQLPreferenceConstants.AUTO_SAVE_ACTIVE_SCHEMA)
+            );
+            formatOnSave.setSelection(
+                useDefaults
+                    ? store.getDefaultBoolean(SQLPreferenceConstants.FORMAT_ON_SAVE)
+                    : store.getBoolean(SQLPreferenceConstants.FORMAT_ON_SAVE)
             );
 
             closeTabOnErrorCheck.setSelection(

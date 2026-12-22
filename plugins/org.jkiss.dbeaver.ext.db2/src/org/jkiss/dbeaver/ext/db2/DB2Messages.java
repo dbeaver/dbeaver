@@ -43,7 +43,6 @@ public class DB2Messages extends NLS {
     public static String dialog_table_tools_truncate_ignore_delete_triggers;
     public static String dialog_table_tools_truncate_restrict_when_delete_triggers;
 
-    public static String global_variable_client_ipaddr_description;
     public static String global_variable_current_client_acctng_description;
     public static String global_variable_current_client_applname_description;
     public static String global_variable_current_client_userid_description;

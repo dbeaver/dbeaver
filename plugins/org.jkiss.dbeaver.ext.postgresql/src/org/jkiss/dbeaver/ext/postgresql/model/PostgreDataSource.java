@@ -130,6 +130,8 @@ public class PostgreDataSource extends JDBCDataSource implements DBSInstanceCont
     public Object getDataSourceFeature(@NotNull String featureId) {
         return switch (featureId) {
             case DBPDataSource.FEATURE_MAX_STRING_LENGTH -> 10485760;
+            case DBPDataSource.FEATURE_UNBOUNDED_STRING_TYPE ->
+                PostgreServerPostgreSQL.TYPE_ID.equals(getType().getId()) ? PostgreConstants.TYPE_TEXT : null;
             case DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS -> true;
             // pgjdbc may query column metadata while the result cursor is active;
             // CockroachDB rejects that second portal, so describe columns before opening the cursor.

@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
+import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.format.SQLFormatterConfiguration;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -63,6 +64,19 @@ public class SQLFormatterTokenizedTest extends DBeaverUnitTest {
         Mockito.when(configuration.getIndentString()).thenReturn("\t");
         Mockito.doReturn(preferenceStore).when(configuration).getPreferenceStore();
 
+    }
+
+    @Test
+    public void shouldKeepMultiwordDelimiterCommandsOnSeparateLines() {
+        SQLDialect firebird = Mockito.spy(dialect);
+        Mockito.when(firebird.getScriptDelimiterRedefiner()).thenReturn("SET TERM");
+        Mockito.when(syntaxManager.getDialect()).thenReturn(firebird);
+        String script = SQLUtils.wrapWithDelimiterRedefinition(firebird, "CREATE PROCEDURE p AS BEGIN EXIT; END", lineBreak);
+        Assertions.assertNotNull(script);
+
+        String formatted = format(script);
+        Assertions.assertTrue(formatted.startsWith("SET TERM $$" + lineBreak), formatted);
+        Assertions.assertTrue(formatted.stripTrailing().endsWith(lineBreak + "SET TERM ;"), formatted);
     }
 
     @Test
