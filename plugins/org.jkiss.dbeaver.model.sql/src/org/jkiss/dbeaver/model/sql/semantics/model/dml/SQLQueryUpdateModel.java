@@ -66,7 +66,7 @@ public class SQLQueryUpdateModel extends SQLQueryModelContent {
         @Nullable SQLQueryLexicalScope conditionsScope,
         @Nullable SQLQueryLexicalScope tailScope
     ) {
-        super(syntaxNode.getRealInterval(), syntaxNode);
+        super(syntaxNode.getRealInterval(), syntaxNode, targetRows, sourceRows, whereClause, orderByClause);
         this.targetRows = targetRows;
         this.setClauseList = setClauseList;
         this.sourceRows = sourceRows;
@@ -387,7 +387,7 @@ public class SQLQueryUpdateModel extends SQLQueryModelContent {
     }
 
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitTableStatementUpdate(this, arg);
     }
 }

@@ -35,6 +35,7 @@ import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.jface.dialogs.ProgressMonitorDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.layout.PixelConverter;
 import org.eclipse.jface.operation.IRunnableContext;
 import org.eclipse.jface.preference.IPreferenceNode;
 import org.eclipse.jface.preference.PreferenceDialog;
@@ -45,6 +46,7 @@ import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.viewers.AbstractTreeViewer;
 import org.eclipse.jface.viewers.ISelectionProvider;
 import org.eclipse.jface.window.IShellProvider;
+import org.eclipse.jface.window.ToolTip;
 import org.eclipse.jface.window.Window;
 import org.eclipse.jface.wizard.IWizardContainer;
 import org.eclipse.osgi.util.NLS;
@@ -108,6 +110,7 @@ import java.text.DecimalFormatSymbols;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.SortedMap;
+import java.util.function.Supplier;
 
 /**
  * UI Utils
@@ -121,6 +124,7 @@ public class UIUtils {
     private static final SharedFonts SHARED_FONTS = new SharedFonts();
     private static final String MAX_LONG_STRING = String.valueOf(Long.MAX_VALUE);
     private static final int COLUMN_HEADER_MARGIN = 5;
+    private static final int SCROLLABLE_HOVER_WIDTH_IN_CHARS = 65;
 
     public static VerifyListener getIntegerVerifyListener(Locale locale) {
         final DecimalFormatSymbols symbols = DecimalFormatSymbols.getInstance(locale);
@@ -1133,6 +1137,56 @@ public class UIUtils {
         }
 
         return combo;
+    }
+
+    public static void installScrollableHover(@NotNull Control control, @NotNull Supplier<String> textSupplier) {
+        ToolTip hover = new ToolTip(control, ToolTip.NO_RECREATE, false) {
+            @Override
+            protected boolean shouldCreateToolTip(@NotNull Event event) {
+                return !(control instanceof Combo combo && combo.getListVisible()) && super.shouldCreateToolTip(event);
+            }
+
+            @NotNull
+            @Override
+            protected Composite createToolTipContentArea(@NotNull Event event, @NotNull Composite parent) {
+                Color background = parent.getDisplay().getSystemColor(SWT.COLOR_INFO_BACKGROUND);
+                Composite content = new Composite(parent, SWT.NONE);
+                content.setBackground(background);
+                content.setLayout(GridLayoutFactory.swtDefaults().create());
+                ScrolledComposite scroll = new ScrolledComposite(content, SWT.V_SCROLL);
+                scroll.setBackground(background);
+                scroll.setExpandHorizontal(true);
+                scroll.setExpandVertical(true);
+                Label text = new Label(scroll, SWT.WRAP);
+                text.setBackground(background);
+                text.setForeground(parent.getDisplay().getSystemColor(SWT.COLOR_INFO_FOREGROUND));
+                text.setText(textSupplier.get());
+                scroll.setContent(text);
+                int width = new PixelConverter(text).convertWidthInCharsToPixels(SCROLLABLE_HOVER_WIDTH_IN_CHARS);
+                int height = text.computeSize(width, SWT.DEFAULT).y;
+                int maxHeight = control.getMonitor().getClientArea().height / 2;
+                scroll.setMinHeight(height);
+                if (height > maxHeight) {
+                    width += scroll.getVerticalBar().getSize().x;
+                }
+                GridDataFactory.fillDefaults().hint(width, Math.min(height, maxHeight)).applyTo(scroll);
+                return content;
+            }
+
+            @NotNull
+            @Override
+            public Point getLocation(@NotNull Point tipSize, @NotNull Event event) {
+                // Place the hover flush against its control so the pointer can enter it without crossing a gap.
+                Point location = control.toDisplay(control.getSize().x, 0);
+                Rectangle monitorBounds = control.getMonitor().getClientArea();
+                if (location.x + tipSize.x > monitorBounds.x + monitorBounds.width) {
+                    location.x = control.toDisplay(0, 0).x - tipSize.x;
+                }
+                return location;
+            }
+        };
+        hover.setHideDelay(0);
+        hover.setHideOnMouseDown(false);
     }
 
     @NotNull
