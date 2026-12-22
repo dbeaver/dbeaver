@@ -27,7 +27,24 @@
                     turnOffPreparedStatements="true"/>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.postgresql.serverType">
+        <serverType id="warehousepg"
+                    name="WarehousePG"
+                    class="org.jkiss.dbeaver.ext.greenplum.model.PostgreServerWarehousePG"
+                    logo="icons/warehousepg_logo.png"
+                    customURL="true"
+                    turnOffPreparedStatements="true"/>
+    </extension>
+
     <extension point="org.jkiss.dbeaver.dataSourceProvider">
+        <dataSourceType
+            id="warehousepg"
+            label="WarehousePG"
+            description="WarehousePG database"
+            dataSourceInformation="High-performance analytical database platform"
+            icon="icons/warehousepg_icon.svg"
+            iconBig="icons/warehousepg_icon_big.svg"
+            logoImage="icons/warehousepg_logo.png"/>
         <dataSourceType
             id="greengage"
             label="Greengage"
@@ -196,6 +213,47 @@
                     <file type="jar" path="drivers/postgresql" bundle="drivers.postgresql"/>
                     <file type="jar" path="drivers/postgis" bundle="drivers.postgresql"/>
                     <parameter name="serverType" value="greengage"/>
+                    <property name="loginTimeout" value="20"/>
+                    <property name="connectTimeout" value="20"/>
+                    <property name="prepareThreshold" value="0"/>
+                </driver>
+            </drivers>
+        </datasource>
+        <datasource
+                class="org.jkiss.dbeaver.ext.greenplum.GreenplumDataSourceProvider"
+                description="%datasource.warehousepg.description"
+                id="warehousepg"
+                dataSourceType="warehousepg"
+                parent="greenplum"
+                label="WarehousePG"
+                icon="icons/warehousepg_icon.svg"
+                dialect="greenplum"
+                inheritClients="true"
+                inheritProviderProperties="true">
+
+            <drivers managable="true">
+                <driver
+                        id="warehousepg-jdbc"
+                        label="WarehousePG"
+                        class="org.postgresql.Driver"
+                        sampleURL="jdbc:postgresql://{host}[:{port}]/[{database}]"
+                        defaultPort="5432"
+                        webURL="https://warehouse-pg.io/"
+                        propertiesURL="https://jdbc.postgresql.org/documentation/head/connect.html#connection-parameters"
+                        description="%driver.warehousepg.description"
+                        categories="sql,analytic">
+                    <file type="jar" path="maven:/org.postgresql:postgresql:RELEASE[42.7.15]"
+                          bundle="!drivers.postgresql"/>
+                    <file type="jar" path="maven:/net.postgis:postgis-jdbc:RELEASE[2.5.0]" ignore-dependencies="true"
+                          optional="true" bundle="!drivers.postgresql"/>
+                    <file type="jar" path="maven:/net.postgis:postgis-jdbc-jtsparser:RELEASE[2.5.0]"
+                          ignore-dependencies="true" optional="true" bundle="!drivers.postgresql"/>
+                    <file type="jar" path="maven:/net.postgis:postgis-geometry:RELEASE[2.5.0]"
+                          ignore-dependencies="true" optional="true" bundle="!drivers.postgresql"/>
+                    <file type="license" path="licenses/external/pg.txt"/>
+                    <file type="jar" path="drivers/postgresql" bundle="drivers.postgresql"/>
+                    <file type="jar" path="drivers/postgis" bundle="drivers.postgresql"/>
+                    <parameter name="serverType" value="warehousepg"/>
                     <property name="loginTimeout" value="20"/>
                     <property name="connectTimeout" value="20"/>
                     <property name="prepareThreshold" value="0"/>
