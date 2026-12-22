@@ -882,6 +882,64 @@ public class ResultSetModel implements DBDResultSetModel {
         }
     }
 
+    private record ColumnVisibility(boolean visible, boolean navigatorHidden, boolean navigatorOwned) {
+    }
+
+    record NavigatorVisibilityState(
+        @NotNull DBSEntity entity,
+        @NotNull Map<NavigatorAttributeKey, ColumnVisibility> columns
+    ) {
+    }
+
+    @Nullable
+    NavigatorVisibilityState captureNavigatorVisibility() {
+        if (!(getDataContainer() instanceof DBSEntity entity)) {
+            return null;
+        }
+        Map<NavigatorAttributeKey, ColumnVisibility> columns = new HashMap<>();
+        for (DBDAttributeBinding attribute : attributes) {
+            DBDAttributeConstraint constraint = dataFilter.getConstraint(attribute);
+            if (constraint != null) {
+                NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+                columns.put(key, new ColumnVisibility(
+                    constraint.isVisible(),
+                    navigatorHiddenAttributes.contains(key),
+                    navigatorHiddenPreviouslyVisibleAttributes.contains(key)));
+            }
+        }
+        return new NavigatorVisibilityState(entity, Map.copyOf(columns));
+    }
+
+    private void restoreNavigatorVisibility(
+        @NotNull NavigatorVisibilityState state,
+        @NotNull Set<NavigatorAttributeKey> manualVisibilityChanges
+    ) {
+        if (!Objects.equals(state.entity(), getDataContainer())) {
+            return;
+        }
+        // Restore the historical baseline before applying any subsequent navigator filter changes.
+        for (DBDAttributeBinding attribute : attributes) {
+            NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
+            ColumnVisibility visibility = state.columns().get(key);
+            if (visibility == null) {
+                continue;
+            }
+            setAttributeVisibilityInternal(attribute, visibility.visible());
+            if (visibility.navigatorHidden()) {
+                navigatorHiddenAttributes.add(key);
+            } else {
+                navigatorHiddenAttributes.remove(key);
+            }
+            if (visibility.navigatorOwned()) {
+                navigatorHiddenPreviouslyVisibleAttributes.add(key);
+            } else {
+                navigatorHiddenPreviouslyVisibleAttributes.remove(key);
+            }
+            manualVisibilityChanges.remove(key);
+        }
+        visibleAttributes.sort(POSITION_SORTER);
+    }
+
     @NotNull
     private Set<NavigatorAttributeKey> getNavigatorHiddenAttributes() {
         Set<NavigatorAttributeKey> hiddenAttributes = new HashSet<>();
@@ -910,25 +968,12 @@ public class ResultSetModel implements DBDResultSetModel {
             Set<NavigatorAttributeKey> currentNavigatorHiddenAttributes = getNavigatorHiddenAttributes();
             navigatorHiddenPreviouslyVisibleAttributes.clear();
 
-            DBDDataFilter suppliedFilter =
-                executionSource instanceof ResultSetExecutionSource source
-                    ? source.getDataFilter()
-                    : null;
-
             for (DBDAttributeBinding attribute : attributes) {
                 NavigatorAttributeKey key = new NavigatorAttributeKey(attribute);
                 if (DBDAttributeConstraint.isVisibleByDefault(attribute) &&
                     currentNavigatorHiddenAttributes.contains(key))
                 {
-                    // Respect visibility explicitly supplied by a restored filter.
-                    DBDAttributeConstraint suppliedConstraint =
-                        suppliedFilter == null
-                            ? null
-                            : suppliedFilter.getConstraint(attribute, true);
-
-                    if (suppliedConstraint == null) {
-                        navigatorHiddenPreviouslyVisibleAttributes.add(key);
-                    }
+                    navigatorHiddenPreviouslyVisibleAttributes.add(key);
                 }
             }
 
@@ -1274,7 +1319,10 @@ public class ResultSetModel implements DBDResultSetModel {
         for (DBDAttributeBinding attribute : attributes) {
             if (navigatorHiddenPreviouslyVisibleAttributes.contains(new NavigatorAttributeKey(attribute))) {
                 DBDAttributeConstraint previousConstraint = this.dataFilter.getConstraint(attribute, true);
-                DBDAttributeConstraint newConstraint = dataFilter.getConstraint(attribute, true);
+                DBDAttributeConstraint newConstraint = dataFilter.getConstraint(attribute);
+                if (newConstraint == null) {
+                    newConstraint = dataFilter.getConstraint(attribute, true);
+                }
                 if (previousConstraint != null && newConstraint != null) {
                     recordManualVisibilityChange(attribute, previousConstraint.isVisible(), newConstraint.isVisible());
                 }
@@ -1310,6 +1358,15 @@ public class ResultSetModel implements DBDResultSetModel {
     }
 
     void updateDataFilter(@NotNull DBDDataFilter filter, boolean forceUpdate) {
+        updateDataFilter(filter, forceUpdate, null, false);
+    }
+
+    void updateDataFilter(
+        @NotNull DBDDataFilter filter,
+        boolean forceUpdate,
+        @Nullable NavigatorVisibilityState historyVisibility,
+        boolean restoreSavedVisibility
+    ) {
         Set<NavigatorAttributeKey> manualVisibilityChanges = forceUpdate ? new HashSet<>() : Collections.emptySet();
         this.visibleAttributes.clear();
         Collections.addAll(this.visibleAttributes, this.attributes);
@@ -1347,10 +1404,15 @@ public class ResultSetModel implements DBDResultSetModel {
             }
             filterConstraint.setOrderPosition(constraint.getOrderPosition());
             filterConstraint.setOrderDescending(constraint.isOrderDescending());
-            if (forceUpdate && filterConstraint.getAttribute() instanceof DBDAttributeBinding binding &&
-                recordManualVisibilityChange(binding, filterConstraint.isVisible(), constraint.isVisible()))
-            {
-                manualVisibilityChanges.add(new NavigatorAttributeKey(binding));
+            if (forceUpdate && filterConstraint.getAttribute() instanceof DBDAttributeBinding binding) {
+                NavigatorAttributeKey key = new NavigatorAttributeKey(binding);
+                if (metadataChanged || restoreSavedVisibility) {
+                    // Explicit restored visibility is authoritative, even if its value has not changed.
+                    navigatorHiddenPreviouslyVisibleAttributes.remove(key);
+                    manualVisibilityChanges.add(key);
+                } else if (recordManualVisibilityChange(binding, filterConstraint.isVisible(), constraint.isVisible())) {
+                    manualVisibilityChanges.add(key);
+                }
             }
             filterConstraint.setVisible(constraint.isVisible());
             if (constraint.getVisualPosition() != DBDAttributeConstraint.NULL_VISUAL_POSITION) {
@@ -1390,6 +1452,9 @@ public class ResultSetModel implements DBDResultSetModel {
         this.dataFilter.setAnyConstraint(filter.isAnyConstraint());
 
         if (forceUpdate) {
+            if (historyVisibility != null) {
+                restoreNavigatorVisibility(historyVisibility, manualVisibilityChanges);
+            }
             synchronizeNavigatorVisibility(this.dataFilter, manualVisibilityChanges);
         }
 
