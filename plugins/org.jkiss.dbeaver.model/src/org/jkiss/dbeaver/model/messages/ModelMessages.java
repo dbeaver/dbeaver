@@ -53,6 +53,10 @@ public class ModelMessages extends NLS {
     public static String model_ddl_transaction_behavior_transactional;
     public static String model_ddl_transaction_behavior_ignored;
 
+    public static String model_separate_connection_behavior_default;
+    public static String model_separate_connection_behavior_always;
+    public static String model_separate_connection_behavior_never;
+
     public static String model_edit_execute_;
 
     public static String model_jdbc__rows_fetched;
