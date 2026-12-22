@@ -248,7 +248,6 @@
                     <test property="org.jkiss.dbeaver.core.global.ui.hasPermission" value="database-developer"/>
                 </visibleWhen>
             </command>
-            <!-- The shared Edit Delete command can inherit a label from Database Navigator. -->
             <command id="org.jkiss.dbeaver.tasks.menu.delete.single" commandId="org.jkiss.dbeaver.task.delete" label="%menu.tasks.delete.single.label">
                 <visibleWhen>
                     <and>
