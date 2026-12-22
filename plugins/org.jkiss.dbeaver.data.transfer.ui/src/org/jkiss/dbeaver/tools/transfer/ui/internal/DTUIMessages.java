@@ -290,6 +290,11 @@ public class DTUIMessages extends NLS {
     public static String pref_open_fs_browser_on_enter;
     public static String pref_open_fs_browser_on_enter_tooltip;
 
+    public static String mapping_default_columns;
+    public static String mapping_save_column_defaults;
+    public static String mapping_task_columns;
+    public static String mapping_skip_missing_columns;
+    public static String mapping_invalid_rule;
     public static String mappings_rules_dialog_title;
     public static String mappings_rules_dialog_save_settings_checkbox;
     public static String mappings_rules_dialog_save_settings_checkbox_tip;
@@ -360,6 +365,10 @@ public class DTUIMessages extends NLS {
     public static String sql_script_task_page_settings_option_dump_results;
     public static String sql_script_task_page_settings_option_auto_commit;
     public static String sql_script_task_page_settings_option_auto_commit_tip;
+    public static String sql_script_task_page_settings_option_separate_connection;
+    public static String sql_script_task_page_settings_option_separate_connection_tip;
+    public static String sql_script_task_page_settings_option_separate_connection_warning;
+    public static String sql_script_task_page_settings_option_separate_connection_default_drivers;
     public static String data_transfer_file_conflict_confirm_override_title;
     public static String data_transfer_file_conflict_confirm_override_message;
     public static String data_transfer_file_name_conflict_behavior_setting_text;

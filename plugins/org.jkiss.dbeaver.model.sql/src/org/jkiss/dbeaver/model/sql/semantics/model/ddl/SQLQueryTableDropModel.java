@@ -62,6 +62,9 @@ public class SQLQueryTableDropModel extends SQLQueryModelContent {
         this.tables = tables;
         this.ifExists = ifExists;
         this.isView = isView;
+        if (tables != null) {
+            tables.forEach(this::registerSubnode);
+        }
     }
 
     @Nullable
@@ -113,7 +116,7 @@ public class SQLQueryTableDropModel extends SQLQueryModelContent {
 
     @Nullable
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitTableStatementDrop(this, arg);
     }
 

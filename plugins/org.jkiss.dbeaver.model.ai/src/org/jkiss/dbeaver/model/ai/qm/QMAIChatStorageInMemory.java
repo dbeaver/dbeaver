@@ -51,7 +51,14 @@ public class QMAIChatStorageInMemory implements AIChatStorage {
     @Override
     public void saveConversation(@NotNull String sessionId, @NotNull QMAIConversationHistory chat) throws DBException {
         conversations.computeIfAbsent(sessionId, k -> new ConcurrentHashMap<>())
-            .put(chat.getId(), chat);
+            .compute(chat.getId(), (id, previous) -> {
+                if (previous != null) {
+                    Set<QMAIContextObject> objects = new HashSet<>(previous.getContext().getObjects());
+                    objects.addAll(chat.getContext().getObjects());
+                    chat.setContext(new QMAIContext(chat.getContext().getContextJson(), objects));
+                }
+                return chat;
+            });
     }
 
     @Override
@@ -112,12 +119,16 @@ public class QMAIChatStorageInMemory implements AIChatStorage {
     }
 
     @Override
-    public void changeConversationProfile(@NotNull String conversationId, @Nullable String profileID, String engineId) throws DBException {
+    public void changeConversationProfile(
+        @NotNull String conversationId,
+        @Nullable String profileID,
+        @Nullable String engineId
+    ) throws DBException {
         for (Map<String, QMAIConversationHistory> sessionConversations : conversations.values()) {
             QMAIConversationHistory chat = sessionConversations.get(conversationId);
             if (chat != null) {
                 chat.setProfileId(profileID);
-                chat.setEngineId(profileID);
+                chat.setEngineId(engineId);
                 return;
             }
         }

@@ -20,6 +20,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
+import org.jkiss.dbeaver.model.ai.impl.AIPromptUtils;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorDescriptor;
 import org.jkiss.dbeaver.model.ai.registry.AIPromptGeneratorRegistry;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
@@ -27,6 +29,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -71,16 +74,63 @@ public abstract class AIPromptAbstract implements AIPromptGenerator {
     }
 
     @NotNull
+    @Override
     public String build(@NotNull AIAssistant assistant, @Nullable AIDatabaseContext context) {
         clear();
         initializePrompt(context);
+        return buildPrompt(assistant);
+    }
 
+    @NotNull
+    @Override
+    public String build(
+        @NotNull AIAssistant assistant,
+        @NotNull AIFunctionContext context,
+        @NotNull Collection<AIFunctionDescriptor> supportedFunctions
+    ) {
+        clear();
+        initializePrompt(context.getContext());
+        addConversationContext(context, supportedFunctions);
+        return buildPrompt(assistant);
+    }
+
+    private void addConversationContext(
+        @NotNull AIFunctionContext context,
+        @NotNull Collection<AIFunctionDescriptor> supportedFunctions
+    ) {
+        AIChatConversation conversation = context.getConversation();
+        if (conversation == null) {
+            return;
+        }
+        if (conversation.getAllConnectionsProjectId() != null) {
+            String discoveryId = AIFunctionDescriptor.getFullFunctionId(AIConstants.INTERNAL_TOOLBOX_ID, ListConnectionsFunction.ID);
+            if (supportedFunctions.stream().anyMatch(function -> discoveryId.equals(function.getFullId()))) {
+                addInstructions("Call " + discoveryId + " to discover the project's connections. " +
+                    "Use a returned connectionId for database tools, or sourceConnectionId and targetConnectionId " +
+                    "for transfers and comparisons.");
+            }
+        } else if (conversation.getDataSources().size() > 1) {
+            addContexts(AIPromptUtils.describeConnections(context));
+            addInstructions("For built-in database tools, use connectionId for one connection, " +
+                "or sourceConnectionId and targetConnectionId for transfer and comparison tools. " +
+                "These selectors do not apply to external MCP tools; follow their own parameter schemas. " +
+                "An omitted or empty connection selector selects the primary connection. " +
+                "Only these connections are available. Each connection has its own dialect, scope and access restrictions. " +
+                "The primary connection's dialect and namespace defaults do not apply to other connections. " +
+                "Call listSchemaNames only for connections that support schemas. " +
+                "Omit schema/catalog parameters when the selected connection does not support them. " +
+                "Unknown capabilities do not imply support; never guess schema or catalog names.");
+        }
+    }
+
+    @NotNull
+    private String buildPrompt(@NotNull AIAssistant assistant) {
         // Additional function instructions
         AIToolbox internalTB = assistant.getToolboxManager().getToolbox(AIConstants.INTERNAL_TOOLBOX_ID);
         if (internalTB != null) {
             AIFunctionSettings functionSettings = assistant.getToolboxManager().getFunctionSettings();
             AIPromptGeneratorDescriptor gd = AIPromptGeneratorRegistry.getInstance().getPromptGenerator(generatorId());
-            if (gd != null && functionSettings.isFunctionsEnabled()) {
+            if (gd != null) {
                 AIFunctionSettings.ToolboxSettings internalFunctions = functionSettings.getToolboxSettings(internalTB);
                 for (AIPromptGeneratorDescriptor.Uses use : gd.getUses()) {
                     AIFunctionDescriptor function = internalTB.getFunctionById(use.function());

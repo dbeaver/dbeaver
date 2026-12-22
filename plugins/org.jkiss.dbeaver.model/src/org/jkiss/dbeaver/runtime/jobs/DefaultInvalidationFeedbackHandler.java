@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.DBeaverNotifications;
+import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
 
 import java.util.Collection;
 import java.util.Set;
@@ -42,7 +43,13 @@ public class DefaultInvalidationFeedbackHandler implements InvalidateJob.Invalid
             container.getDataSource(),
             DBeaverNotifications.NT_RECONNECT_SUCCESS,
             NLS.bind(ModelMessages.notification_invalidate_success, InvalidateJob.getSucceededCount(results), results.size()),
-            DBPMessageType.INFORMATION
+            DBPMessageType.INFORMATION,
+            () -> {
+                UIServiceConnections service = DBWorkbench.findService(UIServiceConnections.class);
+                if (service != null) {
+                    service.showConnectionInNavigator(container);
+                }
+            }
         );
     }
 

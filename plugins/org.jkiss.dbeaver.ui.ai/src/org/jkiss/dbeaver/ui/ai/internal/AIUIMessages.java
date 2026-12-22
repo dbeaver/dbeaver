@@ -32,6 +32,13 @@ public class AIUIMessages extends NLS {
     public static String ai_mcp_connections_scope;
     public static String ai_mcp_connections_add;
     public static String ai_mcp_connections_remove;
+    public static String ai_data_reading_group;
+    public static String ai_data_reading_label;
+    public static String ai_data_reading_tip;
+    public static String ai_data_reading_default;
+    public static String ai_data_reading_enabled;
+    public static String ai_data_reading_disabled;
+    public static String confirm_meta_transfer_metadata_label;
     public static String ai_connection_settings_group;
     public static String ai_connection_settings_mcp_group;
     public static String ai_connection_settings_enable_label;
@@ -101,6 +108,8 @@ public class AIUIMessages extends NLS {
 
     public static String gpt_preference_page_prompts_hint;
 
+    public static String confirm_meta_transfer_allow_selected;
+    public static String confirm_meta_transfer_deny;
     public static String confirm_meta_transfer_usage_title;
     public static String confirm_meta_transfer_usage_message;
 

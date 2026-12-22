@@ -141,6 +141,26 @@ public class MySQLConnectionPipelineTest extends DBeaverUnitTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void rejectsEncodedRestrictedParameterInUrlAndProperties(boolean multiuser) {
+        String name = "%61llowLocalInfile";
+        configuration.setUrl("jdbc:mysql://localhost/test?" + name + "=false");
+        String message = "JDBC driver parameter 'allowLocalInfile' " + (multiuser
+            ? "is blocked by the connection security policy"
+            : "is not allowed while driver parameter sanitization is enabled");
+
+        DBCException urlError = Assertions.assertThrows(DBCException.class, () -> open(!multiuser, multiuser));
+        Assertions.assertEquals(message, urlError.getMessage());
+
+        configuration.setUrl("jdbc:mysql://localhost/test");
+        configuration.setProperty(name, "false");
+
+        DBCException propertiesError = Assertions.assertThrows(DBCException.class, () -> open(!multiuser, multiuser));
+        Assertions.assertEquals(message, propertiesError.getMessage());
+        Mockito.verifyNoInteractions(jdbcDriver);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"jdbc:mysql://localhost/test", "jdbc:custom:template;ALLOWLOCALINFILE=true"})
     public void otherJdbcDataSourcesAreNotRestrictedOrGivenDefaults(@NotNull String url) throws Exception {
         Mockito.when(driver.getDriverParameter(DBPDriverConstants.PARAM_CONNECTION_VALIDATOR)).thenReturn(null);
@@ -193,13 +213,20 @@ public class MySQLConnectionPipelineTest extends DBeaverUnitTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"autoDeserialize", "allowLocalInfile", "allowLoadLocalInfile", "allowUrlInLocalInfile"})
-    public void rejectsUnsafeConnectionOverridesOfDriverDefaults(@NotNull String name) {
+    public void rejectsUnsafeConnectionOverridesAndAcceptsResetToDriverDefaults(@NotNull String name) throws Exception {
         Mockito.when(driver.getConnectionProperties()).thenReturn(Map.of(name, "false"));
         configuration.setProperty(name, "true");
 
         Assertions.assertThrows(DBCException.class, () -> open(true, false));
         Assertions.assertThrows(DBCException.class, () -> open(false, true));
         Mockito.verifyNoInteractions(jdbcDriver);
+
+        configuration.getProperties().remove(name);
+
+        Assertions.assertSame(connection, open(true, false));
+        Assertions.assertSame(connection, open(false, true));
+        Mockito.verify(jdbcDriver, Mockito.times(2)).connect(Mockito.anyString(),
+            Mockito.argThat(properties -> "false".equals(properties.getProperty(name))));
     }
 
     @NotNull
@@ -221,6 +248,7 @@ public class MySQLConnectionPipelineTest extends DBeaverUnitTest {
         try (MockedStatic<DBWorkbench> workbench = Mockito.mockStatic(
             DBWorkbench.class, Mockito.withSettings().mockMaker("mock-maker-inline"))) {
             workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
+            workbench.when(DBWorkbench::isPlatformStarted).thenReturn(true);
             return source.open(monitor, configuration);
         }
     }

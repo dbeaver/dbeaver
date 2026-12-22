@@ -403,7 +403,7 @@ class GenericFilterValueEdit {
 
         Pattern pattern = null;
         if (!CommonUtils.isEmpty(filterPattern) && attribute.getDataKind() == DBPDataKind.STRING) {
-            pattern = Pattern.compile(SQLUtils.makeLikePattern("%" + filterPattern + "%"), Pattern.CASE_INSENSITIVE);
+            pattern = Pattern.compile(".*" + SQLUtils.makeLikePattern(filterPattern) + ".*", Pattern.CASE_INSENSITIVE);
         }
 
         // Get all values from actual RSV data
