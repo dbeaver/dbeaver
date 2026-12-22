@@ -23,7 +23,6 @@ import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseItem;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
-import org.jkiss.dbeaver.model.navigator.registry.DBNRegistry;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityAttribute;
@@ -46,20 +45,16 @@ class AIScopeNavigatorTest {
         var workspace = mock(DBPWorkspace.class);
         var view = new DataSourceNavigatorSettings(DataSourceNavigatorSettings.PRESET_ADVANCED.getSettings());
         view.setShowSystemObjects(false);
-        try (var extensions = mockStatic(DBNRegistry.class, withSettings().mockMaker("mock-maker-inline"))) {
-            var registry = mock(DBNRegistry.class);
-            extensions.when(DBNRegistry::getInstance).thenReturn(registry);
-            var navigator = new AIScopeNavigator(workspace, view);
-            try {
-                view.setShowSystemObjects(true);
-                view.setHideFolders(true);
-                when(connection.getProject()).thenThrow(new IllegalStateException("Project closed"));
-                assertThrows(IllegalStateException.class, () -> navigator.withConnection(connection, view, node -> node));
-                assertFalse(navigator.getBrowseSettings(connection).isHideFolders());
-                assertFalse(navigator.isShowSystemObjects());
-            } finally {
-                navigator.dispose();
-            }
+        var navigator = new AIScopeNavigator(workspace, view);
+        try {
+            view.setShowSystemObjects(true);
+            view.setHideFolders(true);
+            when(connection.getProject()).thenThrow(new IllegalStateException("Project closed"));
+            assertThrows(IllegalStateException.class, () -> navigator.withConnection(connection, view, node -> node));
+            assertFalse(navigator.getBrowseSettings(connection).isHideFolders());
+            assertFalse(navigator.isShowSystemObjects());
+        } finally {
+            navigator.dispose();
         }
     }
 
