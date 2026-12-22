@@ -224,6 +224,18 @@ public final class SQLUtils {
      * @return the position of the comment marker, or -1 if there is none
      */
     public static int findLineCommentPos(@NotNull SQLDialect dialect, @NotNull CharSequence sql, int start) {
+        return findLineCommentPos(dialect, sql, start, null);
+    }
+
+    /**
+     * Also skips literals delimited by matching dollar tags in dialects that support them.
+     */
+    public static int findLineCommentPos(
+        @NotNull SQLDialect dialect,
+        @NotNull CharSequence sql,
+        int start,
+        @Nullable Pattern dollarQuote
+    ) {
         String[] slComments = dialect.getSingleLineComments();
         if (ArrayUtils.isEmpty(slComments)) {
             return -1;
@@ -235,6 +247,15 @@ public final class SQLUtils {
         char escapeChar = dialect.getStringEscapeCharacter();
         int pos = start;
         while (pos < sql.length()) {
+            if (dollarQuote != null && sql.charAt(pos) == '$'
+                && (pos == 0 || !Character.isJavaIdentifierPart(sql.charAt(pos - 1)))) {
+                Matcher tag = dollarQuote.matcher(sql).region(pos, sql.length());
+                if (tag.lookingAt()) {
+                    String delimiter = tag.group();
+                    pos = skipQuoted(sql, pos, new String[]{delimiter, delimiter}, (char) 0);
+                    continue;
+                }
+            }
             String[] stringQuote = quoteStartingAt(sql, pos, stringQuotes);
             if (stringQuote != null) {
                 pos = skipQuoted(sql, pos, stringQuote, escapeChar);

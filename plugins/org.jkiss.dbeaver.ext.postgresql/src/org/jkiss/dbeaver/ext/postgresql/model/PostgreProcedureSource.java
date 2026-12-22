@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * Keeps the surrounding DDL intact when editing only the body.
  */
 public final class PostgreProcedureSource {
-    private static final Pattern DOLLAR_QUOTE = Pattern.compile("\\$(?:[\\p{L}_][\\p{L}\\p{N}_]*)?\\$");
+    static final Pattern DOLLAR_QUOTE = Pattern.compile("\\$(?:[\\p{L}_][\\p{L}\\p{N}_]*)?\\$");
 
     private final String definition;
     private final int start;

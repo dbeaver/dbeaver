@@ -1115,6 +1115,11 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
     }
 
     @Override
+    public int findLineCommentPos(@NotNull String sql, int start) {
+        return SQLUtils.findLineCommentPos(this, sql, start, PostgreProcedureSource.DOLLAR_QUOTE);
+    }
+
+    @Override
     public boolean supportsAliasInSelect() {
         return true;
     }
