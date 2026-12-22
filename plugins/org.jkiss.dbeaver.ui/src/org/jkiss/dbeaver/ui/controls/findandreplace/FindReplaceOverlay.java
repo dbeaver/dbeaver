@@ -78,7 +78,6 @@ public class FindReplaceOverlay {
     private static final double BIG_WIDTH_RATIO_EDITOR_TO_OVERLAY = 0.7;
     private static final String MINIMAL_WIDTH_TEXT = "THIS TEXT IS SHORT "; //$NON-NLS-1$
     private static final String IDEAL_WIDTH_TEXT = "THIS TEXT HAS A REASONABLE LENGTH FOR SEARCHING"; //$NON-NLS-1$
-    private static final int HISTORY_SIZE = 15;
 
     @NotNull
     private static final PreferredLocation[] locationsApplicationOrder = new PreferredLocation[] {
@@ -825,7 +824,7 @@ public class FindReplaceOverlay {
             GridLayoutFactory.fillDefaults().numColumns(1)
                 .applyTo(this.searchBarContainer);
 
-            this.searchHistory = new HistoryStore(getDialogSettings(), "findhistory", HISTORY_SIZE); //$NON-NLS-1$
+            this.searchHistory = new HistoryStore(getDialogSettings(), "findhistory", FindReplaceHistorySupport.getHistorySize()); //$NON-NLS-1$
             this.searchBar = new HistoryTextWrapper(this.searchHistory, this.searchBarContainer, SWT.SINGLE);
             this.searchBarDecoration = new ControlDecoration(this.searchBar, SWT.BOTTOM | SWT.LEFT);
             GridDataFactory.fillDefaults().grab(true, true).align(GridData.FILL, GridData.FILL).applyTo(this.searchBar);
@@ -876,7 +875,7 @@ public class FindReplaceOverlay {
             GridLayoutFactory.fillDefaults().numColumns(1).equalWidth(false)
                 .applyTo(this.replaceBarContainer);
 
-            HistoryStore replaceHistory = new HistoryStore(getDialogSettings(), "replacehistory", HISTORY_SIZE); //$NON-NLS-1$
+            HistoryStore replaceHistory = new HistoryStore(getDialogSettings(), "replacehistory", FindReplaceHistorySupport.getHistorySize()); //$NON-NLS-1$
             this.replaceBar = new HistoryTextWrapper(replaceHistory, this.replaceBarContainer, SWT.SINGLE);
             GridDataFactory.fillDefaults().grab(true, false).align(SWT.FILL, SWT.END).applyTo(this.replaceBar);
             this.replaceBar.setMessage(FindReplaceMessages.FindReplaceOverlay_replaceBar_message);
