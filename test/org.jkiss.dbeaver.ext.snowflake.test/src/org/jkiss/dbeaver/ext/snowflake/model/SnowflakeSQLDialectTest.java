@@ -35,6 +35,18 @@ public class SnowflakeSQLDialectTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void distinguishesBackslashEscapesFromDollarQuotedText() {
+        SQLDialect dialect = new SnowflakeSQLDialect();
+        for (String value : new String[]{"'it\\'s /* Bob\\'s'", "'it\\'s // Bob\\'s'", "$$ends in \\$$"}) {
+            String declaration = "QTY INTEGER DEFAULT length(" + value + ")";
+            StringBuilder query = new StringBuilder(declaration + " -- note");
+            Assertions.assertEquals(declaration, SQLTableManager.removeLineComments(query.toString(), dialect));
+            SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+            Assertions.assertEquals(declaration + ", -- note", query.toString());
+        }
+    }
+
+    @Test
     public void quoteStatusStringTest() {
         SQLDialect dialect = new SnowflakeSQLDialect();
 
