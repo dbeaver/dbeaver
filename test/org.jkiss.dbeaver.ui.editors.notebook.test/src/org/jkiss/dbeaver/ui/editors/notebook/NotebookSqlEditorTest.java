@@ -256,7 +256,7 @@ public final class NotebookSqlEditorTest implements IStartup {
         assert empty.contains(ResultSetMessages.controls_resultset_viewer_status_no_data) : empty;
         var zero = runCompact(last, "DELETE FROM temp.notebook_test WHERE 0");
         assert zero.contains(NotebookMessages.affectedRows + " 0") : zero;
-        runCompact(last, "DROP TABLE temp.notebook_test");
+        checkDangerousStatements(host, last);
         var error = runCompact(last, "SELECT * FROM temp.notebook_test");
         assert error.contains("notebook_test") : error;
         // Register the second database only after opening and using the notebook.
@@ -291,7 +291,7 @@ public final class NotebookSqlEditorTest implements IStartup {
             store.setValue(key, true);
             runCompact(cell, "INSERT INTO smart_test VALUES (1)");
             assert manager.isAutoCommit() : "Failed first write left a transaction open";
-            runCompact(cell, "UPDATE smart_test SET id = 2");
+            runCompact(cell, "UPDATE smart_test SET id = 2 WHERE id = 1");
             assert !manager.isAutoCommit();
             assert run(cell, "SELECT id FROM smart_test").intValue() == 2;
             runCompact(cell, "INSERT INTO smart_test VALUES (2)");
@@ -323,16 +323,61 @@ public final class NotebookSqlEditorTest implements IStartup {
         guarded.setConfirmExecute(true);
         config.setConnectionType(guarded);
         try {
-            cell.cell.setSource("INSERT INTO temp.notebook_test VALUES (1)");
-            var result = descendants(cell, NotebookResult.class).getFirst();
-            var confirmation = NotebookSaveTest.cancelDialog(cell.getDisplay());
-            descendants(result, Button.class).getFirst().notifyListeners(SWT.Selection, new Event());
-            assert confirmation.get();
-            assert result.getResultSetController() == null;
+            cancelExecution(cell, "INSERT INTO temp.notebook_test VALUES (1)");
             assert run(cell, "SELECT COUNT(*) FROM temp.notebook_test").intValue() == 0;
         } finally {
             config.setConnectionType(original);
         }
+    }
+
+    private static void checkDangerousStatements(@NotNull NotebookEditor host, @NotNull NotebookSqlCell cell) {
+        var config = host.selectedConnection().getConnectionConfiguration();
+        var original = config.getConnectionType();
+        var unguarded = new DBPConnectionType(original);
+        unguarded.setConfirmExecute(false);
+        var store = DBWorkbench.getPlatform().getPreferenceStore();
+        String danger = ConfirmationConstants.CONFIRM_DANGER_SQL_KEY;
+        String drop = ConfirmationConstants.CONFIRM_DROP_SQL_KEY;
+        String previousDanger = store.isDefault(danger) ? null : store.getString(danger);
+        String previousDrop = store.isDefault(drop) ? null : store.getString(drop);
+        try {
+            config.setConnectionType(unguarded);
+            store.setValue(danger, MessageDialogWithToggle.PROMPT);
+            store.setValue(drop, MessageDialogWithToggle.PROMPT);
+            cancelExecution(cell, "UPDATE temp.notebook_test SET id = 42");
+            cancelExecution(cell, "DELETE FROM temp.notebook_test");
+            cancelExecution(cell, "DROP TABLE temp.notebook_test");
+            assert run(cell, "SELECT id FROM temp.notebook_test").intValue() == 3;
+            runCompact(cell, "UPDATE temp.notebook_test SET id = 4 WHERE id = 3");
+            assert run(cell, "SELECT id FROM temp.notebook_test").intValue() == 4;
+
+            store.setValue(danger, MessageDialogWithToggle.ALWAYS);
+            runCompact(cell, "DELETE FROM temp.notebook_test");
+            assert run(cell, "SELECT COUNT(*) FROM temp.notebook_test").intValue() == 0;
+            store.setValue(drop, MessageDialogWithToggle.ALWAYS);
+            runCompact(cell, "DROP TABLE temp.notebook_test");
+        } finally {
+            config.setConnectionType(original);
+            if (previousDanger == null) {
+                store.setToDefault(danger);
+            } else {
+                store.setValue(danger, previousDanger);
+            }
+            if (previousDrop == null) {
+                store.setToDefault(drop);
+            } else {
+                store.setValue(drop, previousDrop);
+            }
+        }
+    }
+
+    private static void cancelExecution(@NotNull NotebookSqlCell cell, @NotNull String sql) {
+        cell.cell.setSource(sql);
+        var result = descendants(cell, NotebookResult.class).getFirst();
+        var confirmation = NotebookSaveTest.cancelDialog(cell.getDisplay());
+        descendants(result, Button.class).getFirst().notifyListeners(SWT.Selection, new Event());
+        assert confirmation.get() : sql;
+        assert result.getResultSetController() == null : sql;
     }
 
     private static void checkResize(@NotNull ScrolledComposite scroll, @NotNull NotebookSqlCell first, @NotNull NotebookSqlCell last) {

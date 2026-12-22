@@ -57,6 +57,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.QueryResultsDecorator;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetListenerAdapter;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetViewer;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
+import org.jkiss.dbeaver.ui.editors.sql.SQLEditor;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorParametersProvider;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorUtils;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorMessages;
@@ -210,11 +211,13 @@ final class NotebookResult extends Composite implements IResultSetContainer {
             return;
         }
         var type = selected.getConnectionConfiguration().getConnectionType();
-        if (type.isConfirmExecute() && !SQLSemanticProcessor.isSelectQuery(source.getSQLDialect(), query.getText())) {
+        boolean confirmConnection = type.isConfirmExecute() && !SQLSemanticProcessor.isSelectQuery(source.getSQLDialect(), query.getText());
+        if (!readQuery || confirmConnection) {
             run.setEnabled(false);
             boolean confirmed;
             try {
-                confirmed = SQLEditorUtils.confirmQueryExecution(type, query);
+                confirmed = SQLEditor.confirmDangerousQuery(getShell(), syntax, query)
+                    && !isDisposed() && (!confirmConnection || SQLEditorUtils.confirmQueryExecution(type, query));
             } finally {
                 if (!isDisposed()) {
                     run.setEnabled(true);
