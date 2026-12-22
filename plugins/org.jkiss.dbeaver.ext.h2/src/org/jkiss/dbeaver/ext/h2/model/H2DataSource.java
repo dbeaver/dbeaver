@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnectionInit;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.function.Predicate;
@@ -50,6 +51,9 @@ public class H2DataSource extends GenericDataSource {
 
     @Nullable
     private H2InitScriptValidator initScriptValidator;
+
+    @Nullable
+    private volatile String approvedDatabaseUrl;
 
     public H2DataSource(@NotNull DBRProgressMonitor monitor, @NotNull DBPDataSourceContainer container) throws DBException {
         super(monitor, container, new H2MetaModel(), new H2SQLDialect());
@@ -88,9 +92,11 @@ public class H2DataSource extends GenericDataSource {
         @Nullable String url,
         @NotNull Properties connectProps
     ) throws DBCException {
-        var application = DBWorkbench.getPlatform().getApplication();
+        if (url != null && isEmbedded(url) && !url.startsWith(H2_URL_PREFIX + "mem:")) {
+            validateDatabaseFile(url);
+        }
         Predicate<String> confirmation = script -> {
-            if (application.isMultiuser()) {
+            if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
                 return false;
             }
             UIServiceConnectionInit service = DBWorkbench.getService(UIServiceConnectionInit.class);
@@ -101,6 +107,29 @@ public class H2DataSource extends GenericDataSource {
         validateBootstrapQueries(url, getContainer().getActualConnectionConfiguration().getBootstrap().getInitQueries().stream()
             .map(query -> GeneralUtils.replaceVariables(query, getContainer().getVariablesResolver(true)))
             .toList());
+    }
+
+    private static boolean isEmbedded(@NotNull String url) {
+        return url.startsWith(H2_URL_PREFIX) && !url.startsWith(H2_URL_PREFIX_TCP) && !url.startsWith(H2_URL_PREFIX_SSL);
+    }
+
+    private void validateDatabaseFile(@NotNull String url) throws DBCException {
+        if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
+            throw new DBCException("Opening H2 database files is not allowed in multi-user mode");
+        }
+        // A reconnect can reuse the data source after closing all its contexts.
+        if (url.equals(approvedDatabaseUrl) && hasDefaultInstance() &&
+            Arrays.stream(getDefaultInstance().getAllContexts()).anyMatch(JDBCExecutionContext::isConnected)
+        ) {
+            return;
+        }
+        int separator = url.indexOf(';');
+        String database = url.substring(H2_URL_PREFIX.length(), separator < 0 ? url.length() : separator);
+        UIServiceConnectionInit service = DBWorkbench.getService(UIServiceConnectionInit.class);
+        if (service == null || !service.confirmDatabaseFile(getContainer(), database)) {
+            throw new DBCException("Opening the H2 database file was not approved. Connection cancelled");
+        }
+        approvedDatabaseUrl = url;
     }
 
     private void validateBootstrapQueries(@Nullable String url, @NotNull List<String> queries) throws DBCException {
@@ -145,11 +174,7 @@ public class H2DataSource extends GenericDataSource {
         @NotNull String taskTitle
     ) {
         String url = getContainer().getActualConnectionConfiguration().getUrl();
-        if (url != null &&
-            url.startsWith(H2_URL_PREFIX) &&
-            !url.startsWith(H2_URL_PREFIX_TCP) &&
-            !url.startsWith(H2_URL_PREFIX_SSL)
-        ) {
+        if (url != null && isEmbedded(url)) {
             return new H2ConnectionImpl(context, monitor, purpose, taskTitle);
         }
         return super.createConnection(monitor, context, purpose, taskTitle);

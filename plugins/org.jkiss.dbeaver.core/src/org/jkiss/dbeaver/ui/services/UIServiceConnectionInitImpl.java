@@ -66,6 +66,16 @@ public class UIServiceConnectionInitImpl implements UIServiceConnectionInit {
     }
 
     @Override
+    public boolean confirmDatabaseFile(@NotNull DBPDataSourceContainer container, @NotNull String database) {
+        if (DBWorkbench.getPlatform().getApplication().isHeadlessMode()) {
+            return false;
+        }
+        return promptForApproval(container, null,
+            CoreMessages.connection_file_confirmation_title, CoreMessages.connection_file_confirmation_message,
+            Map.of(CoreMessages.connection_file_confirmation_database, database));
+    }
+
+    @Override
     public boolean confirmNativeExtensions(
         @NotNull DBPDataSourceContainer container,
         @Nullable String url,
@@ -101,7 +111,28 @@ public class UIServiceConnectionInitImpl implements UIServiceConnectionInit {
             Log.getLog(UIServiceConnectionInitImpl.class).error("Cannot read connection initialization approvals", exception);
             return false;
         }
-        boolean approved = Boolean.TRUE.equals(UIUtils.syncExec(new RunnableWithResult<Boolean>() {
+        if (!promptForApproval(container, url, title, message, execution)) {
+            return false;
+        }
+        try {
+            synchronized (APPROVALS_LOCK) {
+                approvals.add(key);
+            }
+        } catch (DBException exception) {
+            Log.getLog(UIServiceConnectionInitImpl.class).error("Cannot save connection initialization approval", exception);
+            return false;
+        }
+        return true;
+    }
+
+    private boolean promptForApproval(
+        @NotNull DBPDataSourceContainer container,
+        @Nullable String url,
+        @NotNull String title,
+        @NotNull String message,
+        @NotNull Map<String, String> execution
+    ) {
+        return Boolean.TRUE.equals(UIUtils.syncExec(new RunnableWithResult<Boolean>() {
             @NotNull
             @Override
             public Boolean runWithResult() {
@@ -123,17 +154,6 @@ public class UIServiceConnectionInitImpl implements UIServiceConnectionInit {
                 return dialog.open() == Window.OK;
             }
         }));
-        if (approved) {
-            try {
-                synchronized (APPROVALS_LOCK) {
-                    approvals.add(key);
-                }
-            } catch (DBException exception) {
-                Log.getLog(UIServiceConnectionInitImpl.class).error("Cannot save connection initialization approval", exception);
-                return false;
-            }
-        }
-        return approved;
     }
 
     @NotNull
