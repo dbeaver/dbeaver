@@ -102,9 +102,10 @@ public abstract class AIContextSettings {
     }
 
     public boolean isDataReadingAllowed() {
-        if (settings.dataReadingAllowed != null) {
-            return settings.dataReadingAllowed;
-        }
+        return settings.dataReadingAllowed != null ? settings.dataReadingAllowed : isDataReadingAllowedByDefault();
+    }
+
+    public static boolean isDataReadingAllowedByDefault() {
         var store = DBWorkbench.getPlatform().getPreferenceStore();
         return !store.contains(AIConstants.AI_ALLOW_DATA_READING) || store.getBoolean(AIConstants.AI_ALLOW_DATA_READING);
     }
