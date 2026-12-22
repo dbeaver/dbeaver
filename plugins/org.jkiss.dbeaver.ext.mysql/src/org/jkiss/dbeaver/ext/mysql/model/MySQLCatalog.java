@@ -766,6 +766,20 @@ public class MySQLCatalog implements
             boolean nullable = "YES".equals(JDBCUtils.safeGetStringTrimmed(dbResult, MySQLConstants.COL_NULLABLE));
             String subPart = JDBCUtils.safeGetStringTrimmed(dbResult, MySQLConstants.COL_SUB_PART);
 
+            if (columnName == null) {
+                // Functional key part: COLUMN_NAME is NULL and EXPRESSION holds the indexed expression
+                String expression = JDBCUtils.safeGetStringTrimmed(dbResult, MySQLConstants.COL_EXPRESSION);
+                if (!CommonUtils.isEmpty(expression)) {
+                    return new MySQLTableIndexColumn[] { new MySQLTableIndexColumn(
+                        object,
+                        expression,
+                        ordinalPosition,
+                        "A".equalsIgnoreCase(ascOrDesc),
+                        nullable)
+                    };
+                }
+            }
+
             MySQLTableColumn tableColumn = columnName == null ? null : parent.getAttribute(session.getProgressMonitor(), columnName);
             if (tableColumn == null) {
                 log.debug("Column '" + columnName + "' not found in table '" + parent.getName() + "' for index '" + object.getName() + "'");
