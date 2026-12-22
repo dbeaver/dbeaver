@@ -35,7 +35,6 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
-import org.jkiss.dbeaver.utils.VersionUtils;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
@@ -49,43 +48,8 @@ import java.util.Optional;
  * H2MetaModel
  */
 public class H2MetaModel extends GenericMetaModel {
-    private static boolean supportsTriggerCatalog(@NotNull GenericDataSource source) {
-        // Remote H2 1.x reports the client version. Only JDBC knows the negotiated synonym support.
-        return source.isServerVersionAtLeast(2, 0) || source.getContainer().getDriver().isEmbedded();
-    }
-
-    @NotNull
-    @Override
-    public JDBCStatement prepareTableLoadStatement(
-        @NotNull JDBCSession session,
-        @NotNull GenericStructContainer owner,
-        @Nullable GenericTableBase object,
-        @Nullable String objectName
-    ) throws SQLException {
-        if (!GenericUtils.hasPhysicalSchema(owner) || !supportsTriggerCatalog(owner.getDataSource())) {
-            return super.prepareTableLoadStatement(session, owner, object, objectName);
-        }
-        GenericDataSource source = owner.getDataSource();
-        boolean version2 = source.isServerVersionAtLeast(2, 0);
-        String event = version2
-            ? "r.EVENT_OBJECT_SCHEMA = t.TABLE_SCHEMA AND r.EVENT_OBJECT_TABLE = t.TABLE_NAME " +
-              "AND r.ACTION_TIMING = 'INSTEAD OF' AND r.EVENT_MANIPULATION = 'INSERT'"
-            : "r.TABLE_SCHEMA = t.TABLE_SCHEMA AND r.TABLE_NAME = t.TABLE_NAME " +
-              "AND r.TRIGGER_TYPE LIKE '%INSERT%' AND r.SQL LIKE '% INSTEAD OF %'";
-        String tables = """
-            SELECT t.TABLE_CATALOG AS TABLE_CAT, t.TABLE_SCHEMA AS TABLE_SCHEM, t.TABLE_NAME, t.TABLE_TYPE, t.REMARKS,
-                   CASE WHEN t.TABLE_TYPE = 'VIEW' AND NOT EXISTS (
-                       SELECT 1 FROM INFORMATION_SCHEMA.TRIGGERS r WHERE %s
-                   ) THEN 'NO' ELSE 'YES' END AS IS_INSERTABLE
-            FROM INFORMATION_SCHEMA.TABLES t
-            """.formatted(event);
-        if (version2 || !VersionUtils.isVersionLessThan(CommonUtils.notEmpty(source.getInfo().getDatabaseProductVersion()), "1.4.197")) {
-            tables += """
-                UNION ALL
-                SELECT SYNONYM_CATALOG, SYNONYM_SCHEMA, SYNONYM_NAME, 'SYNONYM', REMARKS, NULL FROM INFORMATION_SCHEMA.SYNONYMS
-                """;
-        }
-        return GenericUtils.prepareTableQuery(session, owner, object, objectName, tables);
+    public H2MetaModel() {
+        super();
     }
 
     @NotNull
@@ -117,9 +81,7 @@ public class H2MetaModel extends GenericMetaModel {
         @Nullable JDBCResultSet dbResult
     ) {
         if (tableType != null && isView(tableType)) {
-            return supportsTriggerCatalog(container.getDataSource())
-                ? new GenericViewWithInsertFlag(container, tableName, tableType, dbResult)
-                : new GenericView.Insertable(container, tableName, tableType, dbResult);
+            return new GenericView.Insertable(container, tableName, tableType, dbResult);
         }
         return new H2Table(container, tableName, tableType, dbResult);
     }

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2025 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,64 +17,20 @@
 package org.jkiss.dbeaver.ext.generic.model;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaColumn;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaObject;
-import org.jkiss.dbeaver.model.DBUtils;
-import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
-import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSObject;
-import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
-import org.jkiss.utils.CommonUtils;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 
 /**
  * Generic utils
  */
 public class GenericUtils {
-
-    public static boolean hasPhysicalSchema(@NotNull GenericStructContainer owner) {
-        GenericSchema schema = owner.getSchema();
-        return schema != null && !DBUtils.isVirtualObject(schema);
-    }
-
-    @NotNull
-    public static JDBCPreparedStatement prepareTableQuery(
-        @NotNull JDBCSession session,
-        @NotNull GenericStructContainer owner,
-        @Nullable GenericTableBase object,
-        @Nullable String objectName,
-        @NotNull String query
-    ) throws SQLException {
-        String name = object == null ? objectName : object.getName();
-        String condition = " AND TABLE_NAME = ?";
-        if (name == null) {
-            GenericDataSource dataSource = owner.getDataSource();
-            DBSObjectFilter filter = dataSource.getContainer().getObjectFilter(GenericTable.class, owner, false);
-            if (filter != null && filter.hasSingleMask()) {
-                name = filter.getSingleMask();
-                if (!CommonUtils.isEmpty(name)) {
-                    name = SQLUtils.makeSQLLike(name);
-                }
-            } else {
-                name = dataSource.getAllObjectsPattern();
-            }
-            condition = CommonUtils.isEmpty(name) || "%".equals(name) ? "" : " AND TABLE_NAME LIKE ?";
-        }
-        JDBCPreparedStatement statement = session.prepareStatement(
-            "SELECT * FROM (\n" + query + ") objects WHERE TABLE_SCHEM = ?" + condition + " ORDER BY TABLE_NAME");
-        statement.setString(1, owner.getName());
-        if (!condition.isEmpty()) {
-            statement.setString(2, name);
-        }
-        return statement;
-    }
 
     public static Object getColumn(GenericDataSource dataSource, String objectType, String columnId) {
         GenericMetaObject object = dataSource.getMetaObject(objectType);

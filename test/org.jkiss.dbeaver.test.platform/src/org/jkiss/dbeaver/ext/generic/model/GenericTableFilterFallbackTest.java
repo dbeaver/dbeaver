@@ -30,36 +30,20 @@ import org.mockito.Mockito;
 public class GenericTableFilterFallbackTest {
 
     @Test
-    public void genericViewsDefaultToReadOnlyWithoutProbingMetadata() throws Exception {
+    public void genericViewsRequireDriverOptInWithoutProbingMetadata() throws Exception {
         GenericDataSource source = Mockito.mock(GenericDataSource.class);
         Mockito.when(source.getMetaModel()).thenReturn(new GenericMetaModel());
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
         GenericSchema schema = new GenericSchema(source, null, "S");
 
         Assertions.assertFalse(new GenericView(schema, "V", "VIEW", row).supportsInsert());
-        Assertions.assertTrue(new GenericView.Insertable(schema, "V", "VIEW", row).supportsInsert());
+        H2MetaModel h2 = new H2MetaModel();
+        Mockito.when(source.getMetaModel()).thenReturn(h2);
+        GenericView view = (GenericView) h2.createTableOrViewImpl(schema, "V", "VIEW", row);
+        Assertions.assertTrue(view.supportsInsert());
         Mockito.verify(row, Mockito.never()).getMetaData();
         Mockito.verify(row, Mockito.never()).getOriginal();
         Mockito.verify(row, Mockito.never()).getString("IS_INSERTABLE");
-    }
-
-    @Test
-    public void insertFlagIsReadOnceAndOnlyForCatalogQueries() throws Exception {
-        GenericDataSource source = Mockito.mock(GenericDataSource.class);
-        Mockito.when(source.getMetaModel()).thenReturn(new H2MetaModel());
-        Mockito.when(source.isServerVersionAtLeast(2, 0)).thenReturn(true);
-        GenericSchema schema = new GenericSchema(source, null, "S");
-        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
-        Mockito.when(row.getString("IS_INSERTABLE")).thenReturn("NO");
-
-        GenericView view = (GenericView) source.getMetaModel().createTableOrViewImpl(schema, "V", "VIEW", row);
-        Assertions.assertFalse(view.supportsInsert());
-        Assertions.assertFalse(view.supportsInsert());
-        schema.setVirtual(true);
-        GenericView fallback = (GenericView) source.getMetaModel().createTableOrViewImpl(schema, "V", "VIEW", row);
-        Assertions.assertTrue(fallback.supportsInsert());
-        Mockito.verify(row).getString("IS_INSERTABLE");
-        Mockito.verify(row, Mockito.never()).getMetaData();
     }
 
     @Test
