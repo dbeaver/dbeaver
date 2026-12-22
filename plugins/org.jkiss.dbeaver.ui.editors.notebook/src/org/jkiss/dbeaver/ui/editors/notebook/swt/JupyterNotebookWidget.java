@@ -58,6 +58,8 @@ import java.util.Map;
 
 public final class JupyterNotebookWidget extends ScrolledComposite {
     private static final int QUOTE_INDENT = 16;
+    private static final int CODE_INDENT = 12;
+    private static final int CODE_PADDING = 6;
     private static final int GRIP_WIDTH = 24;
     private final NotebookHost host;
     private final Composite body;
@@ -455,7 +457,21 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         preview.setData("org.eclipse.e4.ui.css.disabled", Boolean.TRUE);
         preview.setLineSpacing(3);
         preview.addPaintListener(event -> {
-            if (preview.getData() instanceof MarkdownPreview markdown && !markdown.quotes().isEmpty()) {
+            if (!(preview.getData() instanceof MarkdownPreview markdown)) {
+                return;
+            }
+            // Extend the native line backgrounds into the surrounding gaps without adding text to the clipboard.
+            for (var block : markdown.codeBlocks()) {
+                int first = preview.getLineAtOffset(block.start());
+                int top = preview.getLinePixel(first);
+                int bottom = preview.getLinePixel(preview.getLineAtOffset(block.end()) + 1);
+                int x = preview.getLeftMargin();
+                int width = preview.getClientArea().width - x - preview.getRightMargin();
+                event.gc.setBackground(preview.getLineBackground(first));
+                event.gc.fillRectangle(x, top - CODE_PADDING, width, CODE_PADDING);
+                event.gc.fillRectangle(x, bottom, width, CODE_PADDING);
+            }
+            if (!markdown.quotes().isEmpty()) {
                 event.gc.setBackground(tint(35));
                 for (var quote : markdown.quotes()) {
                     int top = preview.getLinePixel(preview.getLineAtOffset(quote.start()));
@@ -561,6 +577,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             ? UIStyles.getContrastColor(background) : foreground);
         preview.setMarginColor(background);
         preview.setLineBackground(0, preview.getLineCount(), background);
+        Color codeBackground = tint(7);
         StyleRange[] styles = new StyleRange[markdown.spans().size()];
         int index = 0;
         for (MarkdownPreview.Span span : markdown.spans()) {
@@ -579,7 +596,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             }
             style.font = resources.get(font.withStyle(flags));
             if (span.code()) {
-                style.background = tint(10);
+                style.background = codeBackground;
             }
             if (span.link() != null) {
                 style.underline = true;
@@ -595,6 +612,14 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             int count = preview.getLineAtOffset(quote.end()) - first + 1;
             preview.setLineIndent(first, count, quote.depth() * QUOTE_INDENT);
             preview.setLineWrapIndent(first, count, quote.depth() * QUOTE_INDENT);
+        }
+        for (var block : markdown.codeBlocks()) {
+            int first = preview.getLineAtOffset(block.start());
+            int count = preview.getLineAtOffset(block.end()) - first + 1;
+            int indent = block.quoteDepth() * QUOTE_INDENT + CODE_INDENT;
+            preview.setLineBackground(first, count, codeBackground);
+            preview.setLineIndent(first, count, indent);
+            preview.setLineWrapIndent(first, count, indent);
         }
         for (var table : markdown.tables()) {
             layoutTable(preview, table);

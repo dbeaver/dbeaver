@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Alignment;
 import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Cell;
+import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.CodeBlock;
 import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Quote;
 import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Span;
 import org.jkiss.dbeaver.ui.editors.notebook.swt.MarkdownPreview.Table;
@@ -58,6 +59,7 @@ final class MarkdownParser {
     private final StringBuilder text = new StringBuilder();
     private final List<Span> spans = new ArrayList<>();
     private final List<Quote> quotes = new ArrayList<>();
+    private final List<CodeBlock> codeBlocks = new ArrayList<>();
     private final List<Table> tables = new ArrayList<>();
     private final Map<String, String> references = new HashMap<>();
 
@@ -77,7 +79,7 @@ final class MarkdownParser {
             }
         }
         blocks(lines, 0);
-        return new MarkdownPreview(text.toString(), spans, tables, quotes);
+        return new MarkdownPreview(text.toString(), spans, tables, quotes, codeBlocks);
     }
 
     private int fenceEnd(@NotNull List<String> lines, int start, @NotNull String marker) {
@@ -114,7 +116,11 @@ final class MarkdownParser {
             if (fence.matches()) {
                 int start = i + 1;
                 i = fenceEnd(lines, start, fence.group(1));
-                append(String.join("\n", lines.subList(start, i)), flags | CODE, 0, null);
+                int offset = text.length();
+                append(String.join("\n", lines.subList(start, i)), CODE, 0, null);
+                if (text.length() > offset) {
+                    codeBlocks.add(new CodeBlock(offset, text.length(), depth));
+                }
             } else if (line.startsWith(">") && depth < MAX_QUOTE_DEPTH) {
                 final int start = text.length();
                 var nested = new ArrayList<String>();

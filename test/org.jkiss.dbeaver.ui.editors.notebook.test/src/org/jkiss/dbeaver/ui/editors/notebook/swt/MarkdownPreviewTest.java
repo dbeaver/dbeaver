@@ -56,6 +56,30 @@ public final class MarkdownPreviewTest {
     }
 
     @Test
+    void distinguishCodeBlocksFromInlineCode() {
+        var preview = MarkdownPreview.parse("""
+            Use `x` here.
+
+            ```json
+            [
+              42
+
+            ]
+            ```
+
+            > ~~~sql
+            > SELECT 1
+            > ~~~
+            """);
+        Assertions.assertEquals("Use x here.\n\n[\n  42\n\n]\n\nSELECT 1", preview.text());
+        Assertions.assertEquals(List.of(
+            new MarkdownPreview.CodeBlock(13, 22, 0),
+            new MarkdownPreview.CodeBlock(24, 32, 1)
+        ), preview.codeBlocks());
+        Assertions.assertTrue(MarkdownPreview.parse("`x` and <kbd>Enter</kbd>").codeBlocks().isEmpty());
+    }
+
+    @Test
     void ignoreReferencesInFencedCode() {
         var preview = MarkdownPreview.parse("~~~\n[id]: https://example.org\n~~~\n\n[text][id]");
         Assertions.assertTrue(preview.text().endsWith("[text][id]"));

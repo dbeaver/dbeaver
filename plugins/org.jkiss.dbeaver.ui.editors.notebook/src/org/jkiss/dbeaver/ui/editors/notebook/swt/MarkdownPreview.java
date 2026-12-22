@@ -25,7 +25,8 @@ record MarkdownPreview(
     @NotNull String text,
     @NotNull List<Span> spans,
     @NotNull List<Table> tables,
-    @NotNull List<Quote> quotes
+    @NotNull List<Quote> quotes,
+    @NotNull List<CodeBlock> codeBlocks
 ) {
     enum Alignment { LEFT, CENTER, RIGHT }
 
@@ -36,6 +37,9 @@ record MarkdownPreview(
     }
 
     record Quote(int start, int end, int depth) {
+    }
+
+    record CodeBlock(int start, int end, int quoteDepth) {
     }
 
     record Table(int start, @NotNull List<List<Cell>> rows) {
