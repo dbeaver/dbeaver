@@ -20,10 +20,10 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdSQLDialect;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableColumn;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableForeignKey;
+import org.jkiss.dbeaver.ext.firebird.model.FireBirdTableIndex;
 import org.jkiss.dbeaver.ext.generic.edit.GenericTableManager;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
-import org.jkiss.dbeaver.ext.generic.model.GenericTableForeignKey;
-import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -45,8 +45,8 @@ public class FireBirdTableManager extends GenericTableManager {
     private static final Class<? extends DBSObject>[] CHILD_TYPES = CommonUtils.array(
         FireBirdTableColumn.class,
         GenericUniqueKey.class,
-        GenericTableForeignKey.class,
-        GenericTableIndex.class
+        FireBirdTableForeignKey.class,
+        FireBirdTableIndex.class
     );
 
     @NotNull

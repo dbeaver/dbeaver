@@ -17,16 +17,15 @@
 package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.firebird.edit.FireBirdIndexManager;
 import org.jkiss.dbeaver.ext.firebird.edit.FireBirdTableColumnManager;
 import org.jkiss.dbeaver.ext.firebird.edit.FireBirdTableManager;
-import org.jkiss.dbeaver.ext.generic.edit.GenericIndexManager;
 import org.jkiss.dbeaver.ext.generic.edit.GenericPrimaryKeyManager;
 import org.jkiss.dbeaver.ext.generic.model.ConstraintKeysCache;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
-import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableIndexColumn;
 import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.DBPScriptObject;
@@ -34,7 +33,6 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
-import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -164,12 +162,12 @@ public class FireBirdTableConstraintTest extends DBeaverUnitTest {
         Mockito.when(price.getDomainName()).thenReturn("INTEGER");
         String condition = "PRICE >= 0 /* marker /* */ -- comment\nAND PRICE < 10";
         var check = new FireBirdTableConstraint(table, "CK_PRICE", DBSEntityConstraintType.CHECK, condition, true);
-        var index = new GenericTableIndex(table, true, null, 0, "IX_PRICE", DBSIndexType.OTHER, true);
+        var index = new FireBirdTableIndex(table, true, "IX_PRICE", true);
         index.addColumn(new GenericTableIndexColumn(index, price, 1, true));
 
         Map<String, Object> options = Map.of(DBPScriptObject.OPTION_SCRIPT_FORMAT_COMPACT, true);
         var command = manager.makeCreateCommand(table, options);
-        command.aggregateCommand(new GenericIndexManager().makeCreateCommand(index, options));
+        command.aggregateCommand(new FireBirdIndexManager().makeCreateCommand(index, options));
         command.aggregateCommand(new GenericPrimaryKeyManager().makeCreateCommand(check, options));
         command.aggregateCommand(new FireBirdTableColumnManager().makeCreateCommand(price, options));
         var actions = command.getPersistActions(new VoidProgressMonitor(), Mockito.mock(DBCExecutionContext.class), options);

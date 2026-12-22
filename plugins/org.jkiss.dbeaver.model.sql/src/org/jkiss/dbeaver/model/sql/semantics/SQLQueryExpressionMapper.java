@@ -345,7 +345,7 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
         Map.entry(STMKnownRuleNames.tableValueConstructor, (n, cc, r) -> {
             List<STMTreeNode> rowNodes = n.findChildrenOfName(STMKnownRuleNames.rowValueConstructor);
             boolean hasErrors = false;
-            List<List<SQLQueryValueExpression>> rows = new LinkedList<>();
+            List<SQLQueryValueFlattenedExpression> rows = new LinkedList<>();
 
             for (STMTreeNode rowNode : rowNodes) {
                 STMTreeNode valueNode = rowNode.findFirstChildOfName(STMKnownRuleNames.rowValueConstructorElement);
@@ -355,7 +355,7 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                     List<SQLQueryValueExpression> values = actualValueNode == null
                         ? Collections.emptyList()
                         : List.of(r.collectValueExpression(actualValueNode, null));
-                    rows.addLast(values);
+                    rows.addLast(new SQLQueryValueFlattenedExpression(rowNode, values));
                 } else {
                     STMTreeNode rowValuesNode = rowNode.findFirstChildOfName(STMKnownRuleNames.rowValueConstructorList);
                     if (rowValuesNode != null) {
@@ -368,9 +368,9 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
                                         : new SQLQueryValueFlattenedExpression(en, Collections.emptyList());
                                 }).toList();
                         hasErrors |= rowNode.hasErrorChildren() || rowValuesNode.hasErrorChildren();
-                        rows.addLast(values);
+                        rows.addLast(new SQLQueryValueFlattenedExpression(rowNode, values));
                     } else if (cc.isEmpty()) {
-                        rows.addLast(Collections.emptyList());
+                        rows.addLast(new SQLQueryValueFlattenedExpression(rowNode, Collections.emptyList()));
                     } else {
                         // TODO subquery as table-value rows source
                     }
