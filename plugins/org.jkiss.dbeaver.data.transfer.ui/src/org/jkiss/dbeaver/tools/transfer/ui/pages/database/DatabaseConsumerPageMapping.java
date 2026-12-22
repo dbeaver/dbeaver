@@ -1327,10 +1327,12 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
     ) throws DBException {
         // container's tables
         DBSObjectContainer container = settings.getContainer();
-        String unquotedName = container.getDataSource().getSQLDialect().getUnquotedIdentifier(name, true);
+        var dialect = container.getDataSource().getSQLDialect();
+        String unquotedName = dialect.getUnquotedIdentifier(name, true);
         DatabaseMappingType mappingType = containerMapping.getMappingType();
         // Auto-generated/encoded target names must be decoded. Raw names are used unchanged only
         // when they come from a resolved target and have not been edited.
+        boolean caseSensitive = DBUtils.isQuotedIdentifier(container.getDataSource(), name) && !dialect.useCaseInsensitiveNameLookup();
         boolean storedNameIsRaw = (mappingType == DatabaseMappingType.existing
             || mappingType == DatabaseMappingType.recreate)
             && containerMapping.getTarget() != null
@@ -1361,7 +1363,7 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                     lookupName = unquotedName;
                     existingObject = ns.getObjectByName(monitor, lookupName);
                 }
-                if (existingObject != null) {
+                if (existingObject != null && (!caseSensitive || lookupName.equals(existingObject.getName()))) {
                     if (existingObject instanceof DBSDataManipulator) {
                         targetDataContainer = (DBSDataManipulator) existingObject;
                     } else {
@@ -1396,10 +1398,11 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                     targetDataContainer = (DBSDataManipulator) child;
                     break;
                 }
-                if (targetDataContainer == null && primaryName.equalsIgnoreCase(childName)) {
+                if (!caseSensitive && targetDataContainer == null && primaryName.equalsIgnoreCase(childName)) {
                     targetDataContainer = (DBSDataManipulator) child;
                 }
-                if (secondaryName != null && targetDataContainer == null && secondaryName.equalsIgnoreCase(childName)) {
+                if (secondaryName != null && targetDataContainer == null
+                    && (caseSensitive ? secondaryName.equals(childName) : secondaryName.equalsIgnoreCase(childName))) {
                     targetDataContainer = (DBSDataManipulator) child;
                 }
             }
@@ -1459,7 +1462,9 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
             //loadAndUpdateColumnsModel();
             for (Object element : elementList) {
                 if (element instanceof DatabaseMappingContainer container) {
-                    setMappingTarget(monitor, container, container.getTargetName(), true, false);
+                    String targetName = container.getTarget() == null ? container.getTargetName()
+                        : DBUtils.getQuotedIdentifier(container.getTarget());
+                    setMappingTarget(monitor, container, targetName, true, false);
                 }
             }
         });
@@ -1785,12 +1790,21 @@ public class DatabaseConsumerPageMapping extends DataTransferPageNodeSettings {
                         newMapping = new DatabaseMappingContainer(getDatabaseConsumerSettings(), sourceDataContainer);
                     }
 
+                    if (pipeConsumer instanceof DatabaseTransferConsumer databaseConsumer &&
+                        databaseConsumer.getTargetTableName() != null && newMapping.getTarget() == null) {
+                        newMapping.setTargetName(databaseConsumer.getTargetTableName());
+                    }
+                    boolean explicitTarget = firstInit && pipeConsumer instanceof DatabaseTransferConsumer databaseConsumer &&
+                        (databaseConsumer.getTargetObject() != null || databaseConsumer.getTargetTableName() != null);
+                    if (explicitTarget) {
+                        mapping = null;
+                    }
                     newMapping.getAttributeMappings(monitor);
 
                     // Update current mapping if it differs from new one
                     if (mapping == null || !mapping.isSameMapping(newMapping)) {
                         mapping = newMapping;
-                        settings.addDataMappings(getWizard().getRunnableContext(), sourceDataContainer, mapping);
+                        settings.addDataMappings(getWizard().getRunnableContext(), sourceDataContainer, mapping, !explicitTarget);
                     }
                     model.add(mapping);
                 }

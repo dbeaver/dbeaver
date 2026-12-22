@@ -364,6 +364,11 @@ public class DatabaseMappingAttribute implements DatabaseMappingObject {
         }
 
         if (targetDataSource != null) {
+            if (mappingType == DatabaseMappingType.create && source instanceof StreamDataImporterColumnInfo column
+                && column.isLengthEstimated() && column.getDataKind() == DBPDataKind.STRING
+                && targetDataSource.getDataSourceFeature(DBPDataSource.FEATURE_UNBOUNDED_STRING_TYPE) instanceof String typeName) {
+                return typeName;
+            }
             changeDataTypeLength(targetDataSource);
         }
         if (source == null) {

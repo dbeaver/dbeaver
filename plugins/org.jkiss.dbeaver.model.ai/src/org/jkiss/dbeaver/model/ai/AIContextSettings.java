@@ -62,12 +62,14 @@ public abstract class AIContextSettings {
         public Boolean dataReadingAllowed;
         public AIDatabaseScope scope;
         public String[] objects;
+        public Boolean conversationScope;
 
         public PersistentSettings() {
         }
 
         public PersistentSettings(@NotNull PersistentSettings source) {
             confirmed = source.confirmed;
+            conversationScope = source.conversationScope;
             mcpEnabled = source.mcpEnabled;
             datadamMcpEnabled = source.datadamMcpEnabled;
             dataReadingAllowed = source.dataReadingAllowed;
