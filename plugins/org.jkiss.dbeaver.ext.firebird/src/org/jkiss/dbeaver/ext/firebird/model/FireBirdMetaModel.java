@@ -468,6 +468,7 @@ public class FireBirdMetaModel extends GenericMetaModel
         return null;
     }
 
+    @NotNull
     @Override
     public JDBCStatement prepareUniqueConstraintsLoadStatement(
         @NotNull JDBCSession session,
@@ -506,6 +507,7 @@ public class FireBirdMetaModel extends GenericMetaModel
         return dbStat;
     }
 
+    @NotNull
     @Override
     public DBSEntityConstraintType getUniqueConstraintType(@NotNull JDBCResultSet dbResult) throws DBException, SQLException {
         String constraintType = JDBCUtils.safeGetStringTrimmed(dbResult, "CONSTRAINT_TYPE");
