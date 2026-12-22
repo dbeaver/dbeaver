@@ -388,7 +388,7 @@ public class SearchDataPage extends AbstractSearchPage {
         for (Object node : nodes) {
             if (node instanceof DBNDatabaseNode) {
                 DBSObject object = ((DBNDatabaseNode) node).getObject();
-                if (object instanceof DBSDataContainer || object instanceof DBSObjectContainer) {
+                if (object instanceof DBSDataContainer || object instanceof DBSObjectContainer || object instanceof DBNDatabaseFolder) {
                     if (!sourcesString.isEmpty()) {
                         sourcesString.append("|"); //$NON-NLS-1$
                     }
