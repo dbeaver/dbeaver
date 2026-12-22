@@ -788,25 +788,8 @@ public class DatabaseTransferUtils {
         final DBERegistry editorsRegistry = DBWorkbench.getPlatform().getEditorsRegistry();
 
         Class<? extends DBSObject> tableClass = getTableClass(monitor, schema);
-        return createTargetDynamicTable(
-            monitor,
-            new TargetCommandContext(executionContext),
-            schema,
-            containerMapping,
-            recreate,
-            getTableManager(editorsRegistry, tableClass)
-        );
-    }
-
-    @Nullable
-    static DBSDataManipulator createTargetDynamicTable(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull DBETransientObjectContext commandContext,
-        @NotNull DBSObjectContainer schema,
-        @NotNull DatabaseMappingContainer containerMapping,
-        boolean recreate,
-        @NotNull DBEObjectMaker<DBSEntity, ?> tableManager
-    ) throws DBException {
+        SQLObjectEditor<DBSEntity, ?> tableManager = getTableManager(editorsRegistry, tableClass);
+        DBECommandContext commandContext = new TargetCommandContext(executionContext);
         boolean createOnInsert = (tableManager.getMakerOptions(schema.getDataSource()) & DBEObjectMaker.FEATURE_CREATE_ON_INSERT) != 0;
         Map<String, Object> options = new HashMap<>();
         options.put(SQLObjectEditor.OPTION_SKIP_CONFIGURATION, true);
