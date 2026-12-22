@@ -168,4 +168,64 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
         // A quoted 'f' is a literal, not a fraction
         Assertions.assertEquals("2022-12-16 f09", formatter("yyyy-MM-dd 'f'HH", "UTC").formatValue(value));
     }
+
+    @Test
+    public void fractionBeforeOffsetOrTextAcceptsAnyPrecision() throws ParseException {
+        OffsetDateTime expected = dateTime(80_000_000).atOffset(ZoneOffset.UTC);
+        DateTimeDataFormatter iso = formatter("yyyy-MM-dd'T'HH:mm:ss[.fffffffff]XXX", "UTC");
+        Assertions.assertEquals(expected, iso.parseValue("2022-12-16T09:09:09.08Z", OffsetDateTime.class));
+        Assertions.assertEquals(expected, iso.parseValue("2022-12-16T09:09:09.080+00:00", OffsetDateTime.class));
+        Assertions.assertEquals(dateTime(0).atOffset(ZoneOffset.UTC), iso.parseValue("2022-12-16T09:09:09Z", OffsetDateTime.class));
+        DateTimeDataFormatter rfc = formatter("yyyy-MM-dd HH:mm:ss.fffZ", "UTC");
+        Assertions.assertEquals(expected, rfc.parseValue("2022-12-16 09:09:09.08+0000", OffsetDateTime.class));
+        Assertions.assertEquals(
+            dateTime(123_456_789).atOffset(ZoneOffset.UTC),
+            rfc.parseValue("2022-12-16 09:09:09.123456789+0000", OffsetDateTime.class));
+        // Text is printed in the default locale, so the input is made from the formatted value
+        for (String letters : new String[]{"z", "a", "G", "E", "EEEE"}) {
+            DateTimeDataFormatter text = formatter("yyyy-MM-dd HH:mm:ss.fff" + letters, "UTC");
+            String input = text.formatValue(dateTime(80_000_000)).replace(".080", ".08");
+            Assertions.assertEquals(dateTime(80_000_000), text.parseValue(input, LocalDateTime.class), input);
+        }
+    }
+
+    @Test
+    public void fractionNextToFieldKeepsItsWidth() throws ParseException {
+        // The month name starts with a digit in Japanese ("12月") and the narrow weekday in Azerbaijani ("5"),
+        // and the java.time formatters use the default locale
+        String[][] cases = {
+            {"yyyyMMddHHmmssfff", "en-US"},
+            {"yyyy-MM-dd HH:mm:ss.fffMMM", "ja"},
+            {"yyyy-MM-dd HH:mm:ss.fffEEEEE", "az"},
+        };
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            for (String[] testCase : cases) {
+                Locale.setDefault(Locale.forLanguageTag(testCase[1]));
+                DateTimeDataFormatter formatter = formatter(testCase[0], "UTC");
+                for (int nanos : new int[]{0, 80_000_000}) {
+                    Assertions.assertEquals(
+                        dateTime(nanos),
+                        formatter.parseValue(formatter.formatValue(dateTime(nanos)), LocalDateTime.class),
+                        testCase[0] + ", " + testCase[1] + ", nanos " + nanos);
+                }
+            }
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
+        Assertions.assertEquals("20221216090909080", formatter("yyyyMMddHHmmssfff", "UTC").formatValue(dateTime(80_000_000)));
+    }
+
+    @Test
+    public void zeroNanosOutputParsesBackWhenTextAfterSectionLooksLikeFraction() throws ParseException {
+        for (String pattern : new String[]{"HH:mm:ss[.fff].dd.MM.yyyy", "yyyy-MM-dd HH:mm:ss[ fff] yyyy"}) {
+            DateTimeDataFormatter formatter = formatter(pattern, "UTC");
+            for (int nanos : new int[]{0, 80_000_000}) {
+                Assertions.assertEquals(
+                    dateTime(nanos),
+                    formatter.parseValue(formatter.formatValue(dateTime(nanos)), LocalDateTime.class),
+                    pattern + ", nanos " + nanos);
+            }
+        }
+    }
 }

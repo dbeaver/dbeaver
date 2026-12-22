@@ -35,6 +35,7 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAccessor;
+import java.time.temporal.TemporalQuery;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Map;
@@ -43,6 +44,9 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
 
     public static final String PROP_PATTERN = "pattern";
     public static final String PROP_TIMEZONE = "timezone";
+
+    // Pattern letters whose output never starts with a digit: am/pm, era, offsets and zone names
+    private static final String TEXT_LETTERS = "aGXZz";
 
     private String pattern;
     private ZoneId zone;
@@ -122,14 +126,14 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         if (typeHint != null) {
             if (LocalDateTime.class.isAssignableFrom(typeHint)) {
                 try {
-                    return LocalDateTime.parse(value, parseFormatter);
+                    return parseTemporal(value, LocalDateTime::from);
                 } catch (DateTimeParseException e) {
                     throw new ParseException(e.getParsedString(), e.getErrorIndex());
                 }
             }
             if (OffsetDateTime.class.isAssignableFrom(typeHint)) {
                 try {
-                    return OffsetDateTime.parse(value, parseFormatter);
+                    return parseTemporal(value, OffsetDateTime::from);
                 } catch (DateTimeParseException e) {
                     throw new ParseException(e.getParsedString(), e.getErrorIndex());
                 }
@@ -137,12 +141,28 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         }
         try {
             if (hasZone) {
-                return OffsetDateTime.parse(value, parseFormatter);
+                return parseTemporal(value, OffsetDateTime::from);
             } else {
-                return LocalDateTime.parse(value, parseFormatter);
+                return parseTemporal(value, LocalDateTime::from);
             }
         } catch (Exception e) {
             return dateFormat.parse(value);
+        }
+    }
+
+    @NotNull
+    private <T> T parseTemporal(@NotNull String value, @NotNull TemporalQuery<T> query) {
+        try {
+            return parseFormatter.parse(value, query);
+        } catch (DateTimeParseException e) {
+            // Text printed without the optional fraction can go on with what looks like one, as "09:09:09.16.12.2022"
+            // for HH:mm:ss[.fff].dd.MM.yyyy, and java.time does not go back once the section matched,
+            // so try the formatter that printed it
+            try {
+                return zeroNanosFormatter.parse(value, query);
+            } catch (DateTimeParseException ignored) {
+                throw e;
+            }
         }
     }
 
@@ -161,7 +181,8 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
      * number without leading zeros, so every run of 'f' becomes a fixed-width fraction.
      *
      * @param skipOptionalFraction drop optional sections holding only 'f' and literals, as ExtendedDateFormat does for zero nanos
-     * @param forParse accept a fraction of 1 to 9 digits, unless a field or a digit literal follows it directly
+     * @param forParse accept a fraction of 1 to 9 digits, unless a pattern letter sits directly before it
+     *                 or what follows it may start with a digit (see isFollowedByDigits)
      */
     @NotNull
     private static DateTimeFormatter buildJavaTimeFormatter(
@@ -188,8 +209,11 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 }
                 flushPattern(builder, chunk);
                 int width = Math.min(end - i, 9);
-                // A field or digit literal right after the fraction needs its digits, so the fraction keeps its width then
-                boolean flexible = forParse && !isFollowedByDigits(pattern, end);
+                // With no separator before the fraction, or with digits right after it,
+                // only the fixed width is unambiguous
+                boolean flexible = forParse
+                    && !(i > 0 && isAsciiLetter(pattern.charAt(i - 1)))
+                    && !isFollowedByDigits(pattern, end);
                 builder.appendFraction(ChronoField.NANO_OF_SECOND, flexible ? 1 : width, flexible ? 9 : width, false);
                 i = end - 1;
             } else if (c == '[' && skipOptionalFraction && (sectionEnd = getFractionSectionEnd(pattern, i)) > 0) {
@@ -213,7 +237,8 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
 
     /**
      * Tells whether what comes right after {@code index} may start with a digit, skipping optional section brackets:
-     * a pattern letter, or a digit literal, unquoted or quoted.
+     * a digit literal, unquoted or quoted, or a pattern letter other than am/pm, era, offset, zone name
+     * and day-of-week up to 4 letters, whose text never starts with a digit in any locale.
      */
     private static boolean isFollowedByDigits(@NotNull String pattern, int index) {
         int length = pattern.length();
@@ -224,7 +249,11 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 return i + 1 < length && isAsciiDigit(pattern.charAt(i + 1));
             }
             if (c != '[' && c != ']') {
-                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || isAsciiDigit(c);
+                if (c == 'E') {
+                    // Only the narrow day-of-week form is a digit in some locales
+                    return pattern.startsWith("EEEEE", i);
+                }
+                return isAsciiLetter(c) ? TEXT_LETTERS.indexOf(c) < 0 : isAsciiDigit(c);
             }
         }
         return false;
@@ -232,6 +261,10 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
 
     private static boolean isAsciiDigit(char c) {
         return c >= '0' && c <= '9';
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
     }
 
     /**
@@ -251,7 +284,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 i = end;
             } else if (c == 'f') {
                 hasFraction = true;
-            } else if (c == '[' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+            } else if (c == '[' || isAsciiLetter(c)) {
                 return -1;
             } else if (c == ']') {
                 return hasFraction ? i : -1;
