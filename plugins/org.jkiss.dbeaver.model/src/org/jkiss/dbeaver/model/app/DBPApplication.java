@@ -59,6 +59,13 @@ public interface DBPApplication {
     boolean isMultiuser();
 
     /**
+     * Whether the administrator explicitly enabled the driver by its full provider and driver ID.
+     */
+    default boolean isDriverExplicitlyEnabled(@NotNull String fullDriverId) {
+        return false;
+    }
+
+    /**
      * Distributed application requires remote server.
      */
     boolean isDistributed();

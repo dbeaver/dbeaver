@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.ext.h2.model.H2DataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
@@ -138,11 +139,47 @@ public class H2ConnectionValidationTest {
     }
 
     @Test
-    public void rejectsDatabaseFileInMultiuserMode() {
-        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+    public void rechecksExplicitDriverApprovalForEveryMultiuserConnection() throws DBCException {
+        String url = "jdbc:h2:./data";
+        useServerDriver("h2:h2_embedded_v3", true);
+        Mockito.when(platform.getApplication().isDriverExplicitlyEnabled("h2:h2_embedded_v3")).thenReturn(false, true, false);
+
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        addConnectedContext();
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    @Test
+    public void enablingServerDriverDoesNotAuthorizeFileAccess() {
+        useServerDriver("h2:h2_server", false);
+        Mockito.when(platform.getApplication().isDriverExplicitlyEnabled("h2:h2_server")).thenReturn(true);
         Assertions.assertThrows(DBCException.class, () ->
             dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data", new Properties()));
         Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    @Test
+    public void enablingEmbeddedDriverDoesNotAuthorizeInitializationSql() {
+        useServerDriver("h2:h2_embedded_v3", true);
+        Mockito.when(platform.getApplication().isDriverExplicitlyEnabled("h2:h2_embedded_v3")).thenReturn(true);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data;INIT=CALL 1", new Properties()));
+        configuration.getBootstrap().getInitQueries().add("CALL 2");
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data", new Properties()));
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    private void useServerDriver(@NotNull String fullId, boolean embedded) {
+        DBPDriver driver = Mockito.mock(DBPDriver.class);
+        Mockito.when(container.getDriver()).thenReturn(driver);
+        Mockito.when(driver.isEmbedded()).thenReturn(embedded);
+        Mockito.when(driver.getFullId()).thenReturn(fullId);
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
     }
 
     @Test

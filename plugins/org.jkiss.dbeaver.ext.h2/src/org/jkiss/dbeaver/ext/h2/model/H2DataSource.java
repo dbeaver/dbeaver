@@ -114,8 +114,13 @@ public class H2DataSource extends GenericDataSource {
     }
 
     private void validateDatabaseFile(@NotNull String url) throws DBCException {
-        if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
-            throw new DBCException("Opening H2 database files is not allowed in multi-user mode");
+        var application = DBWorkbench.getPlatform().getApplication();
+        if (application.isMultiuser()) {
+            var driver = getContainer().getDriver();
+            if (!driver.isEmbedded() || !application.isDriverExplicitlyEnabled(driver.getFullId())) {
+                throw new DBCException("Opening H2 database files requires an explicitly enabled embedded driver");
+            }
+            return;
         }
         // A reconnect can reuse the data source after closing all its contexts.
         if (url.equals(approvedDatabaseUrl) && hasDefaultInstance() &&
