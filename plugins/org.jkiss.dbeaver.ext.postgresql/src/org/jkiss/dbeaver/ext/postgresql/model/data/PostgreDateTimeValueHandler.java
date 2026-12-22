@@ -63,8 +63,9 @@ public class PostgreDateTimeValueHandler extends JDBCDateTimeValueHandler {
     // SimpleDateFormat's "Z" writes the offset as hours and minutes only, so a local-mean-time offset such as
     // +00:09:21 (Europe/Paris before 1911) would lose its seconds. The date part stays on SimpleDateFormat so
     // pre-1582 values keep the Julian calendar of java.util.Date, and "xxxxx" adds offset seconds only when present.
+    // There is no space before the offset because CrateDB, which also uses this handler, rejects it.
     private static final ThreadLocal<SimpleDateFormat> NATIVE_TIMESTAMPTZ_DATE_FORMAT =
-        ThreadLocal.withInitial(() -> new SimpleDateFormat("''" + DBConstants.DEFAULT_TIMESTAMP_FORMAT + " "));
+        ThreadLocal.withInitial(() -> new SimpleDateFormat("''" + DBConstants.DEFAULT_TIMESTAMP_FORMAT));
     private static final DateTimeFormatter NATIVE_TIMESTAMPTZ_OFFSET_FORMAT = DateTimeFormatter.ofPattern("xxxxx''");
     private static final Format NATIVE_TIMESTAMPTZ_FORMAT = new NativeTimestampTzFormat();
 
