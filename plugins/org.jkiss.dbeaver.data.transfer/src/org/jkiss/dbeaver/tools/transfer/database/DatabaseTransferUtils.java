@@ -788,26 +788,53 @@ public class DatabaseTransferUtils {
         final DBERegistry editorsRegistry = DBWorkbench.getPlatform().getEditorsRegistry();
 
         Class<? extends DBSObject> tableClass = getTableClass(monitor, schema);
-        SQLObjectEditor tableManager = getTableManager(editorsRegistry, tableClass);
-        DBECommandContext commandContext = new TargetCommandContext(executionContext);
+        return createTargetDynamicTable(
+            monitor,
+            new TargetCommandContext(executionContext),
+            schema,
+            containerMapping,
+            recreate,
+            getTableManager(editorsRegistry, tableClass)
+        );
+    }
+
+    @Nullable
+    static DBSDataManipulator createTargetDynamicTable(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBETransientObjectContext commandContext,
+        @NotNull DBSObjectContainer schema,
+        @NotNull DatabaseMappingContainer containerMapping,
+        boolean recreate,
+        @NotNull DBEObjectMaker<DBSEntity, ?> tableManager
+    ) throws DBException {
+        boolean createOnInsert = (tableManager.getMakerOptions(schema.getDataSource()) & DBEObjectMaker.FEATURE_CREATE_ON_INSERT) != 0;
         Map<String, Object> options = new HashMap<>();
         options.put(SQLObjectEditor.OPTION_SKIP_CONFIGURATION, true);
         if (recreate && containerMapping.getTarget() != null) {
-            tableManager.deleteObject(commandContext, containerMapping.getTarget(), options);
+            if (createOnInsert) {
+                // Do not drop the existing object before the first row has even been validated.
+                throw new DBException("Recreating a target that is created on first insert is not supported");
+            }
+            if (!(containerMapping.getTarget() instanceof DBSEntity entity)) {
+                throw new DBException("Target is not a database entity: " + containerMapping.getTargetName());
+            }
+            tableManager.deleteObject(commandContext, entity, options);
             commandContext.saveChanges(monitor, options);
         }
-        DBSObject targetEntity = tableManager.createNewObject(monitor, commandContext, schema, null, options);
+        DBSEntity targetEntity = tableManager.createNewObject(monitor, commandContext, schema, null, options);
         if (targetEntity == null) {
             throw new DBException("Null target entity returned");
         }
-        if (targetEntity instanceof DBPNamedObject2) {
-            ((DBPNamedObject2) targetEntity).setName(containerMapping.getTargetName());
+        if (targetEntity instanceof DBPNamedObject2 namedObject) {
+            namedObject.setName(containerMapping.getTargetName());
         } else {
             throw new DBException("Can not set name for target entity '" + targetEntity.getClass().getName() + "'");
         }
-        commandContext.saveChanges(monitor, options);
+        if (!createOnInsert) {
+            commandContext.saveChanges(monitor, options);
+        }
         if (targetEntity instanceof DBSDataManipulator dataManipulator) {
-            if (targetEntity instanceof DBSDocumentContainer && tableManager.getObjectsCache(targetEntity) == null) {
+            if (createOnInsert || (targetEntity instanceof DBSDocumentContainer && tableManager.getObjectsCache(targetEntity) == null)) {
                 return dataManipulator;
             }
             return null;
