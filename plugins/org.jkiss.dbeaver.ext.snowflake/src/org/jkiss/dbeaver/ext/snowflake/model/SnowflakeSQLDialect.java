@@ -358,6 +358,11 @@ public class SnowflakeSQLDialect extends GenericSQLDialect implements TPRuleProv
         addKeywords(Arrays.asList(SNOWFLAKE_KEYWORDS), DBPKeywordType.KEYWORD);
     }
 
+    @Override
+    public int findLineCommentPos(@NotNull String sql, int start) {
+        return SQLUtils.findLineCommentPos(this, sql, start, SQLDollarQuoteRule.PLAIN_DELIMITER);
+    }
+
     @NotNull
     @Override
     public TPRule[] extendRules(@Nullable DBPDataSourceContainer dataSource, @NotNull RulePosition position) {

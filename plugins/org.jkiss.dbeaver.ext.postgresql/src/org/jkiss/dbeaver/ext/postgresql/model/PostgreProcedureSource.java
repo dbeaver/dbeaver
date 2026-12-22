@@ -19,16 +19,13 @@ package org.jkiss.dbeaver.ext.postgresql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
-
-import java.util.regex.Pattern;
+import org.jkiss.dbeaver.model.sql.parser.rules.SQLDollarQuoteRule;
 
 /**
  * A routine definition with a dollar-quoted body, as returned by pg_get_functiondef.
  * Keeps the surrounding DDL intact when editing only the body.
  */
 public final class PostgreProcedureSource {
-    static final Pattern DOLLAR_QUOTE = Pattern.compile("\\$(?:[\\p{L}_][\\p{L}\\p{N}_]*)?\\$");
-
     private final String definition;
     private final int start;
     private final int end;
@@ -86,7 +83,7 @@ public final class PostgreProcedureSource {
                 }
                 afterAs = false;
             } else if (c == '$') {
-                var matcher = DOLLAR_QUOTE.matcher(definition).region(offset, definition.length());
+                var matcher = SQLDollarQuoteRule.TAGGED_DELIMITER.matcher(definition).region(offset, definition.length());
                 if (!matcher.lookingAt()) {
                     offset++;
                     afterAs = false;

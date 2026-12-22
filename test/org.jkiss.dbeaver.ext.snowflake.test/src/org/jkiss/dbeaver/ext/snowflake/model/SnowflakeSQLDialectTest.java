@@ -16,12 +16,24 @@
  */
 package org.jkiss.dbeaver.ext.snowflake.model;
 
+import org.jkiss.dbeaver.model.impl.sql.edit.struct.SQLTableManager;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class SnowflakeSQLDialectTest extends DBeaverUnitTest {
+    @Test
+    public void keepsDollarQuotedDefaultsWhenRemovingLineComments() {
+        SQLDialect dialect = new SnowflakeSQLDialect();
+        String declaration = "QTY INTEGER DEFAULT length($$/*$$)";
+        StringBuilder query = new StringBuilder(declaration + " -- note");
+        Assertions.assertEquals(declaration, SQLTableManager.removeLineComments(query.toString(), dialect));
+        SQLTableManager.appendCommaBeforeLastComment(query, dialect, 0);
+        Assertions.assertEquals(declaration + ", -- note", query.toString());
+        Assertions.assertEquals("DEFAULT $$//$$", SQLTableManager.removeLineComments("DEFAULT $$//$$ // note", dialect));
+    }
+
     @Test
     public void quoteStatusStringTest() {
         SQLDialect dialect = new SnowflakeSQLDialect();
