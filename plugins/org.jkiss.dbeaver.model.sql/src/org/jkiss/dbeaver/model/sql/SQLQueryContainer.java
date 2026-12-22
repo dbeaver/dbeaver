@@ -32,14 +32,6 @@ import java.util.Map;
  */
 public interface SQLQueryContainer extends DBPDataSourceContainerProvider, DBPContextProvider {
 
-    /**
-     * Returns the query context, waiting for pending initialization on a background thread.
-     */
-    @Nullable
-    default DBCExecutionContext awaitExecutionContext(@NotNull DBRProgressMonitor monitor) throws DBException {
-        return getExecutionContext();
-    }
-
     SQLScriptContext getScriptContext();
 
     SQLScriptElement getQuery();
@@ -49,6 +41,14 @@ public interface SQLQueryContainer extends DBPDataSourceContainerProvider, DBPCo
     // zero-based among the result sets returned by this query
     default int getQueryResultIndex() {
         return 0;
+    }
+
+    /**
+     * Returns the query context, waiting for pending initialization on a background thread.
+     */
+    @Nullable
+    default DBCExecutionContext awaitExecutionContext(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getExecutionContext();
     }
 
 }

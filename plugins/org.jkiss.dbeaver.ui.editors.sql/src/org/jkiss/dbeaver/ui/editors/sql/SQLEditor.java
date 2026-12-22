@@ -686,7 +686,7 @@ public class SQLEditor extends SQLEditorBase implements
         return getExecutionContext();
     }
 
-    private void initSeparateConnection(@NotNull DBPDataSource dataSource, Runnable onSuccess, boolean readDefaultsFromInstance) {
+    private void initSeparateConnection(@NotNull DBPDataSource dataSource, @Nullable Runnable onSuccess, boolean readDefaultsFromInstance) {
         final OpenContextJob job = new OpenContextJob(dataSource, onSuccess, readDefaultsFromInstance);
         job.schedule();
     }

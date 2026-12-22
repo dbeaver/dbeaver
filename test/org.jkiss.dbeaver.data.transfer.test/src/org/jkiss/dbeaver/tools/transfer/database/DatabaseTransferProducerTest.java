@@ -27,19 +27,18 @@ import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.stream.model.StreamDataSource;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.*;
+import org.mockito.Mockito;
 
 class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
     public interface QueryResults extends DBSDataContainer, DBPAdaptable, DBPContextProvider {
     }
 
-    private final QueryResults results = mock(QueryResults.class);
-    private final SQLQueryContainer query = mock(SQLQueryContainer.class);
+    private final QueryResults results = Mockito.mock(QueryResults.class);
+    private final SQLQueryContainer query = Mockito.mock(SQLQueryContainer.class);
     private final StreamTransferConsumer consumer = new StreamTransferConsumer();
     private final DatabaseProducerSettings settings = new DatabaseProducerSettings();
     private StreamDataSource dataSource;
@@ -47,8 +46,8 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     @BeforeEach
     void setUp() {
         dataSource = new StreamDataSource("source");
-        when(results.getAdapter(SQLQueryContainer.class)).thenReturn(query);
-        when(results.getDataSource()).thenReturn(dataSource);
+        Mockito.when(results.getAdapter(SQLQueryContainer.class)).thenReturn(query);
+        Mockito.when(results.getDataSource()).thenReturn(dataSource);
         settings.setOpenNewConnections(false);
     }
 
@@ -59,42 +58,46 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
     @Test
     void exportsWithEditorContextOnFirstAttemptAfterReconnect() throws DBException {
-        DBPDataSourceContainer container = mock(DBPDataSourceContainer.class);
-        when(container.connect(monitor, true, true)).thenReturn(true);
-        when(query.getDataSourceContainer()).thenReturn(container);
-        when(results.getDataSource()).thenReturn(null, dataSource);
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(container.connect(monitor, true, true)).thenReturn(true);
+        Mockito.when(query.getDataSourceContainer()).thenReturn(container);
+        Mockito.when(results.getDataSource()).thenReturn(null, dataSource);
 
         try (var editorContext = dataSource.openIsolatedContext(monitor, "SQL editor", null)) {
-            when(query.awaitExecutionContext(monitor)).thenReturn(editorContext);
+            Mockito.when(query.awaitExecutionContext(monitor)).thenReturn(editorContext);
 
             export();
 
-            verify(container).connect(monitor, true, true);
-            verify(results).readData(
-                any(), argThat(session -> session.getExecutionContext() == editorContext), same(consumer), isNull(),
-                anyLong(), anyLong(), anyLong(), anyInt()
+            Mockito.verify(container).connect(monitor, true, true);
+            Mockito.verify(results).readData(
+                Mockito.any(), Mockito.argThat(session -> session.getExecutionContext() == editorContext),
+                Mockito.same(consumer), Mockito.isNull(),
+                Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()
             );
         }
     }
 
     @Test
     void skipsWaitingWhenContextIsReady() throws DBException {
-        when(results.getExecutionContext()).thenReturn(dataSource.getDefaultContext());
+        Mockito.when(results.getExecutionContext()).thenReturn(dataSource.getDefaultContext());
 
         export();
 
-        verifyNoInteractions(query);
+        Mockito.verifyNoInteractions(query);
     }
 
     @Test
     void stopsBeforeReadingIfCanceledWhileWaitingForContext() throws DBException {
-        when(query.awaitExecutionContext(monitor)).thenAnswer(invocation -> {
-            when(monitor.isCanceled()).thenReturn(true);
+        Mockito.when(query.awaitExecutionContext(monitor)).thenAnswer(invocation -> {
+            Mockito.when(monitor.isCanceled()).thenReturn(true);
             return dataSource.getDefaultContext();
         });
 
-        assertThrows(DBInterruptedException.class, this::export);
-        verify(results, never()).readData(any(), any(), any(), any(), anyLong(), anyLong(), anyLong(), anyInt());
+        Assertions.assertThrows(DBInterruptedException.class, this::export);
+        Mockito.verify(results, Mockito.never()).readData(
+            Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()
+        );
     }
 
     private void export() throws DBException {
