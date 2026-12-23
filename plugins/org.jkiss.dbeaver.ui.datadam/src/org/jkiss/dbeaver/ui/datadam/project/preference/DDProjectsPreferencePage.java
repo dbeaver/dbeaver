@@ -770,7 +770,8 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             getShell(), DDTrackingUIMessages.projects_connect, project, project.getName(), project.getDescription());
         if (editor.open() == Window.OK) {
             var details = editor.getDetails();
-            runOperation(monitor -> uiManager.shareProject(details.project(), details.name(), details.description(), monitor));
+            uiManager.shareProject(details.project(), details.name(), details.description(),
+                outcome -> handleMetadataResult(outcome, DDTrackingUIMessages.project_sync_share_failed));
         }
     }
 
@@ -785,17 +786,23 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         if (editor.open() == Window.OK) {
             var details = editor.getDetails();
             uiManager.updateProject(details.project(), details.name(), details.description(),
-                outcome -> UIUtils.asyncExec(() -> {
-                    if (viewer.getControl().isDisposed()) {
-                        return;
-                    }
-                    if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
-                        uiManager.refreshProjectVisibility();
-                    } else if (outcome.status() == DDProjectEventResult.Status.FAILED) {
-                        showError(DDTrackingUIMessages.project_edit_failed, outcome.error());
-                    }
-                }));
+                outcome -> handleMetadataResult(outcome, DDTrackingUIMessages.project_edit_failed));
         }
+    }
+
+    private void handleMetadataResult(
+        @NotNull DDProjectEventResult<DDSharedProject> outcome, @NotNull String failureMessage
+    ) {
+        UIUtils.asyncExec(() -> {
+            if (viewer.getControl().isDisposed()) {
+                return;
+            }
+            if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
+                uiManager.refreshProjectVisibility();
+            } else if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+                showError(failureMessage, outcome.error());
+            }
+        });
     }
 
     private void syncSelected() {

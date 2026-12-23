@@ -363,15 +363,11 @@ public class DDProjectUIManager {
         );
     }
 
-    @NotNull
-    public ProjectJobBatchResult<DDSharedProject> shareProject(
-        @NotNull DBPProject project, @NotNull String name, @Nullable String description, @NotNull DBRProgressMonitor monitor
+    public void shareProject(
+        @NotNull DBPProject project, @NotNull String name, @Nullable String description,
+        @NotNull Consumer<DDProjectEventResult<DDSharedProject>> onComplete
     ) {
-        DDProjectSharingJob job = new DDProjectSharingJob(project, name, description);
-        return runJobs(
-            DDTrackingUIMessages.project_sync_share_job, List.of(job),
-            List.of(project.getName()), 0, monitor
-        );
+        eventService.submit(new DDProjectEvent.Share(project, name, description), onComplete);
     }
 
     public void updateProject(

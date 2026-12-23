@@ -69,11 +69,11 @@ public class DDProjectConflictResolver {
             return;
         }
         if (choice == Choice.UNBIND) {
-            eventService.submit(new DDProjectEvent.Unbind(project), onComplete::accept);
+            eventService.submit(new DDProjectEvent.Unbind(project), onComplete);
         } else {
             ConflictResolution resolution = choice == Choice.USE_LOCAL
                 ? ConflictResolution.USE_LOCAL_VERSION : ConflictResolution.USE_SERVER_VERSION;
-            eventService.submit(new DDProjectEvent.ResolveConflict(project, resolution), onComplete::accept);
+            eventService.submit(new DDProjectEvent.ResolveConflict(project, resolution), onComplete);
         }
     }
 
