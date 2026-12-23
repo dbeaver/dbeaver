@@ -540,7 +540,7 @@ public class DesktopWorkspaceImpl extends EclipseWorkspaceImpl implements DBPWor
                 try (InputStream is = Files.newInputStream(legacyPropsFile)) {
                     try (ObjectInputStream ois = new ObjectInputStream(is)) {
                         ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-                            "java.util.HashMap;java.util.LinkedHashMap;java.lang.String;" +
+                            "java.util.HashMap;java.util.LinkedHashMap;java.util.Map$Entry;java.lang.String;" +
                             "java.lang.Number;java.lang.Boolean;java.lang.Integer;" +
                             "java.lang.Long;java.lang.Double;!*"));
                         final Object object = ois.readObject();
