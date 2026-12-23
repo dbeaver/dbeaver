@@ -58,6 +58,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -120,13 +121,20 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void heartbeatsKeepQuietConnectionAliveButSilentTransportFailureIsDetected() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
+        AtomicLong nanoTime = new AtomicLong();
         try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients,
-            Duration.ofMillis(400), Duration.ofMillis(10))) {
+            Duration.ofSeconds(30), Duration.ofMillis(10), nanoTime::get)) {
             channel.observeState(events);
             channel.start();
             Peer peer = ready(clients, events, "desktop-session");
+            AbstractJob idleCheck = Arrays.stream(Job.getJobManager().find(null))
+                .filter(job -> job.getName().equals("Check client Dam heartbeat"))
+                .map(AbstractJob.class::cast)
+                .findFirst().orElseThrow();
             for (int i = 0; i < 3; i++) {
-                Assertions.assertNull(events.disconnected.poll(200, TimeUnit.MILLISECONDS));
+                nanoTime.addAndGet(Duration.ofSeconds(15).toNanos());
+                idleCheck.runDirectly(monitor);
+                Assertions.assertTrue(events.disconnected.isEmpty());
                 if (i % 2 == 0) {
                     peer.listener.onPing(peer.socket, ByteBuffer.allocate(0));
                 } else {
@@ -135,6 +143,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             }
             Assertions.assertEquals("desktop-session", channel.getStatus().session().damSessionId());
 
+            nanoTime.addAndGet(Duration.ofSeconds(31).toNanos());
+            idleCheck.runDirectly(monitor);
             Assertions.assertEquals("desktop-session", take(events.disconnected).damSessionId());
             Mockito.verify(peer.socket, Mockito.never()).sendClose(ArgumentMatchers.anyInt(), ArgumentMatchers.anyString());
             resumed(clients, events, "desktop-session");
