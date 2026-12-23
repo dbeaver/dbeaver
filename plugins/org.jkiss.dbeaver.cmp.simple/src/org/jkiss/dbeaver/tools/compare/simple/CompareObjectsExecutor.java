@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.navigator.DBNDataSource;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNEvent;
+import org.jkiss.dbeaver.model.navigator.DBNLocalFolder;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.navigator.DBNUtils;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeNode;
@@ -234,7 +235,7 @@ public class CompareObjectsExecutor {
         if (node.isDisposed()) {
             return false;
         }
-        DBNNode parent = node.getParentNode();
+        DBNNode parent = node instanceof DBNLocalFolder folder ? folder.getLogicalParent() : node.getParentNode();
         if (parent == null) {
             return true;
         }

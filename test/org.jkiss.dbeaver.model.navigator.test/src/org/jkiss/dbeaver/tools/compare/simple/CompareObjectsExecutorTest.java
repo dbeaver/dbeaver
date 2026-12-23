@@ -17,10 +17,15 @@
 package org.jkiss.dbeaver.tools.compare.simple;
 
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourceFolder;
+import org.jkiss.dbeaver.model.navigator.DBNDataSource;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNEvent;
+import org.jkiss.dbeaver.model.navigator.DBNLocalFolder;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
+import org.jkiss.dbeaver.model.navigator.DBNProjectDatabases;
 import org.jkiss.dbeaver.model.navigator.DBNUtils;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -108,6 +113,43 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
             CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
             CompareReport report = executor.compareObjects(new VoidProgressMonitor(), List.of(folderNode));
             Assertions.assertNotNull(report);
+        }
+    }
+
+    @Test
+    public void testCompareObjectsRefreshMetadataInNestedConnectionFolder() throws Exception {
+        DBNProjectDatabases project = Mockito.mock(DBNProjectDatabases.class);
+        DBPDataSourceFolder outerFolder = Mockito.mock(DBPDataSourceFolder.class);
+        DBPDataSourceFolder innerFolder = Mockito.mock(DBPDataSourceFolder.class);
+        Mockito.when(outerFolder.getChildren()).thenReturn(new DBPDataSourceFolder[]{innerFolder});
+        Mockito.when(innerFolder.getParent()).thenReturn(outerFolder);
+
+        DBNLocalFolder outerNode = new DBNLocalFolder(project, outerFolder);
+        DBNLocalFolder innerNode = new DBNLocalFolder(project, innerFolder);
+        Mockito.when(project.getFolderNode(outerFolder)).thenReturn(outerNode);
+        Mockito.when(project.getFolderNode(innerFolder)).thenReturn(innerNode);
+        Mockito.when(project.getChildren(Mockito.any())).thenReturn(new DBNNode[]{outerNode});
+
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(container.getFolder()).thenReturn(innerFolder);
+        DBNDataSource connection = Mockito.mock(DBNDataSource.class);
+        Mockito.when(connection.getDataSourceContainer()).thenReturn(container);
+        Mockito.when(connection.getParentNode()).thenReturn(innerNode);
+        Mockito.when(connection.refreshNode(Mockito.any(), Mockito.eq(DBNEvent.FORCE_REFRESH))).thenReturn(connection);
+        Mockito.when(project.getDataSources()).thenReturn(new DBNDataSource[]{connection});
+
+        DBNDatabaseFolder root = Mockito.mock(DBNDatabaseFolder.class);
+        Mockito.when(root.getParentNode()).thenReturn(connection);
+        Mockito.when(connection.getChildren(Mockito.any())).thenReturn(new DBNDatabaseNode[]{root});
+
+        CompareObjectsSettings settings = new CompareObjectsSettings();
+        settings.setRefreshMetadata(true);
+        settings.setNodes(List.of(root));
+        CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
+        try {
+            Assertions.assertNotNull(executor.compareObjects(new VoidProgressMonitor(), List.of(root)));
+        } finally {
+            executor.dispose();
         }
     }
 
