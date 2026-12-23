@@ -21,7 +21,6 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPErrorAssistant;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -43,7 +42,7 @@ class DBExecUtilsWriteDenialTest {
     @Test
     void writeDenialDoesNotProbeReconnectOrReplaySql() {
         var context = mock(DBCExecutionContext.class);
-        var source = mock(DBPDataSource.class, Mockito.RETURNS_DEEP_STUBS);
+        var source = mock(DBPDataSource.class, RETURNS_DEEP_STUBS);
         var monitor = mock(DBRProgressMonitor.class);
         var preferences = source.getContainer().getPreferenceStore();
         when(preferences.getBoolean(ModelPreferences.EXECUTE_RECOVER_ENABLED)).thenReturn(true);

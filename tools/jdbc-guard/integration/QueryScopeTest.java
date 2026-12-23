@@ -71,7 +71,7 @@ public final class QueryScopeTest {
                     throw protocolError;
                 });
             } catch (SQLException e) {
-                if (e != protocolError) {
+                if (!protocolError.equals(e)) {
                     throw new AssertionError("Denial leaked to the next call", e);
                 }
             }

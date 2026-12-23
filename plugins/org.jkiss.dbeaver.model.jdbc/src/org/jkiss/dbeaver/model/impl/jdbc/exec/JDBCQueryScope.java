@@ -18,13 +18,16 @@ package org.jkiss.dbeaver.model.impl.jdbc.exec;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.exec.DBCFileWriteDeniedException;
 
 import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 final class JDBCQueryScope {
+    private static final Consumer<String> DIAGNOSTICS = message -> Log.getLog(JDBCQueryScope.class).warn(message);
     private static final Function<AtomicBoolean, ScopedValue.Carrier> SCOPE = loadScope();
 
     private JDBCQueryScope() {
@@ -40,7 +43,7 @@ final class JDBCQueryScope {
         try {
             // The optional agent lives on the bootstrap path outside the OSGi bundle graph.
             Class<?> guard = Class.forName(provider, true, null);
-            var factory = guard.getMethod("queryScopeFactory").invoke(null);
+            var factory = guard.getMethod("queryScopeFactory", Consumer.class).invoke(null, DIAGNOSTICS);
             return (Function<AtomicBoolean, ScopedValue.Carrier>) java.util.Objects.requireNonNull(factory);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Cannot initialize JDBC query scope", e);

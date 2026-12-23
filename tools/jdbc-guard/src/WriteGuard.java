@@ -22,6 +22,7 @@ import org.jkiss.code.Nullable;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -31,6 +32,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 public final class WriteGuard {
@@ -38,10 +40,13 @@ public final class WriteGuard {
     private static final Path SYSTEM_TEMP = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize();
     private static Path scratch;
     private static final ThreadLocal<Boolean> LOGGING = new ThreadLocal<>();
+    // The bootstrap agent must not keep an unloaded JDBC bundle alive.
+    private static volatile WeakReference<Consumer<String>> diagnostics = new WeakReference<>(null);
     private static final ScopedValue<AtomicBoolean> QUERY = ScopedValue.newInstance();
 
     @NotNull
-    public static Function<AtomicBoolean, ScopedValue.Carrier> queryScopeFactory() {
+    public static Function<AtomicBoolean, ScopedValue.Carrier> queryScopeFactory(@NotNull Consumer<String> logger) {
+        diagnostics = new WeakReference<>(logger);
         return denied -> ScopedValue.where(QUERY, QUERY.isBound() ? QUERY.get() : denied);
     }
 
@@ -100,7 +105,7 @@ public final class WriteGuard {
                 }
             });
         } catch (IOException e) {
-            System.getLogger("jdbc-guard").log(System.Logger.Level.WARNING, "Could not remove JDBC temporary files");
+            logWarning("Could not remove JDBC temporary files");
         }
     }
 
@@ -155,14 +160,18 @@ public final class WriteGuard {
 
     private static void logDenial(@NotNull String operation) {
         QUERY.get().set(true);
-        if (Boolean.TRUE.equals(LOGGING.get())) {
+        logWarning("[jdbc-guard] DENY JDBC " + operation + " thread=" + Thread.currentThread().threadId());
+    }
+
+    private static void logWarning(@NotNull String message) {
+        Consumer<String> logger = diagnostics.get();
+        if (logger == null || Boolean.TRUE.equals(LOGGING.get())) {
             return;
         }
         LOGGING.set(true);
         try {
-            System.getLogger("jdbc-guard").log(System.Logger.Level.WARNING,
-                "[jdbc-guard] DENY JDBC " + operation + " thread=" + Thread.currentThread().threadId());
-        } catch (RuntimeException ignored) {
+            logger.accept(message);
+        } catch (RuntimeException | LinkageError ignored) {
             // A logging failure must never replace the original denial.
         } finally {
             LOGGING.remove();

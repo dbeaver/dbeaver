@@ -34,12 +34,13 @@ jar --create --file target/jdbc-guard.jar --manifest MANIFEST.MF -C target/agent
 ```
 
 For integration tests, compile the model and JDBC bundles with message resources.
-Set `OSGI`, `H2` and `PG` to the Eclipse OSGi, H2 and PostgreSQL JDBC JAR paths.
+Set `OSGI` to the Eclipse runtime classpath (including Equinox and OSGi),
+and `H2` and `PG` to the H2 and PostgreSQL JDBC JAR paths.
 The file test creates a symlink.
 
 ```sh
 MODEL=../../plugins/org.jkiss.dbeaver.model
-CP="target/test:$MODEL/target/classes:$MODEL.jdbc/target/classes:$OSGI:$H2:$PG"
+CP="target/test:$MODEL/target/classes:$MODEL.jdbc/target/classes:../../../dbeaver-common/modules/org.jkiss.utils/target/classes:$OSGI:$H2:$PG"
 javac -cp "$CP" -d target/test -sourcepath ../../../dbeaver-common/modules/org.jkiss.utils/src/main/java integration/*.java
 PKG=org.jkiss.dbeaver.model.impl.jdbc.exec
 java -cp "$CP" "$PKG.QueryScopeTest" without-agent
