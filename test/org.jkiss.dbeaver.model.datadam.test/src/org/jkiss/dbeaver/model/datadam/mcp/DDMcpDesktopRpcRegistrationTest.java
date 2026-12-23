@@ -71,12 +71,11 @@ class DDMcpDesktopRpcRegistrationTest {
             Mockito.verify(first).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID), Mockito.eq(DDMcpFunctionService.class),
                 catalog.capture(), Mockito.any());
             Assertions.assertEquals(descriptors, catalog.getValue().getFunctions());
-            var refused = Assertions.assertThrows(DDMcpFunctionException.class,
-                () -> catalog.getValue().callFunction(new DDMcpFunctionCall("tool", Map.of())));
-            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refused.getCode());
-            var refusedResume = Assertions.assertThrows(DDMcpFunctionException.class,
-                () -> catalog.getValue().callAuthenticatedFunction(new DDMcpFunctionCall("tool", Map.of())));
-            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refusedResume.getCode());
+            var refused = catalog.getValue().callFunction(new DDMcpFunctionCall("tool", Map.of()));
+            Assertions.assertEquals("MCP is disabled", refused.accessDeniedMessage());
+            var resumed = new DDMcpFunctionCall("tool", Map.of(), null, "client", UUID.randomUUID());
+            var refusedResume = catalog.getValue().callAuthenticatedFunction(resumed);
+            Assertions.assertEquals("MCP is disabled", refusedResume.accessDeniedMessage());
             var authRequest = new Request("native", "tool", UUID.randomUUID(),
                 Map.of("userName", "user", "userPassword", "fixture-password"));
             var refusedLogin = Assertions.assertThrows(DDMcpFunctionException.class,

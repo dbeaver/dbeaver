@@ -91,7 +91,8 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         MessagingSubscription registered = null;
         try {
             DDMcpFunctionService service = execution == null ? new CatalogOnly() : new DDMcpTrackingFunctionService(execution);
-            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
+            registered = endpoint.register(
+                DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, DDMcpFunctionService.forRpc(service), codec);
         } catch (RuntimeException e) {
             if (registered != null) {
                 registered.close();
