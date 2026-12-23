@@ -55,15 +55,27 @@ public class DDMcpConnectionCatalog {
 
     @NotNull
     public List<AvailableConnection> getAllowedConnections(@Nullable String projectId) throws DDMcpFunctionException {
-        if (tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
-            return List.of();
-        }
-        return AIConnectionCatalog.getVisibleConnections(workspace, projectId, this::isAllowedConnection).stream()
-            .map(connection -> new AvailableConnection(connection.getProject(), connection, !connection.isConnected()))
-            .toList();
+        return discoverConnections(projectId).connections();
     }
 
-    private boolean isAllowedConnection(@NotNull DBPDataSourceContainer connection) {
+    @NotNull
+    public DiscoveryResult discoverConnections(@Nullable String projectId) {
+        if (tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
+            return new DiscoveryResult(List.of(), 0);
+        }
+        return discoverConnections(workspace.getVisibleProjects(), projectId);
+    }
+
+    @NotNull
+    static DiscoveryResult discoverConnections(@NotNull List<? extends DBPProject> projects, @Nullable String projectId) {
+        var discovery = AIConnectionCatalog.discoverConnections(projects, projectId, DDMcpConnectionCatalog::isAllowedConnection);
+        var connections = discovery.connections().stream()
+            .map(connection -> new AvailableConnection(connection.getProject(), connection, !connection.isConnected()))
+            .toList();
+        return new DiscoveryResult(connections, discovery.lockedProjects());
+    }
+
+    private static boolean isAllowedConnection(@NotNull DBPDataSourceContainer connection) {
         AIContextSettingsDataSource settings = new AIContextSettingsDataSource(connection);
         return settings.isMetaTransferConfirmed() && settings.isDatadamMcpEnabled();
     }
@@ -77,6 +89,9 @@ public class DDMcpConnectionCatalog {
             }
         }
         throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "Datasource is unavailable");
+    }
+
+    public record DiscoveryResult(@NotNull List<AvailableConnection> connections, int lockedProjects) {
     }
 
     public record AvailableConnection(
