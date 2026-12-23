@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectRenameService;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectImportHandler;
+import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectStartupSyncHandler;
 import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectUpdateHandler;
 
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ public final class DDProjectEventListener implements DDSharedProjectEventSource.
     private final DDProjectImportHandler importHandler;
     private final DDProjectRenameService renameService;
     private final DDProjectUpdateHandler updateHandler;
+    private final DDProjectStartupSyncHandler startupSyncHandler;
     private final DDProjectMissingRemoteResolver missingRemoteResolver;
     private State state = State.STOPPED;
     private volatile boolean fileSyncEnabled;
@@ -69,9 +71,24 @@ public final class DDProjectEventListener implements DDSharedProjectEventSource.
         importHandler = new DDProjectImportHandler(uiManager);
         renameService = new DDProjectRenameService();
         updateHandler = new DDProjectUpdateHandler(uiManager);
+        startupSyncHandler = new DDProjectStartupSyncHandler(uiManager, updateHandler);
         missingRemoteResolver = new DDProjectMissingRemoteResolver();
-        DBDamSettingsStore.getInstance().addListener(settings -> fileSyncEnabled = settings != null
-            && settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false));
+        DBDamSettingsStore.getInstance().addListener(settings -> updateFileSyncEnabled(settings != null
+            && settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false)));
+    }
+
+    private synchronized void updateFileSyncEnabled(boolean enabled) {
+        boolean wasEnabled = fileSyncEnabled;
+        fileSyncEnabled = enabled;
+        if (enabled && !wasEnabled && state == State.LISTENING) {
+            Shell currentShell = shell;
+            if (currentShell == null || currentShell.isDisposed()) {
+                state = State.WAITING_FOR_SHELL;
+                waitForShell();
+            } else {
+                startupSyncHandler.synchronize(currentShell);
+            }
+        }
     }
 
     @Override
@@ -140,6 +157,7 @@ public final class DDProjectEventListener implements DDSharedProjectEventSource.
                 }
                 waitingForShell = null;
                 shell = windowShell;
+                state = State.LISTENING;
                 for (DDSharedProjectEvent event : pendingEvents) {
                     try {
                         DDSharedProjectEventSource.Subscriber.super.onEvent(event);
@@ -148,8 +166,8 @@ public final class DDProjectEventListener implements DDSharedProjectEventSource.
                     }
                 }
                 pendingEvents.clear();
-                state = State.LISTENING;
             }
+            startupSyncHandler.synchronize(windowShell);
         });
     }
 

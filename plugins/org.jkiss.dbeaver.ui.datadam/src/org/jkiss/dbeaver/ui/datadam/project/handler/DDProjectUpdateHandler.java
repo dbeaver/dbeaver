@@ -69,14 +69,18 @@ public class DDProjectUpdateHandler extends DDProjectHandler {
         if (outcome.status() != DDProjectEventResult.Status.SUCCESS || outcome.value() == null) {
             return;
         }
-        switch (outcome.value().status()) {
+        showSyncStatus(shell, project, outcome.value().status());
+    }
+
+    public void showSyncStatus(@NotNull Shell shell, @NotNull DBPProject project, @NotNull ProjectStatus status) {
+        switch (status) {
             case UP_TO_DATE -> showMessage(project, DDTrackingUIMessages.project_sync_update_success);
             case CONFLICT -> resolveConflict(shell, project);
             case MISSING_ON_SERVER -> missingRemoteResolver.resolve(project, shell,
                 uiManager::refreshProjectVisibility);
             default ->
                 showError(project, DDTrackingUIMessages.project_sync_update_failed,
-                    new DBException("Project synchronization ended with status: " + outcome.value().status()));
+                    new DBException("Project synchronization ended with status: " + status));
         }
     }
 
