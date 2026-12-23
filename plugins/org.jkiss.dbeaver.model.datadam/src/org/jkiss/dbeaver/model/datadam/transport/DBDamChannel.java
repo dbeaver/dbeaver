@@ -424,7 +424,11 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof WebSocketHandshakeException handshake) {
                 int status = handshake.getResponse().statusCode();
-                return status == 401 || status == 403;
+                boolean rejected = status == 401 || status == 403;
+                if (rejected) {
+                    log.warn("DataDam connection rejected: HTTP " + status);
+                }
+                return rejected;
             }
         }
         return false;

@@ -62,12 +62,14 @@ public abstract class AIContextSettings {
         public Boolean dataReadingAllowed;
         public AIDatabaseScope scope;
         public String[] objects;
+        public Boolean conversationScope;
 
         public PersistentSettings() {
         }
 
         public PersistentSettings(@NotNull PersistentSettings source) {
             confirmed = source.confirmed;
+            conversationScope = source.conversationScope;
             mcpEnabled = source.mcpEnabled;
             datadamMcpEnabled = source.datadamMcpEnabled;
             dataReadingAllowed = source.dataReadingAllowed;
@@ -100,9 +102,10 @@ public abstract class AIContextSettings {
     }
 
     public boolean isDataReadingAllowed() {
-        if (settings.dataReadingAllowed != null) {
-            return settings.dataReadingAllowed;
-        }
+        return settings.dataReadingAllowed != null ? settings.dataReadingAllowed : isDataReadingAllowedByDefault();
+    }
+
+    public static boolean isDataReadingAllowedByDefault() {
         var store = DBWorkbench.getPlatform().getPreferenceStore();
         return !store.contains(AIConstants.AI_ALLOW_DATA_READING) || store.getBoolean(AIConstants.AI_ALLOW_DATA_READING);
     }

@@ -74,14 +74,14 @@ public class AIEngineRequestFactory {
         }
         AIPromptGenerator promptGenerator = functionContext.getPrompt();
         AIDatabaseContext databaseContext = functionContext.getContext();
-        String systemPrompt = promptGenerator.build(assistant, databaseContext);
-
-        RequestFunctions requestFunctions = determineRequestTools(
+        final RequestFunctions requestFunctions = determineRequestTools(
             assistant,
             profile,
             functionContext,
             messages.stream().filter(aiMessage -> aiMessage.getRole() == AIMessageType.USER).count()
         );
+
+        String systemPrompt = promptGenerator.build(assistant, functionContext, requestFunctions.supportedFunctions());
 
         // Tokens available for user/system/chat history after we reserve reply + overhead
         int maxContextWindowSize = getContextWindowSize(monitor, engine);
@@ -180,10 +180,13 @@ public class AIEngineRequestFactory {
         List<AIFunctionDescriptor> functions = new ArrayList<>();
         List<AIFunctionDescriptor> autoFunctions = new ArrayList<>();
         for (AIFunctionDescriptor fd : toolboxManager.getAllFunctions(AIFunctionPurpose.TOOL)) {
-            AIFunctionVerifier.FunctionState state = fd.getFunctionState(functionContext);
+            AIFunctionVerifier.FunctionState state = functionContext.getRequestFunctionState(fd);
             switch (state) {
                 case APPLICABLE -> functions.add(fd);
                 case AUTO_CALL -> autoFunctions.add(fd);
+                default -> {
+                    continue;
+                }
             }
         }
 
