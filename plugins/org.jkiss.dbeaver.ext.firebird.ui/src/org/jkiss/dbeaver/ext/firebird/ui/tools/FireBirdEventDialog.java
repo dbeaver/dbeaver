@@ -23,7 +23,10 @@ import org.eclipse.swt.events.SelectionAdapter;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.widgets.*;
+import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Text;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -39,6 +42,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 import org.jkiss.utils.CommonUtils;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.text.SimpleDateFormat;
@@ -70,16 +74,15 @@ public class FireBirdEventDialog extends BaseDialog {
 
     @NotNull
     @Override
-    protected Control createDialogArea(@NotNull Composite parent) {
-        Composite composite = (Composite) super.createDialogArea(parent);
+    protected Composite createDialogArea(@NotNull Composite parent) {
+        Composite composite = super.createDialogArea(parent);
 
         // Configuration Group
-        Group configGroup = UIUtils.createControlGroup(
+        Composite configGroup = UIUtils.createTitledComposite(
             composite,
             FireBirdUIMessages.dialog_events_group_config,
             3,
-            GridData.FILL_HORIZONTAL,
-            0
+            GridData.FILL_HORIZONTAL
         );
 
         UIUtils.createControlLabel(configGroup, FireBirdUIMessages.dialog_events_label_events);
@@ -104,12 +107,11 @@ public class FireBirdEventDialog extends BaseDialog {
         stopButton.setEnabled(false);
 
         // Log Group
-        Group logGroup = UIUtils.createControlGroup(
+        Composite logGroup = UIUtils.createTitledComposite(
             composite,
             FireBirdUIMessages.dialog_events_group_log,
             1,
-            GridData.FILL_BOTH,
-            0
+            GridData.FILL_BOTH
         );
 
         logText = new Text(logGroup, SWT.MULTI | SWT.BORDER | SWT.WRAP | SWT.V_SCROLL);
@@ -229,14 +231,20 @@ public class FireBirdEventDialog extends BaseDialog {
         }
     }
 
-    private void initEventManager(List<String> eventNames) throws DBException {
+    private void initEventManager(@NotNull List<String> eventNames) throws DBException {
         DBPDataSourceContainer container = dataSource.getContainer();
         DBPDriver driver = container.getDriver();
         DBPDriverLoader loader = driver.getDriverLoader(container);
         ClassLoader classLoader = loader.getClassLoader();
         if (classLoader == null) {
             try {
-                UIUtils.runInProgressService(loader::loadDriver);
+                UIUtils.runInProgressService(monitor -> {
+                    try {
+                        loader.loadDriver(monitor);
+                    } catch (DBException e) {
+                        throw new InvocationTargetException(e);
+                    }
+                });
             } catch (Exception e) {
                 log.error("Cannot load driver", e);
             }
