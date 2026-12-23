@@ -18,11 +18,13 @@ package org.jkiss.dbeaver.tools.compare.simple;
 
 import org.eclipse.core.runtime.IStatus;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPNamedObject;
+import org.jkiss.dbeaver.model.DBPRefreshableObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.navigator.DBNDataSource;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
@@ -30,7 +32,6 @@ import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNEvent;
 import org.jkiss.dbeaver.model.navigator.DBNLocalFolder;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
-import org.jkiss.dbeaver.model.navigator.DBNUtils;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeNode;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
 import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
@@ -169,66 +170,47 @@ public class CompareObjectsExecutor {
         lastLine = null;
 
         if (settings.isRefreshMetadata()) {
-            nodes = refreshNodesMetadata(monitor, nodes);
+            refreshNodesMetadata(monitor, nodes);
         }
 
         compareNodes(monitor, nodes);
         return new CompareReport(rootNodes, reportLines);
     }
 
-    private List<DBNDatabaseNode> refreshNodesMetadata(DBRProgressMonitor monitor, List<DBNDatabaseNode> nodes)
-        throws DBException, InterruptedException
+    private void refreshNodesMetadata(@NotNull DBRProgressMonitor monitor, @NotNull List<DBNDatabaseNode> nodes)
+        throws DBException
     {
-        nodes = new ArrayList<>(nodes);
-        Set<DBNNode> refreshedAncestors = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (int i = 0; i < nodes.size(); i++) {
-            DBNDatabaseNode node = nodes.get(i);
-            if (node instanceof DBNDatabaseFolder folder) {
-                DBNNode parentNode = folder.getParentNode();
-                DBNNode refreshBoundary = parentNode != null ? parentNode : folder;
-                if (refreshedAncestors.add(refreshBoundary)) {
-                    DBNNode refreshed = refreshBoundary.refreshNode(monitor, DBNEvent.FORCE_REFRESH);
-                    if (refreshed == null || folder.isDisposed()) {
-                        throw new DBException("Root folder '" + folder.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                    }
-                }
-                if (folder.getObject() instanceof DBSObjectContainer container) {
-                    container.cacheStructure(monitor, DBSObjectContainer.STRUCT_ALL);
-                }
-                folder.getChildren(monitor);
-                if (!isNodeAttached(folder, monitor)) {
-                    throw new DBException("Root folder '" + folder.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                }
-            } else {
-                DBNNode refreshBoundary = node;
-                for (DBNNode p = node.getParentNode(); p != null; p = p.getParentNode()) {
-                    if (p instanceof DBNDataSource || p instanceof DBNDatabaseFolder) {
-                        refreshBoundary = p;
-                        break;
-                    }
-                }
-                if (refreshedAncestors.add(refreshBoundary)) {
-                    DBNNode refreshed = refreshBoundary.refreshNode(monitor, DBNEvent.FORCE_REFRESH);
-                    if (refreshed == null || refreshBoundary.isDisposed()) {
-                        throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                    }
-                }
-
-                if (!isNodeAttached(node, monitor)) {
-                    throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                }
-
-                DBSObject dbObject = node.getObject();
-                if (dbObject != null) {
-                    DBNDatabaseNode resolvedNode = DBNUtils.getNodeByObject(monitor, dbObject, false);
-                    if (resolvedNode == null || resolvedNode.isDisposed() || resolvedNode.getObject() == null || !isNodeAttached(resolvedNode, monitor)) {
-                        throw new DBException("Root object '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
-                    }
-                    nodes.set(i, resolvedNode);
-                }
+        Set<DBNDatabaseNode> refreshedNodes = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (DBNDatabaseNode node : nodes) {
+            DBNDatabaseNode refreshTarget = findRefreshTarget(node);
+            if (refreshTarget == null) {
+                throw new DBException("Cannot refresh metadata for '" + node.getNodeFullName() + "' without refreshing the connection.");
+            }
+            if (refreshedNodes.add(refreshTarget) && refreshTarget.refreshNode(monitor, DBNEvent.FORCE_REFRESH) == null) {
+                throw new DBException("Could not refresh metadata for '" + node.getNodeFullName() + "'.");
+            }
+            // Keep the selected occurrence: the same object can also appear elsewhere in the navigator.
+            if (!isNodeAttached(node, monitor)) {
+                throw new DBException("Root '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
+            }
+            if (node instanceof DBNDatabaseFolder folder && folder.getObject() instanceof DBSObjectContainer container) {
+                container.cacheStructure(monitor, DBSObjectContainer.STRUCT_ALL);
             }
         }
-        return nodes;
+    }
+
+    @Nullable
+    private DBNDatabaseNode findRefreshTarget(@NotNull DBNDatabaseNode node) {
+        for (DBNNode candidate = node; candidate instanceof DBNDatabaseNode dbNode; candidate = dbNode.getParentNode()) {
+            if (dbNode instanceof DBNDataSource) {
+                // Refreshing a connection can close execution contexts. Never do so for a selection below it.
+                return dbNode == node ? dbNode : null;
+            }
+            if (!(dbNode instanceof DBNDatabaseFolder) && dbNode.getObject() instanceof DBPRefreshableObject) {
+                return dbNode;
+            }
+        }
+        return null;
     }
 
     private boolean isNodeAttached(@NotNull DBNNode node, @NotNull DBRProgressMonitor monitor) {
@@ -249,7 +231,7 @@ public class CompareObjectsExecutor {
             DBNNode[] children = parent.getChildren(monitor);
             if (children != null) {
                 for (DBNNode child : children) {
-                    if (child == node || (child instanceof DBNDatabaseNode dn && node instanceof DBNDatabaseNode n && dn.getObject() != null && dn.getObject().equals(n.getObject()))) {
+                    if (child == node) {
                         return true;
                     }
                 }

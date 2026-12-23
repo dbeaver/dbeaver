@@ -6,10 +6,10 @@ Bundle-Version: 1.0.3.qualifier
 Bundle-Release-Date: 20270104
 Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp
+Fragment-Host: org.jkiss.dbeaver.model
 Bundle-ActivationPolicy: lazy
 Require-Bundle: junit-jupiter-api,
  org.jkiss.dbeaver.test.platform,
  org.jkiss.dbeaver.model,
  org.jkiss.dbeaver.model.rcp,
- org.jkiss.dbeaver.registry,
- org.jkiss.dbeaver.cmp.simple
+ org.jkiss.dbeaver.registry
