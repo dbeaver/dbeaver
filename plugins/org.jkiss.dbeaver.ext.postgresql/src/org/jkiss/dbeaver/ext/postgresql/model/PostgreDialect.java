@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.*;
 import org.jkiss.dbeaver.model.sql.parser.rules.SQLDollarQuoteRule;
@@ -60,7 +61,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
         return serverExtension instanceof PostgreServerCockroachDB ? CockroachDialectFeatures.INSTANCE : DialectFeatures.INSTANCE;
     }
 
-    private static class DialectFeatures extends SQLDialectFeatures {
+    private static class DialectFeatures extends AbstractSQLDialectFeatures {
         static final DialectFeatures INSTANCE = new DialectFeatures();
 
         /** @see <a href="https://www.postgresql.org/docs/current/sql-expressions.html#SQL-SYNTAX-ARRAY-CONSTRUCTORS">PostgreSQL array constructors</a> */
@@ -99,11 +100,13 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
             return LocalVariableShadowing.ALLOW_OUTER;
         }
 
+        @NotNull
         @Override
         public EnumSet<ProjectionAliasVisibilityScope> getProjectionAliasVisibilityScope() {
             return EnumSet.of(
                 ProjectionAliasVisibilityScope.GROUP_BY,
-                ProjectionAliasVisibilityScope.ORDER_BY
+                ProjectionAliasVisibilityScope.ORDER_BY,
+                ProjectionAliasVisibilityScope.DISTINCT_ON
             );
         }
 
@@ -118,7 +121,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
                 new GlobalVariableInfo("localtimestamp", PostgreSQLMessages.global_variable_localtimestamp_description, DBPDataKind.DATETIME),
                 new GlobalVariableInfo("current_role", PostgreSQLMessages.global_variable_user_description, DBPDataKind.STRING),
                 new GlobalVariableInfo("current_user", PostgreSQLMessages.global_variable_user_description, DBPDataKind.STRING),
-                new GlobalVariableInfo("current_catalog ", PostgreSQLMessages.global_variable_current_catalog_description, DBPDataKind.STRING),
+                new GlobalVariableInfo("current_catalog", PostgreSQLMessages.global_variable_current_catalog_description, DBPDataKind.STRING),
                 new GlobalVariableInfo("current_schema", PostgreSQLMessages.global_variable_current_schema_description, DBPDataKind.STRING),
                 new GlobalVariableInfo("session_user", PostgreSQLMessages.global_variable_session_user_description, DBPDataKind.STRING),
                 new GlobalVariableInfo("system_user", PostgreSQLMessages.global_variable_system_user_description, DBPDataKind.STRING),
@@ -492,6 +495,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
         "clock_timestamp",
         "date_part",
         "date_trunc",
+        "extract",
         "isfinite",
         "justify_days",
         "justify_hours",

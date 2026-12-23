@@ -1162,6 +1162,11 @@
 
     <extension point="org.eclipse.ui.preferencePages">
         <page
+            id="org.jkiss.dbeaver.preferences.editors.filedatabases"
+            category="org.jkiss.dbeaver.preferences.editors"
+            class="org.jkiss.dbeaver.ui.preferences.PrefPageFileDatabases"
+            name="%page.org.jkiss.dbeaver.preferences.editors.filedatabases.name"/>
+        <page
             category="org.jkiss.dbeaver.preferences.main"
             id="org.jkiss.dbeaver.preferences.main.toolbar.customization"
             class="org.jkiss.dbeaver.ui.preferences.PrefPageToolbarCustomization"

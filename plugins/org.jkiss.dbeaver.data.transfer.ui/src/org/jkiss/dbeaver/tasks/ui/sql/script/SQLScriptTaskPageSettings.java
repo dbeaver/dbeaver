@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.tasks.ui.sql.script;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.jface.dialogs.IDialogConstants;
+import org.eclipse.jface.layout.GridDataFactory;
+import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.viewers.*;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
@@ -26,12 +28,13 @@ import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
-import org.eclipse.swt.layout.RowLayout;
+import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ModelPreferences.SeparateConnectionBehavior;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPImage;
@@ -50,6 +53,7 @@ import org.jkiss.dbeaver.model.rcp.RCPProject;
 import org.jkiss.dbeaver.model.rm.RMControllerProvider;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DefaultProgressMonitor;
+import org.jkiss.dbeaver.registry.driver.DriverUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.sql.SQLScriptExecuteSettings;
 import org.jkiss.dbeaver.tools.transfer.DTUtils;
@@ -75,11 +79,17 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
 
     private static final Log log = Log.getLog(SQLScriptTaskPageSettings.class);
     private static final int DEFAULT_TABLES_WIDTH_IN_CHARS = 80;
+    private static final List<SeparateConnectionBehavior> SEPARATE_CONNECTION_VALUES = List.of(
+        SeparateConnectionBehavior.ALWAYS,
+        SeparateConnectionBehavior.DEFAULT,
+        SeparateConnectionBehavior.NEVER
+    );
 
     private final SQLScriptTaskConfigurationWizard sqlWizard;
     private Button ignoreErrorsCheck;
     private Button dumpQueryCheck;
     private Button autoCommitCheck;
+    private Combo separateConnectionCombo;
     private TableViewer scriptsViewer;
     private TableViewer dataSourceViewer;
 
@@ -384,7 +394,7 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                 GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING,
                 1
             );
-            settingsGroup.setLayout(new RowLayout(SWT.HORIZONTAL));
+            settingsGroup.setLayout(new GridLayout(2, false));
 
             ignoreErrorsCheck = UIUtils.createCheckbox(
                 settingsGroup,
@@ -405,8 +415,21 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
                 DTUIMessages.sql_script_task_page_settings_option_auto_commit,
                 DTUIMessages.sql_script_task_page_settings_option_auto_commit_tip,
                 dtSettings.isAutoCommit(),
-                1
+                2
             );
+
+            UIUtils.createPlaceholder(settingsGroup, 1);
+
+            Composite separateConnectionGroup = new Composite(settingsGroup, SWT.NONE);
+            GridDataFactory.generate(separateConnectionGroup, 2, 1);
+            GridLayoutFactory.fillDefaults().margins(0, 0).numColumns(2).equalWidth(false).applyTo(separateConnectionGroup);
+            Label separateConnectionLabel = new Label(separateConnectionGroup, SWT.NONE);
+            separateConnectionLabel.setText(DTUIMessages.sql_script_task_page_settings_option_separate_connection);
+            this.separateConnectionCombo = new Combo(separateConnectionGroup, SWT.READ_ONLY);
+            this.separateConnectionCombo.setItems(SEPARATE_CONNECTION_VALUES.stream()
+                .map(SeparateConnectionBehavior::getTitle).toArray(String[]::new));
+            this.separateConnectionCombo.select(SEPARATE_CONNECTION_VALUES.indexOf(dtSettings.getSeparateConnection()));
+            UIUtils.installScrollableHover(this.separateConnectionCombo, SQLScriptTaskPageSettings::getConnectionWarningText);
         }
 
         getWizard().createVariablesEditButton(composite);
@@ -600,6 +623,18 @@ class SQLScriptTaskPageSettings extends ActiveWizardPage<SQLScriptTaskConfigurat
         if (autoCommitCheck != null) {
             settings.setAutoCommit(autoCommitCheck.getSelection());
         }
+        if (this.separateConnectionCombo != null && this.separateConnectionCombo.getSelectionIndex() >= 0) {
+            settings.setSeparateConnection(SEPARATE_CONNECTION_VALUES.get(this.separateConnectionCombo.getSelectionIndex()));
+        }
+    }
+
+    @NotNull
+    private static String getConnectionWarningText() {
+        String warning = DTUIMessages.sql_script_task_page_settings_option_separate_connection_warning;
+        String drivers = DriverUtils.collectSingleConnectionDrivers();
+        return warning + "\n\n" + (drivers.isEmpty()
+            ? DTUIMessages.sql_script_task_page_settings_option_separate_connection_tip
+            : NLS.bind(DTUIMessages.sql_script_task_page_settings_option_separate_connection_default_drivers, drivers));
     }
 
 }

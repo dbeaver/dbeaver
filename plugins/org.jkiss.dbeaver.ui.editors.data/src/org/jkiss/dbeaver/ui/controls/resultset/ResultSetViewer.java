@@ -104,6 +104,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.colors.ResetRowColorAction;
 import org.jkiss.dbeaver.ui.controls.resultset.handler.*;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelDescriptor;
+import org.jkiss.dbeaver.ui.controls.resultset.panel.valueviewer.ValueViewerPanel;
 import org.jkiss.dbeaver.ui.controls.resultset.valuefilter.FilterValueEditPopup;
 import org.jkiss.dbeaver.ui.controls.resultset.view.EmptyPresentation;
 import org.jkiss.dbeaver.ui.controls.resultset.view.ErrorPresentation;
@@ -2837,12 +2838,16 @@ public class ResultSetViewer extends Viewer
      * Sets new metadata of result set
      * @param resultSet  resultset
      * @param attributes attributes metadata
+     * @param properties optional properties shared by all rows
      */
-    void setMetaData(@NotNull DBCResultSet resultSet, @NotNull DBDAttributeBinding[] attributes)
-    {
+    void setMetaData(
+        @NotNull DBCResultSet resultSet,
+        @NotNull DBDAttributeBinding[] attributes,
+        @Nullable DBCResultSetProperties properties
+    ) {
         fireResultSetRefresh();
         UIUtils.syncExec(undoRedoManager::clear);
-        model.setMetaData(resultSet, attributes);
+        model.setMetaData(resultSet, attributes, properties);
         activePresentation.clearMetaData();
     }
 
@@ -4158,6 +4163,15 @@ public class ResultSetViewer extends Viewer
 //                panel.refresh(forceRefresh);
 //            }
 //        }
+    }
+
+    void updatePanelsContentAfterSave() {
+        if (getVisiblePanel() instanceof ValueViewerPanel valuePanel) {
+            updateEditControls();
+            valuePanel.refreshAfterSave();
+        } else {
+            updatePanelsContent(true);
+        }
     }
 
     @Override

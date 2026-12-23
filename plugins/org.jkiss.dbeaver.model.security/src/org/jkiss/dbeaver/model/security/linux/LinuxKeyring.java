@@ -24,14 +24,23 @@ import com.sun.jna.Structure;
 import com.sun.jna.ptr.PointerByReference;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 
+import java.security.MessageDigest;
+import java.security.ProviderException;
 import java.util.Arrays;
 
 /** JNA bridge to libsecret. Native libraries are loaded only when the Linux provider is used. */
 final class LinuxKeyring {
+    private static final Log log = Log.getLog(LinuxKeyring.class);
+
     private static final String COLLECTION = "default";
-    private static final SecretSchema SCHEMA = new SecretSchema("com.dbeaver.secure-storage");
-    private static final SecretSchema LEGACY_SCHEMA = new SecretSchema("org.eclipse.equinox");
+    static final String SCHEMA_NAME = "com.dbeaver.secure-storage";
+    static final String LEGACY_SCHEMA_NAME = "org.eclipse.equinox";
+    static final String DBEAVER_LABEL = "DBeaver secure storage password";
+    private static final SecretSchema SCHEMA = new SecretSchema(SCHEMA_NAME);
+    private static final SecretSchema LEGACY_SCHEMA = new SecretSchema(LEGACY_SCHEMA_NAME);
 
     private LinuxKeyring() {
     }
@@ -42,9 +51,14 @@ final class LinuxKeyring {
                 // An unlocked keyring works without a display. A locked one may require
                 // an interactive Secret Service prompt, so use the fallback in headless sessions.
                 boolean locked = Native.COLLECTION_LOCKED.invokeInt(new Object[] { collection }) != 0;
-                return !locked || System.getenv("DISPLAY") != null || System.getenv("WAYLAND_DISPLAY") != null;
+                if (locked && System.getenv("DISPLAY") == null && System.getenv("WAYLAND_DISPLAY") == null) {
+                    log.debug("Linux keyring is locked and no display is available for the unlock prompt");
+                    return false;
+                }
+                return true;
             });
         } catch (RuntimeException | LinkageError e) {
+            log.debug("Linux keyring availability check failed", e);
             return false;
         }
     }
@@ -110,7 +124,7 @@ final class LinuxKeyring {
         try {
             long length = result.indexOf(0, (byte) 0);
             if (length < 0 || length > 4096) {
-                throw new IllegalStateException("Invalid Linux keyring password length");
+                throw new ProviderException("Invalid Linux keyring password length");
             }
             return result.getByteArray(0, (int) length);
         } finally {
@@ -126,14 +140,26 @@ final class LinuxKeyring {
             value.setByte(password.length, (byte) 0);
             PointerByReference error = new PointerByReference();
             boolean stored = Native.SECRET_STORE.invokeInt(new Object[] {
-                SCHEMA, COLLECTION, "DBeaver secure storage password", value, null, error, null
+                SCHEMA, COLLECTION, DBEAVER_LABEL, value, null, error, null
             }) != 0;
             check(error, "store");
             if (!stored) {
-                throw new IllegalStateException("Linux keyring refused to store the password");
+                throw new ProviderException("Linux keyring refused to store the password");
             }
         } finally {
             value.clear();
+        }
+        // Confirm that the provider can retrieve this key before Equinox encrypts with it.
+        byte[] storedPassword = lookup(SCHEMA);
+        if (storedPassword == null) {
+            throw new ProviderException("Linux keyring password is missing after storing it");
+        }
+        try {
+            if (!MessageDigest.isEqual(password, storedPassword)) {
+                throw new ProviderException("Linux keyring returned a different password after storing it");
+            }
+        } finally {
+            Arrays.fill(storedPassword, (byte) 0);
         }
     }
 
@@ -142,7 +168,7 @@ final class LinuxKeyring {
         Pointer service = Native.SERVICE_GET.invokePointer(new Object[] { 4, null, error });
         check(error, "open Secret Service");
         if (service == null) {
-            throw new IllegalStateException("Linux Secret Service is unavailable");
+            throw new ProviderException("Linux Secret Service is unavailable");
         }
         try {
             Pointer collection = Native.COLLECTION_FOR_ALIAS.invokePointer(new Object[] {
@@ -150,7 +176,7 @@ final class LinuxKeyring {
             });
             check(error, "open default collection");
             if (collection == null) {
-                throw new IllegalStateException("Linux keyring has no default collection");
+                throw new ProviderException("Linux keyring has no default collection");
             }
             try {
                 if (unlock && Native.COLLECTION_LOCKED.invokeInt(new Object[] { collection }) != 0) {
@@ -173,7 +199,7 @@ final class LinuxKeyring {
             Native.SERVICE_UNLOCK.invokeInt(new Object[] { service, list, null, unlocked, error });
             check(error, "unlock collection");
             if (unlocked.getValue() == null) {
-                throw new IllegalStateException("Linux keyring collection is still locked");
+                throw new DBKeychainException("Linux keyring collection is still locked");
             }
         } finally {
             // The returned GList owns references to its unlocked GObjects.
@@ -196,7 +222,7 @@ final class LinuxKeyring {
         if (failure != null) {
             try {
                 // GError: GQuark domain, int code, char *message.
-                throw new IllegalStateException("Cannot " + operation + " Linux keyring: " + failure.getPointer(8).getString(0));
+                throw new ProviderException("Cannot " + operation + " Linux keyring: " + failure.getPointer(8).getString(0));
             } finally {
                 Native.ERROR_FREE.invokeVoid(new Object[] { failure });
             }

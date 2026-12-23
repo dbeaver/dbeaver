@@ -54,6 +54,8 @@ import org.jkiss.dbeaver.ui.data.editors.ContentPanelEditor;
 import org.jkiss.dbeaver.ui.data.editors.ReferenceValueEditor;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.Arrays;
+
 /**
  * RSV value view panel
  */
@@ -162,6 +164,16 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
         refreshValue(force);
     }
 
+    public void refreshAfterSave() {
+        ResultSetCellLocation cellLocation = presentation.getCurrentCellLocation();
+        if (isDirty() && cellLocation != null && previewController != null
+            && previewController.getCurRow() == cellLocation.getRow() && isSameValueBinding(cellLocation)) {
+            // Forced refresh re-primes the editor and would discard unsaved user input
+            return;
+        }
+        refreshValue(true);
+    }
+
     @Override
     public void contributeActions(IContributionManager manager) {
         fillToolBar(manager);
@@ -203,9 +215,7 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
             updateActions = true;
             force = true;
         } else {
-            boolean cellChanged = previewController.getBinding() != cellLocation.getAttribute()
-                || !CommonUtils.equalObjects(cellLocation.getRowIndexes(), previewController.getRowIndexes())
-                || !CommonUtils.equalObjects(cellLocation.getValuePath(), previewController.getValuePath());
+            boolean cellChanged = !isSameValueBinding(cellLocation);
             allowEditorReuse = !force && cellChanged;
             updateActions = force = force || cellChanged;
             previewController.setCellLocation(cellLocation);
@@ -218,6 +228,12 @@ public class ValueViewerPanel extends ResultSetPanelBase implements DBPAdaptable
         if (updateActions) {
             presentation.getController().updatePanelActions();
         }
+    }
+
+    private boolean isSameValueBinding(@NotNull ResultSetCellLocation cellLocation) {
+        return previewController.getBinding() == cellLocation.getAttribute()
+            && Arrays.equals(cellLocation.getRowIndexes(), previewController.getRowIndexes())
+            && CommonUtils.equalObjects(cellLocation.getValuePath(), previewController.getValuePath());
     }
 
     private void viewValue(boolean forceRefresh, boolean allowEditorReuse) {

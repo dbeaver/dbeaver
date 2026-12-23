@@ -38,12 +38,15 @@ import org.jkiss.dbeaver.model.struct.rdb.*;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
+import java.util.stream.Stream;
 
 public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
     @Nullable
     private final SQLQueryComplexName procName;
     @NotNull
     private final List<SQLQueryValueExpression> operands;
+    @NotNull
+    private final List<SQLQueryValueExpression> modifiers;
     private final boolean arraySubqueryConstructor;
     @Nullable
     private DBSProcedure procedure = null;
@@ -57,9 +60,34 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
         boolean forRows,
         boolean arraySubqueryConstructor
     ) {
-        super(syntaxNode, operands.toArray(SQLQueryValueExpression[]::new));
-        this.procName =  procName;
+        this(syntaxNode, procName, operands, List.of(), forRows, arraySubqueryConstructor);
+    }
+
+    public SQLQueryValueFunctionExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @Nullable SQLQueryComplexName procName,
+        @NotNull List<SQLQueryValueExpression> operands,
+        @NotNull List<SQLQueryValueExpression> modifiers,
+        boolean forRows,
+        boolean arraySubqueryConstructor
+    ) {
+        this(syntaxNode, procName, operands, modifiers, forRows, arraySubqueryConstructor, null);
+    }
+
+    public SQLQueryValueFunctionExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @Nullable SQLQueryComplexName procName,
+        @NotNull List<SQLQueryValueExpression> operands,
+        @NotNull List<SQLQueryValueExpression> modifiers,
+        boolean forRows,
+        boolean arraySubqueryConstructor,
+        @Nullable SQLQueryLexicalScope operandScope
+    ) {
+        super(syntaxNode.getRealInterval(), syntaxNode, operandScope,
+            Stream.concat(operands.stream(), modifiers.stream()).toArray(SQLQueryValueExpression[]::new));
+        this.procName = procName;
         this.operands = operands;
+        this.modifiers = List.copyOf(modifiers);
         this.forRows = forRows;
         this.arraySubqueryConstructor = arraySubqueryConstructor;
     }
@@ -76,6 +104,11 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
     }
 
     @Nullable
+    public DBSProcedure getProcedure() {
+        return this.procedure;
+    }
+
+    @Nullable
     @Override
     public SQLQuerySymbol getColumnNameIfTrivialExpression() {
         return this.procName != null && this.procName.parts.getLast() != null
@@ -88,9 +121,18 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
         return this.operands;
     }
 
+    @NotNull
+    public List<SQLQueryValueExpression> getModifiers() {
+        return this.modifiers;
+    }
+
     /** Whether this call constructs an array from the rows of its query operand. */
     public boolean isArraySubqueryConstructor() {
         return this.arraySubqueryConstructor;
+    }
+
+    protected boolean hasUnambiguousArgumentList() {
+        return true;
     }
 
     @NotNull
@@ -130,6 +172,9 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
     protected void resolveRowSourcesImpl(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
         for (SQLQueryValueExpression expr : this.operands) {
             expr.resolveRowSources(context, statistics);
+        }
+        for (SQLQueryValueExpression modifier : this.modifiers) {
+            modifier.resolveRowSources(context, statistics);
         }
     }
 
@@ -332,7 +377,7 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
     }
 
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitValueFunctionExpr(this, arg);
     }
 
@@ -394,7 +439,7 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
             results = null;
         }
 
-        if (arguments != null) {
+        if (arguments != null && callExpr.hasUnambiguousArgumentList()) {
             if (arguments.size() != callExpr.operands.size()) {
                 errors = noteError(
                     errors, callExpr.getSyntaxNode(),

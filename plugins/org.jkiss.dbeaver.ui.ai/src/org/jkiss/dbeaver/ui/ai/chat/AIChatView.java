@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsEventListener;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.ui.IActionConstants;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -47,6 +48,15 @@ public class AIChatView extends ViewPart {
     @Override
     public void createPartControl(@NotNull Composite parent) {
         chatParent = parent;
+        if (!AIUtils.isAiEnabled()) {
+            // A persisted workbench layout can restore the view before its activity is evaluated.
+            UIUtils.asyncExec(() -> {
+                if (!parent.isDisposed()) {
+                    getSite().getPage().hideView(this);
+                }
+            });
+            return;
+        }
         if (!parent.getShell().isVisible()) {
             // Creating the browser during workbench initialization blocks the UI thread on Windows.
             UIUtils.asyncExec(this::initializeAfterWindowOpens);
@@ -83,10 +93,13 @@ public class AIChatView extends ViewPart {
         AIUIFeatures.AI_CHAT.use(AIUIFeatures.buildFeatureParameters(container));
 
         aiSettingsEventListener = registry -> {
-            if (registry.getSettings().isAiDisabled()) {
-                // What are we doing here?
-                hide();
-            }
+            UIUtils.asyncExec(() -> {
+                AISettingsManager.Availability availability = registry.getAvailability();
+                if (availability == null || !availability.aiEnabled()) {
+                    // What are we doing here?
+                    hide();
+                }
+            });
         };
         AISettingsManager.getInstance().addChangedListener(aiSettingsEventListener);
     }
@@ -115,6 +128,9 @@ public class AIChatView extends ViewPart {
 
     @NotNull
     public static AIChatView show() throws DBException {
+        if (!AIUtils.isAiEnabled()) {
+            throw new DBException("AI integration is disabled");
+        }
         IWorkbenchWindow window = UIUtils.getActiveWorkbenchWindow();
         IWorkbenchPage page = window.getActivePage();
         IViewPart view = UIUtils.findView(window, IActionConstants.CHAT_VIEW_ID);

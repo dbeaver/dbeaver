@@ -38,6 +38,7 @@ import org.jkiss.dbeaver.ext.db2.model.security.DB2Role;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBAPasswordChangeInfo;
 import org.jkiss.dbeaver.model.access.DBAuthUtils;
+import org.jkiss.dbeaver.model.access.DBAUserPasswordManager;
 import org.jkiss.dbeaver.model.admin.sessions.DBAServerSessionManager;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -56,9 +57,12 @@ import org.jkiss.dbeaver.model.impl.jdbc.*;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectSimpleCache;
 import org.jkiss.dbeaver.model.meta.Association;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.LocalCacheProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.DBSStructureAssistant;
+import org.jkiss.dbeaver.model.struct.DBSVisibilityScopeProvider;
 import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.BeanUtils;
@@ -74,7 +78,8 @@ import java.util.*;
  * 
  * @author Denis Forveille
  */
-public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DBPAdaptable, DBPObjectStatisticsCollector {
+public class DB2DataSource extends JDBCDataSource
+    implements DBCQueryPlanner, DBPAdaptable, DBPObjectStatisticsCollector, DBSVisibilityScopeProvider {
 
     private static final Log log = Log.getLog(DB2DataSource.class);
 
@@ -86,7 +91,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     private static final String C_TS = "SELECT * FROM SYSCAT.TABLESPACES ORDER BY TBSPACE WITH UR";
     private static final String C_SG = "SELECT * FROM SYSCAT.STOGROUPS ORDER BY SGNAME WITH UR";
     private static final String C_RL = "SELECT * FROM SYSCAT.ROLES ORDER BY ROLENAME WITH UR";
-    private static final String C_VR = "SELECT * FROM SYSCAT.VARIABLES WHERE VARMODULENAME IS NULL ORDER BY VARNAME WITH UR";
 
     private static final String C_SV = "SELECT * FROM SYSCAT.SERVERS ORDER BY SERVERNAME WITH UR";
     private static final String C_WR = "SELECT * FROM SYSCAT.WRAPPERS ORDER BY WRAPNAME WITH UR";
@@ -112,7 +116,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     private final DBSObjectCache<DB2DataSource, DB2StorageGroup> storagegroupCache
             = new JDBCObjectSimpleCache<>(DB2StorageGroup.class, C_SG);
     private final DBSObjectCache<DB2DataSource, DB2Role> roleCache = new JDBCObjectSimpleCache<>(DB2Role.class, C_RL);
-    private final DBSObjectCache<DB2DataSource, DB2Variable> variableCache = new JDBCObjectSimpleCache<>(DB2Variable.class, C_VR);
 
 
     private List<DB2Parameter> listDBParameters;
@@ -217,6 +220,9 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
             return adapter.cast(new DB2StructureAssistant(this));
         } else if (adapter == DBAServerSessionManager.class) {
             return adapter.cast(new DB2ServerApplicationManager(this));
+        } else if (adapter == DBAUserPasswordManager.class && !isBigSQL() && !isWarehouse()) {
+            // Same JCC driver call as the expired password change in openConnection()
+            return adapter.cast((DBAUserPasswordManager) this::changeUserPassword);
         }
         return super.getAdapter(adapter);
     }
@@ -419,7 +425,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         this.userCache.clearCache();
         this.groupCache.clearCache();
         this.roleCache.clearCache();
-        this.variableCache.clearCache();
 
         this.tablespaceCache.clearCache();
         this.storagegroupCache.clearCache();
@@ -578,9 +583,19 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         return schemaCache.getAllObjects(monitor, this);
     }
 
-    public DB2Schema getSchema(DBRProgressMonitor monitor, String name) throws DBException
-    {
-        return schemaCache.getObject(monitor, this, name);
+    @Nullable
+    public DB2Schema getSchema(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return this.schemaCache.getObject(monitor, this, name);
+    }
+
+    @NotNull
+    @Override
+    public List<DBSObjectContainer> getPublicScopes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        DBRProgressMonitor metadataMonitor = this.getContainer().isExtraMetadataReadEnabled()
+            ? monitor
+            : new LocalCacheProgressMonitor(monitor);
+        DB2Schema schema = this.getSchema(metadataMonitor, DB2Constants.SYSTEM_DATATYPE_SCHEMA);
+        return schema == null ? List.of() : List.of(schema);
     }
 
     @Association
@@ -691,17 +706,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     public DB2Role getRole(DBRProgressMonitor monitor, String name) throws DBException
     {
         return roleCache.getObject(monitor, this, name);
-    }
-
-    @Association
-    public Collection<DB2Variable> getVariables(DBRProgressMonitor monitor) throws DBException
-    {
-        return variableCache.getAllObjects(monitor, this);
-    }
-
-    public DB2Variable getVariable(DBRProgressMonitor monitor, String name) throws DBException
-    {
-        return variableCache.getObject(monitor, this, name);
     }
 
     // -------------
@@ -846,11 +850,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     public DBSObjectCache<DB2DataSource, DB2StorageGroup> getStorageGroupCache()
     {
         return storagegroupCache;
-    }
-
-    public DBSObjectCache<DB2DataSource, DB2Variable> getVariableCache()
-    {
-        return variableCache;
     }
 
     public DBSObjectCache<DB2DataSource, DB2Role> getRoleCache()

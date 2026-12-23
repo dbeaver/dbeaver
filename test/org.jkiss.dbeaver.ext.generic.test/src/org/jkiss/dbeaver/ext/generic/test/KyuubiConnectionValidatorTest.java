@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -52,6 +53,13 @@ class KyuubiConnectionValidatorTest {
     }
 
     @Test
+    void rejectsEncodedOptionNamesAcrossUrlSections() {
+        for (String options : List.of(";%69nitFile=unused", "?%69nitFile=unused", "#%69nitFile=unused", "%3B%69nitFile%3Dunused")) {
+            assertThrows(DBCException.class, () -> validator.validateConnectionProperties(URL + options, new Properties()), options);
+        }
+    }
+
+    @Test
     void rejectsInitFileInJdbcProperties() {
         Properties properties = new Properties();
         properties.setProperty("initFile", "unused");
@@ -64,6 +72,6 @@ class KyuubiConnectionValidatorTest {
         Properties properties = new Properties();
         properties.setProperty("user", "kyuubi");
 
-        validator.validateConnectionProperties(URL, properties);
+        validator.validateConnectionProperties(URL + ";password=one%25+two", properties);
     }
 }

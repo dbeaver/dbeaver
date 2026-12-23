@@ -295,8 +295,9 @@
             label="DBF"
             description="DBF files"
             dataSourceInformation="File-based data source for structured content"
-            icon="icons/dbf_icon.png"
-            iconBig="icons/dbf_icon_big.png"/>
+            icon="icons/dbf_icon.svg"
+            iconBig="icons/dbf_icon_big.svg"
+            logoImage="icons/dbf_logo.svg"/>
         <dataSourceType
             id="csv"
             label="CSV"
