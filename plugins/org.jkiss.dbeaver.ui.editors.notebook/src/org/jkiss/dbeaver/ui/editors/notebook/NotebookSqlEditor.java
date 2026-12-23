@@ -157,6 +157,10 @@ final class NotebookSqlEditor {
         editor.reloadSyntaxRules();
         active = next;
         var text = editor.getTextViewer().getTextWidget();
+        host.notebook().beginEdit(next.cell, original -> {
+            host.update(next.cell, original);
+            deactivate();
+        });
         next.show(editorPane);
         next.resizeQuery(text);
         // Focus listeners can reposition the caret while the embedded viewer is being activated.
@@ -170,6 +174,7 @@ final class NotebookSqlEditor {
         }
         var previous = active;
         active = null;
+        host.notebook().endEdit(previous.cell);
         final var text = editor.getTextViewer().getTextWidget();
         var preview = previous.preview;
         if (!preview.getText().equals(previous.cell.source())) {
@@ -227,6 +232,13 @@ final class NotebookSqlEditor {
             if (event.keyCode == SWT.SPACE && (event.stateMask == SWT.CTRL || event.stateMask == SWT.MOD1)) {
                 event.doit = false;
                 viewer.doOperation(ISourceViewer.CONTENTASSIST_PROPOSALS);
+            }
+        });
+        // Let completion proposals and linked editing consume Escape first.
+        viewer.appendVerifyKeyListener(event -> {
+            if (event.doit && active != null && event.keyCode == SWT.ESC && event.stateMask == 0) {
+                event.doit = false;
+                host.notebook().cancelEdit(active.cell);
             }
         });
         text.addListener(SWT.MouseVerticalWheel, event -> {

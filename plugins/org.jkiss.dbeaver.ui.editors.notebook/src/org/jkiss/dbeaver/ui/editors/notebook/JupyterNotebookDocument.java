@@ -32,25 +32,54 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
-/** A Jupyter v4 document. Keep metadata, outputs and unknown fields outside the rendering model. */
+/** A Jupyter v4 document. Keep the original JSON for lossless round trips of output and metadata fields. */
 final class JupyterNotebookDocument {
     private static final Gson GSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
 
     private final JsonObject json;
     private final String defaultLanguage;
+    private final int minorVersion;
+    private List<NotebookCell> savedCells;
     private int nextCellId;
     private final List<NotebookCell> cells = new ArrayList<>();
 
     JupyterNotebookDocument(@NotNull String text) {
         json = JsonParser.parseString(text).getAsJsonObject();
-        if (!json.has("nbformat") || json.get("nbformat").getAsInt() != 4 || !json.has("cells")) {
+        if (version("nbformat") != 4 || !json.has("cells") || !json.get("cells").isJsonArray()) {
             throw new JsonSyntaxException("Expected a Jupyter v4 notebook");
         }
+        minorVersion = json.has("nbformat_minor") ? version("nbformat_minor") : 0;
         String language = metadataString(json, "language_info", "name");
         defaultLanguage = language != null ? language : metadataString(json, "kernelspec", "language");
         for (JsonElement entry : json.getAsJsonArray("cells")) {
             cells.add(readCell(entry.getAsJsonObject()));
         }
+        markSaved();
+    }
+
+    private int version(@NotNull String key) {
+        JsonElement value = json.get(key);
+        if (value == null || !value.isJsonPrimitive()) {
+            throw new JsonSyntaxException("Invalid " + key);
+        }
+        try {
+            int version = Integer.parseInt(value.getAsString());
+            if (version < 0) {
+                throw new JsonSyntaxException("Invalid " + key);
+            }
+            return version;
+        } catch (NumberFormatException e) {
+            throw new JsonSyntaxException("Invalid " + key, e);
+        }
+    }
+
+    void markSaved() {
+        savedCells = List.copyOf(cells);
+        cells.forEach(NotebookCell::markSaved);
+    }
+
+    boolean isModified() {
+        return !cells.equals(savedCells) || cells.stream().anyMatch(NotebookCell::isModified);
     }
 
     @NotNull
@@ -60,7 +89,8 @@ final class JupyterNotebookDocument {
         }
         // Use unique editor input names even when the file contains duplicate cell IDs.
         return new NotebookCell(
-            "cell-" + nextCellId++, cell.get("cell_type").getAsString(), metadataString(cell, "language"), defaultLanguage, source(cell)
+            "cell-" + nextCellId++, cell.get("cell_type").getAsString(), metadataString(cell, "language"), defaultLanguage,
+            source(cell), NotebookOutput.read(cell)
         );
     }
 
@@ -105,7 +135,7 @@ final class JupyterNotebookDocument {
             throw new IllegalArgumentException("Invalid notebook insertion");
         }
         var entry = new JsonObject();
-        if (json.has("nbformat_minor") && json.get("nbformat_minor").getAsInt() >= 5) {
+        if (minorVersion >= 5) {
             entry.addProperty("id", UUID.randomUUID().toString());
         }
         var metadata = new JsonObject();

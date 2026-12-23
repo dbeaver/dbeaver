@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.ui.editors.notebook;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 
+import java.util.List;
+
 public final class NotebookCell {
     /** Presets offered by the insertion toolbar. */
     public enum Kind {
@@ -38,10 +40,12 @@ public final class NotebookCell {
     private final String id;
     private final String type;
     private final String language;
+    private final List<NotebookOutput> outputs;
     private String source;
+    private String savedSource;
 
     public NotebookCell(@NotNull String id, @NotNull Kind kind, @NotNull String source) {
-        this(id, kind.type, kind.language, null, source);
+        this(id, kind.type, kind.language, null, source, List.of());
     }
 
     NotebookCell(
@@ -49,12 +53,28 @@ public final class NotebookCell {
         @NotNull String type,
         @Nullable String language,
         @Nullable String defaultLanguage,
-        @NotNull String source
+        @NotNull String source,
+        @NotNull List<NotebookOutput> outputs
     ) {
         this.id = id;
         this.type = type;
         this.language = Kind.CODE.type.equals(type) ? (language != null ? language : defaultLanguage) : null;
         this.source = source;
+        this.savedSource = source;
+        this.outputs = outputs;
+    }
+
+    @NotNull
+    public List<NotebookOutput> outputs() {
+        return outputs;
+    }
+
+    void markSaved() {
+        savedSource = source;
+    }
+
+    boolean isModified() {
+        return !savedSource.equals(source);
     }
 
     @NotNull

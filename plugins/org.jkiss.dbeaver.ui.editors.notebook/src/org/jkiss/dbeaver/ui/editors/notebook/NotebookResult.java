@@ -27,7 +27,6 @@ import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
-import org.eclipse.ui.IWorkbenchPartSite;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
@@ -238,7 +237,7 @@ final class NotebookResult extends Composite implements IResultSetContainer {
             : new NotebookStatement(this, query, script);
         String name = selected.getName();
         setStatus(name + "  …", false);
-        loadResult(host.getSite(), name);
+        loadResult(host, cell, name);
     }
 
     private static boolean isMetadataRead(@NotNull SQLQuery query, @NotNull SQLSyntaxManager syntax) {
@@ -301,9 +300,9 @@ final class NotebookResult extends Composite implements IResultSetContainer {
         }
     }
 
-    private void loadResult(@NotNull IWorkbenchPartSite site, @NotNull String name) {
+    private void loadResult(@NotNull JupyterNotebookEditor host, @NotNull NotebookCell cell, @NotNull String name) {
         // Keep the native data pump, paging and filters, but reserve no space until rows arrive.
-        var loaded = new ResultSetViewer(this, site, this);
+        var loaded = new ResultSetViewer(this, host.getSite(), this);
         viewer = loaded;
         var grid = new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1);
         grid.exclude = true;
@@ -324,6 +323,8 @@ final class NotebookResult extends Composite implements IResultSetContainer {
                 getDisplay().asyncExec(() -> {
                     if (!isDisposed() && viewer == loaded) {
                         showResult(name, grid, error);
+                        // Keep the saved output until its replacement has a height to avoid a scroll jump.
+                        host.notebook().hideSavedOutput(cell);
                     }
                 });
             }

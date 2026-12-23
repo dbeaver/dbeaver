@@ -35,6 +35,9 @@ public final class NotebookMessages extends NLS {
     public static String connection;
     public static String error;
     public static String invalid;
+    public static String openSource;
+    public static String savedOutput;
+    public static String unsupportedOutput;
     public static String affectedRows;
     public static String rerun;
     public static String truncated;

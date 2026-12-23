@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ui.editors.notebook.swt;
 
 import org.eclipse.jface.action.MenuManager;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.resource.FontDescriptor;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.resource.LocalResourceManager;
@@ -60,6 +61,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public final class JupyterNotebookWidget extends ScrolledComposite {
     private static final int QUOTE_INDENT = 16;
@@ -75,6 +77,8 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     private final ToolBar insertBar;
     private final ToolBar markdownActions;
     private final ToolBar codeActions;
+    private ToolItem cancel;
+    private CellRow plainEdit;
     private CellRow insertion;
     private CellRow hovered;
     private CellRow dragged;
@@ -167,14 +171,91 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             sql.setLayoutData(data);
             row.attach(sql);
             forwardWheel(sql);
+            createOutputs(row, cell);
             return sql;
         }
         StyledText source = createSource(cell);
         row.attach(source);
         if (cell.isMarkdown()) {
             createMarkdown(cell, source, row, editing);
+        } else {
+            source.addListener(SWT.FocusIn, event -> {
+                beginEdit(cell, source::setText);
+                plainEdit = row;
+            });
+            createOutputs(row, cell);
         }
+        source.addVerifyKeyListener(event -> {
+            if (event.doit && event.keyCode == SWT.ESC && event.stateMask == 0) {
+                event.doit = false;
+                cancelEdit(cell);
+            }
+        });
         return source;
+    }
+
+    private void createOutputs(@NotNull CellRow row, @NotNull NotebookCell cell) {
+        if (cell.outputs().isEmpty()) {
+            return;
+        }
+        var output = new NotebookOutputView(body, cell.outputs());
+        var data = new GridData(SWT.FILL, SWT.TOP, true, false, 2, 1);
+        data.horizontalIndent = GRIP_WIDTH;
+        data.widthHint = 0;
+        output.setLayoutData(data);
+        output.setData(CELL_ROW, row);
+        forwardWheel(output);
+        row.output = output;
+    }
+
+    public void hideSavedOutput(@NotNull NotebookCell cell) {
+        var row = rows.get(cell);
+        if (row != null && row.output != null) {
+            row.output.dispose();
+            row.output = null;
+            layoutCells();
+        }
+    }
+
+    public void beginEdit(@NotNull NotebookCell cell, @NotNull Consumer<String> restore) {
+        // Plain code cells have no preview toggle. Entering another editor ends their edit session.
+        var row = rows.get(cell);
+        if (plainEdit == row) {
+            return;
+        }
+        if (plainEdit != null) {
+            plainEdit.clearEdit();
+        }
+        row.original = cell.source();
+        row.restore = restore;
+        positionOverlays();
+    }
+
+    public void endEdit(@NotNull NotebookCell cell) {
+        rows.get(cell).clearEdit();
+        positionOverlays();
+    }
+
+    public void markSaved() {
+        rows.forEach((cell, row) -> {
+            if (row.restore != null) {
+                row.original = cell.source();
+            }
+        });
+    }
+
+    public void cancelEdit(@NotNull NotebookCell cell) {
+        var row = rows.get(cell);
+        if (row == null || row.restore == null) {
+            return;
+        }
+        keepScrollPosition(() -> {
+            var restore = row.restore;
+            String original = row.original;
+            endEdit(cell);
+            row.grip.setFocus();
+            restore.accept(original);
+        });
     }
 
     @NotNull
@@ -202,6 +283,10 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
 
     private final class CellRow extends Composite {
         private Control content;
+        private Canvas grip;
+        private NotebookOutputView output;
+        private String original;
+        private Consumer<String> restore;
         private Runnable toggle;
 
         CellRow(@Nullable NotebookCell cell) {
@@ -227,6 +312,14 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
             return toggle == null ? codeActions : markdownActions;
         }
 
+        void clearEdit() {
+            if (plainEdit == this) {
+                plainEdit = null;
+            }
+            restore = null;
+            original = null;
+        }
+
         void attach(@NotNull Control control) {
             control.setData(CELL_ROW, this);
             content = control;
@@ -236,7 +329,12 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         Rectangle outline() {
             var bounds = content.getBounds();
             int left = bounds.x - GRIP_WIDTH - 1;
-            return new Rectangle(left, bounds.y - 3, bounds.width + GRIP_WIDTH + 4, Math.max(bounds.height, 24) + 5);
+            int bottom = bounds.y + Math.max(bounds.height, 24);
+            if (output != null) {
+                var area = output.getBounds();
+                bottom = area.y + area.height;
+            }
+            return new Rectangle(left, bounds.y - 3, bounds.width + GRIP_WIDTH + 4, bottom - bounds.y + 5);
         }
     }
 
@@ -287,12 +385,25 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
     }
 
     private void positionOverlays() {
+        if (cancel != null && (hovered == null || hovered.restore == null || hovered.actions() != cancel.getParent())) {
+            cancel.dispose();
+            cancel = null;
+        }
         if (hovered != null) {
             var bounds = hovered.outline();
             var actions = hovered.actions();
             if (actions == markdownActions) {
                 boolean editing = ((StyledText) hovered.content).getEditable();
                 actions.getItem(0).setText(editing ? NotebookMessages.preview : NotebookMessages.edit);
+            }
+            if (hovered.restore != null && cancel == null) {
+                cancel = new ToolItem(actions, SWT.PUSH, actions.getItemCount() - 1);
+                cancel.setText(IDialogConstants.CANCEL_LABEL);
+                cancel.addListener(SWT.Selection, event -> {
+                    if (hovered != null) {
+                        cancelEdit((NotebookCell) hovered.getData());
+                    }
+                });
             }
             var size = actions.computeSize(SWT.DEFAULT, SWT.DEFAULT);
             actions.setBounds(Math.max(0, bounds.x + bounds.width - size.x - 6), bounds.y - size.y / 2, size.x, size.y);
@@ -326,7 +437,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         keepScrollPosition(() -> {
             if (host.delete(cell)) {
                 setHover(null, null);
-                rows.remove(cell);
+                rows.remove(cell).clearEdit();
                 group.forEach(Control::dispose);
                 if (host.cells().isEmpty()) {
                     insertion = rows.get(null);
@@ -347,6 +458,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
 
     private void createGrip(@NotNull NotebookCell cell, @NotNull CellRow row) {
         var grip = new Canvas(body, SWT.DOUBLE_BUFFERED);
+        row.grip = grip;
         var data = new GridData(GRIP_WIDTH, 24);
         data.verticalAlignment = SWT.TOP;
         grip.setLayoutData(data);
@@ -619,9 +731,19 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         show(source, editing);
         show(preview, !editing);
         render(preview, MarkdownParser.parse(cell.source()));
+        Consumer<String> restore = original -> {
+            source.setText(original);
+            row.toggle.run();
+        };
+        if (editing) {
+            beginEdit(cell, restore);
+        }
         row.toggle = () -> keepScrollPosition(() -> {
             boolean edit = !source.getVisible();
-            if (!edit) {
+            if (edit) {
+                beginEdit(cell, restore);
+            } else {
+                endEdit(cell);
                 render(preview, MarkdownParser.parse(cell.source()));
             }
             row.content = edit ? source : preview;
@@ -653,7 +775,7 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         });
     }
 
-    private static void createContextMenu(@NotNull StyledText text) {
+    static void createContextMenu(@NotNull StyledText text) {
         MenuManager menu = new MenuManager();
         menu.setRemoveAllWhenShown(true);
         menu.addMenuListener(manager -> {

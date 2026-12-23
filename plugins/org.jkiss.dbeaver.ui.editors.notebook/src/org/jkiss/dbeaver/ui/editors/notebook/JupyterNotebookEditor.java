@@ -25,6 +25,7 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.FillLayout;
@@ -34,10 +35,13 @@ import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.FileDialog;
+import org.eclipse.swt.widgets.Label;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorSite;
 import org.eclipse.ui.ISaveablePart2;
+import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PartInitException;
+import org.eclipse.ui.editors.text.EditorsUI;
 import org.eclipse.ui.editors.text.TextFileDocumentProvider;
 import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.part.EditorPart;
@@ -83,7 +87,9 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
     static final String ID = "org.jkiss.dbeaver.ui.editors.notebook.editor";
 
     private NotebookSqlEditor sqlEditor;
-    private Control view;
+    private JupyterNotebookWidget view;
+    private Button openSource;
+    private String loadError;
     private JupyterNotebookDocument document;
     private String savedSource;
     private Composite content;
@@ -122,7 +128,11 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
         setSite(site);
         setInput(input);
         setPartName(input.getName());
-        loadDocument(input);
+        try {
+            loadDocument(input);
+        } catch (PartInitException e) {
+            loadError = e.getMessage() == null ? NotebookMessages.invalid : e.getMessage();
+        }
     }
 
     private void loadDocument(@NotNull IEditorInput input) throws PartInitException {
@@ -143,7 +153,9 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
             }
             document = new JupyterNotebookDocument(source);
             savedSource = source;
-        } catch (IOException | JsonParseException | IllegalStateException | IllegalArgumentException |
+        } catch (IOException e) {
+            throw new PartInitException(e.getLocalizedMessage(), e);
+        } catch (JsonParseException | IllegalStateException | IllegalArgumentException |
                  ClassCastException | UnsupportedOperationException e) {
             throw new PartInitException(NotebookMessages.invalid, e);
         }
@@ -151,6 +163,21 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public void createPartControl(@NotNull Composite parent) {
+        if (document == null) {
+            var layout = new GridLayout();
+            layout.marginWidth = layout.marginHeight = 16;
+            parent.setLayout(layout);
+            var title = new Label(parent, SWT.NONE);
+            title.setFont(JFaceResources.getHeaderFont());
+            title.setText(getEditorInput().getName().replace("&", "&&"));
+            var message = new Label(parent, SWT.WRAP);
+            message.setText(loadError.replace("&", "&&"));
+            message.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+            openSource = new Button(parent, SWT.PUSH);
+            openSource.setText(NotebookMessages.openSource);
+            openSource.addListener(SWT.Selection, event -> openSourceEditor());
+            return;
+        }
         parent.setLayout(new GridLayout(2, false));
         connection = new SelectDataSourceCombo(parent);
         connection.addProjectDataSources();
@@ -173,6 +200,22 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
             applyConnection(EditorUtils.getInputDataSource(getEditorInput()));
         }
         view = new JupyterNotebookWidget(content, this);
+    }
+
+    private void openSourceEditor() {
+        var page = getSite().getPage();
+        try {
+            page.openEditor(
+                getEditorInput(), EditorsUI.DEFAULT_TEXT_EDITOR_ID, true, IWorkbenchPage.MATCH_INPUT | IWorkbenchPage.MATCH_ID
+            );
+        } catch (PartInitException e) {
+            MessageDialog.openError(getSite().getShell(), NotebookMessages.error, e.getMessage());
+        }
+    }
+
+    @NotNull
+    JupyterNotebookWidget notebook() {
+        return view;
     }
 
     void selectConnection(@Nullable DBPDataSourceContainer source) {
@@ -224,7 +267,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Nullable
     DBPDataSourceContainer selectedConnection() {
-        return connection.getSelectedItem();
+        return connection == null ? null : connection.getSelectedItem();
     }
 
     @Nullable
@@ -280,12 +323,12 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
     @NotNull
     @Override
     public List<NotebookCell> cells() {
-        return document.cells();
+        return document == null ? List.of() : document.cells();
     }
 
     @Override
     public boolean isSqlNotebook() {
-        return document.isSqlNotebook();
+        return document != null && document.isSqlNotebook();
     }
 
     @NotNull
@@ -301,7 +344,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
         if (!document.move(cell, before)) {
             return false;
         }
-        setDirty(true);
+        setDirty(document.isModified());
         return true;
     }
 
@@ -311,7 +354,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
             || !document.delete(cell)) {
             return false;
         }
-        setDirty(true);
+        setDirty(document.isModified());
         return true;
     }
 
@@ -319,7 +362,7 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
     public void update(@NotNull NotebookCell cell, @NotNull String source) {
         if (!cell.source().equals(source)) {
             cell.setSource(source);
-            setDirty(true);
+            setDirty(cell.isModified() || document.isModified());
         }
     }
 
@@ -334,7 +377,11 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public void setFocus() {
-        view.setFocus();
+        if (view == null) {
+            openSource.setFocus();
+        } else {
+            view.setFocus();
+        }
     }
 
     @NotNull
@@ -436,6 +483,9 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public void doSaveAs() {
+        if (!isSaveAsAllowed()) {
+            return;
+        }
         var dialog = new FileDialog(getSite().getShell(), SWT.SAVE);
         dialog.setText(NotebookMessages.saveCopy);
         dialog.setFilterExtensions(new String[] {"*.ipynb"});
@@ -508,6 +558,8 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     private void saved(@NotNull IEditorInput input, @NotNull String source) {
         savedSource = source;
+        document.markSaved();
+        view.markSaved();
         if (!input.equals(getEditorInput())) {
             saveConnection(input, selectedConnection());
             setInputWithNotify(input);
@@ -534,6 +586,6 @@ public final class JupyterNotebookEditor extends EditorPart implements NotebookH
 
     @Override
     public boolean isSaveAsAllowed() {
-        return true;
+        return document != null;
     }
 }
