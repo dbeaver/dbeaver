@@ -409,8 +409,8 @@ public class SpreadsheetPresentation extends AbstractPresentation
             controller.updatePanelsContent(false);
 
             if (recordMode) {
-                // Refresh meta if we are in record mode
-                refreshData(true, false, true);
+                // Record navigation changes the rows displayed in every visible presentation.
+                controller.redrawData(true, false);
             }
         } finally {
             spreadsheet.setRedraw(true);
@@ -533,7 +533,16 @@ public class SpreadsheetPresentation extends AbstractPresentation
         spreadsheet.setDefaultFocusRow();
     }
 
+    @Override
+    protected void onPresentationFocus() {
+        updateGridCursor(spreadsheet.getCursorCell());
+        controller.updatePanelsContent(false);
+    }
+
     private void updateGridCursor(@Nullable GridCell cell) {
+        if (controller.getActivePresentation() != this) {
+            return;
+        }
         boolean changed;
         IGridColumn newCol;
         IGridRow newRow;

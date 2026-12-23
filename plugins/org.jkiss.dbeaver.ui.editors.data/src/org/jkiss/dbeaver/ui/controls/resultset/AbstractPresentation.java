@@ -82,6 +82,10 @@ public abstract class AbstractPresentation implements IResultSetPresentation, IS
         this.controller = controller;
     }
 
+    /** Restore the cursor context when focus moves between presentations of the same result. */
+    protected void onPresentationFocus() {
+    }
+
     protected void applyCurrentThemeSettings() {
         applyThemeSettings(UIUtils.getCurrentTheme());
     }
@@ -136,7 +140,7 @@ public abstract class AbstractPresentation implements IResultSetPresentation, IS
                 break;
         }
         if (controller.isRecordMode()) {
-            refreshData(true, false, false);
+            controller.redrawData(true, false);
         } else {
             getControl().redraw();
         }
