@@ -30,7 +30,7 @@ import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 
-public class CubridView extends GenericView.Insertable
+public class CubridView extends GenericView
 {
     private CubridUser owner;
     public CubridView(
@@ -46,6 +46,11 @@ public class CubridView extends GenericView.Insertable
             }
         }
         this.owner = (CubridUser) container;
+    }
+
+    @Override
+    protected boolean isInsertSupported() {
+        return true;
     }
 
     @NotNull

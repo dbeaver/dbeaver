@@ -55,7 +55,7 @@ public class InformixMetaModel extends GenericMetaModel
         @Nullable JDBCResultSet dbResult
     ) {
         return tableType != null && isView(tableType)
-            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
+            ? new InformixView(container, tableName, tableType, dbResult)
             : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 

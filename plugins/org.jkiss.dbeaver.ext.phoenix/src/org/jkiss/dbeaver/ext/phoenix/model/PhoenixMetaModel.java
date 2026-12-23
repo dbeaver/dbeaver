@@ -52,7 +52,7 @@ public class PhoenixMetaModel extends GenericMetaModel implements DBCQueryTransf
         @Nullable JDBCResultSet dbResult
     ) {
         return tableType != null && isView(tableType)
-            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
+            ? new PhoenixView(container, tableName, tableType, dbResult)
             : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 

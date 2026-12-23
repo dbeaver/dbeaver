@@ -41,7 +41,7 @@ import java.util.Collection;
  *
  * @author Mimer Information Technology
  */
-public class MimerView extends GenericView.Insertable {
+public class MimerView extends GenericView {
 
     private final MimerObjectPrivilege.PrivilegeCache privilegeCache = new MimerObjectPrivilege.PrivilegeCache();
     private final UsedByCache usedByCache = new UsedByCache();
@@ -54,6 +54,11 @@ public class MimerView extends GenericView.Insertable {
         @Nullable JDBCResultSet dbResult
     ) {
         super(container, tableName, tableType, dbResult);
+    }
+
+    @Override
+    protected boolean isInsertSupported() {
+        return true;
     }
 
     @NotNull

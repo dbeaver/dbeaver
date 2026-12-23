@@ -84,21 +84,4 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         ddl = null;
         return super.refreshObject(monitor);
     }
-
-    /** For drivers that support inserts into views without a per-view flag. */
-    public static class Insertable extends GenericView {
-        public Insertable(
-            @NotNull GenericStructContainer container,
-            @Nullable String tableName,
-            @Nullable String tableType,
-            @Nullable JDBCResultSet dbResult
-        ) {
-            super(container, tableName, tableType, dbResult);
-        }
-
-        @Override
-        protected boolean isInsertSupported() {
-            return true;
-        }
-    }
 }

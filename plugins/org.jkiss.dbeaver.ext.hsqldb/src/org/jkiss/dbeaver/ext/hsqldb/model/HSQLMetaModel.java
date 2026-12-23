@@ -62,7 +62,7 @@ public class HSQLMetaModel extends GenericMetaModel
         @Nullable JDBCResultSet dbResult
     ) {
         return tableType != null && isView(tableType)
-            ? new GenericView.Insertable(container, tableName, tableType, dbResult)
+            ? new HSQLView(container, tableName, tableType, dbResult)
             : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
     }
 

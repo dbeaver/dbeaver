@@ -23,10 +23,14 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 /**
 * SQL Server view
 */
-public class SQLServerGenericView extends GenericView.Insertable {
+public class SQLServerGenericView extends GenericView {
 
     public SQLServerGenericView(GenericStructContainer container, String tableName, String tableType, JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
     }
 
+    @Override
+    protected boolean isInsertSupported() {
+        return true;
+    }
 }
