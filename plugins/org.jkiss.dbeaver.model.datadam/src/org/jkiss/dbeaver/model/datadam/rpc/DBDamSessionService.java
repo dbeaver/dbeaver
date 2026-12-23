@@ -101,6 +101,15 @@ public final class DBDamSessionService implements AutoCloseable {
 
         @Override
         public void accessChanged(@NotNull DBDamTokenManager.Status next) {
+            accessChanged(next, false);
+        }
+
+        @Override
+        public void signedIn() {
+            accessChanged(DBDamTokenManager.Status.SIGNED_IN, true);
+        }
+
+        private void accessChanged(@NotNull DBDamTokenManager.Status next, boolean interactive) {
             String identity = next == DBDamTokenManager.Status.SIGNED_IN ? getUserIdentity() : "";
             if (accessStatus != next || !accessIdentity.equals(identity)) {
                 var previous = accessStatus;
@@ -121,7 +130,7 @@ public final class DBDamSessionService implements AutoCloseable {
                     monitor.record(type, identity);
                 }
             }
-            updateAccess(false);
+            updateAccess(false, interactive);
             scheduleExpiry();
         }
     };
@@ -202,7 +211,7 @@ public final class DBDamSessionService implements AutoCloseable {
             tokens.removeAccessListener(accessListener);
             return;
         }
-        updateAccess(true);
+        updateAccess(true, false);
         if (!closed.get()) {
             DDRemoteDamSubscription observation = channel.observeState(status -> {
                 log.debug("DataDam RPC channel state: " + status.state());
@@ -286,7 +295,7 @@ public final class DBDamSessionService implements AutoCloseable {
             log.debug("DataDam session authentication will be retried", e);
         } finally {
             if (tokens.getStatus() != DBDamTokenManager.Status.SIGNED_IN) {
-                updateAccess(false);
+                updateAccess(false, false);
             }
             if (expiryJob.compareAndSet(attempt, null)) {
                 scheduleExpiry();
@@ -334,7 +343,7 @@ public final class DBDamSessionService implements AutoCloseable {
             rpc.suspend(false);
             channel.pause();
         } else {
-            updateAccess(false);
+            updateAccess(false, false);
         }
     }
 
@@ -365,7 +374,7 @@ public final class DBDamSessionService implements AutoCloseable {
         }
     }
 
-    private void updateAccess(boolean initial) {
+    private void updateAccess(boolean initial, boolean interactive) {
         if (closed.get() || !started.get()) {
             return;
         }
@@ -376,7 +385,11 @@ public final class DBDamSessionService implements AutoCloseable {
             }
             if (connectionEnabled && status == DBDamTokenManager.Status.SIGNED_IN) {
                 if (rpc.resume(initial)) {
-                    channel.start();
+                    if (interactive) {
+                        channel.startAfterSignIn();
+                    } else {
+                        channel.start();
+                    }
                 }
             } else if (rpc.suspend(initial)) {
                 channel.pause();

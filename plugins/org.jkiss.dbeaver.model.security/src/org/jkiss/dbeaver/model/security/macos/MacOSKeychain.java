@@ -25,17 +25,25 @@ import com.sun.jna.platform.mac.CoreFoundation.CFDataRef;
 import com.sun.jna.platform.mac.CoreFoundation.CFIndex;
 import com.sun.jna.platform.mac.CoreFoundation.CFMutableDictionaryRef;
 import com.sun.jna.platform.mac.CoreFoundation.CFStringRef;
+import com.sun.jna.platform.mac.CoreFoundation.CFTypeRef;
 import com.sun.jna.ptr.PointerByReference;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 
 import java.util.Arrays;
 
 /** JNA bridge to the macOS Keychain. */
 final class MacOSKeychain {
+    private static final Log log = Log.getLog(MacOSKeychain.class);
     private static final String SERVICE = "com.dbeaver.SecureStorage";
     private static final String ACCOUNT = "master-password";
     static final int ERR_SEC_SUCCESS = 0;
+    static final int ERR_SEC_USER_CANCELED = -128;
+    static final int ERR_SEC_AUTH_FAILED = -25293;
+    static final int ERR_SEC_INTERACTION_NOT_ALLOWED = -25308;
+    static final int ERR_SEC_INTERACTION_REQUIRED = -25315;
     static final int ERR_SEC_ITEM_NOT_FOUND = -25300;
     static final int ERR_SEC_DUPLICATE_ITEM = -25299;
     static final int ERR_SEC_MISSING_ENTITLEMENT = -34018;
@@ -59,6 +67,34 @@ final class MacOSKeychain {
     @Nullable
     static byte[] getPassword() {
         return getPassword(NATIVE_KEYCHAIN);
+    }
+
+    @Nullable
+    static byte[] getExistingPassword() {
+        byte[] password = getPassword();
+        if (password == null) {
+            // An unsigned launcher can use the login keychain but cannot establish that the
+            // data protection key is gone. Never offer a reset on an inconclusive lookup.
+            CFMutableDictionaryRef query = createQuery(true);
+            try {
+                set(query, "kSecReturnAttributes", booleanValue("kCFBooleanTrue"));
+                PointerByReference result = new PointerByReference();
+                int status = copyMatching(query, result, "data protection attributes");
+                if (status == ERR_SEC_SUCCESS) {
+                    new CFTypeRef(result.getValue()).release();
+                }
+                requireMissing(status);
+            } finally {
+                query.release();
+            }
+        }
+        return password;
+    }
+
+    static void requireMissing(int status) {
+        if (status != ERR_SEC_ITEM_NOT_FOUND) {
+            throw new DBKeychainException("Cannot confirm missing macOS Keychain password (OSStatus " + status + ")");
+        }
     }
 
     @Nullable
@@ -86,13 +122,31 @@ final class MacOSKeychain {
     private static byte[] getPassword(boolean dataProtection) {
         CFMutableDictionaryRef query = createQuery(dataProtection);
         try {
+            if (!dataProtection) {
+                // Locate the item without requesting its secret. Each retry reads a fresh
+                // reference so macOS can prompt again and a failed read cannot trigger reset.
+                set(query, "kSecReturnRef", booleanValue("kCFBooleanTrue"));
+                PointerByReference item = new PointerByReference();
+                int status = copyMatching(query, item, "login item");
+                if (status == ERR_SEC_ITEM_NOT_FOUND) {
+                    return null;
+                }
+                checkStatus("find", status);
+                CFTypeRef reference = new CFTypeRef(item.getValue());
+                try {
+                    set(query, "kSecReturnRef", booleanValue("kCFBooleanFalse"));
+                    set(query, "kSecValueRef", reference.getPointer());
+                } finally {
+                    reference.release();
+                }
+            }
             set(query, "kSecReturnData", booleanValue("kCFBooleanTrue"));
             PointerByReference result = new PointerByReference();
-            int status = NativeFunctions.SEC_ITEM_COPY_MATCHING.invokeInt(new Object[] { query, result });
-            if (status == ERR_SEC_ITEM_NOT_FOUND || (dataProtection && status == ERR_SEC_MISSING_ENTITLEMENT)) {
+            int status = copyMatching(query, result, dataProtection ? "data protection password" : "login password");
+            if (dataProtection && (status == ERR_SEC_ITEM_NOT_FOUND || status == ERR_SEC_MISSING_ENTITLEMENT)) {
                 return null;
             }
-            checkStatus("read", status);
+            checkReadStatus(status);
             CFDataRef data = new CFDataRef(result.getValue());
             try {
                 return data.getBytePtr().getByteArray(0, data.getLength());
@@ -102,6 +156,23 @@ final class MacOSKeychain {
         } finally {
             query.release();
         }
+    }
+
+    private static int copyMatching(
+        @NotNull CFMutableDictionaryRef query, @NotNull PointerByReference result, @NotNull String operation
+    ) {
+        int status = NativeFunctions.SEC_ITEM_COPY_MATCHING.invokeInt(new Object[] {query, result});
+        if (status != ERR_SEC_SUCCESS) {
+            log.debug("macOS Keychain " + operation + " lookup returned OSStatus " + status);
+        }
+        return status;
+    }
+
+    static void checkReadStatus(int status) {
+        if (status == ERR_SEC_ITEM_NOT_FOUND) {
+            throw new DBKeychainException("Cannot read existing macOS Keychain item (OSStatus " + status + ")");
+        }
+        checkStatus("read", status);
     }
 
     @NotNull
@@ -187,9 +258,8 @@ final class MacOSKeychain {
             callbacks("kCFTypeDictionaryValueCallBacks")
         );
         set(query, "kSecClass", securityValue("kSecClassGenericPassword"));
-        if (dataProtection) {
-            set(query, "kSecUseDataProtectionKeychain", booleanValue("kCFBooleanTrue"));
-        }
+        // Omitting this attribute lets macOS search both stores and merge their results.
+        set(query, "kSecUseDataProtectionKeychain", booleanValue(dataProtection ? "kCFBooleanTrue" : "kCFBooleanFalse"));
         putString(query, "kSecAttrService", SERVICE);
         putString(query, "kSecAttrAccount", ACCOUNT);
         return query;
@@ -237,6 +307,10 @@ final class MacOSKeychain {
     }
 
     private static void checkStatus(@NotNull String operation, int status) {
+        if (status == ERR_SEC_USER_CANCELED || status == ERR_SEC_AUTH_FAILED ||
+            status == ERR_SEC_INTERACTION_NOT_ALLOWED || status == ERR_SEC_INTERACTION_REQUIRED) {
+            throw new DBKeychainException("macOS Keychain access denied or canceled (OSStatus " + status + ")");
+        }
         if (status != ERR_SEC_SUCCESS) {
             throw new IllegalStateException("Cannot " + operation + " macOS Keychain password (OSStatus " + status + ")");
         }
