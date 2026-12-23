@@ -23,12 +23,15 @@ import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTable;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
 
@@ -81,6 +84,24 @@ public class FireBirdTable extends GenericTable implements FireBirdTableBase, DB
         }
         columns.sort(DBUtils.orderComparator());
         return columns;
+    }
+
+    @Nullable
+    @Override
+    public List<GenericTableIndex> getIndexes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        FireBirdIndexCache cache = ((FireBirdDataSource) getDataSource()).getFireBirdIndexCache();
+        if (cache.isFullyCached()) {
+            // Rebuilding the cache after a rename omits tables without indexes.
+            return CommonUtils.safeList(cache.getCachedObjects(this));
+        }
+        return cache.getObjects(monitor, getContainer(), this);
+    }
+
+    @Nullable
+    @Override
+    public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        ((FireBirdDataSource) getDataSource()).getFireBirdIndexCache().clearObjectCache(this);
+        return super.refreshObject(monitor);
     }
 
     @Nullable
