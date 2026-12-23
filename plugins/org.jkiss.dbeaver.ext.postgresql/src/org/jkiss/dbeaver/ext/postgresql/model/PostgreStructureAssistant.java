@@ -314,8 +314,8 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
             "pc.relname",
             schemas,
             "pc.relnamespace",
-            // Regular tables and views first, so they are not pushed out of the limited result set by partitions
-            supportsPartitions ? "pc.relispartition, pc.relname" : "pc.relname"
+            // Regular tables and views first when requested, so partitions do not fill a limited result set
+            supportsPartitions && params.isSortNonPartitionsFirst() ? "pc.relispartition, pc.relname" : "pc.relname"
         );
         queryParams.setWhereClause("pc.relkind in('r','v','m','f','p')"); // r = ordinary table, v = view, m = materialized view, f = foreign table, p = partitioned table
         queryParams.setCaseSensitive(params.isCaseSensitive());
