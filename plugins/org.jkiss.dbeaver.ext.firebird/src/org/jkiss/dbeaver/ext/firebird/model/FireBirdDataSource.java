@@ -20,12 +20,15 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.firebird.model.plan.FireBirdPlanAnalyser;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBCStatementProducer;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
@@ -89,6 +92,14 @@ public class FireBirdDataSource extends GenericDataSource
         throws DBException
     {
         super(monitor, container, metaModel, new FireBirdSQLDialect());
+    }
+
+    public boolean supportsRemoteEvents() {
+        DBPConnectionConfiguration configuration = getContainer().getActualConnectionConfiguration();
+        return !FireBirdUtils.isEmbeddedConnection(
+            getContainer().getDriver().getId(),
+            configuration.getConfigurationType() == DBPDriverConfigurationType.URL ? configuration.getUrl() : null
+        );
     }
 
     @Nullable

@@ -47,7 +47,7 @@ public class FireBirdEventToolCommandHandler extends AbstractHandler {
                     dataSource = (FireBirdDataSource) ds;
                 }
             }
-            if (dataSource != null) {
+            if (dataSource != null && dataSource.supportsRemoteEvents()) {
                 Shell shell = UIUtils.getActiveWorkbenchShell();
                 if (shell != null && !shell.isDisposed()) {
                     return new FireBirdEventDialog(shell, dataSource).open();

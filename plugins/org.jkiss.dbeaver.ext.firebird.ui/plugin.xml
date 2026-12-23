@@ -27,7 +27,7 @@
                     group="org.jkiss.dbeaver.ext.firebird.tools"
                     singleton="true">
                 <command id="org.jkiss.dbeaver.ext.firebird.ui.events">
-                    <objectType name="org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource"/>
+                    <objectType name="org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource" if="object.supportsRemoteEvents()"/>
                 </command>
             </tool>
         </tools>

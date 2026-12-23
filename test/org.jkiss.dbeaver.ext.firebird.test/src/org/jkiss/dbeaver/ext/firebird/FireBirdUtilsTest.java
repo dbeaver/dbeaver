@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ext.firebird;
 
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.net.DBWUtils;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -42,5 +44,29 @@ public class FireBirdUtilsTest extends DBeaverUnitTest {
     @Test
     public void rejectsEmbeddedUrl() {
         Assertions.assertNull(FireBirdUtils.parseRemoteUrl("jdbc:firebirdsql:embedded:/var/db/demo.fdb"));
+    }
+
+    @Test
+    public void detectsEmbeddedDriverAndUrl() {
+        Assertions.assertTrue(FireBirdUtils.isEmbeddedConnection("jaybird_embedded", null));
+        Assertions.assertTrue(FireBirdUtils.isEmbeddedConnection("jaybird", "jdbc:firebirdsql:embedded:/var/db/demo.fdb"));
+        Assertions.assertFalse(FireBirdUtils.isEmbeddedConnection("jaybird", "jdbc:firebirdsql://db.example/demo"));
+    }
+
+    @Test
+    public void readsAndDecodesAuthenticationFromUrl() throws DBException {
+        var properties = FireBirdUtils.getUrlAuthenticationProperties(
+            "jdbc:firebirdsql://db.example/demo?user_name=demo%20user;password=a%2Bb%26c%3B%3D&encoding=UTF8"
+        );
+        Assertions.assertEquals("demo user", properties.getProperty(DBConstants.PROP_USER));
+        Assertions.assertEquals("a+b&c;=", properties.getProperty(DBConstants.PROP_PASSWORD));
+        Assertions.assertEquals(2, properties.size());
+    }
+
+    @Test
+    public void preservesExplicitEmptyAuthenticationProperty() throws DBException {
+        var properties = FireBirdUtils.getUrlAuthenticationProperties("jdbc:firebirdsql://db.example/demo?password=");
+        Assertions.assertEquals("", properties.getProperty(DBConstants.PROP_PASSWORD, "fallback"));
+        Assertions.assertEquals("fallback", properties.getProperty(DBConstants.PROP_USER, "fallback"));
     }
 }

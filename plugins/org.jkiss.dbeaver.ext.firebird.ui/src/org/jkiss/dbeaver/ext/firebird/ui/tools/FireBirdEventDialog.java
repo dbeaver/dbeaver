@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
 import org.jkiss.dbeaver.ext.firebird.ui.internal.FireBirdUIMessages;
+import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -55,6 +56,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Properties;
 
 public class FireBirdEventDialog extends BaseDialog {
 
@@ -344,9 +346,8 @@ public class FireBirdEventDialog extends BaseDialog {
         }
 
         DBPConnectionConfiguration cfg = container.getActualConnectionConfiguration();
-        DBWUtils.ConnectivityParameters endpoint = cfg.getConfigurationType() == DBPDriverConfigurationType.URL
-            ? FireBirdUtils.parseRemoteUrl(driver.getConnectionURL(cfg))
-            : null;
+        String jdbcUrl = cfg.getConfigurationType() == DBPDriverConfigurationType.URL ? driver.getConnectionURL(cfg) : null;
+        DBWUtils.ConnectivityParameters endpoint = FireBirdUtils.parseRemoteUrl(jdbcUrl);
         if (endpoint == null) {
             endpoint = DBWUtils.getConnectivityParameters(cfg, driver);
         }
@@ -359,8 +360,9 @@ public class FireBirdEventDialog extends BaseDialog {
         }
         int port = CommonUtils.toInt(endpoint.hostPort(), 3050);
         String database = endpoint.databaseName();
-        String user = cfg.getUserName();
-        String password = cfg.getUserPassword();
+        Properties urlAuthentication = FireBirdUtils.getUrlAuthenticationProperties(jdbcUrl);
+        String user = urlAuthentication.getProperty(DBConstants.PROP_USER, cfg.getUserName());
+        String password = urlAuthentication.getProperty(DBConstants.PROP_PASSWORD, cfg.getUserPassword());
 
         setProperty(eventManager, new String[]{"setServerName", "setHost"}, String.class, host);
         if (port > 0) {
@@ -369,10 +371,10 @@ public class FireBirdEventDialog extends BaseDialog {
         if (!CommonUtils.isEmpty(database)) {
             setProperty(eventManager, new String[]{"setDatabaseName", "setDatabase"}, String.class, database);
         }
-        if (!CommonUtils.isEmpty(user)) {
+        if (urlAuthentication.containsKey(DBConstants.PROP_USER) || !CommonUtils.isEmpty(user)) {
             setProperty(eventManager, new String[]{"setUser", "setUserName"}, String.class, user);
         }
-        if (!CommonUtils.isEmpty(password)) {
+        if (urlAuthentication.containsKey(DBConstants.PROP_PASSWORD) || !CommonUtils.isEmpty(password)) {
             setProperty(eventManager, new String[]{"setPassword"}, String.class, password);
         }
 
