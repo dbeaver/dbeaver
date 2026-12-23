@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.security.user;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 
+import java.util.List;
 import java.util.Map;
 
 public class SMUserProvisioning {
@@ -31,7 +32,20 @@ public class SMUserProvisioning {
     @Nullable
     private final String authRole;
 
+    @NotNull
+    private final List<String> externalTeamIds;
+
     public SMUserProvisioning(@NotNull String userId, @NotNull Map<String, String> metaParameters, @Nullable String authRole) {
+        this(userId, metaParameters, authRole, List.of());
+    }
+
+    public SMUserProvisioning(
+        @NotNull String userId,
+        @NotNull Map<String, String> metaParameters,
+        @Nullable String authRole,
+        @NotNull List<String> externalTeamIds
+    ) {
+        this.externalTeamIds = List.copyOf(externalTeamIds);
         this.userId = userId;
         this.metaParameters = metaParameters;
         this.authRole = authRole;
@@ -50,6 +64,11 @@ public class SMUserProvisioning {
     @Nullable
     public String getAuthRole() {
         return authRole;
+    }
+
+    @NotNull
+    public List<String> getExternalTeamIds() {
+        return externalTeamIds;
     }
 
     public static SMUserProvisioningBuilder builder() {
