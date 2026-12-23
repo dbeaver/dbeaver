@@ -95,7 +95,9 @@ public class PostgrePartitionManager extends PostgreTableManager {
         @NotNull NestedObjectCommand command,
         @NotNull Collection<NestedObjectCommand> orderedCommands
     ) {
-        return !(command.getObject() instanceof PostgreTableConstraint) && !(command.getObject() instanceof PostgreIndex);
+        return !(command.getObject() instanceof PostgreTableConstraint)
+            && !(command.getObject() instanceof PostgreTableForeignKey)
+            && !(command.getObject() instanceof PostgreIndex);
     }
 
     @Override
