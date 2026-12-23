@@ -31,7 +31,7 @@
         <serverType id="warehousepg"
                     name="WarehousePG"
                     class="org.jkiss.dbeaver.ext.greenplum.model.PostgreServerWarehousePG"
-                    logo="icons/warehousepg_logo.png"
+                    logo="icons/warehousepg_logo.svg"
                     customURL="true"
                     turnOffPreparedStatements="true"/>
     </extension>
@@ -44,7 +44,7 @@
             dataSourceInformation="High-performance analytical database platform"
             icon="icons/warehousepg_icon.svg"
             iconBig="icons/warehousepg_icon_big.svg"
-            logoImage="icons/warehousepg_logo.png"/>
+            logoImage="icons/warehousepg_logo.svg"/>
         <dataSourceType
             id="greengage"
             label="Greengage"
