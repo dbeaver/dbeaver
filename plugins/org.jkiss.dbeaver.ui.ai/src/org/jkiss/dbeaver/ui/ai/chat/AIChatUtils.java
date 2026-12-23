@@ -22,37 +22,35 @@ import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPImage;
-import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.*;
-import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.messages.ModelMessages;
+import org.jkiss.dbeaver.model.ai.internal.AIChatMessages;
+import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.dbeaver.runtime.ui.UIServiceConnections;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.chat.controls.AIChatControl;
 import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatIcons;
-import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessages;
+import org.jkiss.dbeaver.ui.ai.chat.internal.AIChatMessagesUI;
 import org.jkiss.dbeaver.ui.ai.controls.ScopeSelectorControl;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorCommands;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class AIChatUtils {
-
-    private static final Log log = Log.getLog(AIChatUtils.class);
 
     public static void chooseCustomScope(
         @NotNull Shell shell,
@@ -61,77 +59,49 @@ public class AIChatUtils {
         @NotNull AIChatContextProvider contextProvider,
         @Nullable AIChatConversation conversation
     ) {
-        if (container.isConnected() && container.getDataSource() != null) {
-            chooseContextCustomScope(shell, settings, container, contextProvider, conversation);
-            return;
-        }
-        UIServiceConnections service = DBWorkbench.getService(UIServiceConnections.class);
-        if (service == null) {
-            DBWorkbench.getPlatformUI().showError("Can't connect to data source", "Try establishing the connection manually");
-            return;
-        }
-        try {
-            UIUtils.runWithMonitor(monitor ->
-                DBUtils.initDataSource(monitor, container, e -> {
-                    if (!e.isOK()) {
-                        DBWorkbench.getPlatformUI().showError(
-                            ModelMessages.dialog_connection_wizard_start_dialog_error_message,
-                            null,
-                            e
-                        );
-                    } else {
-                        chooseContextCustomScope(shell, settings, container, contextProvider, conversation);
-                    }
-                }
-            ));
-        } catch (DBException e) {
-            log.error(e);
-        }
+        chooseCustomScope(shell, settings, container, contextProvider, conversation, null);
     }
 
-    public static void chooseContextCustomScope(
+    public static void chooseCustomScope(
         @NotNull Shell shell,
         @NotNull AIContextSettings settings,
-        @NotNull DBPDataSourceContainer dataSourceContainer,
+        @NotNull DBPDataSourceContainer container,
         @NotNull AIChatContextProvider contextProvider,
-        @Nullable AIChatConversation conversation
+        @Nullable AIChatConversation conversation,
+        @Nullable DBRRunnableContext runnableContext
     ) {
-        DBCExecutionContext executionContext = contextProvider.getExecutionContext(dataSourceContainer);
-        if (executionContext != null) {
-            UIUtils.syncExec(() ->
-                AIChatUtils.chooseCustomDataSourceScope(
-                shell,
-                settings,
-                executionContext,
-                conversation
-            ));
-        } else {
-            DBWorkbench.getPlatformUI().showError(
-                ModelMessages.dialog_connection_wizard_start_dialog_error_message,
-                ModelMessages.error_not_connected_to_database
-            );
+        if (AISettingsPolicy.isLocked()) {
+            return;
         }
-    }
-
-    public static void chooseCustomDataSourceScope(
-        @NotNull Shell shell,
-        @NotNull AIContextSettings settings,
-        @NotNull DBCExecutionContext executionContext,
-        @Nullable AIChatConversation conversation
-    ) {
-        Set<String> passedObjects = ArrayUtils.isEmpty(settings.getCustomObjectIds()) ?
-            Set.of() : Set.of(settings.getCustomObjectIds());
-        List<String> ids = ScopeSelectorControl.chooseCustomEntities(
-            shell,
-            UIUtils.getDefaultRunnableContext(),
-            executionContext,
-            passedObjects
-        );
-        if (ids != null) {
+        selectCustomScope(shell, settings, container, contextProvider, runnableContext, ids -> {
             settings.setScope(AIDatabaseScope.CUSTOM);
             settings.setCustomObjectIds(ids.toArray(String[]::new));
             saveContextSettings(conversation, settings);
+        });
+    }
+
+    /** Opens the custom scope picker without saving; invokes the callback only if the user confirms. */
+    public static void selectCustomScope(
+        @NotNull Shell shell,
+        @NotNull AIContextSettings settings,
+        @NotNull DBPDataSourceContainer container,
+        @NotNull AIChatContextProvider contextProvider,
+        @Nullable DBRRunnableContext runnableContext,
+        @NotNull Consumer<List<String>> onSelection
+    ) {
+        if (AISettingsPolicy.isLocked()) {
+            return;
         }
+        DBRRunnableContext context = runnableContext != null ? runnableContext : UIUtils.getDefaultRunnableContext();
+        Set<String> passedObjects = ArrayUtils.isEmpty(settings.getCustomObjectIds()) ?
+            Set.of() : Set.of(settings.getCustomObjectIds());
+        UIUtils.syncExec(() -> {
+            List<String> ids = ScopeSelectorControl.chooseCustomEntities(
+                shell, context, container, contextProvider, passedObjects);
+            if (ids != null) {
+                onSelection.accept(ids);
+            }
+        });
     }
 
     public static void saveContextSettings(
@@ -140,15 +110,15 @@ public class AIChatUtils {
     ) {
         try {
             if (conversation != null) {
-                if (settings instanceof AIContextSettingsChatConversation cs) {
-                    conversation.setCustomSettings(cs);
-                } else {
-                    conversation.setCustomSettings(null);
+                DBPDataSourceContainer container = settings.getDataSourceContainer();
+                if (container != null) {
+                    conversation.setCustomSettings(container, settings instanceof AIContextSettingsChatConversation cs ? cs : null);
                 }
             }
             settings.saveSettings();
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("Settings save", "Settings save failed", e);
+            DBWorkbench.getPlatformUI().showError(
+                AIChatMessagesUI.ai_chat_settings_save_title, AIChatMessagesUI.ai_chat_settings_save_error, e);
         }
     }
 
@@ -198,14 +168,8 @@ public class AIChatUtils {
             .collect(Collectors.joining(". "));
     }
 
-    /**
-     * Executes the specified text in the editor using the provided AIChatController.
-     *
-     * @param chatController the AIChatController instance used to execute the text in the editor; must not be null
-     * @param text the text to be executed in the editor; must not be null
-     */
-    public static void executeInEditor(@NotNull AIChatController chatController, @NotNull String text) {
-        chatController.executeInEditor(text);
+    public static void executeInEditor(@NotNull AIChatControl chat, @NotNull String text) {
+        chat.getController().executeInEditor(text, chat.getActiveConversation());
     }
 
     /**
@@ -222,30 +186,40 @@ public class AIChatUtils {
         @NotNull AIChatMessage message
     ) {
         if (DBWorkbench.getPlatformUI().confirmAction(
-            AIChatMessages.ai_chat_clear_history_confirm_title,
-            AIChatMessages.ai_chat_clear_history_partial_confirm_message
+            AIChatMessagesUI.ai_chat_clear_history_confirm_title,
+            AIChatMessagesUI.ai_chat_clear_history_partial_confirm_message
         )) {
             chatSession.notifyMessagesRemove(activeConversation, message);
             activeConversation.clearMessagesAfter(message);
         }
     }
 
-    /**
-     * Formats the message timestamp into a user-friendly string representation.
-     * If the message was sent on the current day, it returns only the time in a short format (e.g., "10:30 AM").
-     * Otherwise, it includes both the date and time in a medium format (e.g., "Jul 30, 2025, 10:30 AM").
-     *
-     * @param message the AIMessage instance from which the timestamp is extracted; must not be null.
-     * @return a string representing the formatted timestamp of the message.
-     */
     @NotNull
     public static String formatMessageTime(@NotNull AIMessage message) {
         LocalDateTime time = message.getTime();
-        if (time.getDayOfYear() == LocalDateTime.now().getDayOfYear()) {
-            return time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT));
+        return time.format(time.toLocalDate().equals(LocalDate.now())
+            ? DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+            : DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM));
+    }
+
+    @NotNull
+    public static String formatHistoryTime(@NotNull LocalDateTime time) {
+        return formatHistoryTime(time, LocalDate.now(), Locale.getDefault(Locale.Category.FORMAT));
+    }
+
+    @NotNull
+    static String formatHistoryTime(@NotNull LocalDateTime time, @NotNull LocalDate today, @NotNull Locale locale) {
+        LocalDate date = time.toLocalDate();
+        String day;
+        if (date.equals(today)) {
+            day = AIChatMessages.ai_chat_date_today;
+        } else if (date.equals(today.minusDays(1))) {
+            day = AIChatMessages.ai_chat_date_yesterday;
         } else {
-            return time.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM));
+            String datePattern = date.getYear() == today.getYear() ? "MMMd" : "yMMMd";
+            day = date.format(DateTimeFormatter.ofLocalizedPattern(datePattern).withLocale(locale));
         }
+        return day + ", " + time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale));
     }
 
     /**

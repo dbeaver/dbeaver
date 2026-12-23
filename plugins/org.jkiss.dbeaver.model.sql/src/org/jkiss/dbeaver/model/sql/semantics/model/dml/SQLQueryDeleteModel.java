@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -57,7 +57,7 @@ public class SQLQueryDeleteModel extends SQLQueryModelContent {
         @Nullable SQLQueryLexicalScope conditionsScope,
         @Nullable SQLQueryLexicalScope tailScope
     ) {
-        super(syntaxNode.getRealInterval(), syntaxNode, rowsSource);
+        super(syntaxNode.getRealInterval(), syntaxNode, rowsSource, whereClause);
         this.whereClause = whereClause;
         this.rowsSource = rowsSource;
         this.sourceScope = sourceScope;
@@ -142,17 +142,21 @@ public class SQLQueryDeleteModel extends SQLQueryModelContent {
     }
 
     @Override
-    public void resolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
+    public boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
         SQLQueryRowsDataContext rowsContext;
         if (this.rowsSource != null) {
-            this.rowsSource.resolveValueRelations(context, statistics);
+            if (!this.rowsSource.tryResolveValueRelations(context, statistics)) {
+                return false;
+            }
             rowsContext = this.rowsSource.getRowsDataContext();
         } else {
             rowsContext = context;
         }
 
         if (this.whereClause != null) {
-            this.whereClause.resolveValueRelations(rowsContext, statistics);
+            if (!this.whereClause.tryResolveValueRelations(rowsContext, statistics)) {
+                return false;
+            }
         }
 
         if (this.conditionsScope != null) {
@@ -162,11 +166,12 @@ public class SQLQueryDeleteModel extends SQLQueryModelContent {
         if (this.tailScope != null) {
             this.setTailOrigin(this.tailScope.getSymbolsOrigin());
         }
+        return true;
     }
 
     @Nullable
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitTableStatementDelete(this, arg);
     }
 }

@@ -23,12 +23,17 @@ import org.eclipse.ui.internal.ide.IDEWorkbenchPlugin;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.IOUtils;
 
 import java.awt.*;
 import java.io.*;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.StringTokenizer;
 
 /**
@@ -36,13 +41,43 @@ import java.util.StringTokenizer;
  */
 public final class ShellUtils {
     private static final Log log = Log.getLog(ShellUtils.class);
+    private static final String TEST_BROWSER_EXECUTABLE_PROPERTY = "dbeaver.test.browser.executable";
+    private static final String TEST_BROWSER_ARGUMENTS_PROPERTY = "dbeaver.test.browser.arguments";
 
     private ShellUtils() {
         // prevent constructing utility class
     }
 
     public static boolean launchProgram(@NotNull String path) {
+        String browserExecutable = System.getProperty(TEST_BROWSER_EXECUTABLE_PROPERTY);
+        if (isWebUrl(path) && browserExecutable != null && !browserExecutable.isBlank()) {
+            return launchTestBrowser(browserExecutable, path);
+        }
         return Program.launch(path);
+    }
+
+    private static boolean isWebUrl(@NotNull String path) {
+        return path.regionMatches(true, 0, "http://", 0, 7)
+            || path.regionMatches(true, 0, "https://", 0, 8);
+    }
+
+    private static boolean launchTestBrowser(@NotNull String browserExecutable, @NotNull String url) {
+        List<String> command = new ArrayList<>();
+        command.add(browserExecutable);
+
+        String browserArguments = System.getProperty(TEST_BROWSER_ARGUMENTS_PROPERTY);
+        if (browserArguments != null && !browserArguments.isBlank()) {
+            Collections.addAll(command, browserArguments.split("\\|"));
+        }
+        command.add(url);
+
+        try {
+            new ProcessBuilder(command).start();
+            return true;
+        } catch (IOException e) {
+            log.error("Error launching test browser", e);
+            return false;
+        }
     }
 
     /**
@@ -69,7 +104,7 @@ public final class ShellUtils {
             }
         } catch (IOException | InterruptedException e) {
             DBWorkbench.getPlatformUI()
-                .showError("Unable to open external program", "Unable to open external program in a platform-specific way", e);
+                .showError(UIMessages.external_program_open_error_title, UIMessages.external_program_open_error_message, e);
             log.debug("Unable to open external program in a platform-specific way: " + e.getMessage());
         }
 
@@ -98,19 +133,21 @@ public final class ShellUtils {
      */
     public static void showInSystemExplorer(@NotNull File file) {
         try {
-            final String cmd = formShowInSystemExplorerCommand(file);
-            final Process process;
-
+            final String[] cmd;
             if (Util.isLinux() || Util.isMac()) {
-                process = Runtime.getRuntime().exec(new String[]{"/bin/sh", "-c", cmd}); //$NON-NLS-1$
+                cmd = formShowInSystemExplorerArguments(file);
             } else {
-                process = Runtime.getRuntime().exec(splitCommand(cmd));
+                cmd = splitCommand(formShowInSystemExplorerCommand(file));
+            }
+            if (cmd.length == 0) {
+                throw new IOException("Command for launching system explorer is empty");
             }
 
+            final Process process = Runtime.getRuntime().exec(cmd);
             int code = process.waitFor();
 
             if (code != 0 && !Util.isWindows()) {
-                log.debug("Execution of '" + cmd + "' failed with return code: " + code);
+                log.debug("Execution of '" + String.join(" ", cmd) + "' failed with return code: " + code);
             }
         } catch (IOException | InterruptedException e) {
             log.debug("Error opening file in explorer", e);
@@ -147,31 +184,38 @@ public final class ShellUtils {
     }
 
     /**
-     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
+     * Splits the configured command into arguments first and only then inserts the paths.
+     * The command is run without a shell, so a file name can never become a part of the command.
+     */
+    @NotNull
+    private static String[] formShowInSystemExplorerArguments(@NotNull File path) throws IOException {
+        File parent = path.getParentFile();
+        List<String> arguments = RuntimeUtils.splitCommandTemplate(getShowInSystemExplorerCommand(), Map.of(
+            "selected_resource_loc", path.getCanonicalPath(),
+            "selected_resource_uri", path.getCanonicalFile().toURI().toString(),
+            "selected_resource_parent_loc", parent == null ? "" : parent.getCanonicalPath()
+        ));
+        return arguments.toArray(new String[0]);
+    }
+
+    /**
+     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}.
+     * Used on Windows only: explorer.exe has a very special command line parsing strategy, so paths are inserted as is.
      */
     @NotNull
     private static String formShowInSystemExplorerCommand(@NotNull File path) throws IOException {
-        String command = IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
-        command = Util.replaceAll(command, "${selected_resource_loc}", quotePath(path.getCanonicalPath()));
+        String command = getShowInSystemExplorerCommand();
+        command = Util.replaceAll(command, "${selected_resource_loc}", path.getCanonicalPath());
         command = Util.replaceAll(command, "${selected_resource_uri}", path.getCanonicalFile().toURI().toString());
         File parent = path.getParentFile();
         if (parent != null) {
-            command = Util.replaceAll(command, "${selected_resource_parent_loc}", quotePath(parent.getCanonicalPath()));
+            command = Util.replaceAll(command, "${selected_resource_parent_loc}", parent.getCanonicalPath());
         }
         return command;
     }
 
-    /**
-     * Adopted from {@link org.eclipse.ui.internal.ide.handlers.ShowInSystemExplorerHandler}
-     */
     @NotNull
-    private static String quotePath(@NotNull String path) {
-        if (Util.isLinux() || Util.isMac()) {
-            // Quote for usage inside "", man sh, topic QUOTING:
-            return path.replaceAll("[\"$`]", "\\\\$0");
-        } else {
-            // Windows: Can't quote, since explorer.exe has a very special command line parsing strategy.
-            return path;
-        }
+    private static String getShowInSystemExplorerCommand() {
+        return IDEWorkbenchPlugin.getDefault().getPreferenceStore().getString(IDEInternalPreferences.WORKBENCH_SYSTEM_EXPLORER);
     }
 }

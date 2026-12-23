@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -64,6 +64,7 @@ public class MySQLConstants {
     public static final String INFO_SCHEMA_NAME = "information_schema";
     public static final String PERFORMANCE_SCHEMA_NAME = "performance_schema";
     public static final String MYSQL_SCHEMA_NAME = "mysql";
+    public static final String SYS_SCHEMA_NAME = "sys";
 
     public static final String META_TABLE_ENGINES = INFO_SCHEMA_NAME + ".ENGINES";
     public static final String META_TABLE_SCHEMATA = INFO_SCHEMA_NAME + ".SCHEMATA";
@@ -234,6 +235,7 @@ public class MySQLConstants {
 
     public static final String BIN_FOLDER = "bin";
     public static final String ENV_VAR_MYSQL_PWD = "MYSQL_PWD";
+    public static final String ENV_VAR_MYSQL_TEST_LOGIN_FILE = "MYSQL_TEST_LOGIN_FILE";
 
     public static final String FLAG_VERSION = "-V";
 
@@ -242,8 +244,10 @@ public class MySQLConstants {
 
     public static final String PRIVILEGE_USAGE_NAME = "Usage";
     public static final String PRIVILEGE_GRANT_OPTION_NAME = "Grant option";
+    public static final String PRIVILEGE_EVENT_NAME = "Event";
 
     // https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html
+    public static final int ER_ACCESS_DENIED_ERROR = 1045;
     public static final int ER_MUST_CHANGE_PASSWORD_LOGIN = 1862;
 
     // https://mariadb.com/kb/en/e1820/

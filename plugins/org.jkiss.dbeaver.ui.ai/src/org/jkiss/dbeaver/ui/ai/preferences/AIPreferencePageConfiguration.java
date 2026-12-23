@@ -83,7 +83,7 @@ public class AIPreferencePageConfiguration extends AbstractPrefPage implements I
         if (!hasAccessToPage()) {
             return;
         }
-        formatterConfigurator.loadSettings(this.settings);
+        formatterConfigurator.resetSettings(this.settings);
     }
 
     @Override
@@ -93,7 +93,7 @@ public class AIPreferencePageConfiguration extends AbstractPrefPage implements I
         }
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
         formatterConfigurator.saveSettings(this.settings);
-        AISettingsManager.getInstance().saveSettings();
+        AISettingsManager.getInstance().saveSettings(this.settings);
         try {
             store.save();
         } catch (IOException e) {
@@ -117,7 +117,9 @@ public class AIPreferencePageConfiguration extends AbstractPrefPage implements I
         Composite serviceComposite = UIUtils.createComposite(composite, 2);
         serviceComposite.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
 
-        performDefaults();
+        if (hasAccessToPage()) {
+            formatterConfigurator.loadSettings(this.settings);
+        }
 
         return composite;
     }

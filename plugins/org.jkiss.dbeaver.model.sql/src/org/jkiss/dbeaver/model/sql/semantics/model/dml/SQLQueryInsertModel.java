@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -85,6 +85,9 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
         this.columnNames = columnNames;
         this.valuesRows = valuesRows;
         this.columnsScope = columnsScope;
+        if (valuesRows != null) {
+            this.registerSubnode(valuesRows);
+        }
         if (columnsScope != null) {
             this.registerLexicalScope(columnsScope);
         }
@@ -108,9 +111,11 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
     }
 
     @Override
-    public void resolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
+    public boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
         if (this.getTableModel() != null) {
-            this.getTableModel().resolveValueRelations(context, statistics);
+            if (!this.getTableModel().tryResolveValueRelations(context, statistics)) {
+                return false;
+            }
             SQLQueryRowsDataContext columnsContext = this.getTableModel().getRowsDataContext();
             var origin = new SQLQuerySymbolOrigin.ColumnNameFromRowsData(columnsContext);
             if (this.columnsScope != null) {
@@ -128,15 +133,19 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
             }
 
             if (this.valuesRows != null) {
-                this.valuesRows.resolveValueRelations(context, statistics);
-                // TODO validate column tuples consistency
+                if (this.valuesRows.tryResolveValueRelations(context, statistics)) {
+                    // TODO validate column tuples consistency
+                } else {
+                    return false;
+                }
             }
         }
+        return true;
     }
 
     @Nullable
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitTableStatementInsert(this, arg);
     }
 }

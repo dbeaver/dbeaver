@@ -16,13 +16,14 @@
  */
 package org.jkiss.dbeaver.tools.transfer.ui.pages.database;
 
+import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -32,10 +33,10 @@ import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.struct.DBSAttributeBase;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.model.struct.DBSTypedObjectExt2;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.tools.transfer.DTConstants;
 import org.jkiss.dbeaver.tools.transfer.database.*;
 import org.jkiss.dbeaver.tools.transfer.internal.DTActivator;
-import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamEntityMapping;
 import org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages;
 import org.jkiss.dbeaver.tools.transfer.ui.prefs.PrefPageDataTransfer;
@@ -44,6 +45,7 @@ import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 import org.jkiss.dbeaver.utils.PrefUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.Collection;
 import java.util.List;
 
@@ -60,6 +62,9 @@ public class MappingRulesDialog extends BaseDialog {
     private Combo replaceCombo;
     private Spinner typeLengthSpinner;
     private Button saveSettings;
+    private final DatabaseConsumerSettings taskSettings;
+    private ColumnMappingRulesEditor columnRulesEditor;
+    private Button saveColumnDefaults;
 
     private final int originalNameCaseSelection;
     private final int originalReplaceSelection;
@@ -70,6 +75,12 @@ public class MappingRulesDialog extends BaseDialog {
         super(parentShell, DTUIMessages.mappings_rules_dialog_title, null);
         this.dataSource = dataSource;
         this.elementList = elementList;
+        taskSettings = elementList.stream()
+            .filter(DatabaseMappingContainer.class::isInstance)
+            .map(DatabaseMappingContainer.class::cast)
+            .filter(mapping -> !(mapping.getSource() instanceof StreamEntityMapping))
+            .map(DatabaseMappingContainer::getSettings)
+            .findFirst().orElse(null);
         dbpPreferenceStore = dataSource.getContainer().getPreferenceStore();
         store = DTActivator.getDefault().getPreferences();
         // First check datasource settings, then - global
@@ -138,22 +149,32 @@ public class MappingRulesDialog extends BaseDialog {
         GridData gd2 = new GridData();
         gd2.horizontalSpan = 2;
         saveSettings.setLayoutData(gd2);
-        UIUtils.createLink(mappingGroup, DTMessages.data_transfer_wizard_output_label_global_settings, new SelectionAdapter() {
-            @Override
-            public void widgetSelected(SelectionEvent e) {
-                UIUtils.showPreferencesFor(getShell(), null, PrefPageDataTransfer.PAGE_ID);
-            }
-        });
+        UIUtils.createLink(mappingGroup, DTUIMessages.data_transfer_wizard_output_label_global_settings, SelectionListener.widgetSelectedAdapter(e ->
+            UIUtils.showPreferencesFor(getShell(), null, PrefPageDataTransfer.PAGE_ID)));
 
+        if (taskSettings != null) {
+            createColumnRules(composite);
+        }
         return composite;
+    }
+
+    private void createColumnRules(@NotNull Composite parent) {
+        Composite group = UIUtils.createTitledComposite(parent, DTUIMessages.mapping_task_columns, 1, GridData.FILL_HORIZONTAL);
+        columnRulesEditor = new ColumnMappingRulesEditor(group, null);
+        columnRulesEditor.setRules(new DatabaseColumnRules(taskSettings.isSkipMissingColumns(), taskSettings.getColumnRenames()));
+        saveColumnDefaults = UIUtils.createCheckbox(group, DTUIMessages.mapping_save_column_defaults, false);
     }
 
     @Override
     protected void okPressed() {
-        if (nameCaseCombo.getSelectionIndex() != originalNameCaseSelection
-            || replaceCombo.getSelectionIndex() != originalReplaceSelection
-            || typeLengthSpinner.getSelection() != originalMaxTypeLength
-        ) {
+        DatabaseColumnRules rules = columnRulesEditor == null ? null : columnRulesEditor.readRules();
+        if (columnRulesEditor != null && rules == null) {
+            MessageDialog.openError(getShell(), DTUIMessages.columns_mapping_error_title, DTUIMessages.mapping_invalid_rule);
+            return;
+        }
+        boolean namingChanged = nameCaseCombo.getSelectionIndex() != originalNameCaseSelection
+            || replaceCombo.getSelectionIndex() != originalReplaceSelection;
+        if (namingChanged || typeLengthSpinner.getSelection() != originalMaxTypeLength) {
             // Something changed. Show notification dialog here
             if (UIUtils.confirmAction(
                 getShell(),
@@ -173,6 +194,27 @@ public class MappingRulesDialog extends BaseDialog {
                 store.setValue(DTConstants.PREF_REPLACE_MAPPING, replaceCombo.getSelectionIndex());
                 store.setValue(DTConstants.PREF_MAX_TYPE_LENGTH, typeLengthSpinner.getSelection());
             }
+            PrefUtils.savePreferenceStore(store);
+        }
+        if (rules != null && (rules.skipMissing() != taskSettings.isSkipMissingColumns()
+            || !rules.renames().equals(taskSettings.getColumnRenames()) || (namingChanged && taskSettings.hasColumnRules()))) {
+            try {
+                UIUtils.runInProgressService(monitor -> {
+                    try {
+                        taskSettings.updateColumnRules(monitor, rules.skipMissing(), rules.renames());
+                    } catch (DBException e) {
+                        throw new InvocationTargetException(e);
+                    }
+                });
+            } catch (InvocationTargetException e) {
+                DBWorkbench.getPlatformUI().showError(DTUIMessages.columns_mapping_error_title, null, e.getTargetException());
+                return;
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+        if (rules != null && saveColumnDefaults.getSelection()) {
+            rules.writeDefaults(store);
             PrefUtils.savePreferenceStore(store);
         }
         super.okPressed();
@@ -195,8 +237,10 @@ public class MappingRulesDialog extends BaseDialog {
                         continue;
                     }
                     DBSAttributeBase source = mapping.getSource();
-                    mapping.setTargetName(getTransformedName(
-                        source != null ? source.getName() : mapping.getTargetName(), changeNameCase));
+                    if ((changeNameCase || changeReplaceMechanism) && (taskSettings == null || !mapping.isManualMapping())) {
+                        mapping.setTargetName(getTransformedName(
+                            source != null ? source.getName() : mapping.getTargetName(), changeNameCase));
+                    }
                     if (changeDataTypeLength && source instanceof DBSTypedObjectExt2) {
                         int maxDataTypeLength = typeLengthSpinner.getSelection();
                         if (source.getMaxLength() > maxDataTypeLength) {

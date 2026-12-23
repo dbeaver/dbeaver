@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.data.DBDDataFilter;
 import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.impl.AbstractExecutionSource;
 import org.jkiss.dbeaver.model.impl.DataSourceContextProvider;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.meta.DBSerializable;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
@@ -49,12 +50,14 @@ import org.jkiss.dbeaver.tools.transfer.IDataTransferProducer;
 import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.serialize.DTObjectSerializer;
 import org.jkiss.dbeaver.tools.transfer.serialize.SerializerContext;
+import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.reflect.InvocationTargetException;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -191,8 +194,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
         if (databaseObject == null) {
             throw new DBException("No input database object found");
         }
-        DBPDataSource dataSource = databaseObject.getDataSource();
-        assert (dataSource != null);
+        DBPDataSource dataSource = requireDataSource(monitor1, databaseObject);
 
         DBExecUtils.tryExecuteRecover(monitor1, dataSource, monitor -> {
             checkCanceled(monitor);
@@ -210,15 +212,30 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 }
             }
 
-            boolean newConnection = settings.isOpenNewConnections() && !getDatabaseObject().getDataSource().getContainer().getDriver()
-                .isEmbedded();
-            boolean forceDataReadTransactions
+            boolean newConnection = settings.isOpenNewConnections() && !dataSource.getContainer().getDriver().isEmbedded();
+            final boolean forceDataReadTransactions
                 = Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
             boolean selectiveExportFromUI = useFetchedRows != null;
+            final boolean extractInSegments = useFetchedRows == null &&
+                settings.getExtractType() == DatabaseProducerSettings.ExtractType.SEGMENTS;
+            final boolean prepareColumnMetadata = !selectiveExportFromUI && settings.getFetchSize() > 0
+                && consumer instanceof StreamTransferConsumer
+                && Boolean.TRUE.equals(dataSource.getDataSourceFeature(
+                    DBPDataSource.FEATURE_JDBC_TABLE_READ_REQUIRES_PREPARED_COLUMN_METADATA));
+            final boolean attemptSQLPagination = extractInSegments && Boolean.TRUE.equals(dataSource.getDataSourceFeature(
+                DBPDataSource.FEATURE_JDBC_ATTEMPT_LIMIT_TRANSFORMER_FOR_PAGINATED_TABLE_READ));
 
             DBCExecutionContext context;
             if (dataContainer instanceof DBPContextProvider contextProvider) {
                 context = contextProvider.getExecutionContext();
+                if (context == null) {
+                    // The SQL editor may still be opening its own connection after a reconnect.
+                    SQLQueryContainer query = GeneralUtils.adapt(dataContainer, SQLQueryContainer.class);
+                    if (query != null) {
+                        context = query.awaitExecutionContext(monitor);
+                        checkCanceled(monitor);
+                    }
+                }
             } else {
                 context = DBUtils.getDefaultContext(dataContainer, false);
             }
@@ -238,7 +255,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 Boolean oldAutoCommit = null;
                 DBCSavepoint savepoint = null;
                 try {
-                    AbstractExecutionSource transferSource = new AbstractExecutionSource(dataContainer, context, consumer);
+                    TransferExecutionSource transferSource = new TransferExecutionSource(dataContainer, context, consumer);
                     if (!selectiveExportFromUI && (newConnection || forceDataReadTransactions)) {
                         // Turn off auto-commit in source DB
                         // Auto-commit has to be turned off because some drivers allows to read LOBs and
@@ -283,9 +300,15 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
 
                     try {
                         monitor.subTask("Read data");
+                        if (prepareColumnMetadata) {
+                            transferSource.setContextAttribute(DBSDataContainer.CONTEXT_READ_PREPARED_COLUMN_METADATA, Boolean.TRUE);
+                        }
+                        if (attemptSQLPagination) {
+                            transferSource.setContextAttribute(DBSDataContainer.CONTEXT_READ_ATTEMPT_LIMIT_TRANSFORMER, Boolean.TRUE);
+                        }
 
                         // Perform export
-                        if (settings.getExtractType() == DatabaseProducerSettings.ExtractType.SINGLE_QUERY) {
+                        if (!extractInSegments) {
                             checkCanceled(monitor);
                             // Just do it in single query
                             producerStatistics.accumulate(dataContainer.readData(
@@ -306,7 +329,8 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                             for (; ; ) {
                                 checkCanceled(monitor);
                                 DBCStatistics statistics = dataContainer.readData(
-                                    transferSource, session, consumer, dataFilter, offset, segmentSize, readFlags, settings.getFetchSize());
+                                    transferSource, session, consumer, dataFilter, offset, segmentSize, readFlags,
+                                    settings.getFetchSize());
                                 checkCanceled(monitor);
                                 if (statistics.getRowsFetched() < segmentSize) {
                                     // Done
@@ -317,6 +341,9 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                             }
                         }
                     } finally {
+                        if (prepareColumnMetadata) {
+                            transferSource.removeContextAttribute(DBSDataContainer.CONTEXT_READ_PREPARED_COLUMN_METADATA);
+                        }
                         monitor.done();
                     }
 
@@ -343,9 +370,84 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
         });
     }
 
+    @NotNull
+    private static DBPDataSource requireDataSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBSDataContainer databaseObject
+    ) throws DBException {
+        DBPDataSource dataSource = databaseObject.getDataSource();
+        if (dataSource != null) {
+            return dataSource;
+        }
+        // The SQL editor may have disconnected while the export wizard was open.
+        SQLQueryContainer query = GeneralUtils.adapt(databaseObject, SQLQueryContainer.class);
+        DBPDataSourceContainer container = query == null ? null : query.getDataSourceContainer();
+        if (container != null) {
+            checkCanceled(monitor);
+            DBUtils.ConnectionAttempt connection = DBUtils.connectDataSourceIfNeeded(monitor, container);
+            if (connection.canceled()) {
+                throw new DBInterruptedException("Data transfer was canceled");
+            }
+            if (connection.error() != null) {
+                throw connection.error();
+            }
+            dataSource = databaseObject.getDataSource();
+        }
+        if (dataSource == null) {
+            throw new DBException(ModelMessages.error_not_connected_to_database);
+        }
+        return dataSource;
+    }
+
     private static void checkCanceled(@NotNull DBRProgressMonitor monitor) throws DBInterruptedException {
         if (monitor.isCanceled()) {
             throw new DBInterruptedException("Data transfer was canceled");
+        }
+    }
+
+    public static final class TransferExecutionSource extends AbstractExecutionSource implements DBPContextWithAttributes {
+
+        @Nullable
+        private Map<String, Object> contextAttributes;
+
+        public TransferExecutionSource(
+            @NotNull DBSDataContainer dataContainer,
+            @NotNull DBCExecutionContext executionContext,
+            @NotNull Object controller
+        ) {
+            super(dataContainer, executionContext, controller);
+        }
+
+        @NotNull
+        @Override
+        public Map<String, ?> getContextAttributes() {
+            return contextAttributes == null ? Collections.emptyMap() :
+                Collections.unmodifiableMap(new LinkedHashMap<>(contextAttributes));
+        }
+
+        @Nullable
+        @SuppressWarnings("unchecked")
+        @Override
+        public <T> T getContextAttribute(@NotNull String attributeName) {
+            return contextAttributes == null ? null : (T) contextAttributes.get(attributeName);
+        }
+
+        @Override
+        public <T> void setContextAttribute(@NotNull String attributeName, @Nullable T attributeValue) {
+            if (contextAttributes == null) {
+                contextAttributes = new LinkedHashMap<>();
+            }
+            contextAttributes.put(attributeName, attributeValue);
+        }
+
+        @Override
+        public void removeContextAttribute(@NotNull String attributeName) {
+            if (contextAttributes != null) {
+                contextAttributes.remove(attributeName);
+                if (contextAttributes.isEmpty()) {
+                    contextAttributes = null;
+                }
+            }
         }
     }
 

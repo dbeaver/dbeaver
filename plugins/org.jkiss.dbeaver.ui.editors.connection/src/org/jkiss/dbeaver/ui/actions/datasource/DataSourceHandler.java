@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,6 +24,7 @@ import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
@@ -52,6 +53,7 @@ import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.actions.DataSourceHandlerUtils;
 import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
 import org.jkiss.dbeaver.ui.editors.entity.handlers.SaveChangesHandler;
+import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.ArrayUtils;
 
@@ -82,8 +84,19 @@ public class DataSourceHandler {
                 IStatus lastResult = null;
                 if (monitor != null && connectJobs.length == 1) {
                     try {
-                        connectJobs[0].join(0, monitor.getNestedMonitor());
-                        lastResult = connectJobs[0].getResult();
+                        Job job = connectJobs[0];
+                        job.join(0, monitor.getNestedMonitor());
+                        // Connection jobs return OK as their job result, regardless of the actual connection status.
+                        if (job instanceof ConnectJob connectJob) {
+                            lastResult = connectJob.getConnectStatus();
+                        } else if (job instanceof DisconnectJob disconnectJob) {
+                            lastResult = disconnectJob.getConnectStatus();
+                        } else {
+                            lastResult = job.getResult();
+                        }
+                        if (lastResult != null && lastResult.isOK() && !dataSourceContainer.isConnected()) {
+                            lastResult = Status.CANCEL_STATUS;
+                        }
                     } catch (InterruptedException e) {
                         log.debug(e);
                     }
@@ -114,7 +127,8 @@ public class DataSourceHandler {
                     if (onFinish != null) {
                         onFinish.onTaskFinished(result);
                     } else if (!result.isOK()) {
-                        DBWorkbench.getPlatformUI().showError(connectJob.getName(), null, result);
+                        DBWorkbench.getPlatformUI().showError(
+                            NLS.bind(UIConnectionMessages.dialog_connection_connect_title, dataSource.getName()), null, result);
                     }
                 }
             };
@@ -156,6 +170,9 @@ public class DataSourceHandler {
         // Save users
         for (DBPDataSourceTask user : dataSourceContainer.getTasks()) {
             if (user instanceof ISaveablePart) {
+                if (!user.shouldSaveOnDisconnect()) {
+                    continue;
+                }
                 if (!SaveChangesHandler.validateAndSave(new VoidProgressMonitor(), (ISaveablePart) user)) {
                     return;
                 }
@@ -184,7 +201,8 @@ public class DataSourceHandler {
                     if (onFinish != null) {
                         onFinish.run();
                     } else if (result != null && !result.isOK()) {
-                        DBWorkbench.getPlatformUI().showError(disconnectJob.getName(), null, result);
+                        DBWorkbench.getPlatformUI().showError(
+                            NLS.bind(UIConnectionMessages.dialog_connection_disconnect_title, dataSourceDescriptor.getName()), null, result);
                     }
                     //DataSourcePropertyTester.firePropertyChange(DataSourcePropertyTester.PROP_CONNECTED);
                 }

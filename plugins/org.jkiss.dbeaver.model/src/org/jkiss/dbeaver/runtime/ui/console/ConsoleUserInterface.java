@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.access.DBAPasswordChangeInfo;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
+import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.navigator.fs.DBNPathBase;
 import org.jkiss.dbeaver.model.runtime.*;
@@ -127,10 +128,9 @@ public class ConsoleUserInterface implements DBPPlatformUI {
     }
 
     private void printStatus(@NotNull IStatus status, int level) {
-        char[] indent = new char[level * 4];
-        for (int i = 0; i < indent.length; i++) indent[i] = ' ';
+        String indent = " ".repeat(level * 4);
         if (status.getMessage() != null) {
-            System.out.println("" + indent + status.getMessage());
+            System.out.println(indent + status.getMessage());
         }
         if (status.getException() != null) {
             status.getException().printStackTrace(System.out);
@@ -218,7 +218,7 @@ public class ConsoleUserInterface implements DBPPlatformUI {
         try {
             processDescriptor.execute();
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("Execute process", processDescriptor.getName(), e);
+            DBWorkbench.getPlatformUI().showError(ModelMessages.process_execute_error_title, processDescriptor.getName(), e);
         }
     }
 

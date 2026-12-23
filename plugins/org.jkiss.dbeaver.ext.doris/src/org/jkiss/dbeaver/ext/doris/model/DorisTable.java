@@ -19,19 +19,23 @@ package org.jkiss.dbeaver.ext.doris.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.doris.DorisUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericCatalog;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTable;
-import org.jkiss.dbeaver.ext.doris.DorisUtils;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.meta.Property;
+import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.Collection;
 import java.util.Map;
 
 /**
@@ -76,9 +80,35 @@ public class DorisTable extends GenericTable {
         return DorisObjectNameUtils.getFullyQualifiedName(getDataSource(), getCatalog(), getSchema(), this);
     }
 
+    @NotNull
+    @Override
+    public Collection<? extends GenericTableIndex> getIndexes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (getContainer() instanceof DorisDatabase database) {
+            // The cache returns null if it could not load, e.g. for a table which is not saved yet
+            return CommonUtils.safeList(database.getDorisIndexCache().getObjects(monitor, database, this));
+        }
+        return super.getIndexes(monitor);
+    }
+
+    @Override
+    public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        if (getContainer() instanceof DorisDatabase database) {
+            database.getDorisIndexCache().clearObjectCache(this);
+        }
+        return super.refreshObject(monitor);
+    }
+
     @Override
     public boolean isView() {
         return false;
+    }
+
+    @Nullable
+    @Override
+    @Property(viewable = true, editableExpr = "object.catalog != null && object.catalog.internal",
+        updatableExpr = "object.catalog != null && object.catalog.internal", length = PropertyLength.MULTILINE, order = 100)
+    public String getDescription() {
+        return super.getDescription();
     }
 
     @Nullable

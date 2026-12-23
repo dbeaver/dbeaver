@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +18,7 @@
 package org.jkiss.dbeaver.ui.dialogs.connection;
 
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
@@ -71,7 +70,7 @@ public class ProjectSelectorPanel {
         boolean alignRight
     ) {
         final List<? extends DBPProject> projects = new ArrayList<>(
-            DBWorkbench.getPlatform().getWorkspace().getProjects());
+            DBWorkbench.getPlatform().getWorkspace().getVisibleProjects());
         projects.sort((o1, o2) ->
             o1.getDisplayName().compareToIgnoreCase(o2.getDisplayName()));
 
@@ -107,13 +106,10 @@ public class ProjectSelectorPanel {
                 }
             }
             projectCombo.setText(selectedProject.getName());
-            projectCombo.addSelectionListener(new SelectionAdapter() {
-                @Override
-                public void widgetSelected(SelectionEvent e) {
+            projectCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                     selectedProject = projects.get(projectCombo.getSelectionIndex());
                     onProjectChange();
-                }
-            });
+                }));
         }
     }
 

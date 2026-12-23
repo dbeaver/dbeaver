@@ -173,12 +173,18 @@ public final class SQLSchemaManager {
         for (int curVer = currentSchemaVersion; curVer < schemaVersionActual; curVer++) {
             int updateToVer = curVer + 1;
             Reader ddlStream = scriptSource.openSchemaUpdateScript(monitor, updateToVer, targetDatabaseDialect.getDialectId());
-            if (ddlStream == null) {
+            SQLInitialSchemaFiller dataMigration = versionManager.getDataMigration(updateToVer);
+            if (ddlStream == null && dataMigration == null) {
                 continue;
             }
             log.debug("Update schema " + schemaId + " version from " + curVer + " to " + updateToVer);
             try {
-                executeScript(monitor, connection, ddlStream, true);
+                if (ddlStream != null) {
+                    executeScript(monitor, connection, ddlStream, true);
+                }
+                if (dataMigration != null) {
+                    dataMigration.fillInitialSchemaData(monitor, connection);
+                }
                 // Update schema version
                 versionManager.updateCurrentSchemaVersion(monitor, connection, databaseConfig.getSchema(), updateToVer);
                 txn.commit();
@@ -186,7 +192,9 @@ public final class SQLSchemaManager {
                 log.warn("Error updating " + schemaId + " schema version from " + curVer + " to " + updateToVer, e);
                 throw e;
             } finally {
-                ContentUtils.close(ddlStream);
+                if (ddlStream != null) {
+                    ContentUtils.close(ddlStream);
+                }
             }
         }
     }

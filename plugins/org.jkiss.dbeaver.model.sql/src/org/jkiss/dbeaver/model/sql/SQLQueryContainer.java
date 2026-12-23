@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,8 +17,13 @@
 
 package org.jkiss.dbeaver.model.sql;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPContextProvider;
 import org.jkiss.dbeaver.model.DBPDataSourceContainerProvider;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 import java.util.Map;
 
@@ -32,5 +37,18 @@ public interface SQLQueryContainer extends DBPDataSourceContainerProvider, DBPCo
     SQLScriptElement getQuery();
 
     Map<String, Object> getQueryParameters();
+
+    // zero-based among the result sets returned by this query
+    default int getQueryResultIndex() {
+        return 0;
+    }
+
+    /**
+     * Returns the query context, waiting for pending initialization on a background thread.
+     */
+    @Nullable
+    default DBCExecutionContext awaitExecutionContext(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getExecutionContext();
+    }
 
 }

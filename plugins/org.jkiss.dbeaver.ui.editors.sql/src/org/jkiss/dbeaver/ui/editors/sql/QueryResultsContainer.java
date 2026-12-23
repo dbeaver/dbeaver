@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.DBDAttributeBinding;
 import org.jkiss.dbeaver.model.data.DBDDataFilter;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
+import org.jkiss.dbeaver.model.data.resultset.DBCSmartTransactionManager;
 import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.*;
@@ -41,7 +42,7 @@ import org.jkiss.dbeaver.model.sql.transformers.SQLQueryTransformerCount;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.dbeaver.ui.ISmartTransactionManager;
+import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.resultset.*;
 import org.jkiss.dbeaver.ui.editors.sql.execute.SQLQueryJob;
@@ -59,7 +60,7 @@ abstract class QueryResultsContainer implements
     IResultSetListener,
     IResultSetContainerExt,
     SQLQueryContainer,
-    ISmartTransactionManager,
+    DBCSmartTransactionManager,
     IQueryExecuteController,
     SQLEditor.QueryProcessingComponent {
 
@@ -70,6 +71,9 @@ abstract class QueryResultsContainer implements
     protected final boolean singleQuery;
     private SQLScriptElement query = null;
     private SQLScriptElement lastGoodQuery = null;
+    // Number of this container's result set among the results of its query.
+    // Remembered on execution because closed and detached tabs leave the list of result containers
+    private int queryResultIndex = 0;
     // Data container and filter are non-null only in case of associations navigation
     private DBSDataContainer dataContainer;
     private String tabName;
@@ -129,13 +133,17 @@ abstract class QueryResultsContainer implements
         try {
             detached = true;
             this.getOwner().getSite().getPage().openEditor(
-                new SQLResultsEditorInput(this),
+                new SQLResultsEditorInput(
+                    this,
+                    getResultsTab().getText(),
+                    getResultsTab().getToolTipText()
+                ),
                 SQLResultsEditor.class.getName(),
                 true,
                 IWorkbenchPage.MATCH_NONE
             );
         } catch (Throwable e) {
-            DBWorkbench.getPlatformUI().showError("Detached results", "Can't open results view", e);
+            DBWorkbench.getPlatformUI().showError(SQLEditorMessages.sql_results_detached_title, SQLEditorMessages.sql_results_detached_error, e);
             detached = false;
         }
     }
@@ -164,6 +172,12 @@ abstract class QueryResultsContainer implements
     @Override
     public DBCExecutionContext getExecutionContext() {
         return getOwner().getExecutionContext();
+    }
+
+    @Nullable
+    @Override
+    public DBCExecutionContext awaitExecutionContext(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getOwner().awaitExecutionContext(monitor);
     }
 
     @Nullable
@@ -243,9 +257,20 @@ abstract class QueryResultsContainer implements
         if (dataContainer != null) {
             return dataContainer.readData(source, session, dataReceiver, dataFilter, firstRow, maxRows, flags, fetchSize);
         }
-        final SQLQueryJob job = queryProcessor.getCurJob();
-        if (job == null) {
-            throw new DBCException("No active query - can't read data");
+        SQLQueryJob job = queryProcessor.getCurJob();
+        boolean temporaryJob = job == null;
+        if (temporaryJob) {
+            // Disconnect closes the editor job while an export wizard may still refer to its result.
+            if (!(dataReceiver instanceof IDataTransferConsumer<?, ?>) || !(query instanceof SQLQuery sql)
+                || sql.getType() != SQLQueryType.SELECT || sql.isModifying()) {
+                throw new DBCException("No active query - can't read data");
+            }
+            job = new SQLQueryJob(
+                getOwner().getSite(),
+                SQLEditorMessages.editors_sql_job_execute_query,
+                session.getExecutionContext(),
+                this, List.of(sql), getScriptContext(), queryProcessor, null, false
+            );
         }
         if (this.query instanceof SQLQuery sqlQuery) {
             if (sqlQuery.getResultsMaxRows() >= 0) {
@@ -254,16 +279,19 @@ abstract class QueryResultsContainer implements
             }
         }
         try {
-            if (dataReceiver != viewer.getDataReceiver()) {
-                // Some custom receiver. Probably data export
-                queryProcessor.setCurDataReceiver(dataReceiver);
-            } else {
-                queryProcessor.setCurDataReceiver(null);
-            }
             // Count number of results for this query. If > 1 then we will refresh them all at once
             int resultCounts = getQueryResultCounts();
+            boolean customReceiver = dataReceiver != viewer.getDataReceiver();
+            // The result count doesn't tell anything about a detached container: it may have already left the list.
+            boolean readAllResults = resultCounts > 1 || (detached && customReceiver);
+            if (customReceiver) {
+                // Some custom receiver (data export or detached results). It must get only the results of this container
+                queryProcessor.setCurDataReceiver(dataReceiver, readAllResults ? queryResultIndex : -1);
+            } else {
+                queryProcessor.setCurDataReceiver(null, -1);
+            }
 
-            if (resultCounts <= 1 && resultSetNumber > 0) {
+            if (!readAllResults && resultSetNumber > 0) {
                 job.setFetchResultSetNumber(resultSetNumber);
             } else {
                 job.setFetchResultSetNumber(-1);
@@ -274,7 +302,7 @@ abstract class QueryResultsContainer implements
             job.setFetchFlags(flags);
 
             try {
-                job.extractData(session, this.query, resultCounts > 1 ? 0 : resultSetNumber, !detached, !detached);
+                job.extractData(session, this.query, readAllResults ? 0 : resultSetNumber, !detached, !detached);
             } finally {
                 lastGoodQuery = job.getLastGoodQuery();
             }
@@ -282,7 +310,10 @@ abstract class QueryResultsContainer implements
             return job.getStatistics();
         } finally {
             // Nullify custom data receiver
-            queryProcessor.setCurDataReceiver(null);
+            queryProcessor.setCurDataReceiver(null, -1);
+            if (temporaryJob) {
+                job.closeJob();
+            }
         }
     }
 
@@ -294,6 +325,22 @@ abstract class QueryResultsContainer implements
             }
         }
         return resultCounts;
+    }
+
+    /**
+     * Returns the number of this container's result set among the results of its query
+     */
+    private int computeQueryResultIndex() {
+        int index = 0;
+        for (QueryResultsContainer qrc : queryProcessor.resultContainers) {
+            if (qrc == this) {
+                break;
+            }
+            if (qrc.query == query) {
+                index++;
+            }
+        }
+        return index;
     }
 
     @Override
@@ -313,7 +360,13 @@ abstract class QueryResultsContainer implements
         if (!(query instanceof SQLQuery sqlQuery)) {
             throw new DBCException("Can't count rows for control command");
         }
-        if (!(sqlQuery.getStatement() instanceof PlainSelect) && !(sqlQuery.getStatement() instanceof SetOperationList)) {
+        boolean isSelect = sqlQuery.getStatement() instanceof PlainSelect || sqlQuery.getStatement() instanceof SetOperationList;
+        if (!isSelect && sqlQuery.getType() == SQLQueryType.UNKNOWN) {
+            // Not parsed (e.g. ClickHouse JOIN ... USING without parentheses). The count query wraps the original text.
+            String firstKeyword = SQLUtils.getFirstKeyword(dataSource.getSQLDialect(), sqlQuery.getText());
+            isSelect = "SELECT".equalsIgnoreCase(firstKeyword) || "WITH".equalsIgnoreCase(firstKeyword);
+        }
+        if (!isSelect) {
             throw new DBCException("Can't count rows for non-SELECT queries");
         }
         try {
@@ -415,8 +468,14 @@ abstract class QueryResultsContainer implements
         return query;
     }
 
+    @Override
+    public int getQueryResultIndex() {
+        return queryResultIndex;
+    }
+
     void setQuery(SQLScriptElement query) {
         this.query = query;
+        this.queryResultIndex = computeQueryResultIndex();
     }
 
     @Override
@@ -483,10 +542,17 @@ abstract class QueryResultsContainer implements
         SQLEditor owner = getOwner();
         if (owner.getLastQueryErrorPosition() > -1) {
             owner.getSelectionProvider().setSelection(new TextSelection(owner.getLastQueryErrorPosition(), 0));
-            owner.setFocus();
+            owner.focusQueryEditor();
         }
     }
 
+    @NotNull
+    @Override
+    public String getTitle() {
+        return getResultsTab().getText();
+    }
+
+    @NotNull
     public abstract CTabItem getResultsTab();
 
     public abstract boolean isPinned();

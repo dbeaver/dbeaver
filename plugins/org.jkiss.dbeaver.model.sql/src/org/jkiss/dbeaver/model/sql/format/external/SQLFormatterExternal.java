@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.format.SQLFormatter;
 import org.jkiss.dbeaver.model.sql.format.SQLFormatterConfiguration;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.ArgumentTokenizer;
 import org.jkiss.utils.CommonUtils;
@@ -44,9 +45,14 @@ public class SQLFormatterExternal implements SQLFormatter {
 
     private static final Log log = Log.getLog(SQLFormatterExternal.class);
     public static final String VAR_FILE = "file";
+    // How long to wait for the rest of the error output after the formatter has exited, in milliseconds
+    private static final long ERROR_READ_TIMEOUT = 1000;
 
     @Override
     public String format(String source, SQLFormatterConfiguration configuration) {
+        if (DBWorkbench.isMultiuserOrDistributed()) {
+            return source;
+        }
         final DBPPreferenceStore store = configuration.getSyntaxManager().getPreferenceStore();
         final String command = store.getString(ModelPreferences.SQL_FORMAT_EXTERNAL_CMD);
         int timeout = store.getInt(ModelPreferences.SQL_FORMAT_EXTERNAL_TIMEOUT);
@@ -112,8 +118,19 @@ public class SQLFormatterExternal implements SQLFormatter {
                 }
                 List<String> commandList = ArgumentTokenizer.tokenize(command, false);
                 ProcessBuilder pb = new ProcessBuilder(commandList);
-                pb.redirectErrorStream(true);
                 process = pb.start();
+                // Only the standard output is the formatted script, errors and warnings are read separately.
+                // Both streams are read at once, so that the process does not block on a full pipe.
+                StringWriter errorBuf = new StringWriter();
+                Thread errorReader = new Thread(() -> {
+                    try (Reader error = new InputStreamReader(process.getErrorStream(), sourceEncoding)) {
+                        IOUtils.copyText(error, errorBuf);
+                    } catch (IOException e) {
+                        log.debug("Error reading the error output of the external formatter", e);
+                    }
+                }, "External formatter error reader");
+                errorReader.setDaemon(true);
+                errorReader.start();
                 try {
                     if (tmpFile == null) {
                         try (final OutputStream stdout = process.getOutputStream()) {
@@ -125,10 +142,25 @@ public class SQLFormatterExternal implements SQLFormatter {
                         IOUtils.copyText(input, buf);
                     }
                     int rc = process.waitFor();
+                    errorReader.join(ERROR_READ_TIMEOUT);
+                    String output = buf.toString();
+                    String errorOutput = errorBuf.toString().trim();
                     if (rc != 0) {
-                        log.debug("Formatter result code: " + rc);
+                        // A failed formatter did not format the script, keep the script as is
+                        log.warn("External formatter [" + command + "] failed with result code " + rc + ": "
+                            + (errorOutput.isEmpty() ? output : errorOutput));
+                        result = source;
+                    } else if (output.isBlank() && !source.isBlank()) {
+                        // No output means nothing was formatted, the script must not be replaced with an empty text
+                        log.warn("External formatter [" + command + "] returned no output"
+                            + (errorOutput.isEmpty() ? "" : ": " + errorOutput));
+                        result = source;
+                    } else {
+                        if (!errorOutput.isEmpty()) {
+                            log.warn("External formatter [" + command + "]: " + errorOutput);
+                        }
+                        result = output;
                     }
-                    result = buf.toString();
                 } finally {
                     process.destroy();
                 }

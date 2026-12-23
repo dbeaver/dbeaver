@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,10 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ModelPreferences.SeparateConnectionBehavior;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPTransactionIsolation;
+import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
@@ -40,6 +42,8 @@ import java.util.Map;
  */
 public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
+    public static final String PROP_SCRIPT_FILES = "scriptFiles";
+
     private static final Log log = Log.getLog(SQLScriptExecuteSettings.class);
 
     private List<DBPDataSourceContainer> dataSources = new ArrayList<>();
@@ -50,20 +54,23 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
     private boolean ignoreErrors;
     private boolean dumpQueryResultsToLog;
+    private SeparateConnectionBehavior separateConnection = SeparateConnectionBehavior.DEFAULT;
 
+    @NotNull
     public List<String> getScriptFiles() {
         return scriptFiles;
     }
 
-    public void setScriptFiles(List<String> scriptFiles) {
+    public void setScriptFiles(@NotNull List<String> scriptFiles) {
         this.scriptFiles = scriptFiles;
     }
 
+    @NotNull
     public List<DBPDataSourceContainer> getDataSources() {
         return dataSources;
     }
 
-    public void setDataSources(List<DBPDataSourceContainer> dataSources) {
+    public void setDataSources(@NotNull List<DBPDataSourceContainer> dataSources) {
         this.dataSources = dataSources;
     }
 
@@ -83,6 +90,23 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
         this.dumpQueryResultsToLog = dumpQueryResultsToLog;
     }
 
+    @NotNull
+    public SeparateConnectionBehavior getSeparateConnection() {
+        return this.separateConnection;
+    }
+
+    public void setSeparateConnection(@NotNull SeparateConnectionBehavior separateConnection) {
+        this.separateConnection = separateConnection;
+    }
+
+    public boolean usesSeparateConnection(@NotNull DBPDataSourceContainer container) {
+        return switch (this.separateConnection) {
+            case DEFAULT -> DBUtils.isOpenSeparateEditorConnection(container);
+            case ALWAYS -> true;
+            case NEVER -> false;
+        };
+    }
+
     public boolean isAutoCommit() {
         return autoCommit;
     }
@@ -91,11 +115,12 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
         this.autoCommit = autoCommit;
     }
 
+    @Nullable
     public DBPTransactionIsolation getTransactionIsolation() {
         return transactionIsolation;
     }
 
-    public void setTransactionIsolation(DBPTransactionIsolation transactionIsolation) {
+    public void setTransactionIsolation(@Nullable DBPTransactionIsolation transactionIsolation) {
         this.transactionIsolation = transactionIsolation;
     }
 
@@ -132,10 +157,15 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
                 }
             }
         }
-        scriptFiles = JSONUtils.deserializeStringList(config, "scriptFiles");
+        scriptFiles = JSONUtils.deserializeStringList(config, PROP_SCRIPT_FILES);
 
         ignoreErrors = JSONUtils.getBoolean(config, "ignoreErrors");
         dumpQueryResultsToLog = JSONUtils.getBoolean(config, "dumpQueryResultsToLog");
+        String connectionMode = JSONUtils.getString(config, "separateConnection");
+        // Existing saved tasks without this setting keep using the shared connection.
+        this.separateConnection = connectionMode == null && !task.isTemporary()
+            ? SeparateConnectionBehavior.NEVER
+            : SeparateConnectionBehavior.parse(connectionMode);
 
         autoCommit = JSONUtils.getBoolean(config, "autoCommit");
     }
@@ -154,8 +184,8 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
         return null;
     }
 
-    public void saveConfiguration(Map<String, Object> config) {
-        config.put("scriptFiles", scriptFiles);
+    public void saveConfiguration(@NotNull Map<String, Object> config) {
+        config.put(PROP_SCRIPT_FILES, scriptFiles);
         List<Map<String, Object>> dsConfig = new ArrayList<>();
         config.put("dataSources", dsConfig);
         for (DBPDataSourceContainer ds : dataSources) {
@@ -167,6 +197,7 @@ public class SQLScriptExecuteSettings implements DBTTaskSettings {
 
         config.put("ignoreErrors", ignoreErrors);
         config.put("dumpQueryResultsToLog", dumpQueryResultsToLog);
+        config.put("separateConnection", this.separateConnection.name());
 
         config.put("autoCommit", autoCommit);
     }

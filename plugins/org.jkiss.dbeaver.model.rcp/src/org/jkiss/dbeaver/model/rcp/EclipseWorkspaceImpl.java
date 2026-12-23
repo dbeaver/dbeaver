@@ -32,9 +32,13 @@ import org.jkiss.dbeaver.model.app.DBPProjectListener;
 import org.jkiss.dbeaver.model.app.DBPWorkspaceEclipse;
 import org.jkiss.dbeaver.model.impl.app.BaseProjectImpl;
 import org.jkiss.dbeaver.model.impl.app.BaseWorkspaceImpl;
+import org.jkiss.dbeaver.model.rcp.internal.RCPModelMessages;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithResult;
-import org.jkiss.dbeaver.registry.internal.RegistryMessages;
+import org.jkiss.dbeaver.model.task.DBTTask;
+import org.jkiss.dbeaver.model.task.DBTTaskHandler;
+import org.jkiss.dbeaver.model.task.DBTTaskManager;
+import org.jkiss.dbeaver.model.task.DBTTaskResourceUpdater;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
@@ -60,7 +64,7 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
 
     private final List<DBPProjectListener> projectListeners = new ArrayList<>();
 
-    public EclipseWorkspaceImpl(DBPPlatform platform, IWorkspace eclipseWorkspace) {
+    public EclipseWorkspaceImpl(@NotNull DBPPlatform platform, @NotNull IWorkspace eclipseWorkspace) {
         super(platform, eclipseWorkspace.getRoot().getLocation().toPath());
         this.eclipseWorkspace = eclipseWorkspace;
         this.workspaceId = initWorkspaceId();
@@ -195,7 +199,7 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
             try {
                 DBWorkbench.getPlatformUI().executeWithProgressBlocking("Reload", new DBRRunnableWithResult<>() {
                     @Override
-                    public void run(DBRProgressMonitor monitor) throws InvocationTargetException, InterruptedException {
+                    public void run(@NotNull DBRProgressMonitor monitor) throws InvocationTargetException, InterruptedException {
                         reloadWorkspace(monitor);
                     }
                 });
@@ -221,18 +225,20 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
         }
     }
 
-    protected void reloadWorkspace(DBRProgressMonitor monitor) {
+    protected void reloadWorkspace(@NotNull DBRProgressMonitor monitor) {
 
     }
 
-    protected boolean isProjectAccessible(IProject project) {
+    protected boolean isProjectAccessible(@NotNull IProject project) {
         return true;
     }
 
-    protected DesktopProjectImpl createProjectFrom(IProject project) {
+    @NotNull
+    protected DesktopProjectImpl createProjectFrom(@NotNull IProject project) {
         return new DesktopProjectImpl(this, project, this.getAuthContext());
     }
 
+    @NotNull
     private IProject createDefaultProject() throws CoreException {
         final String baseProjectName = DBWorkbench.getPlatform().getApplication().getDefaultProjectName();
         String projectName = baseProjectName;
@@ -246,7 +252,7 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
             project.create(monitor);
             project.open(monitor);
             final IProjectDescription description = getEclipseWorkspace().newProjectDescription(project.getName());
-            description.setComment(RegistryMessages.project_description_comment);
+            description.setComment(RCPModelMessages.project_description_comment);
             description.setNatureIds(new String[]{DBeaverNature.NATURE_ID});
             project.setDescription(description, monitor);
 
@@ -260,7 +266,7 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
         return workspaceId;
     }
 
-    public void save(DBRProgressMonitor monitor) throws DBException {
+    public void save(@NotNull DBRProgressMonitor monitor) throws DBException {
         try {
             eclipseWorkspace.save(true, monitor.getNestedMonitor());
         } catch (CoreException e) {
@@ -268,21 +274,28 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
         }
     }
 
-    protected void fireProjectAdd(BaseProjectImpl project) {
+    protected void fireProjectAdd(@NotNull BaseProjectImpl project) {
         for (DBPProjectListener listener : getListenersCopy()) {
             listener.handleProjectAdd(project);
         }
     }
 
-    protected void fireProjectRemove(BaseProjectImpl project) {
+    protected void fireProjectRemove(@NotNull BaseProjectImpl project) {
         for (DBPProjectListener listener : getListenersCopy()) {
             listener.handleProjectRemove(project);
         }
     }
 
-    protected void fireActiveProjectChange(DBPProject oldActiveProject, DBPProject activeProject) {
+    protected void fireActiveProjectChange(@Nullable DBPProject oldActiveProject, @Nullable DBPProject activeProject) {
         for (DBPProjectListener listener : getListenersCopy()) {
             listener.handleActiveProjectChange(oldActiveProject, activeProject);
+        }
+    }
+
+    @Override
+    public void notifyProjectVisibilityChanged() {
+        for (DBPProjectListener listener : getListenersCopy()) {
+            listener.handleProjectVisibilityChange();
         }
     }
 
@@ -298,7 +311,7 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
 
     private class ProjectListener implements IResourceChangeListener {
         @Override
-        public void resourceChanged(IResourceChangeEvent event) {
+        public void resourceChanged(@NotNull IResourceChangeEvent event) {
             if (event.getType() == IResourceChangeEvent.POST_CHANGE) {
                 // Process removed projects first and added projects afterwards to properly update current active project
                 // Higher delta kind is processed first. See IResourceDelta constants
@@ -316,13 +329,18 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
                                     activeProject = projectMetadata;
                                     fireActiveProjectChange(null, activeProject);
                                 }
+                                // ensures properties are reloaded if project is being imported
+                                projectMetadata.refreshProject();
                             }
                         } else {
                             if (delta.getKind() == IResourceDelta.REMOVED) {
                                 // Project deleted
                                 DesktopProjectImpl projectMetadata = projects.remove(project);
-                                projectMetadata.dispose();
-                                fireProjectRemove(projectMetadata);
+                                try {
+                                    fireProjectRemove(projectMetadata);
+                                } finally {
+                                    projectMetadata.dispose();
+                                }
                                 if (projectMetadata == activeProject) {
                                     activeProject = null;
                                     fireActiveProjectChange(projectMetadata, null);
@@ -340,13 +358,16 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
         }
     }
 
-    private void handleResourceChange(DesktopProjectImpl projectMetadata, IResourceDelta delta) {
+    private void handleResourceChange(@NotNull DesktopProjectImpl projectMetadata, @NotNull IResourceDelta delta) {
         if (delta.getKind() == IResourceDelta.REMOVED) {
             IPath movedToPath = delta.getMovedToPath();
             if (movedToPath != null) {
                 IPath oldPath = delta.getProjectRelativePath();
                 IPath newPath = movedToPath.makeRelativeTo(projectMetadata.getEclipseProject().getFullPath());
                 projectMetadata.moveResourceCache(oldPath, newPath);
+                if (projectMetadata.getEclipseProject().getFullPath().isPrefixOf(movedToPath)) {
+                    updateTaskResourceReferences(projectMetadata, oldPath, newPath);
+                }
             } else {
                 projectMetadata.removeResourceFromCache(delta.getProjectRelativePath());
             }
@@ -357,6 +378,31 @@ public abstract class EclipseWorkspaceImpl extends BaseWorkspaceImpl implements 
         }
     }
 
+    private void updateTaskResourceReferences(
+        @NotNull DesktopProjectImpl project,
+        @NotNull IPath oldPath,
+        @NotNull IPath newPath
+    ) {
+        DBTTaskManager taskManager = project.getTaskManager();
+        for (DBTTask task : taskManager.getAllTasks()) {
+            Class<? extends DBTTaskHandler> handlerClass = task.getType().getHandlerClass();
+            if (handlerClass == null || !DBTTaskResourceUpdater.class.isAssignableFrom(handlerClass)) {
+                continue;
+            }
+            try {
+                DBTTaskResourceUpdater updater = (DBTTaskResourceUpdater) task.getType().createHandler();
+                Map<String, Object> properties = new LinkedHashMap<>(task.getProperties());
+                if (updater.updateResourceReferences(properties, oldPath.toPortableString(), newPath.toPortableString())) {
+                    task.setProperties(properties);
+                    taskManager.updateTaskConfiguration(task);
+                }
+            } catch (DBException e) {
+                log.error("Error updating resource references for task '" + task.getName() + "'", e);
+            }
+        }
+    }
+
+    @NotNull
     protected String initWorkspaceId() {
         // Try to read workspace config from workspace root and from metadata
         // Metedata is the default path but we keep backward compatibility

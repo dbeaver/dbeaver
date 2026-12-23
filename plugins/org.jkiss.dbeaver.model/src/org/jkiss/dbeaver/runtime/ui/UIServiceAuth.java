@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,10 +18,31 @@ package org.jkiss.dbeaver.runtime.ui;
 
 import org.jkiss.code.NotNull;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 
 public interface UIServiceAuth {
+
+    /** Whether the desktop browser preference overrides the authentication provider's native opener. */
+    default boolean hasAuthBrowserOverride() {
+        return false;
+    }
+
+    /** Opens the authorization URL using desktop browser preferences without waiting for authentication to finish. */
+    default void openAuthBrowser(@NotNull URI browserUrl) throws IOException {
+        throw new UnsupportedOperationException("Opening an authorization browser is not supported");
+    }
+
+    /**
+     * Opens an authorization URL and shows a modal dialog until the request completes.
+     * The supplied future is canceled if the user closes the dialog.
+     *
+     * @throws UnsupportedOperationException if browser authorization popups are not supported
+     */
+    default void showBrowserPopup(@NotNull URI browserUrl, @NotNull CompletableFuture<Void> future) {
+        throw new UnsupportedOperationException("Browser authorization popup is not supported");
+    }
 
     /**
      * Shows a modal dialog displaying an authorization code. Doesn't prompt anything.

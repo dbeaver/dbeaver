@@ -24,6 +24,10 @@ import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTable;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPObjectStatistics;
+import org.jkiss.dbeaver.model.data.DBDDataReceiver;
+import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCExecutionSource;
+import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -34,12 +38,16 @@ import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectCache;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBSAttributeBase;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.ByteNumberFormat;
 
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public class HANATable extends GenericTable implements DBPObjectStatistics {
 
@@ -53,6 +61,26 @@ public class HANATable extends GenericTable implements DBPObjectStatistics {
         @Nullable JDBCResultSet dbResult)
     {
         super(container, tableName, tableType, dbResult);
+    }
+
+    @NotNull
+    @Override
+    public String[] getSupportedFeatures() {
+        // HANA generates identity values, but its JDBC driver cannot return generated keys.
+        return ArrayUtils.add(String.class, super.getSupportedFeatures(), DBSDataManipulator.FEATURE_DATA_REFRESH_AFTER_UPDATE);
+    }
+
+    @NotNull
+    @Override
+    public ExecuteBatch insertData(
+        @NotNull DBCSession session,
+        @NotNull DBSAttributeBase[] attributes,
+        @Nullable DBDDataReceiver keysReceiver,
+        @NotNull DBCExecutionSource source,
+        @NotNull Map<String, Object> options
+    ) throws DBCException {
+        // HANA rejects RETURN_GENERATED_KEYS. Refresh the data instead of requesting or reading generated keys.
+        return super.insertData(session, attributes, null, source, options);
     }
 
     @SuppressWarnings("unchecked")

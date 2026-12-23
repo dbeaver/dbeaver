@@ -15,16 +15,26 @@ function ensureBusyIndicator() {
 function appendChatNode(node, scrollToBottom = true) {
     chat.appendChild(node);
     ensureBusyIndicator();
+    if (node.matches('.confirmation-result')) {
+        refreshFunctionGroup(node);
+    }
+    updateAiNoticeVisibility();
     if (scrollToBottom) {
         chat.scrollTop = chat.scrollHeight;
     }
 }
 
 function clearChat() {
+    hideCenterText();
     chat.replaceChildren();
     streamingMessages.clear();
     currentStreamingMessageId = null;
     ensureBusyIndicator();
+    updateAiNoticeVisibility();
+}
+
+function updateAiNoticeVisibility() {
+    aiNotice.hidden = chat.querySelector('.message') !== null;
 }
 
 function getClassName(role) {
@@ -42,10 +52,12 @@ function getClassName(role) {
 }
 
 function setBusy(args) {
-    hideCenterText();
-
     const wasBusy = isBusy;
     isBusy = Boolean(args.busy);
+    const centerText = document.getElementById('center-text-content');
+    if (centerText) {
+        centerText.hidden = isBusy;
+    }
     ensureBusyIndicator();
     if (isBusy) {
         if (!wasBusy) {
@@ -60,7 +72,15 @@ function showCenterText(args) {
 
     const centerDiv = document.createElement('div');
     centerDiv.id = 'center-text-content';
-    centerDiv.innerHTML = `<div class="center-text-content">${args.text}</div>`;
+    centerDiv.hidden = isBusy;
+    const connectionsHint = document.createElement('div');
+    connectionsHint.className = 'empty-connections-hint';
+    connectionsHint.textContent = args.connectionsHint;
+    centerDiv.appendChild(connectionsHint);
+    const hint = document.createElement('div');
+    hint.className = 'center-text-content';
+    hint.textContent = args.text;
+    centerDiv.appendChild(hint);
 
     document.body.appendChild(centerDiv);
 }
@@ -125,10 +145,6 @@ function formatMessageMeta(meta) {
     if (settings.showTokensSpent && meta.usage)
         parts.push(meta.usage);
     return parts.join(', ');
-}
-
-function hideChatMeta() {
-    setSetting(settingKeys.showTotalTokensSpent, false);
 }
 
 function updateChatMeta(text) {

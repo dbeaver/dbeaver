@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,10 +26,6 @@ import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Point;
-import org.eclipse.swt.widgets.Control;
-import org.eclipse.ui.IEditorPart;
-import org.eclipse.ui.IWorkbenchWindow;
-import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -51,6 +47,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.ResultSetCellLocation;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetModel;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetValueController;
 import org.jkiss.dbeaver.ui.data.IValueController;
+import org.jkiss.dbeaver.ui.data.managers.ContentValueManager;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
@@ -81,10 +78,6 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
     private final Set<DBDAttributeBinding> updatedAttributes = new LinkedHashSet<>();
     private final Set<GridPos> processedCells = new HashSet<>();
     private AbstractJob redrawJob = null;
-    private String currentFindString = "";
-    private boolean currentCaseSensitive;
-    private boolean currentWholeWord;
-    private boolean currentRegEx;
 
     @NotNull
     private final Spreadsheet spreadsheet;
@@ -98,6 +91,7 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
         return sessionActive;
     }
 
+    @Nullable
     public Pattern getSearchPattern() {
         return searchPattern;
     }
@@ -209,10 +203,11 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
     @Override
     public void setReplaceAllMode(boolean replaceAll) {
         this.replaceAll = replaceAll;
+        processedCells.clear();
     }
 
     @Override
-    public void replaceSelection(String text) {
+    public void replaceSelection(@NotNull String text) {
         replaceSelection(text, false);
     }
 
@@ -221,22 +216,13 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
         @NotNull String text,
         boolean regExReplace
     ) {
-        // Lazy initialization of search pattern
-        if (searchPattern == null && !currentFindString.isEmpty()) {
-            searchPattern = createSearchPattern(
-                currentFindString,
-                currentCaseSensitive,
-                currentWholeWord,
-                currentRegEx
-            );
+        Pattern pattern = searchPattern;
+        if (pattern == null) {
+            return;
         }
 
         GridPos selection = this.spreadsheet.getPresentation().getSelection().getFirstElement();
         if (selection == null) {
-            return;
-        }
-
-        if (replaceAll && processedCells.contains(selection)) {
             return;
         }
 
@@ -245,51 +231,49 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
             return;
         }
 
-        ResultSetCellLocation cellLocation = this.spreadsheet.getPresentation().getCellLocation(cell);
-        String oldValue = CommonUtils.toString(this.spreadsheet.getContentProvider().getCellValue(
-            cell.col, cell.row, true));
-        String newValue = oldValue;
-
-        if (searchPattern != null) {
-            newValue = searchPattern.matcher(oldValue).replaceAll(text);
+        SpreadsheetPresentation presentation = this.spreadsheet.getPresentation();
+        String oldValue = presentation.getMatchingCellText(pattern, cell);
+        if (oldValue == null) {
+            return;
+        }
+        String newValue = pattern.matcher(oldValue).replaceAll(text);
+        if (oldValue.equals(newValue)) {
+            return;
         }
 
-        IResultSetController controller = this.spreadsheet.getPresentation().getController();
+        ResultSetCellLocation cellLocation = presentation.getCellLocation(cell);
+        IResultSetController controller = presentation.getController();
         try {
-            if (oldValue.equals(newValue)) {
-                return;
-            }
-
             Object originalValue = this.spreadsheet.getContentProvider().getCellValue(
                 cell.col, cell.row, false);
 
             if (originalValue instanceof DBDContent content) {
                 // Special handling for content/blob values
-                content.updateContents(new VoidProgressMonitor(), new StringContentStorage(newValue));
+                DBDContent editedContent = ContentValueManager.copyContentForEdit(
+                    new VoidProgressMonitor(), content);
+                try {
+                    editedContent.updateContents(new VoidProgressMonitor(), new StringContentStorage(newValue));
+                } catch (DBException e) {
+                    if (editedContent != content) {
+                        editedContent.release();
+                    }
+                    throw e;
+                }
                 new ResultSetValueController(controller, cellLocation, IValueController.EditType.NONE, null)
-                    .updateValue(originalValue, !replaceAll);
+                    .updateValue(editedContent, !replaceAll);
             } else {
                 // Standard value update
-                // TODO introduce value path here
                 controller.updateCellValue(
                     cellLocation.getAttribute(),
                     cellLocation.getRow(),
                     cellLocation.getRowIndexes(),
+                    cellLocation.getValuePath(),
                     newValue,
                     !replaceAll
                 );
             }
-
-            if (replaceAll) {
-                processedCells.add(selection);
-            }
         } catch (DBException e) {
             log.error("Error updating cell value", e);
-        } finally {
-            if (replaceAll) {
-                searchPattern = null;
-                currentFindString = "";
-            }
         }
 
         GridPos currentPos = this.spreadsheet.getFocusPos();
@@ -347,10 +331,11 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
         boolean wholeWord,
         boolean regExSearch
     ) {
-        this.currentFindString = findString;
-        this.currentCaseSensitive = caseSensitive;
-        this.currentWholeWord = wholeWord;
-        this.currentRegEx = regExSearch;
+        Pattern pattern = createSearchPattern(findString, caseSensitive, wholeWord, regExSearch);
+        this.searchPattern = pattern;
+        if (pattern == null) {
+            return -1;
+        }
 
         final SpreadsheetPresentation owner = this.spreadsheet.getPresentation();
         ResultSetModel model = owner.getController().getModel();
@@ -361,9 +346,8 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
         int rowCount = this.spreadsheet.getItemCount();
         int columnCount = this.spreadsheet.getColumnCount();
 
-        // Handle record mode special column (-1 indicates record selector column)
-        boolean recordMode = owner.getController().isRecordMode();
-        int minColumn = recordMode ? -1 : 0;
+        // The record-mode label column can be searched but cannot be replaced.
+        int minColumn = owner.getController().isRecordMode() && !replaceAll ? -1 : 0;
 
         int firstRow = Math.max(owner.getHighlightScopeFirstLine(), 0);
         int lastRow = Math.min(owner.getHighlightScopeLastLine(), rowCount - 1);
@@ -386,12 +370,6 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
             storeLastFoundPosition(startPos);
         }
 
-        Pattern pattern = createSearchPattern(currentFindString, currentCaseSensitive, currentWholeWord, currentRegEx);
-        if (pattern == null) {
-            return -1;
-        }
-        this.searchPattern = pattern;
-
         GridPos currentPos = new GridPos(startPos.col, startPos.row);
         boolean wrapped = false;
         int totalCells = (lastRow - firstRow + 1) * (columnCount - minColumn);
@@ -399,13 +377,14 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
 
         while (checked <= totalCells) {
             if (isCellInScope(currentPos, firstRow, lastRow, minColumn, columnCount)) {
-                if (!replaceAll || !processedCells.contains(currentPos)) {
-                    String cellText = getCellText(spreadsheet, currentPos, recordMode, minColumn);
-                    if (cellText != null && pattern.matcher(cellText).find()) {
-                        selectCell(currentPos, minColumn);
-                        storeLastFoundPosition(currentPos);
-                        return currentPos.row;
+                if ((!replaceAll || !processedCells.contains(currentPos)) && matches(pattern, currentPos)) {
+                    // The caller searches again even if replacing this match does not change the cell.
+                    if (replaceAll) {
+                        processedCells.add(currentPos);
                     }
+                    selectCell(currentPos, minColumn);
+                    storeLastFoundPosition(currentPos);
+                    return currentPos.row;
                 }
                 checked++;
             }
@@ -421,10 +400,10 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
                 wrapped = true;
             }
         }
-        processedCells.clear();
         return -1; // No matches found
     }
 
+    @Nullable
     private Pattern createSearchPattern(
         @NotNull String findString,
         boolean caseSensitive,
@@ -487,22 +466,13 @@ class SpreadsheetFindReplaceTarget implements IFindReplaceTarget, IFindReplaceTa
         this.spreadsheet.showSelection();
     }
 
-    // Retrieves cell text based on mode and position
-    private String getCellText(
-        @NotNull Spreadsheet spreadsheet,
-        @NotNull GridPos pos,
-        boolean recordMode,
-        int minColumn
-    ) {
-        // Handle record mode special column
-        if (recordMode && pos.col == minColumn) {
-            return spreadsheet.getLabelProvider().getText(spreadsheet.getRow(pos.row));
+    private boolean matches(@NotNull Pattern pattern, @NotNull GridPos pos) {
+        if (pos.col == -1) {
+            String label = spreadsheet.getLabelProvider().getText(spreadsheet.getRow(pos.row));
+            return label != null && pattern.matcher(label).find();
         }
-        // Standard cell value retrieval
         GridCell cell = spreadsheet.posToCell(pos);
-        return cell != null ?
-            CommonUtils.toString(spreadsheet.getContentProvider().getCellValue(cell.col, cell.row, false)) :
-            null;
+        return cell != null && spreadsheet.getPresentation().getMatchingCellText(pattern, cell) != null;
     }
 
     // Selects a cell and updates UI focus

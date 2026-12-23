@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -178,20 +178,26 @@ class SQLTokensParser {
                 return new FormatterToken(TokenType.SYMBOL, String.valueOf(fChar), start_pos);
             }
             fPos += commentString.length() - 1;
+            // The comment ends before the first LF or CRLF, whatever line separator the platform uses
             while (fPos < fBefore.length()) {
-                fPos++;
-                if (fBefore.substring(fPos).startsWith(System.lineSeparator())) {
+                char ch = fBefore.charAt(fPos);
+                if (ch == '\n' || (ch == '\r' && fPos + 1 < fBefore.length() && fBefore.charAt(fPos + 1) == '\n')) {
                     break;
                 }
+                fPos++;
             }
             commentString = fBefore.substring(start_pos, fPos);
             return new FormatterToken(TokenType.COMMENT, commentString, start_pos);
+        }
+        else if (fChar == '@' && fPos + 1 < fBefore.length() && fBefore.charAt(fPos + 1) == '?') {
+            fPos += 2;
+            return new FormatterToken(TokenType.SYMBOL, "@?", start_pos); //$NON-NLS-1$
         }
         else if (isLetter(fChar)) {
             StringBuilder s = new StringBuilder();
             fPos = readWord(s, fPos);
             String word = s.toString();
-            if (commands.contains(word.toUpperCase(Locale.ENGLISH))) {
+            if (commands.contains(word.toUpperCase(Locale.ENGLISH)) || isMultiwordDelimiterCommand(start_pos)) {
                 s.setLength(0);
                 for (; fPos < fBefore.length(); fPos++) {
                     fChar = fBefore.charAt(fPos);
@@ -287,6 +293,21 @@ class SQLTokensParser {
         }
     }
     
+    private boolean isMultiwordDelimiterCommand(int start) {
+        // Match the entire command at the start of a line, as in Firebird's SET TERM.
+        if (start > 0 && fBefore.charAt(start - 1) != '\n' && fBefore.charAt(start - 1) != '\r') {
+            return false;
+        }
+        for (String command : commands) {
+            int end = start + command.length();
+            if (command.indexOf(' ') >= 0 && fBefore.regionMatches(true, start, command, 0, command.length())
+                && (end == fBefore.length() || isSpace(fBefore.charAt(end)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @NotNull
     private FormatterToken parseNameStartWithDigit(int startPosition) {
         StringBuilder s = new StringBuilder();
@@ -302,6 +323,11 @@ class SQLTokensParser {
             || (firstChar == '*' && position > 0 && fBefore.charAt(position - 1) == structSeparator)
             || structSeparator == firstChar || catalogSeparator.indexOf(firstChar) != -1
         ) {
+            if (firstChar == '@'
+                && position + 1 < fBefore.length()
+                && fBefore.charAt(position + 1) == '?') {
+                break;
+            }
             s.append(firstChar);
             position++;
             if (position >= fBefore.length()) {

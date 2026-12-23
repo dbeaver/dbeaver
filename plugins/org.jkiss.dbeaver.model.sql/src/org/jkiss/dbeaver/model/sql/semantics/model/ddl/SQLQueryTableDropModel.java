@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -62,6 +62,9 @@ public class SQLQueryTableDropModel extends SQLQueryModelContent {
         this.tables = tables;
         this.ifExists = ifExists;
         this.isView = isView;
+        if (tables != null) {
+            tables.forEach(this::registerSubnode);
+        }
     }
 
     @Nullable
@@ -91,21 +94,29 @@ public class SQLQueryTableDropModel extends SQLQueryModelContent {
     }
 
     @Override
-    public void resolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
+    public boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
         if  (this.tables != null) {
             if (this.ifExists) {
                 statistics.setTreatErrorAsWarnings(true);
             }
-            this.tables.forEach(t -> t.resolveValueRelations(context, statistics));
-            if (this.ifExists) {
-                statistics.setTreatErrorAsWarnings(false);
+            try {
+                for (SQLQueryRowsTableDataModel table : this.tables) {
+                    if (!table.tryResolveValueRelations(context, statistics)) {
+                        return false;
+                    }
+                }
+            } finally {
+                if (this.ifExists) {
+                    statistics.setTreatErrorAsWarnings(false);
+                }
             }
         }
+        return true;
     }
 
     @Nullable
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitTableStatementDrop(this, arg);
     }
 

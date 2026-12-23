@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ui.ai.preferences;
 
+import org.eclipse.swt.widgets.Composite;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.registry.AIEngineDescriptor;
 import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
@@ -30,5 +32,13 @@ public interface AIIObjectPropertyConfigurator<ENGINE extends AIEngineDescriptor
 
     default Optional<AIEngineProperties> getCurrentProperties() {
         return Optional.empty();
+    }
+
+    default boolean createCredentialsControl(@NotNull Composite parent, @NotNull Runnable changeListener) {
+        return false;
+    }
+
+    default boolean supportsConnectionTest() {
+        return true;
     }
 }

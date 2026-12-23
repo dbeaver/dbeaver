@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.ai;
 
+import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -23,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.internal.AIChatMessages;
 import org.jkiss.dbeaver.model.ai.qm.*;
 import org.jkiss.dbeaver.model.ai.quota.QuotaStatus;
 import org.jkiss.dbeaver.model.ai.quota.UserTokenQuotaService;
@@ -33,11 +35,14 @@ import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
+import org.jkiss.dbeaver.model.qm.QMUnavailableException;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.ArrayUtils;
+import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -45,6 +50,7 @@ import java.time.format.FormatStyle;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.zip.CRC32;
 
 /**
@@ -60,11 +66,12 @@ public class AIChatSession {
     private final List<AIChatListener> listeners = new ArrayList<>();
     private final DBPWorkspace workspace;
     private final AIChatContextProvider contextProvider;
-    private final AIChatStorage storage;
-    private final SessionIdProvider sessionIdProvider;
-    private final UserTokenQuotaService quotaService;
-    private Map<UUID, AIChatConversation> conversations;
-    private boolean busy;
+    private final BooleanSupplier canUseInMemoryChatStorage;
+    private final Object initializationLock = new Object();
+    private final Object conversationsLock = new Object();
+    private volatile Map<UUID, AIChatConversation> conversations = new LinkedHashMap<>();
+    private volatile ChatBackend backend;
+    private volatile boolean busy;
     private AIAssistant assistant;
     private volatile boolean initialized = false;
     private volatile boolean isClosed = false;
@@ -76,14 +83,22 @@ public class AIChatSession {
         @NotNull SessionIdProvider sessionIdProvider,
         @NotNull UserTokenQuotaService quotaService
     ) {
+        this(workspace, contextProvider, storage, sessionIdProvider, quotaService, () -> false);
+    }
+
+    public AIChatSession(
+        @NotNull DBPWorkspace workspace,
+        @NotNull AIChatContextProvider contextProvider,
+        @NotNull AIChatStorage storage,
+        @NotNull SessionIdProvider sessionIdProvider,
+        @NotNull UserTokenQuotaService quotaService,
+        @NotNull BooleanSupplier canUseInMemoryChatStorage
+    ) {
         this.workspace = workspace;
         this.contextProvider = contextProvider;
-        this.storage = storage;
-        this.sessionIdProvider = sessionIdProvider;
-        this.quotaService = quotaService;
-
-        this.addListener(quotaService);
-        this.addListener(new ChatSessionListener(storage));
+        this.backend = new ChatBackend(storage, sessionIdProvider, quotaService);
+        this.canUseInMemoryChatStorage = canUseInMemoryChatStorage;
+        this.addListener(new ChatSessionListener());
     }
 
     public boolean isClosed() {
@@ -102,25 +117,49 @@ public class AIChatSession {
             return;
         }
 
+        loadConversationImages(monitor, conversation);
         AIContextSettings contextSettings = getConversationSettings(conversation);
-        AIDatabaseContext databaseContext = null;
-        try {
-            if (contextSettings != null) {
-                databaseContext = createDatabaseContext(monitor, conversation.getPromptGenerator(), contextSettings);
-            }
-        } catch (DBException e) {
-            log.warn("Error creating database context for conversation save", e);
-        }
+        // database metadata is captured when preparing an AI request
+        ChatBackend currentBackend = backend;
+        String sessionId = currentBackend.sessionIdProvider().getSessionId(monitor);
+        saveConversation(currentBackend.storage(), sessionId, conversation, contextSettings, null);
+    }
 
-        storage.saveConversation(
-            sessionIdProvider.getSessionId(monitor),
-            QMAIChatHistoryMapper.toQMAIChatHistory(conversation, contextSettings, databaseContext)
-        );
+    private void saveConversation(
+        @NotNull AIChatStorage storage,
+        @NotNull String sessionId,
+        @NotNull AIChatConversation conversation,
+        @Nullable AIContextSettings settings,
+        @Nullable AIDatabaseContext context
+    ) throws DBException {
+        // serialize the history snapshot and storage write with other saves of this conversation
+        synchronized (conversation.getPersistenceLock()) {
+            if (conversation.isRemoved()) {
+                return;
+            }
+            storage.saveConversation(sessionId, QMAIChatHistoryMapper.toQMAIChatHistory(conversation, settings, context));
+        }
+    }
+
+    private void saveConnectionChange(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation,
+        @NotNull AIChatConversation.ConnectionsState snapshot
+    ) throws DBException {
+        boolean saved = false;
+        try {
+            saveConversation(monitor, conversation);
+            saved = true;
+        } finally {
+            if (!saved) {
+                conversation.restoreConnections(snapshot);
+            }
+        }
     }
 
     @NotNull
     public AIChatStorage getStorage() {
-        return storage;
+        return backend.storage();
     }
 
     @Nullable
@@ -137,6 +176,148 @@ public class AIChatSession {
     }
 
     @Nullable
+    private AIDatabaseContext createDatabaseContext(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable AIPromptGenerator promptGenerator,
+        @NotNull AIContextSettings settings
+    ) throws DBException {
+        DBPDataSourceContainer container = settings.getDataSourceContainer();
+        if (container == null) {
+            return null;
+        }
+        connectDataSource(monitor, container);
+        DBCExecutionContext executionContext = contextProvider.getExecutionContext(container);
+        DBSLogicalDataSource lgDataSource = DBSLogicalDataSource.createLogicalDataSource(container, executionContext);
+
+        updateScopeSettingsIfNeeded(settings, container);
+        assert settings.getScope() != null;
+        AIDatabaseContext.Builder builder = new AIDatabaseContext.Builder(lgDataSource).setScope(settings.getScope());
+        if (executionContext != null) {
+            builder.setExecutionContext(executionContext);
+        }
+        if (settings.getScope() == AIDatabaseScope.CUSTOM) {
+            DBPDataSource dataSource = container.getDataSource();
+            if (dataSource != null) {
+                String[] customObjectIds = settings.getCustomObjectIds();
+                if (!ArrayUtils.isEmpty(customObjectIds)) {
+                    Set<String> idSet = new LinkedHashSet<>();
+                    Collections.addAll(idSet, customObjectIds); // Duplicates are allowed - we cannot use Set.of here
+                    builder.setCustomEntities(AITextUtils.loadCustomEntities(monitor, dataSource, idSet));
+                }
+            }
+        }
+        return (promptGenerator == null ? builder : promptGenerator.configureDatabaseContext(builder)).build();
+    }
+
+    @NotNull
+    public AIFunctionContext createFunctionContext(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation,
+        @Nullable AIDatabaseContext primaryContext
+    ) {
+        Map<DBPDataSourceContainer, AIDatabaseContext> contexts = new IdentityHashMap<>();
+        AIFunctionContext.ConnectionContextResolver resolver = (connectionId, allowPrompt) -> {
+            DBPDataSourceContainer container;
+            if (conversation.getAllConnectionsProjectId() != null) {
+                container = AIConnectionCatalog.getActiveProjectConnections(workspace).stream()
+                    .filter(source -> source.getId().equals(connectionId)).findFirst()
+                    .orElseThrow(() -> new DBException("Select a connectionId returned by listConnections"));
+            } else {
+                container = conversation.getDataSource(connectionId);
+            }
+            if (container == null) {
+                return null;
+            }
+            checkDataSourceAvailable(container);
+            boolean primary = container == conversation.getDataSource();
+            if (primary && primaryContext != null && primaryContext.getDataSource().getDataSourceContainer() != container) {
+                throw new DBException("Primary connection context is not available");
+            }
+            AIContextSettingsDataSource permissions = new AIContextSettingsDataSource(container);
+            if (!permissions.isMetaTransferConfirmed() && (!allowPrompt || !contextProvider.confirmMetaTransfer(permissions))) {
+                throw new DBException("AI metadata access is not confirmed for connection '" + container.getName() + "'");
+            }
+            if (primary && primaryContext != null) {
+                return primaryContext;
+            }
+            AIContextSettings settings = getConversationSettings(conversation, container);
+            AIDatabaseContext existingContext = contexts.get(container);
+            if (existingContext == null) {
+                // primary prompt configuration must not override another connection's context or scope
+                existingContext = createDatabaseContext(monitor, primary ? conversation.getPromptGenerator() : null, settings);
+                if (existingContext != null) {
+                    contexts.put(container, existingContext);
+                }
+            }
+            return existingContext;
+        };
+        return new AIFunctionContext(monitor, primaryContext, conversation.getPromptGenerator(), conversation, resolver,
+            container -> new AIContextSettingsDataSource(container).isMetaTransferConfirmed());
+    }
+
+    void connectAdditionalDataSources(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation,
+        @NotNull AIChatResponseConsumer listener
+    ) {
+        for (DBPDataSourceContainer container : conversation.getDataSources()) {
+            if (container == conversation.getDataSource()) {
+                continue;
+            }
+            if (monitor.isCanceled() || conversation.getState() == AIChatConversation.State.CANCELED || isClosed()) {
+                return;
+            }
+            try {
+                checkDataSourceAvailable(container);
+                if (!new AIContextSettingsDataSource(container).isMetaTransferConfirmed()) {
+                    continue;
+                }
+                connectDataSource(monitor, container);
+            } catch (DBException exception) {
+                log.debug("Cannot connect an additional AI chat data source", exception);
+                listener.warning(NLS.bind(AIChatMessages.ai_chat_connection_failed, container.getName(), exception.getMessage()));
+            }
+        }
+    }
+
+    private void checkDataSourceAvailable(@NotNull DBPDataSourceContainer container) throws DBException {
+        if (workspace.getProjectById(container.getProject().getId()) != container.getProject()
+            || !container.isTemporary() && container.getProject().getDataSourceRegistry().getDataSource(container.getId()) != container) {
+            throw new DBException("Connection '" + container.getId() + "' is no longer available");
+        }
+    }
+
+    public void addDataSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation,
+        @NotNull DBPDataSourceContainer dataSource
+    ) throws DBException {
+        synchronized (conversation.getPersistenceLock()) {
+            AIChatConversation.ConnectionsState snapshot = conversation.snapshotConnections(dataSource.getId());
+            if (!conversation.addDataSource(dataSource)) {
+                return;
+            }
+            saveConnectionChange(monitor, conversation, snapshot);
+        }
+        notifyListeners(AIChatListener::conversationConnectionsChanged, conversation);
+    }
+
+    public void removeDataSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation,
+        @NotNull String connectionId
+    ) throws DBException {
+        synchronized (conversation.getPersistenceLock()) {
+            AIChatConversation.ConnectionsState snapshot = conversation.snapshotConnections(connectionId);
+            if (!conversation.removeDataSource(connectionId)) {
+                return;
+            }
+            saveConnectionChange(monitor, conversation, snapshot);
+        }
+        notifyListeners(AIChatListener::conversationConnectionsChanged, conversation);
+    }
+
+    @Nullable
     public AIContextSettings getConversationSettings(@NotNull AIChatConversation conversation) {
         DBPDataSourceContainer dataSource = conversation.getDataSource();
         if (dataSource == null) {
@@ -144,10 +325,23 @@ public class AIChatSession {
         }
         AIContextSettingsDataSource dataSourceSettings = new AIContextSettingsDataSource(dataSource);
         AIContextSettingsChatConversation customSettings = conversation.getCustomSettings();
-        if (customSettings != null && !dataSourceSettings.equalsSettings(customSettings)) {
+        if (!AISettingsPolicy.isLocked() && customSettings != null
+            && (customSettings.isConversationScoped() || !dataSourceSettings.equalsSettings(customSettings))) {
             return customSettings;
         }
         return dataSourceSettings;
+    }
+
+    @NotNull
+    public AIContextSettings getConversationSettings(
+        @NotNull AIChatConversation conversation,
+        @NotNull DBPDataSourceContainer container
+    ) {
+        if (container == conversation.getDataSource()) {
+            return Objects.requireNonNull(getConversationSettings(conversation));
+        }
+        AIContextSettingsChatConversation settings = AISettingsPolicy.isLocked() ? null : conversation.getCustomSettings(container);
+        return settings == null ? new AIContextSettingsDataSource(container) : settings;
     }
 
     public void init() throws DBException {
@@ -158,33 +352,104 @@ public class AIChatSession {
         RuntimeUtils.runTask(
             monitor -> {
                 try {
-                    this.conversations = new LinkedHashMap<>();
-                    List<QMAIConversationHistory> conversationsHistory = storage.findConversations(
-                        sessionIdProvider.getSessionId(monitor)
-                    );
-                    for (QMAIConversationHistory history : conversationsHistory) {
-                        DBPDataSourceContainer dataSourceContainer = getContainer(history.getDataSource());
-                        AIChatConversation conversation = QMAIChatHistoryMapper.toAIChatConversation(
-                            getAssistant(),
-                            history,
-                            dataSourceContainer
-                        );
-                        String contextJson = history.getContext().getContextJson();
-                        if (contextJson != null) {
-                            AIContextSettingsChatConversation convSettings = new AIContextSettingsChatConversation(this, conversation);
-                            convSettings.loadSettingsFromString(contextJson);
-                            convSettings.loadDataSourceDefaults();
-                            conversation.setCustomSettings(convSettings);
-                        }
-                        this.conversations.put(conversation.getId(), conversation);
-                    }
-
-                    initialized = true;
+                    init(monitor);
                 } catch (Exception e) {
                     throw new InvocationTargetException(e);
                 }
             }, "Initialize AI chat session", 10000
         );
+    }
+
+    public void init(@NotNull DBRProgressMonitor monitor) throws DBException {
+        synchronized (initializationLock) {
+            if (initialized) {
+                return;
+            }
+            Map<UUID, AIChatConversation> loadedConversations = new LinkedHashMap<>();
+            List<QMAIConversationHistory> conversationsHistory = loadConversationSummaries(monitor);
+            for (QMAIConversationHistory history : conversationsHistory) {
+                DBPDataSourceContainer dataSourceContainer = getContainer(history.getDataSource());
+                AIChatConversation conversation = QMAIChatHistoryMapper.toAIChatConversation(
+                    getAssistant(),
+                    history,
+                    dataSourceContainer
+                );
+                for (QMAIDataSource additionalDataSource : history.getContext().getAdditionalDataSources()) {
+                    DBPDataSourceContainer additionalContainer = getContainer(additionalDataSource);
+                    if (additionalContainer != null && dataSourceContainer != null) {
+                        try {
+                            conversation.addDataSource(additionalContainer);
+                        } catch (DBException exception) {
+                            log.warn("Cannot restore additional conversation connection", exception);
+                        }
+                    }
+                }
+                String contextJson = history.getContext().getContextJson();
+                if (contextJson != null && conversation.getAllConnectionsProjectId() == null) {
+                    AIContextSettingsChatConversation convSettings = new AIContextSettingsChatConversation(this, conversation);
+                    convSettings.loadSettingsFromString(contextJson);
+                    convSettings.loadDataSourceDefaults();
+                    conversation.setCustomSettings(convSettings);
+                }
+                for (var entry : history.getContext().getConnectionSettings().entrySet()) {
+                    DBPDataSourceContainer additionalContainer = conversation.getDataSources().stream()
+                        .filter(source -> source != dataSourceContainer && source.getId().equals(entry.getKey()))
+                        .findFirst().orElse(null);
+                    if (additionalContainer != null) {
+                        AIContextSettingsChatConversation settings = new AIContextSettingsChatConversation(
+                            this, conversation, additionalContainer);
+                        settings.loadSettingsFromMap(entry.getValue());
+                        settings.loadDataSourceDefaults();
+                        conversation.setCustomSettings(additionalContainer, settings);
+                    }
+                }
+                loadedConversations.put(conversation.getId(), conversation);
+            }
+            synchronized (conversationsLock) {
+                // retain conversations added after the legacy initialization wait times out
+                loadedConversations.putAll(conversations);
+                conversations = loadedConversations;
+                initialized = true;
+            }
+        }
+    }
+
+    @NotNull
+    private List<QMAIConversationHistory> loadConversationSummaries(@NotNull DBRProgressMonitor monitor) throws DBException {
+        ChatBackend currentBackend = backend;
+        try {
+            return currentBackend.storage().findConversationSummaries(currentBackend.sessionIdProvider().getSessionId(monitor));
+        } catch (DBException e) {
+            if (monitor.isCanceled() || CommonUtils.getCauseOfType(e, QMUnavailableException.class) == null
+                || !canUseInMemoryChatStorage.getAsBoolean()) {
+                throw e;
+            }
+            AIChatStorage fallbackStorage = new QMAIChatStorageInMemory();
+            String fallbackSessionId = UUID.randomUUID().toString();
+            backend = new ChatBackend(
+                fallbackStorage, ignored -> fallbackSessionId, new UserTokenQuotaService(Clock.systemUTC(), fallbackStorage)
+            );
+            return List.of();
+        }
+    }
+
+    public void loadConversationImages(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation
+    ) throws DBException {
+        // prompt submission can hold the conversation monitor while waiting for a save job
+        synchronized (conversation.getPersistenceLock()) {
+            if (conversation.areImagesLoaded()) {
+                return;
+            }
+            try {
+                ChatBackend currentBackend = backend;
+                conversation.restoreImages(currentBackend.storage().findConversationImages(
+                    currentBackend.sessionIdProvider().getSessionId(monitor), conversation.getId()));
+            } catch (IllegalArgumentException exception) {
+                throw new DBException("Cannot load image attachments for conversation '" + conversation.getCaption() + "'.", exception);
+            }
+        }
     }
 
     @Nullable
@@ -193,7 +458,7 @@ public class AIChatSession {
 
         AIChatConversation lastConversation = null;
         for (AIChatConversation conversation : conversations.values()) {
-            if (conversation.getDataSource() == container) {
+            if (conversation.getDataSource() == container && conversation.getAllConnectionsProjectId() == null) {
                 if (lastConversation == null || conversation.getLastMessageTime().isAfter(lastConversation.getLastMessageTime())) {
                     lastConversation = conversation;
                 }
@@ -205,22 +470,29 @@ public class AIChatSession {
     public void addConversation(@NotNull AIChatConversation conversation) throws DBException {
         init();
 
-        conversations.put(conversation.getId(), conversation);
+        synchronized (conversationsLock) {
+            conversations.put(conversation.getId(), conversation);
+        }
     }
 
     public void removeConversation(@NotNull AIChatConversation conversation) throws DBException {
         init();
 
-        conversations.remove(conversation.getId());
-        conversation.clearPendingDeclinedFunctionCallMessages();
-
-        if (conversation.isTemporary()) {
-            return;
+        synchronized (conversation.getPersistenceLock()) {
+            if (!conversation.isTemporary()) {
+                getStorage().deleteConversation(conversation.getId().toString());
+            }
+            conversation.markRemoved();
         }
+        synchronized (conversationsLock) {
+            conversations.remove(conversation.getId());
+        }
+        conversation.clearPendingDeclinedFunctionCallMessages();
+        notifyListeners(AIChatListener::conversationRemoved, conversation);
+    }
 
-        storage.deleteConversation(
-            conversation.getId().toString()
-        );
+    public boolean hasConversation(@NotNull UUID id) {
+        return conversations != null && conversations.containsKey(id);
     }
 
     @Nullable
@@ -235,13 +507,26 @@ public class AIChatSession {
     }
 
     @NotNull
+    public List<AIChatConversation> getAllConversations() throws DBException {
+        init();
+        return conversations.values().stream()
+            .sorted(Comparator.comparing(AIChatConversation::getLastMessageTime).reversed())
+            .toList();
+    }
+
+    @NotNull
     public List<AIChatConversation> getAllConversations(@Nullable DBPDataSourceContainer container) throws DBException {
         init();
 
         return conversations.values().stream()
-            .filter(it -> it.getDataSource() == container)
+            .filter(it -> it.getDataSource() == container && it.getAllConnectionsProjectId() == null)
             .sorted(Comparator.comparing(AIChatConversation::getLastMessageTime).reversed())
             .toList();
+    }
+
+    @NotNull
+    public List<AIChatConversation> getProjectConversations(@NotNull String projectId) throws DBException {
+        return getAllConversations().stream().filter(conversation -> projectId.equals(conversation.getAllConnectionsProjectId())).toList();
     }
 
     @NotNull
@@ -287,6 +572,9 @@ public class AIChatSession {
     }
 
     public void notifyMessageAdd(@NotNull AIChatConversation conversation, @NotNull AIChatMessage message) {
+        if (conversation.isRemoved()) {
+            return;
+        }
         this.notifyListeners(
             (aiChatListener, message1) ->
                 aiChatListener.messageAdded(conversation, message1), message
@@ -294,10 +582,9 @@ public class AIChatSession {
     }
 
     public void notifyMessageRemove(@NotNull AIChatConversation conversation, @NotNull AIChatMessage message) {
-        final int index = conversation.getMessages().indexOf(message);
-        if (index >= 0) {
-            notifyMessagesRemove(conversation, conversation.getMessages().subList(index, index + 1));
-        }
+        notifyMessagesRemove(conversation, conversation.getMessages().stream()
+            .filter(current -> current.id() == message.id())
+            .toList());
         conversation.removeMessage(message);
     }
 
@@ -316,10 +603,9 @@ public class AIChatSession {
     }
 
     public void notifyMessagesRemove(@NotNull AIChatConversation conversation, @NotNull AIChatMessage afterInclusive) {
-        final int index = conversation.getMessages().indexOf(afterInclusive);
-        if (index >= 0) {
-            notifyMessagesRemove(conversation, conversation.getMessages().subList(index, conversation.getMessages().size()));
-        }
+        notifyMessagesRemove(conversation, conversation.getMessages().stream()
+            .dropWhile(current -> current.id() != afterInclusive.id())
+            .toList());
     }
 
     private void notifyMessagesRemove(@NotNull AIChatConversation conversation, @NotNull List<AIChatMessage> view) {
@@ -367,7 +653,7 @@ public class AIChatSession {
         @NotNull AIChatConversation conversation,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
-        if (!AIUtils.hasValidConfiguration()) {
+        if (!AIUtils.hasValidConfiguration(conversation.getProfile())) {
             throw new DBException("Invalid AI engine configuration");
         }
         final AIChatResponseConsumer subscriber = new AIChatSessionResponseConsumer(
@@ -402,13 +688,30 @@ public class AIChatSession {
         @Nullable AIContextSettings settings,
         @Nullable AIConfirmation confirmation
     ) throws DBException {
-        String sessionId = sessionIdProvider.getSessionId(monitor);
+        if (conversation.isRemoved() || conversation.getState() == AIChatConversation.State.CANCELED) {
+            return CompletableFuture.completedFuture(conversation);
+        }
+        if (AISettingsPolicy.isLocked()) {
+            settings = getConversationSettings(conversation);
+            if (settings != null && !settings.isMetaTransferConfirmed()) {
+                chatListener.complete(List.of(), true, false);
+                return CompletableFuture.completedFuture(conversation);
+            }
+        }
+        try {
+            loadConversationImages(monitor, conversation);
+        } catch (DBException exception) {
+            return finishConversationWithError(conversation, chatListener, exception);
+        }
+        ChatBackend currentBackend = backend;
+        String sessionId = currentBackend.sessionIdProvider().getSessionId(monitor);
         AIConfigurationProfile configurationProfile = conversation.getProfile();
         if (configurationProfile == null) {
             configurationProfile = AISettingsManager.getStaticSettings().getDefaultConfiguration();
         }
+        configurationProfile.getEngineDescriptor();
         String engineId = configurationProfile.getEngineId();
-        QuotaStatus quotaStatus = quotaService.getUserQuotaStatus(
+        QuotaStatus quotaStatus = currentBackend.quotaService().getUserQuotaStatus(
             sessionId,
             engineId
         );
@@ -423,22 +726,29 @@ public class AIChatSession {
         }
 
         AIPromptGenerator promptGenerator = conversation.getPromptGenerator();
-        AIDatabaseContext context;
+        AIDatabaseContext context = null;
         try {
-            context = settings == null ? null : createDatabaseContext(monitor, promptGenerator, settings);
+            DBPDataSourceContainer primary = settings == null ? null : settings.getDataSourceContainer();
+            if (primary != null) {
+                AIContextSettingsDataSource permissions = new AIContextSettingsDataSource(primary);
+                boolean confirmed = permissions.isMetaTransferConfirmed();
+                if (!confirmed && !AISettingsPolicy.isLocked() && !getAssistant().isFunctionSupported(configurationProfile)) {
+                    if (!contextProvider.confirmMetaTransfer(permissions)) {
+                        chatListener.complete(List.of(), true, false);
+                        return CompletableFuture.completedFuture(conversation);
+                    }
+                    confirmed = true;
+                }
+                if (confirmed) {
+                    context = createDatabaseContext(monitor, promptGenerator, settings);
+                }
+            }
         } catch (DBException e) {
-            chatListener.warning("Failed to connect to the database");
             return finishConversationWithError(conversation, chatListener, e);
         }
+        connectAdditionalDataSources(monitor, conversation, chatListener);
         if (isContextChanged(conversation.getId(), context) && !conversation.isTemporary()) {
-            storage.saveConversation(
-                sessionId,
-                QMAIChatHistoryMapper.toQMAIChatHistory(
-                    conversation,
-                    settings,
-                    context
-                )
-            );
+            saveConversation(currentBackend.storage(), sessionId, conversation, settings, context);
         }
 
         List<AIMessage> messages = new ArrayList<>(conversation.getMessages().stream()
@@ -451,6 +761,9 @@ public class AIChatSession {
             messages,
             confirmation
         );
+        if (conversation.getState() == AIChatConversation.State.CANCELED) {
+            return CompletableFuture.completedFuture(conversation);
+        }
         try {
             return getAssistant().generateTextStream(
                 monitor,
@@ -504,45 +817,18 @@ public class AIChatSession {
         return messages;
     }
 
-    @Nullable
-    private AIDatabaseContext createDatabaseContext(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull AIPromptGenerator promptGenerator,
-        @NotNull AIContextSettings settings
-    ) throws DBException {
-        DBPDataSourceContainer container = settings.getDataSourceContainer();
-        if (container == null) {
-            return null;
-        }
+
+
+    private static void connectDataSource(@NotNull DBRProgressMonitor monitor, @NotNull DBPDataSourceContainer container)
+            throws DBException {
         if (!container.isConnected()) {
             boolean connected = container.connect(monitor, true, true);
             if (!connected || !container.isConnected()) {
                 String connectionError = container.getConnectionError();
-                throw new DBException("Error connecting to data source '" + container.getName() + "'" +
-                    (connectionError == null || connectionError.isBlank() ? "" : ": " + connectionError));
+                throw new DBException("Error connecting to data source '" + container.getName() + "'"
+                    + (connectionError == null || connectionError.isBlank() ? "" : ": " + connectionError));
             }
         }
-        DBCExecutionContext executionContext = contextProvider.getExecutionContext(container);
-        DBSLogicalDataSource lgDataSource = DBSLogicalDataSource.createLogicalDataSource(container, executionContext);
-
-        updateScopeSettingsIfNeeded(settings, container);
-        assert settings.getScope() != null;
-        AIDatabaseContext.Builder builder = new AIDatabaseContext.Builder(lgDataSource).setScope(settings.getScope());
-        if (executionContext != null) {
-            builder.setExecutionContext(executionContext);
-        }
-        if (settings.getScope() == AIDatabaseScope.CUSTOM) {
-            DBPDataSource dataSource = container.getDataSource();
-            if (dataSource != null) {
-                String[] customObjectIds = settings.getCustomObjectIds();
-                if (!ArrayUtils.isEmpty(customObjectIds)) {
-                    Set<String> idSet = new LinkedHashSet<>();
-                    Collections.addAll(idSet, customObjectIds); // Duplicates are allowed - we cannot use Set.of here
-                    builder.setCustomEntities(AITextUtils.loadCustomEntities(monitor, dataSource, idSet));
-                }
-            }
-        }
-        return promptGenerator.configureDatabaseContext(builder).build();
     }
 
     @NotNull
@@ -554,17 +840,13 @@ public class AIChatSession {
         try {
             chatListener.error(error);
         } finally {
-            chatListener.complete(List.of(), true);
+            chatListener.complete(List.of(), true, false);
         }
         return CompletableFuture.completedFuture(conversation);
     }
 
     public void updateScopeSettingsIfNeeded(@NotNull AIContextSettings settings, @NotNull DBPDataSourceContainer container) {
-        if (settings.getScope() != null || !container.isConnected()) {
-            return;
-        }
-        DBCExecutionContext executionContext = contextProvider.getExecutionContext(container);
-        AIUtils.updateScopeSettingsIfNeeded(settings, container, executionContext);
+        AIUtils.updateScopeSettingsIfNeeded(settings, container, null);
     }
 
     private boolean isContextChanged(
@@ -611,6 +893,13 @@ public class AIChatSession {
         String getSessionId(@NotNull DBRProgressMonitor monitor) throws DBException;
     }
 
+    private record ChatBackend(
+        @NotNull AIChatStorage storage,
+        @NotNull SessionIdProvider sessionIdProvider,
+        @NotNull UserTokenQuotaService quotaService
+    ) {
+    }
+
     private static boolean isStatsLoggingEnabled() {
         return AISettingsManager.getInstance()
             .getSettings()
@@ -618,7 +907,7 @@ public class AIChatSession {
     }
 
     private void logConversationStats(@NotNull UUID conversationId) throws DBException {
-        List<QMAIMessageMeta> conversationHistoryMeta = storage
+        List<QMAIMessageMeta> conversationHistoryMeta = getStorage()
             .getConversationHistoryMeta(conversationId);
         if (conversationHistoryMeta.isEmpty()) {
             return;
@@ -681,15 +970,9 @@ public class AIChatSession {
     }
 
     private class ChatSessionListener implements AIChatListener {
-        @NotNull
-        private final AIChatStorage storage;
-
-        public ChatSessionListener(@NotNull AIChatStorage storage) {
-            this.storage = storage;
-        }
-
         @Override
         public void messageAdded(@NotNull AIChatConversation conversation, @NotNull AIChatMessage message) {
+            backend.quotaService().messageAdded(conversation, message);
             RuntimeUtils.runTask(
                 monitor -> {
                     try {
@@ -711,7 +994,7 @@ public class AIChatSession {
             }
 
             try {
-                storage.deleteMessage(conversation.getId().toString(), message.id());
+                getStorage().deleteMessage(conversation.getId().toString(), message.id());
             } catch (DBException e) {
                 log.error("Error appending message to chat storage", e);
             }
@@ -724,7 +1007,7 @@ public class AIChatSession {
             }
 
             try {
-                storage.renameConversation(conversation.getId().toString(), newName);
+                getStorage().renameConversation(conversation.getId().toString(), newName);
             } catch (DBException e) {
                 log.error("Error renaming conversation", e);
             }
@@ -737,13 +1020,13 @@ public class AIChatSession {
             }
 
             try {
-                storage.changeConversationProfile(
+                getStorage().changeConversationProfile(
                     conversation.getId().toString(),
                     conversation.getProfile() == null ? null : conversation.getProfile().getProfileId(),
                     conversation.getProfile() == null ? null : conversation.getProfile().getEngineId()
                 );
             } catch (DBException e) {
-                log.error("Error renaming conversation", e);
+                log.error("Error changing conversation profile", e);
             }
         }
     }

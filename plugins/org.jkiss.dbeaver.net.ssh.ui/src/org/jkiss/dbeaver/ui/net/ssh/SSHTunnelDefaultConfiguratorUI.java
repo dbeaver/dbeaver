@@ -19,13 +19,14 @@ package org.jkiss.dbeaver.ui.net.ssh;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.layout.TableColumnLayout;
 import org.eclipse.jface.viewers.ArrayContentProvider;
+import org.eclipse.jface.viewers.ColumnWeightData;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TableViewer;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.ModifyListener;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -36,6 +37,7 @@ import org.eclipse.ui.forms.widgets.ExpandableComposite;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
@@ -63,8 +65,12 @@ import org.jkiss.dbeaver.ui.controls.ConfigurationFileSelector;
 import org.jkiss.dbeaver.ui.controls.VariablesHintLabel;
 import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 import org.jkiss.dbeaver.ui.dialogs.EditTextDialog;
+import org.jkiss.dbeaver.ui.dialogs.MessageBoxBuilder;
+import org.jkiss.dbeaver.ui.dialogs.Reply;
+import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.HelpUtils;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.dbeaver.utils.SystemVariablesResolver;
 import org.jkiss.utils.CommonUtils;
 
@@ -85,8 +91,9 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
     private boolean loadingConfiguration;
     private boolean switchingConfiguration;
 
-    private ExpandableComposite hostsComposite;
+    private Composite hostsComposite;
     private TableViewer hostsViewer;
+    private Button useJumpServerCheck;
 
     private Combo tunnelImplCombo;
     private Button fingerprintVerificationCheck;
@@ -108,42 +115,17 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
         composite.setLayout(new GridLayout(1, false));
 
         {
-            Composite settingsGroup = UIUtils.createTitledComposite(
-                composite,
-                SSHUIMessages.model_ssh_configurator_group_settings,
-                1,
-                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
-            );
-            credentialsPanel = new CredentialsPanel(
-                settingsGroup,
-                () -> {
-                    if (loadingConfiguration || switchingConfiguration) {
-                        return;
-                    }
-                    refreshActiveConfiguration();
-                    propertyChangeListener.run();
-                },
-                DBPConnectionEditIntention.DEFAULT
-            );
-        }
-
-        {
-            hostsComposite = new ExpandableComposite(composite, SWT.NONE);
+            hostsComposite = new Composite(composite, SWT.NONE);
+            hostsComposite.setLayout(GridLayoutFactory.fillDefaults().numColumns(2).create());
             hostsComposite.setLayoutData(new GridData(SWT.FILL, SWT.BEGINNING, true, false));
-            hostsComposite.setText(SSHUIMessages.model_ssh_configurator_group_jump_server_settings_text);
-            hostsComposite.addExpansionListener(new ExpansionAdapter() {
-                @Override
-                public void expansionStateChanged(ExpansionEvent e) {
-                    UIUtils.resizeShell(parent.getShell());
-                }
-            });
+            UIUtils.setControlVisible(hostsComposite, false);
 
-            final Composite client = new Composite(hostsComposite, SWT.BORDER);
+            final Composite client = new Composite(hostsComposite, SWT.NONE);
             client.setLayout(GridLayoutFactory.fillDefaults().spacing(0, 0).create());
-            client.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-            hostsComposite.setClient(client);
+            client.setLayoutData(new GridData(GridData.FILL_BOTH));
 
-            final ToolBar toolBar = new ToolBar(client, SWT.FLAT | SWT.HORIZONTAL);
+            final ToolBar toolBar = new ToolBar(hostsComposite, SWT.FLAT | SWT.VERTICAL);
+            toolBar.setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, false));
             final ToolItem createItem = UIUtils.createToolItem(toolBar, "Create new jump host", UIIcon.ROW_ADD, SelectionListener.widgetSelectedAdapter(e -> {
                 final ConfigurationWrapper host = (ConfigurationWrapper) hostsViewer.getStructuredSelection().getFirstElement();
                 final ConfigurationWrapper created = new ConfigurationWrapper();
@@ -154,8 +136,8 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
             final ToolItem deleteItem = UIUtils.createToolItem(toolBar, "Delete jump host", UIIcon.ROW_DELETE, SelectionListener.widgetSelectedAdapter(e -> {
                 final ConfigurationWrapper host = (ConfigurationWrapper) hostsViewer.getStructuredSelection().getFirstElement();
                 if (DBWorkbench.getPlatformUI().confirmAction(
-                    "Confirm host deletion",
-                    "Are you sure you want to delete host '" + host.configuration.toDisplayString() + "'?"
+                    SSHUIMessages.ssh_host_delete_title,
+                    NLS.bind(SSHUIMessages.ssh_host_delete_message, host.configuration.toDisplayString())
                 )) {
                     credentialsPanel.lastConfiguration = null;
                     final int index = configurations.indexOf(host);
@@ -181,10 +163,11 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
                 updateConfigurationSelection(host);
             }));
 
-            UIUtils.createLabelSeparator(client, SWT.HORIZONTAL);
-
-            hostsViewer = new TableViewer(client, SWT.FULL_SELECTION | SWT.SINGLE);
-            hostsViewer.getTable().setLayoutData(new GridData(GridData.FILL_BOTH));
+            final Composite tableComposite = new Composite(client, SWT.NONE);
+            tableComposite.setLayoutData(new GridData(GridData.FILL_BOTH));
+            final TableColumnLayout tableLayout = new TableColumnLayout();
+            tableComposite.setLayout(tableLayout);
+            hostsViewer = new TableViewer(tableComposite, SWT.BORDER | SWT.FULL_SELECTION | SWT.SINGLE);
             hostsViewer.getTable().setHeaderVisible(true);
             hostsViewer.setContentProvider(ArrayContentProvider.getInstance());
             hostsViewer.setInput(configurations);
@@ -255,9 +238,33 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
                     return "Agent";
                 }
             }, null);
-            controller.createColumns(true);
+            controller.createColumns(false);
+            final int[] columnWeights = {10, 50, 20, 20};
+            for (int i = 0; i < columnWeights.length; i++) {
+                tableLayout.setColumnData(hostsViewer.getTable().getColumn(i), new ColumnWeightData(columnWeights[i], 0));
+            }
 
             UIUtils.createInfoLabel(client, SSHUIMessages.model_ssh_configurator_label_jump_server_edit_hint);
+        }
+
+        {
+            Composite settingsGroup = UIUtils.createTitledComposite(
+                composite,
+                SSHUIMessages.model_ssh_configurator_group_settings,
+                1,
+                GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
+            );
+            credentialsPanel = new CredentialsPanel(
+                settingsGroup,
+                () -> {
+                    if (loadingConfiguration || switchingConfiguration) {
+                        return;
+                    }
+                    refreshActiveConfiguration();
+                    propertyChangeListener.run();
+                },
+                DBPConnectionEditIntention.DEFAULT
+            );
         }
 
         {
@@ -289,12 +296,9 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
                 SWT.DROP_DOWN | SWT.READ_ONLY
             );
             tunnelImplCombo.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
-            tunnelImplCombo.addSelectionListener(new SelectionAdapter() {
-                @Override
-                public void widgetSelected(SelectionEvent e) {
+            tunnelImplCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                     // updateJumpServerSettingsVisibility();
-                }
-            });
+                }));
             for (SSHSessionControllerDescriptor it : SSHSessionControllerRegistry.getInstance().getDescriptors()) {
                 tunnelImplCombo.add(it.getLabel());
             }
@@ -381,26 +385,27 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
         }
 
         {
-            Composite controlGroup = UIUtils.createComposite(parent, 3);
+            Composite controlGroup = UIUtils.createComposite(parent, 4);
             controlGroup.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
 
-            UIUtils.createDialogButton(controlGroup, SSHUIMessages.model_ssh_configurator_button_test_tunnel, new SelectionAdapter() {
-                @Override
-                public void widgetSelected(SelectionEvent e) {
-                    testTunnelConnection();
-                }
-            });
+            UIUtils.createDialogButton(controlGroup, SSHUIMessages.model_ssh_configurator_button_test_tunnel, SelectionListener.widgetSelectedAdapter(e ->
+                testTunnelConnection()));
             String hint = SSHUIMessages.model_ssh_configurator_variables_hint_label;
             variablesHintLabel = new VariablesHintLabel(controlGroup, hint, hint, DBPConnectionConfiguration.INTERNAL_CONNECT_VARIABLES,
                 false
             );
+            variablesHintLabel.getInfoLabel().setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
 
-            UIUtils.createLink(controlGroup, SSHUIMessages.model_ssh_configurator_ssh_documentation_link, new SelectionAdapter() {
-                @Override
-                public void widgetSelected(SelectionEvent e) {
-                    ShellUtils.launchProgram(HelpUtils.getHelpExternalReference("SSH-Configuration"));
-                }
-            });
+            UIUtils.createLink(controlGroup, SSHUIMessages.model_ssh_configurator_ssh_documentation_link, SelectionListener.widgetSelectedAdapter(e ->
+                ShellUtils.launchProgram(HelpUtils.getHelpExternalReference("SSH-Configuration"))));
+
+            useJumpServerCheck = UIUtils.createCheckbox(
+                controlGroup,
+                SSHUIMessages.model_ssh_configurator_checkbox_use_jump_server,
+                false
+            );
+            useJumpServerCheck.setLayoutData(new GridData(SWT.END, SWT.CENTER, true, false));
+            useJumpServerCheck.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> toggleJumpServers()));
         }
 
         UIUtils.executeOnResize(parent, () -> parent.getParent().layout(true, true));
@@ -426,6 +431,49 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
     private void updateConfigurationSelection(@NotNull ConfigurationWrapper wrapper) {
         hostsViewer.refresh();
         hostsViewer.setSelection(new StructuredSelection(wrapper), true);
+        boolean hasJumpServers = configurations.size() > 1;
+        if (hasJumpServers) {
+            useJumpServerCheck.setSelection(true);
+        }
+        updateJumpServerVisibility();
+    }
+
+    private void toggleJumpServers() {
+        if (!useJumpServerCheck.getSelection() && configurations.size() > 1) {
+            Reply deleteReply = new Reply(SSHUIMessages.ssh_hosts_delete_all_delete);
+            Reply keepReply = new Reply(SSHUIMessages.ssh_hosts_delete_all_keep);
+            Reply reply = MessageBoxBuilder.builder(hostsComposite.getShell())
+                .setTitle(SSHUIMessages.ssh_hosts_delete_all_title)
+                .setMessage(SSHUIMessages.ssh_hosts_delete_all_message)
+                .setPrimaryImage(DBIcon.STATUS_QUESTION)
+                .setReplies(deleteReply, keepReply)
+                .setDefaultReply(keepReply)
+                .showMessageBox();
+            if (reply != deleteReply) {
+                useJumpServerCheck.setSelection(true);
+                return;
+            }
+
+            ConfigurationWrapper target = configurations.get(configurations.size() - 1);
+            if (credentialsPanel.lastConfiguration == target) {
+                target.configuration = credentialsPanel.saveSettings();
+            }
+            credentialsPanel.lastConfiguration = null;
+            hostsViewer.setSelection(StructuredSelection.EMPTY);
+            configurations.subList(0, configurations.size() - 1).clear();
+            updateConfigurationSelection(target);
+        } else {
+            updateJumpServerVisibility();
+        }
+    }
+
+    private void updateJumpServerVisibility() {
+        boolean visible = useJumpServerCheck.getSelection();
+        if (hostsComposite.getVisible() != visible) {
+            UIUtils.setControlVisible(hostsComposite, visible);
+            hostsComposite.getShell().layout(true, true);
+            UIUtils.resizeShell(hostsComposite.getShell());
+        }
     }
 
     private boolean isDestinationHost(@NotNull ConfigurationWrapper wrapper) {
@@ -460,7 +508,7 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
             );
         } catch (Exception e) {
             DBWorkbench.getPlatformUI().showError(
-                "SSH error",
+                SSHUIMessages.ssh_error_title,
                 e.getMessage(),
                 e
             );
@@ -480,6 +528,7 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
         } else {
             configuration.resolveDynamicVariables(SystemVariablesResolver.INSTANCE);
         }
+        configuration.setDataSource(null); // we don't need to operate with database specifics to test the tunnel
 
         final String[] tunnelVersions = new String[2];
 
@@ -530,7 +579,7 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
         } catch (InvocationTargetException ex) {
             if (ex.getTargetException() != null) {
                 DBWorkbench.getPlatformUI().showError(
-                    "SSH error",
+                    SSHUIMessages.ssh_error_title,
                     null,
                     GeneralUtils.makeExceptionStatus(ex.getTargetException())
                 );
@@ -546,13 +595,12 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
                 configurations.add(new ConfigurationWrapper(host));
             }
         } catch (DBException e) {
-            DBWorkbench.getPlatformUI().showError("SSH configuration", "Unable to load SSH configuration due to an error", e);
+            DBWorkbench.getPlatformUI().showError(SSHUIMessages.ssh_configuration_title, SSHUIMessages.ssh_configuration_load_error, e);
             return;
         }
 
-        hostsViewer.refresh();
-        hostsViewer.setSelection(new StructuredSelection(configurations.get(configurations.size() - 1)));
-        hostsComposite.setExpanded(configurations.size() > 1);
+        useJumpServerCheck.setSelection(configurations.size() > 1);
+        updateConfigurationSelection(configurations.get(configurations.size() - 1));
 
         String implType = configuration.getStringProperty(SSHConstants.PROP_IMPLEMENTATION);
         if (CommonUtils.isEmpty(implType)) {
@@ -709,6 +757,9 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
         private final Label passwordLabel;
         private final Text passwordText;
         private final Button savePasswordCheckbox;
+        private final Label agentSockLabel;
+        private final Text agentSockText;
+        private final Button agentSockBrowseButton;
 
         public CredentialsPanel(
             @NotNull Composite parent,
@@ -745,13 +796,10 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
             authMethodCombo.add(SSHUIMessages.model_ssh_configurator_combo_password);
             authMethodCombo.add(SSHUIMessages.model_ssh_configurator_combo_pub_key);
             authMethodCombo.add(SSHUIMessages.model_ssh_configurator_combo_agent);
-            authMethodCombo.addSelectionListener(new SelectionAdapter() {
-                @Override
-                public void widgetSelected(SelectionEvent e) {
+            authMethodCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                     updateAuthMethodVisibility();
                     propertyChangeListener.run();
-                }
-            });
+                }));
 
             privateKeyLabel = UIUtils.createControlLabel(this, SSHUIMessages.model_ssh_configurator_label_private_key);
             privateKeyLabel.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
@@ -769,15 +817,39 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
                 passwordText.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
 
                 savePasswordCheckbox = UIUtils.createCheckbox(passComp, SSHUIMessages.model_ssh_configurator_checkbox_save_pass, false);
-                savePasswordCheckbox.addSelectionListener(new SelectionAdapter() {
-                    @Override
-                    public void widgetSelected(SelectionEvent e) {
-                        passwordText.setEnabled(savePasswordCheckbox.getSelection());
-
-                    }
-                });
+                savePasswordCheckbox.addSelectionListener(SelectionListener.widgetSelectedAdapter(e ->
+                    passwordText.setEnabled(savePasswordCheckbox.getSelection())));
                 savePasswordCheckbox.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
                 savePasswordCheckbox.setEnabled(canEditCredentialsPerPolicy);
+            }
+
+            agentSockLabel = UIUtils.createControlLabel(this, SSHUIMessages.model_ssh_configurator_label_agent_sock_path);
+            agentSockLabel.setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_BEGINNING));
+
+            {
+                Composite agentSockComp = UIUtils.createComposite(this, 2);
+                agentSockComp.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
+
+                agentSockText = new Text(agentSockComp, SWT.BORDER);
+                agentSockText.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
+                agentSockText.setToolTipText(SSHUIMessages.model_ssh_configurator_label_agent_sock_path_description);
+                agentSockText.addModifyListener(listener);
+
+                agentSockBrowseButton = UIUtils.createPushButton(
+                    agentSockComp,
+                    null,
+                    UIMessages.text_with_open_dialog_browse,
+                    UIIcon.OPEN,
+                    SelectionListener.widgetSelectedAdapter(e -> {
+                        FileDialog dialog = new FileDialog(getShell(), SWT.OPEN | SWT.SINGLE);
+                        dialog.setText(SSHUIMessages.model_ssh_configurator_dialog_choose_agent_sock);
+                        dialog.setFilterExtensions("*.sock", "*"); //$NON-NLS-1$
+                        String selected = dialog.open();
+                        if (selected != null) {
+                            agentSockText.setText(selected);
+                        }
+                    })
+                );
             }
 
             if (editIntention == DBPConnectionEditIntention.CREDENTIALS_ONLY) {
@@ -835,8 +907,9 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
             } else if (configuration.auth() instanceof SSHAuthConfiguration.KeyFile key) {
                 privateKeyText.setText(key.path());
                 authMethodCombo.select(SSHConstants.AuthType.PUBLIC_KEY.ordinal());
-            } else if (configuration.auth() instanceof SSHAuthConfiguration.Agent) {
+            } else if (configuration.auth() instanceof SSHAuthConfiguration.Agent(String authSockPath)) {
                 authMethodCombo.select(SSHConstants.AuthType.AGENT.ordinal());
+                agentSockText.setText(CommonUtils.notEmpty(authSockPath));
             }
 
             updateAuthMethodVisibility();
@@ -865,7 +938,9 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
                         yield new SSHAuthConfiguration.KeyFile(privateKey, password, savePassword);
                     }
                 }
-                case AGENT -> new SSHAuthConfiguration.Agent();
+                case AGENT -> new SSHAuthConfiguration.Agent(
+                    CommonUtils.nullIfEmpty(agentSockText.getText().trim())
+                );
             };
 
             final String username = userNameText.getText().trim();
@@ -885,14 +960,18 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
                 case PASSWORD -> {
                     showPrivateKeyField(false);
                     showPasswordField(true, SSHUIMessages.model_ssh_configurator_label_password);
+                    showAgentSockField(false);
                 }
                 case PUBLIC_KEY -> {
                     showPrivateKeyField(true);
                     showPasswordField(true, SSHUIMessages.model_ssh_configurator_label_passphrase);
+                    showAgentSockField(false);
                 }
                 case AGENT -> {
                     showPrivateKeyField(false);
                     showPasswordField(false, null);
+                    // Auth socket is not supported on Windows
+                    showAgentSockField(!RuntimeUtils.isWindows());
                 }
             }
             authMethodCombo.getShell().layout(true, true);
@@ -910,6 +989,11 @@ public class SSHTunnelDefaultConfiguratorUI implements IObjectPropertyConfigurat
         private void showPrivateKeyField(boolean show) {
             UIUtils.setControlVisible(privateKeyLabel, show);
             UIUtils.setControlVisible(privateKeyText.getPanel(), show);
+        }
+
+        private void showAgentSockField(boolean show) {
+            UIUtils.setControlVisible(agentSockLabel, show);
+            UIUtils.setControlVisible(agentSockText.getParent(), show);
         }
     }
 

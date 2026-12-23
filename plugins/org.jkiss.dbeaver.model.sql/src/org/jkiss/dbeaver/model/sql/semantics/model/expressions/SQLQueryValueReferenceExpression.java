@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,29 +20,25 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
-import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.semantics.*;
 import org.jkiss.dbeaver.model.sql.semantics.context.*;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
+import org.jkiss.dbeaver.model.struct.rdb.DBSVariable;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Function;
 
 /**
  * Describes a certain value in the query value expression represented with a compound name
  */
 public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
 
-    // change to Map<DBSObjectType, Function<DBSObject, SQLQueryExprType>> in need of multiple allowed object types
-    private static final DBSObjectType ALLOWED_OBJECT_TYPE = RelationalObjectType.TYPE_SEQUENCE;
-    private static final SQLQueryExprType ALLOWED_OBJECT_EXPR_TYPE = SQLQueryExprType.UNKNOWN;
+    private static final List<Class<? extends DBSObject>> ALLOWED_OBJECT_TYPES = List.of(DBSSequence.class, DBSVariable.class);
 
     private static final Log log = Log.getLog(SQLQueryValueReferenceExpression.class);
 
@@ -112,6 +108,9 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
         SQLQueryExprType type;
         SQLQueryResultColumn resultColumn;
         SQLQueryResultPseudoColumn resultPseudoColumn;
+        SQLQueryVariableInfo resultVariable;
+        SQLQueryLocalVariableInfo resultLocalVariable;
+        boolean isLocalVariableAmbiguous = false;
         SQLQuerySymbolEntry columnRefEntry;
         SQLQueryRowsDataContext columnContext;
         SQLQueryRowsSourceContext.SourceResolutionInfo tableRef;
@@ -126,11 +125,17 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
             }
 
             // 1: match for suitable reference target
-            // 1.1: resolve as prefixless column
+            // 1.1: resolve as a prefixless column, pseudo-column or local variable
             if (restParts.size() > 0) {
                 columnContext = context;
                 columnRefEntry = restParts.getFirst();
-                resultPseudoColumn = context.getConnection().resolveGlobalPseudoColumn(columnRefEntry.getName());
+                if (this.name.parts.size() == 1 && this.name.endingPeriodNode == null) {
+                    // Special registers follow keyword matching. Identifier canonicalization can add quotes
+                    // to a reserved spelling, making a valid bare register look like a delimited identifier.
+                    resultPseudoColumn = context.getConnection().resolveGlobalPseudoColumn(columnRefEntry.getRawName());
+                } else {
+                    resultPseudoColumn = null;
+                }
                 if (resultPseudoColumn == null) {
                     resultPseudoColumn = context.resolvePseudoColumn(columnRefEntry.getName());
                 }
@@ -139,14 +144,46 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                 } else {
                     resultColumn = null;
                 }
+                resultLocalVariable = context.getRowsSources().getLocalVariables().findLocalVariable(
+                    columnRefEntry, SQLDialectFeatures.LocalVariableCapability.VALUE);
+                if (resultLocalVariable != null) {
+                    // FIXME: Selecting a local value by the first name part can preclude the qualified row-source
+                    // lookup below when names overlap. Revisit precedence for a reported, reproducible conflict;
+                    // qualified sources and composite members are otherwise handled by the existing resolution.
+                    // Dummy metadata can supply synthetic columns; they must not make a local variable ambiguous.
+                    boolean hasColumn = !context.getConnection().isDummy() &&
+                        (resultColumn != null || resultPseudoColumn != null);
+                    SQLDialectFeatures.ProceduralVariableConflictPolicy policy = context.getConnection().dialect.getDialectFeatures().getProceduralVariableConflictPolicy();
+                    if (hasColumn && policy == SQLDialectFeatures.ProceduralVariableConflictPolicy.UNRESOLVED) {
+                        // Keep the ambiguity through later rowset/object lookup without classifying either candidate.
+                        isLocalVariableAmbiguous = true;
+                        resultLocalVariable = null;
+                        resultColumn = null;
+                        resultPseudoColumn = null;
+                    } else if (!hasColumn || policy == SQLDialectFeatures.ProceduralVariableConflictPolicy.PREFER_VARIABLE) {
+                        resultColumn = null;
+                        resultPseudoColumn = null;
+                    } else {
+                        resultLocalVariable = null;
+                    }
+                }
+                if (resultPseudoColumn == null && resultColumn == null && resultLocalVariable == null && !isLocalVariableAmbiguous) {
+                    resultVariable = context.getRowsSources().resolveScriptVariable(columnRefEntry);
+                } else {
+                    resultVariable = null;
+                }
             } else {
                 columnContext = null;
                 columnRefEntry = null;
+                resultVariable = null;
+                resultLocalVariable = null;
                 resultPseudoColumn = null;
                 resultColumn = null;
             }
 
-            if ((resultColumn == null && resultPseudoColumn == null) || this.name.parts.size() > 1) {
+            if (resultLocalVariable == null && !isLocalVariableAmbiguous && (
+                (resultColumn == null && resultPseudoColumn == null && resultVariable == null) || this.name.parts.size() > 1
+            )) {
                 // 1.2: try to resolve rowset reference prefix and classify it if resolved
                 tableRef = context.getRowsSources().findReferencedSource(this.name);
                 if (tableRef != null) {
@@ -176,7 +213,8 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
             List<? extends DBSObject> dbObjects;
             DBSObject dbObject;
             SQLQuerySymbolClass forcedClass;
-            if (resultColumn == null && resultPseudoColumn == null && tableRef == null) {
+            if (resultColumn == null && resultPseudoColumn == null && tableRef == null && resultVariable == null &&
+                resultLocalVariable == null && !isLocalVariableAmbiguous) {
                 // 1.3: no columns and no rowsets, so try for db objects
                 if (context.getConnection().isDummy()) {
                     // no real database - no point to treat any random name as object
@@ -185,11 +223,11 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                 } else if (restParts.size() > 0) {
                     objectName = this.name.stringParts.subList(0, restParts.size());
                     dbObjects = context.getRowsSources().getConnectionInfo()
-                        .findRealObjects(statistics.getMonitor(), ALLOWED_OBJECT_TYPE, objectName);
+                        .findRealObjects(statistics.getMonitor(), ALLOWED_OBJECT_TYPES, objectName);
                     while (dbObjects.isEmpty() && objectName.size() > 1) {
                         objectName = objectName.subList(0, objectName.size() - 1);
                         dbObjects = context.getRowsSources().getConnectionInfo()
-                            .findRealObjects(statistics.getMonitor(), ALLOWED_OBJECT_TYPE, objectName);
+                            .findRealObjects(statistics.getMonitor(), ALLOWED_OBJECT_TYPES, objectName);
                     }
                     if (dbObjects.size() == 1) {
                         restParts = restParts.subList(objectName.size(), restParts.size());
@@ -229,42 +267,37 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                 restParts = this.name.parts.subList(1, restParts.size());
             } else if (dbObject != null) {
                 // TODO consider bringing DB objects like sequences to the autocompletion proposals
-                SQLQuerySymbolClass objClass;
-                if (ALLOWED_OBJECT_TYPE.getTypeClass().isAssignableFrom(dbObject.getClass())) {
-                    objClass = SQLQuerySymbolClass.OBJECT;
-                    try {
-                        if (dbObject instanceof DBSTypedObject typedObject) {
-                            type = SQLQueryExprType.forTypedObject(statistics.getMonitor(), typedObject, objClass);
-                        } else if (dbObject instanceof DBSTypedObjectEx2 typedObject) {
-                            type = SQLQueryExprType.forTypedObject(
-                                statistics.getMonitor(),
-                                typedObject,
-                                new SQLQuerySymbolByDbObjectDefinition(dbObject, objClass)
-                            );
-                        } else {
-                            type = ALLOWED_OBJECT_EXPR_TYPE;
-                        }
-                    } catch (DBException e) {
-                        type = ALLOWED_OBJECT_EXPR_TYPE;
-                        statistics.appendError(
-                            this.getName().syntaxNode,
-                            "Failed to resolve referenced object type info for " + dbObject.getName(),
-                            e
+                SQLQuerySymbolClass objClass = SQLQuerySymbolClass.OBJECT;
+                try {
+                    if (dbObject instanceof DBSTypedObject typedObject) {
+                        type = SQLQueryExprType.forTypedObject(statistics.getMonitor(), typedObject, objClass);
+                    } else if (dbObject instanceof DBSTypedObjectEx2 typedObject) {
+                        type = SQLQueryExprType.forTypedObject(
+                            statistics.getMonitor(),
+                            typedObject,
+                            new SQLQuerySymbolByDbObjectDefinition(dbObject, objClass)
                         );
+                    } else if (dbObject instanceof DBSTypedObjectEx typedObject) {
+                        DBSDataType dataType = typedObject.getDataType();
+                        type = dataType == null
+                            ? SQLQueryExprType.UNKNOWN
+                            : SQLQueryExprType.forTypedObject(statistics.getMonitor(), dataType, SQLQuerySymbolClass.TYPE);
+                    } else {
+                        type = SQLQueryExprType.UNKNOWN;
                     }
-                    if (restParts.isEmpty()) {
-                        // while only sequence object references allowed, it should be followed with a pseudoattribute name
-                        statistics.appendError(this.name.syntaxNode, "Incomplete sequence reference, pseudoattribute required");
-                        if (this.name.endingPeriodNode != null) {
-                            this.name.endingPeriodNode.setOrigin(new SQLQuerySymbolOrigin.MemberOfType(type));
-                        }
-                    }
-                } else {
-                    objClass = SQLQuerySymbolClass.ERROR;
+                } catch (DBException e) {
                     type = SQLQueryExprType.UNKNOWN;
-
-                    String typeName = SQLQuerySemanticUtils.getObjectTypeName(dbObject);
-                    statistics.appendError(this.name.syntaxNode, "Illegal database object reference " + typeName);
+                    statistics.appendError(
+                        this.name.syntaxNode,
+                        "Failed to resolve referenced object type info for " + dbObject.getName(),
+                        e
+                    );
+                }
+                if (dbObject instanceof DBSSequence && restParts.isEmpty()) {
+                    statistics.appendError(this.name.syntaxNode, "Incomplete sequence reference, pseudoattribute required");
+                    if (this.name.endingPeriodNode != null) {
+                        this.name.endingPeriodNode.setOrigin(new SQLQuerySymbolOrigin.MemberOfType(type));
+                    }
                 }
                 SQLQuerySemanticUtils.setNamePartsDefinition(
                     context.getRowsSources(),
@@ -286,14 +319,30 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
             }
 
             if (type == null) {
-                if (columnRefEntry != null) {
-                    if (columnContext.getRowsSources().hasUnresolvedSource() && resultColumn == null && resultPseudoColumn == null) {
+                if (isLocalVariableAmbiguous) {
+                    type = SQLQueryExprType.UNKNOWN;
+                    resultColumn = null;
+                    columnRefEntry.setOrigin(columnRefOrigin);
+                } else if (columnRefEntry != null) {
+                    if (resultLocalVariable != null) {
+                        type = resultLocalVariable.type();
+                        if (columnRefEntry.isNotClassified()) {
+                            columnRefEntry.setDefinition(resultLocalVariable.declaration());
+                        }
+                        columnRefEntry.setOrigin(columnRefOrigin);
+                    } else if (columnContext.getRowsSources().hasUnresolvedSource() && (
+                        resultColumn == null && resultPseudoColumn == null && resultVariable == null
+                    )) {
                         // do nothing more and don't generate errors on failed column resolutions while unresolved sources presented
                         type = SQLQueryExprType.UNKNOWN;
                         columnRefEntry.setOrigin(columnRefOrigin);
                     } else {
                         // 2.2: apply column classification
-                        if (resultPseudoColumn != null) {
+                        if (resultVariable != null) {
+                            type = resultVariable.type();
+                            columnRefEntry.setDefinition(resultVariable);
+                            columnRefEntry.setOrigin(columnRefOrigin);
+                        } else if (resultPseudoColumn != null) {
                             resultColumn = null; // not a real column, so we don't need to propagate its source and don't have real entity attribute
                             type = resultPseudoColumn.type;
                             columnRefEntry.setDefinition(resultPseudoColumn);
@@ -310,7 +359,8 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                             type = resultColumn != null ? resultColumn.type : SQLQueryExprType.UNKNOWN;
                         }
                     }
-                    if (tableRef == null && (resultColumn != null || resultPseudoColumn != null)) {
+                    if (tableRef == null && (resultColumn != null || resultPseudoColumn != null || resultVariable != null ||
+                        resultLocalVariable != null)) {
                         restParts = restParts.subList(1, restParts.size());
                     }
                 } else {
@@ -338,20 +388,28 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                 }
             }
             // try on composite members
-            if (restParts.size() >= 1 && type != SQLQueryExprType.UNKNOWN) {
-                SQLQuerySymbolOrigin memberOrigin = new SQLQuerySymbolOrigin.MemberOfType(type);
-                for (int i = 0; i < restParts.size() && type != null && restParts.get(i) != null; i++) {
+            int restMemberIndex = 0;
+            if (!restParts.isEmpty() && type != SQLQueryExprType.UNKNOWN) {
+                while (restMemberIndex < restParts.size() && type != null && restParts.get(restMemberIndex) != null) {
                     type = SQLQuerySemanticUtils.tryResolveMemberReference(
                         statistics,
                         type,
-                        restParts.get(i),
-                        memberOrigin
+                        restParts.get(restMemberIndex),
+                        new SQLQuerySymbolOrigin.MemberOfType(type)
                     );
-                    memberOrigin = new SQLQuerySymbolOrigin.MemberOfType(type);
+                    restMemberIndex++;
                 }
                 if (type == null) {
                     type = SQLQueryExprType.UNKNOWN;
                 }
+            }
+            // A dot before a missing member has no symbol entry to carry its origin.
+            if (this.name.endingPeriodNode != null
+                && this.name.endingPeriodNode.getOrigin() == null
+                && restMemberIndex == restParts.size()
+                && type != SQLQueryExprType.UNKNOWN
+            ) {
+                this.name.endingPeriodNode.setOrigin(new SQLQuerySymbolOrigin.MemberOfType(type));
             }
         } else {
             statistics.appendError(this.getSyntaxNode(), "Invalid column reference");

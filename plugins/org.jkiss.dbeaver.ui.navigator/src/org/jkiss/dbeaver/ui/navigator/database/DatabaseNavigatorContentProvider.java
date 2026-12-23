@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -84,7 +84,7 @@ public class DatabaseNavigatorContentProvider implements IStructuredContentProvi
         if (parent instanceof TreeNodeSpecial) {
             return EMPTY_CHILDREN;
         }
-        if (!(parent instanceof DBNNode parentNode)) {
+        if (!(parent instanceof DBNNode parentNode) || parentNode.isDisposed()) {
             return EMPTY_CHILDREN;
         }
 
@@ -107,11 +107,14 @@ public class DatabaseNavigatorContentProvider implements IStructuredContentProvi
                 // and no blocking process will occur
                 DBNNode[] children = DBNUtils.getNodeChildrenFiltered(
                     new VoidProgressMonitor(), parentNode, true);
+                if (parentNode.isDisposed()) {
+                    return EMPTY_CHILDREN;
+                }
                 if (children == null) {
                     Throwable lastLoadError = parentNode.getLastLoadError();
                     if (lastLoadError != null) {
                         UIUtils.asyncExec(() -> DBWorkbench.getPlatformUI().showError(
-                            "Error during node load",
+                            UINavigatorMessages.error_node_load_title,
                             CommonUtils.notEmpty(lastLoadError.getMessage()),
                             lastLoadError));
                     }
@@ -122,10 +125,12 @@ public class DatabaseNavigatorContentProvider implements IStructuredContentProvi
                 // Collapse this item
                 UIUtils.asyncExec(() -> {
                     DBWorkbench.getPlatformUI().showError(
-                        "Navigator error",
+                        UINavigatorMessages.error_navigator_title,
                         ex.getMessage(),
                         ex);
-                    navigatorTree.getViewer().collapseToLevel(parent, 1);
+                    if (!navigatorTree.getViewer().getControl().isDisposed()) {
+                        navigatorTree.getViewer().collapseToLevel(parent, 1);
+                    }
                     //navigatorTree.getViewer().refresh(parent);
                 });
                 return EMPTY_CHILDREN;
@@ -135,6 +140,9 @@ public class DatabaseNavigatorContentProvider implements IStructuredContentProvi
 
     @Override
     public boolean hasChildren(Object parent) {
+        if (parent instanceof DBNNode node && node.isDisposed()) {
+            return false;
+        }
         if (parent instanceof DBNDatabaseNode dbNode) {
             if (navigatorTree.getNavigatorFilter() != null && navigatorTree.getNavigatorFilter().isLeafObject(parent)) {
                 return false;

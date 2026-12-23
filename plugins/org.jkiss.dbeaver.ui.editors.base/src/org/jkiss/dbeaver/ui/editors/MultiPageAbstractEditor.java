@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.css.CSSUtils;
 import org.jkiss.dbeaver.ui.screenreaders.ScreenReader;
 import org.jkiss.dbeaver.ui.screenreaders.ScreenReaderPreferences;
+import org.jkiss.dbeaver.ui.workbench.WorkbenchUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.Method;
@@ -54,7 +55,10 @@ public abstract class MultiPageAbstractEditor extends MultiPageEditorPart {
     private final List<CTabItem> tabsList = new ArrayList<>();
 
     @Override
-    public void init(IEditorSite site, IEditorInput input) throws PartInitException {
+    public void init(@NotNull IEditorSite site, @NotNull IEditorInput input) throws PartInitException {
+        if (input instanceof DatabaseLazyEditorInput lazyInput) {
+            lazyInput.restoreIconLocation(site);
+        }
         if (getEditorInput() == null) {
             super.init(site, input);
         } else {
@@ -75,10 +79,11 @@ public abstract class MultiPageAbstractEditor extends MultiPageEditorPart {
         return item;
     }
 
-    protected void setTitleImage(ImageDescriptor titleImage) {
+    protected void setTitleImage(@NotNull ImageDescriptor titleImage) {
         if (getContainer() != null && getContainer().isDisposed()) {
             return;
         }
+        WorkbenchUtils.persistEditorIcon(getSite(), titleImage);
         if (CommonUtils.equalObjects(curTitleImage, titleImage)) {
             return;
         }

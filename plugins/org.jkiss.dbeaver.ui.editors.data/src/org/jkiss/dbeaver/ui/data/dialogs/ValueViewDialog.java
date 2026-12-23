@@ -20,13 +20,13 @@ import org.eclipse.jface.action.IContributionManager;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.IDialogSettings;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.events.SelectionAdapter;
-import org.eclipse.swt.events.SelectionEvent;
+import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.*;
 import org.eclipse.ui.IWorkbenchPartSite;
+import org.eclipse.ui.internal.WorkbenchMessages;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -66,7 +66,7 @@ public abstract class ValueViewDialog extends BaseDialog implements IValueEditor
     private boolean opened;
 
     protected ValueViewDialog(@NotNull IValueController valueController) {
-        super(valueController.getValueSite().getShell(), "Value view", null);
+        super(valueController.getValueSite().getShell(), ResultSetMessages.dialog_value_view_title, null);
         setShellStyle(SWT.CLOSE | SWT.TITLE | SWT.MAX | SWT.RESIZE);
         this.valueController = valueController;
         dialogSettings = UIUtils.getDialogSettings(SETTINGS_SECTION_DI);
@@ -134,17 +134,14 @@ public abstract class ValueViewDialog extends BaseDialog implements IValueEditor
         Composite dialogGroup = super.createDialogArea(parent);
         if (valueController instanceof IAttributeController) {
             final Link columnHideLink = new Link(dialogGroup, SWT.NONE);
-            columnHideLink.addSelectionListener(new SelectionAdapter() {
-                @Override
-                public void widgetSelected(SelectionEvent e) {
+            columnHideLink.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                     columnInfoVisible = !columnInfoVisible;
                     dialogSettings.put(getInfoVisiblePrefId(), columnInfoVisible);
                     initColumnInfoVisibility(columnHideLink);
                     getShell().layout();
                     int width = getShell().getSize().x;
                     getShell().setSize(width, getShell().computeSize(SWT.DEFAULT, SWT.DEFAULT).y);
-                }
-            });
+                }));
 
             columnPanel = new ColumnInfoPanel(dialogGroup, SWT.NONE, valueController);
             columnPanel.setLayoutData(new GridData(GridData.FILL_BOTH));
@@ -158,13 +155,15 @@ public abstract class ValueViewDialog extends BaseDialog implements IValueEditor
     private void initColumnInfoVisibility(Link columnHideLink) {
         columnPanel.setVisible(columnInfoVisible);
         ((GridData) columnPanel.getLayoutData()).exclude = !columnInfoVisible;
-        columnHideLink.setText("Column Info: (<a>" + (columnInfoVisible ? "hide" : "show") + "</a>)");
+        columnHideLink.setText(columnInfoVisible
+            ? ResultSetMessages.dialog_value_view_column_info_hide
+            : ResultSetMessages.dialog_value_view_column_info_show);
     }
 
     @Override
     protected void createButtonsForButtonBar(@NotNull Composite parent) {
         // create OK and Cancel buttons by default
-        createButton(parent, IDialogConstants.OK_ID, ResultSetMessages.dialog_value_view_button_save, true)
+        createButton(parent, IDialogConstants.OK_ID, WorkbenchMessages.Save, true)
             .setEnabled(!valueController.isReadOnly());
         boolean required
             = false;//valueController.getValueType() instanceof DBSAttributeBase && ((DBSAttributeBase) valueController.getValueType()).isRequired();
@@ -315,6 +314,12 @@ public abstract class ValueViewDialog extends BaseDialog implements IValueEditor
         @Override
         public Object getValue() {
             return valueController.getValue();
+        }
+
+        @Nullable
+        @Override
+        public Object getOriginalValue() {
+            return valueController.getOriginalValue();
         }
 
         @Override

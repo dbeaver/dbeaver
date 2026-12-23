@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.tools.transfer.ui;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
@@ -38,8 +39,11 @@ import org.jkiss.dbeaver.tools.transfer.ui.wizard.DataTransferWizard;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 
@@ -48,6 +52,7 @@ public class SQLPragmaExport implements SQLPragmaHandler {
 
     public static final String PARAMETER_TYPE = "type";
     public static final String PARAMETER_INCLUDE_PIPES = "includePipesConfiguration";
+    public static final String PARAMETER_SEARCH_SIMILAR = "searchSimilar";
 
     private static final String PRODUCER_NODE_ID = "database_producer";
     private static final String CONSUMER_NODE_ID = "stream_consumer";
@@ -59,8 +64,20 @@ public class SQLPragmaExport implements SQLPragmaHandler {
         @NotNull DBSDataContainer container,
         @NotNull Map<String, Object> parameters
     ) throws DBException {
+        return processPragma(monitor, Collections.singleton(container), parameters);
+    }
+
+    public int processPragma(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull Collection<? extends DBSDataContainer> containers,
+        @NotNull Map<String, Object> parameters
+    ) throws DBException {
+        if (containers.isEmpty()) {
+            throw new DBException("No tables to export");
+        }
         final String type = JSONUtils.getString(parameters, PARAMETER_TYPE);
         final boolean includePipes = JSONUtils.getBoolean(parameters, PARAMETER_INCLUDE_PIPES, false);
+        final boolean searchSimilar = JSONUtils.getBoolean(parameters, PARAMETER_SEARCH_SIMILAR, false);
         if (CommonUtils.isEmpty(type)) {
             throw new DBException("`type` attribute is mandatory");
         }
@@ -68,15 +85,25 @@ public class SQLPragmaExport implements SQLPragmaHandler {
         final DataTransferRegistry registry = DataTransferRegistry.getInstance();
         final DataTransferNodeDescriptor producerNode = registry.getNodeById(PRODUCER_NODE_ID);
         final DataTransferNodeDescriptor consumerNode = registry.getNodeById(CONSUMER_NODE_ID);
-        final DataTransferProcessorDescriptor processor = registry.getProcessor(PROCESSOR_ID_PREFIX + type);
+        final DataTransferProcessorDescriptor processor = findProcessor(registry, consumerNode, type, searchSimilar);
 
         if (processor == null) {
             throw new DBException("Can't find processor of type '" + type + "'");
         }
 
+        // Only a wizard with a target selection page needs pages for alternative targets.
+        List<StreamTransferConsumer> consumers = includePipes ? null : new ArrayList<>(containers.size());
+        List<DatabaseTransferProducer> producers = new ArrayList<>(containers.size());
+        for (DBSDataContainer container : containers) {
+            producers.add(new DatabaseTransferProducer(container, null));
+            if (consumers != null) {
+                consumers.add(new StreamTransferConsumer());
+            }
+        }
+
         final DataTransferSettings settings = new DataTransferSettings(
-            Collections.singleton(new DatabaseTransferProducer(container, null)),
-            Collections.singleton(new StreamTransferConsumer()),
+            producers,
+            consumers,
             Map.of(
                 DTConstants.PROP_PRODUCER_TYPE, producerNode.getId(),
                 DTConstants.PROP_CONSUMER_TYPE, consumerNode.getId(),
@@ -106,6 +133,39 @@ public class SQLPragmaExport implements SQLPragmaHandler {
         });
 
         return RESULT_CONSUME_PRAGMA | RESULT_CONSUME_QUERY;
+    }
+
+    @Nullable
+    private static DataTransferProcessorDescriptor findProcessor(
+        @NotNull DataTransferRegistry registry,
+        @NotNull DataTransferNodeDescriptor consumerNode,
+        @NotNull String type,
+        boolean searchSimilar
+    ) {
+        DataTransferProcessorDescriptor processor = registry.getProcessor(PROCESSOR_ID_PREFIX + type);
+        if (!searchSimilar) {
+            return processor;
+        }
+
+        for (DataTransferProcessorDescriptor descriptor : consumerNode.getProcessors()) {
+            if (type.equalsIgnoreCase(descriptor.getAIFormatId())) {
+                return descriptor;
+            }
+        }
+        if (processor != null) {
+            return processor;
+        }
+        for (DataTransferProcessorDescriptor descriptor : consumerNode.getProcessors()) {
+            if (type.equalsIgnoreCase(descriptor.getShortId())) {
+                return descriptor;
+            }
+        }
+        for (DataTransferProcessorDescriptor descriptor : consumerNode.getProcessors()) {
+            if (type.equalsIgnoreCase(descriptor.getProcessorFileExtension())) {
+                return descriptor;
+            }
+        }
+        return null;
     }
 
     @NotNull

@@ -1,0 +1,224 @@
+/*
+ * DBeaver - Universal Database Manager
+ * Copyright (C) 2010-2026 DBeaver Corp and others
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jkiss.dbeaver.model.datadam.mcp;
+
+import com.dbeaver.datadam.mcp.api.exception.DDMcpFunctionException;
+import com.dbeaver.datadam.mcp.api.model.DDMcpDatasource;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionCall;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionDescriptor;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionErrorCode;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionIds;
+import com.dbeaver.datadam.mcp.api.model.DDMcpFunctionResult;
+import com.dbeaver.datadam.mcp.api.model.DDMcpListDatasourcesResult;
+import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
+import org.eclipse.equinox.security.storage.StorageException;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.ai.*;
+import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
+import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
+import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
+import org.jkiss.dbeaver.model.secret.DBSSecretPromptContext;
+import org.jkiss.utils.CommonUtils;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
+    private static final Log log = Log.getLog(DDMcpDesktopFunctionService.class);
+
+    private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
+    private final DDMcpAiFunctionCatalog catalog = DDMcpAiFunctionCatalog.getInstance();
+
+    @NotNull
+    @Override
+    public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
+        return catalog.getFunctions();
+    }
+
+    @NotNull
+    @Override
+    public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+        log.debug("Calling DataDam MCP function " + call.functionId());
+        AIFunctionDescriptor aiFunction = catalog.getFunction(call.functionId());
+        if (aiFunction == null) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.FUNCTION_NOT_FOUND, "Function '" + call.functionId() + "' not found");
+        }
+        var monitor = new VoidProgressMonitor();
+        try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
+            if (DDMcpFunctionIds.LIST_DATASOURCES.equals(call.functionId())) {
+                return discoverDatasources(aiFunction, call.arguments().get("projectId"), monitor);
+            }
+            Map<String, Object> functionArguments = new LinkedHashMap<>(call.arguments());
+            AIDatabaseContext databaseContext = aiFunction.getPurpose().isDataDamOnly() ? null : createDatabaseContext(
+                requiredString(functionArguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER),
+                requiredString(functionArguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER),
+                monitor);
+            AIFunctionContext context = new AIFunctionContext(monitor, databaseContext, new EmptyPromptGenerator());
+            AIFunctionResult result = aiFunction.getInstance().callFunction(context, functionArguments);
+            return new DDMcpFunctionResult(result.getValue(), false);
+        } catch (DDMcpFunctionException e) {
+            throw e;
+        } catch (DBException e) {
+            if (e.getCause() instanceof DDMcpFunctionException functionError) {
+                throw functionError;
+            }
+            log.debug("Cannot call DBeaver function through DataDam MCP", e);
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.FUNCTION_ERROR, CommonUtils.getAllExceptionMessages(e));
+        }
+    }
+
+    @NotNull
+    private DDMcpFunctionResult discoverDatasources(
+        @NotNull AIFunctionDescriptor function,
+        @Nullable Object projectId,
+        @NotNull DBRProgressMonitor monitor
+    ) throws DBException {
+        if (projectId != null && (!(projectId instanceof String id) || id.isBlank())) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, "Invalid projectId");
+        }
+        var allowed = connections.getAllowedConnections((String) projectId).stream()
+            .map(DDMcpConnectionCatalog.AvailableConnection::connection)
+            .toList();
+        var context = AIFunctionContext.forConnectionDiscovery(monitor, new EmptyPromptGenerator(), allowed);
+        var result = (ListConnectionsFunction.Result) function.getInstance().callFunction(context, Map.of()).getValue();
+        var datasources = result.connections().stream()
+            .map(connection -> new DDMcpDatasource(
+                connection.id(), connection.name(), connection.projectId(), connection.projectName(),
+                connection.databaseType(), connection.requiresManualConnection()))
+            .toList();
+        return new DDMcpFunctionResult(new DDMcpListDatasourcesResult(datasources), false);
+    }
+
+    @NotNull
+    private AIDatabaseContext createDatabaseContext(
+        @NotNull String projectId,
+        @NotNull String datasourceId,
+        @NotNull DBRProgressMonitor monitor
+    ) throws DBException, DDMcpFunctionException {
+        DBPDataSourceContainer connection = connections.getAllowedConnection(projectId, datasourceId).connection();
+        try {
+            connectOrWait(connection, monitor);
+            DBPDataSource dataSource = connection.isConnected() ? connection.getDataSource() : null;
+            if (dataSource == null) {
+                String connectionError = connection.getConnectionError();
+                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                    CommonUtils.isEmpty(connectionError) ? "Database connection is unavailable" : connectionError);
+            }
+            DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
+            AIContextSettingsDataSource settings = new AIContextSettingsDataSource(connection);
+            AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, connection, executionContext);
+            AIDatabaseContext.Builder builder = new AIDatabaseContext.Builder(new DBSLogicalDataSource(connection))
+                .setExecutionContext(executionContext);
+            if (scope != null) {
+                builder.setScope(scope);
+            }
+            if (scope == AIDatabaseScope.CUSTOM) {
+                builder.setCustomEntities(DDMcpScopeUtils.loadCustomEntities(settings, monitor, dataSource));
+            }
+            try {
+                return builder.build();
+            } catch (DBException e) {
+                log.debug("Cannot apply DataDam MCP datasource scope", e);
+                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                    "Cannot apply DataDam MCP datasource scope");
+            }
+        } catch (DBException e) {
+            if (isMasterPasswordRequired(e)) {
+                throw masterPasswordRequired();
+            }
+            throw e;
+        }
+    }
+
+    private boolean isMasterPasswordRequired(@NotNull DBException error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof StorageException storageError && storageError.getErrorCode() == StorageException.NO_PASSWORD) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @NotNull
+    private DDMcpFunctionException masterPasswordRequired() {
+        return new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+            "Unlock the master password in DBeaver and retry the MCP request");
+    }
+
+    private void connectOrWait(@NotNull DBPDataSourceContainer connection, @NotNull DBRProgressMonitor monitor)
+        throws DBException, DDMcpFunctionException {
+        if (!connection.isConnected() && !connection.isConnecting()) {
+            connection.connect(monitor, true, false);
+        }
+        if (connection.isConnecting()) {
+            waitForConnection(connection);
+        }
+    }
+
+    private void waitForConnection(@NotNull DBPDataSourceContainer connection) throws DDMcpFunctionException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (connection.isConnecting() && System.nanoTime() < deadline) {
+            try {
+                TimeUnit.MILLISECONDS.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                    "Waiting for database connection was interrupted");
+            }
+        }
+        if (connection.isConnecting()) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
+                "Timed out waiting for database connection");
+        }
+    }
+
+    @NotNull
+    private String requiredString(@NotNull Map<String, Object> arguments, @NotNull String name)
+    throws DDMcpFunctionException {
+        Object value = arguments.remove(name);
+        if (value instanceof String string && !string.isBlank()) {
+            return string;
+        }
+        throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INVALID_ARGUMENTS, "Missing or invalid " + name);
+    }
+
+    private class EmptyPromptGenerator implements AIPromptGenerator {
+        @NotNull
+        @Override
+        public String generatorId() {
+            return "";
+        }
+
+        @NotNull
+        @Override
+        public String build(@NotNull AIAssistant assistant, @Nullable AIDatabaseContext context) {
+            return "";
+        }
+    }
+}

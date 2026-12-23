@@ -36,7 +36,9 @@ import org.jkiss.dbeaver.ext.db2.model.security.DB2Grantee;
 import org.jkiss.dbeaver.ext.db2.model.security.DB2GranteeCache;
 import org.jkiss.dbeaver.ext.db2.model.security.DB2Role;
 import org.jkiss.dbeaver.model.*;
+import org.jkiss.dbeaver.model.access.DBAPasswordChangeInfo;
 import org.jkiss.dbeaver.model.access.DBAuthUtils;
+import org.jkiss.dbeaver.model.access.DBAUserPasswordManager;
 import org.jkiss.dbeaver.model.admin.sessions.DBAServerSessionManager;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -55,9 +57,12 @@ import org.jkiss.dbeaver.model.impl.jdbc.*;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectSimpleCache;
 import org.jkiss.dbeaver.model.meta.Association;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.LocalCacheProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.DBSStructureAssistant;
+import org.jkiss.dbeaver.model.struct.DBSVisibilityScopeProvider;
 import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.utils.BeanUtils;
@@ -73,7 +78,8 @@ import java.util.*;
  * 
  * @author Denis Forveille
  */
-public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DBPAdaptable, DBPObjectStatisticsCollector {
+public class DB2DataSource extends JDBCDataSource
+    implements DBCQueryPlanner, DBPAdaptable, DBPObjectStatisticsCollector, DBSVisibilityScopeProvider {
 
     private static final Log log = Log.getLog(DB2DataSource.class);
 
@@ -85,7 +91,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     private static final String C_TS = "SELECT * FROM SYSCAT.TABLESPACES ORDER BY TBSPACE WITH UR";
     private static final String C_SG = "SELECT * FROM SYSCAT.STOGROUPS ORDER BY SGNAME WITH UR";
     private static final String C_RL = "SELECT * FROM SYSCAT.ROLES ORDER BY ROLENAME WITH UR";
-    private static final String C_VR = "SELECT * FROM SYSCAT.VARIABLES WHERE VARMODULENAME IS NULL ORDER BY VARNAME WITH UR";
 
     private static final String C_SV = "SELECT * FROM SYSCAT.SERVERS ORDER BY SERVERNAME WITH UR";
     private static final String C_WR = "SELECT * FROM SYSCAT.WRAPPERS ORDER BY WRAPNAME WITH UR";
@@ -111,7 +116,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     private final DBSObjectCache<DB2DataSource, DB2StorageGroup> storagegroupCache
             = new JDBCObjectSimpleCache<>(DB2StorageGroup.class, C_SG);
     private final DBSObjectCache<DB2DataSource, DB2Role> roleCache = new JDBCObjectSimpleCache<>(DB2Role.class, C_RL);
-    private final DBSObjectCache<DB2DataSource, DB2Variable> variableCache = new JDBCObjectSimpleCache<>(DB2Variable.class, C_VR);
 
 
     private List<DB2Parameter> listDBParameters;
@@ -190,18 +194,21 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         }
     }
 
+    @NotNull
     @Override
-    protected JDBCExecutionContext createExecutionContext(JDBCRemoteInstance instance, String type) throws DBCException {
+    protected JDBCExecutionContext createExecutionContext(@NotNull JDBCRemoteInstance instance, @NotNull String type) throws DBCException {
         return new DB2ExecutionContext(instance, type);
     }
 
-    protected void initializeContextState(@NotNull DBRProgressMonitor monitor, @NotNull JDBCExecutionContext context,
-                                          JDBCExecutionContext initFrom) throws DBException
-    {
+    protected void initializeContextState(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull JDBCExecutionContext context,
+        @Nullable JDBCExecutionContext initFrom
+    ) throws DBException {
         if (initFrom != null) {
-            ((DB2ExecutionContext)context).setCurrentSchema(monitor, ((DB2ExecutionContext)initFrom).getDefaultSchema());
+            ((DB2ExecutionContext) context).setCurrentSchema(monitor, ((DB2ExecutionContext) initFrom).getDefaultSchema());
         } else {
-            ((DB2ExecutionContext)context).refreshDefaults(monitor, true);
+            ((DB2ExecutionContext) context).refreshDefaults(monitor, true);
         }
     }
 
@@ -213,6 +220,9 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
             return adapter.cast(new DB2StructureAssistant(this));
         } else if (adapter == DBAServerSessionManager.class) {
             return adapter.cast(new DB2ServerApplicationManager(this));
+        } else if (adapter == DBAUserPasswordManager.class && !isBigSQL() && !isWarehouse()) {
+            // Same JCC driver call as the expired password change in openConnection()
+            return adapter.cast((DBAUserPasswordManager) this::changeUserPassword);
         }
         return super.getAdapter(adapter);
     }
@@ -227,9 +237,9 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     // Connection related Info
     // -----------------------
 
+    @NotNull
     @Override
-    protected DBPDataSourceInfo createDataSourceInfo(DBRProgressMonitor monitor, @NotNull JDBCDatabaseMetaData metaData)
-    {
+    protected DBPDataSourceInfo createDataSourceInfo(@NotNull DBRProgressMonitor monitor, @NotNull JDBCDatabaseMetaData metaData) {
         final DB2DataSourceInfo info = new DB2DataSourceInfo(metaData);
 
         // Compute Database version
@@ -265,11 +275,12 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         return info;
     }
 
+    @NotNull
     @Override
     protected Map<String, String> getInternalConnectionProperties(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDriver driver,
-        @NotNull JDBCExecutionContext context,
+        @Nullable JDBCExecutionContext context,
         @NotNull String purpose,
         @NotNull DBPConnectionConfiguration connectionInfo
     ) throws DBCException {
@@ -284,6 +295,16 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         return props;
     }
 
+    @NotNull
+    @Override
+    public ErrorType discoverErrorType(@NotNull Throwable error) {
+        if (isPasswordExpired(error)) {
+            return ErrorType.PASSWORD_EXPIRED;
+        }
+        return super.discoverErrorType(error);
+    }
+
+    @NotNull
     @Override
     protected Connection openConnection(
         @NotNull DBRProgressMonitor monitor,
@@ -294,9 +315,7 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         try {
             db2Connection = super.openConnection(monitor, context, purpose);
         } catch (DBCException e) {
-            if ((!isBigSQL() && !isWarehouse()) && isPasswordExpired(e)
-                && DBAuthUtils.promptAndChangePasswordForCurrentUser(
-                monitor, container, this::changeUserPassword)) {
+            if ((!isBigSQL() && !isWarehouse()) && isPasswordExpired(e) && changeExpiredPassword(monitor)) {
                 return openConnection(monitor, context, purpose);
             }
             throw e;
@@ -317,13 +336,11 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         return db2Connection;
     }
 
-    private boolean isPasswordExpired(@NotNull DBCException e) {
-        Throwable cause = e.getCause();
+    private boolean isPasswordExpired(@NotNull Throwable error) {
+        return JDBCUtils.matchesSQLException(error, this::isPasswordExpired);
+    }
 
-        if (!(cause instanceof SQLException sqlEx)) {
-            return false;
-        }
-
+    private boolean isPasswordExpired(@NotNull SQLException sqlEx) {
         if (sqlEx.getErrorCode() != DB2Constants.ER_MUST_CHANGE_PASSWORD_LOGIN ||
             !DB2Constants.ER_STATE_MUST_CHANGE_PASSWORD_LOGIN.equals(sqlEx.getSQLState())) {
             return false;
@@ -331,7 +348,7 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
 
         try {
             Object errorSrc = BeanUtils.invokeObjectDeclaredMethod(
-                cause,
+                sqlEx,
                 "getErrorSrc",
                 new Class<?>[0],
                 new Object[0]
@@ -340,6 +357,25 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         } catch (Throwable ex) {
             log.error("Failed to retrieve DB2 error source from SQLException", ex);
             return false;
+        }
+    }
+
+    private boolean changeExpiredPassword(@NotNull DBRProgressMonitor monitor) throws DBCException {
+        DBAPasswordChangeInfo passwordChangeInfo = DBAuthUtils.getPendingPasswordChange(
+            container.getActualConnectionConfiguration());
+        if (passwordChangeInfo == null) {
+            return DBAuthUtils.promptAndChangePasswordForCurrentUser(monitor, container, this::changeUserPassword);
+        }
+        try {
+            DBAuthUtils.changePasswordForCurrentUser(
+                monitor,
+                container,
+                this::changeUserPassword,
+                passwordChangeInfo
+            );
+            return true;
+        } catch (DBException e) {
+            throw new DBCException("Error changing expired password", e);
         }
     }
 
@@ -389,7 +425,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         this.userCache.clearCache();
         this.groupCache.clearCache();
         this.roleCache.clearCache();
-        this.variableCache.clearCache();
 
         this.tablespaceCache.clearCache();
         this.storagegroupCache.clearCache();
@@ -548,9 +583,19 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
         return schemaCache.getAllObjects(monitor, this);
     }
 
-    public DB2Schema getSchema(DBRProgressMonitor monitor, String name) throws DBException
-    {
-        return schemaCache.getObject(monitor, this, name);
+    @Nullable
+    public DB2Schema getSchema(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        return this.schemaCache.getObject(monitor, this, name);
+    }
+
+    @NotNull
+    @Override
+    public List<DBSObjectContainer> getPublicScopes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        DBRProgressMonitor metadataMonitor = this.getContainer().isExtraMetadataReadEnabled()
+            ? monitor
+            : new LocalCacheProgressMonitor(monitor);
+        DB2Schema schema = this.getSchema(metadataMonitor, DB2Constants.SYSTEM_DATATYPE_SCHEMA);
+        return schema == null ? List.of() : List.of(schema);
     }
 
     @Association
@@ -661,17 +706,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     public DB2Role getRole(DBRProgressMonitor monitor, String name) throws DBException
     {
         return roleCache.getObject(monitor, this, name);
-    }
-
-    @Association
-    public Collection<DB2Variable> getVariables(DBRProgressMonitor monitor) throws DBException
-    {
-        return variableCache.getAllObjects(monitor, this);
-    }
-
-    public DB2Variable getVariable(DBRProgressMonitor monitor, String name) throws DBException
-    {
-        return variableCache.getObject(monitor, this, name);
     }
 
     // -------------
@@ -816,11 +850,6 @@ public class DB2DataSource extends JDBCDataSource implements DBCQueryPlanner, DB
     public DBSObjectCache<DB2DataSource, DB2StorageGroup> getStorageGroupCache()
     {
         return storagegroupCache;
-    }
-
-    public DBSObjectCache<DB2DataSource, DB2Variable> getVariableCache()
-    {
-        return variableCache;
     }
 
     public DBSObjectCache<DB2DataSource, DB2Role> getRoleCache()

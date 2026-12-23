@@ -18,10 +18,13 @@ package org.jkiss.dbeaver.ui.controls.finder;
 
 import org.eclipse.jface.viewers.ILabelProvider;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.graphics.*;
+import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.TextLayout;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
-import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 
 /**
@@ -54,7 +57,7 @@ public class AdvancedListItem {
         return data;
     }
 
-    void painItem(GC gc, int x, int y) {
+    void painItem(@NotNull GC gc, int x, int y) {
         Point itemSize = list.getItemSize();
         if (itemSize.x <= 0 || itemSize.y <= 0) {
             return;
@@ -85,27 +88,10 @@ public class AdvancedListItem {
         if (icon == null) {
             icon = DBeaverIcons.getImage(DBIcon.DATABASE_BIG_DEFAULT);
         }
-        Rectangle iconBounds;
-
-        // Same SWT APIs yield different results across different platforms. How cool is that?
-        if (RuntimeUtils.isLinux()) {
-            ImageData imageData = icon.getImageData();
-            iconBounds = new Rectangle(0, 0, imageData.width, imageData.height);
-        } else {
-            iconBounds = icon.getBounds();
-        }
 
         Point imageSize = list.getImageSize();
-
         int imgPosX = (itemSize.x - imageSize.x) / 2;
-        int imgPosY = BORDER_MARGIN;//(itemBounds.height - iconBounds.height) / 2 ;
-
-        if (iconBounds.width == imageSize.x && iconBounds.height == imageSize.y) {
-            gc.drawImage(icon, x + imgPosX, y + imgPosY);
-        } else {
-            gc.drawImage(icon, 0, 0, iconBounds.width, iconBounds.height,
-                x + imgPosX, y + imgPosY, imageSize.x, imageSize.y);
-        }
+        gc.drawImage(icon, x + imgPosX, y + BORDER_MARGIN, imageSize.x, imageSize.y);
 
         gc.setAntialias(SWT.ON);
         gc.setInterpolation(SWT.HIGH);

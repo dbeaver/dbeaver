@@ -26,7 +26,6 @@ import org.jkiss.dbeaver.model.auth.SMSession;
 import org.jkiss.dbeaver.model.auth.SMSessionContext;
 import org.jkiss.dbeaver.model.fs.DBFFileSystemContainer;
 import org.jkiss.dbeaver.model.navigator.DBNModel;
-import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSValueEncryptor;
 import org.jkiss.dbeaver.model.task.DBTTaskManager;
 
@@ -39,6 +38,7 @@ import java.util.UUID;
  */
 public interface DBPProject extends DBFFileSystemContainer, SMAuthSpace, DBAPermissionRealm {
     String METADATA_FOLDER = ".dbeaver";
+    String PROP_SECURE_PROJECT = "secureProject";
 
     @NotNull
     DBPWorkspace getWorkspace();
@@ -83,6 +83,11 @@ public interface DBPProject extends DBFFileSystemContainer, SMAuthSpace, DBAPerm
     void ensureOpen();
 
     boolean isRegistryLoaded();
+
+    /** Whether loading the project's connections may require a project password. */
+    default boolean isPasswordProtected() {
+        return false;
+    }
 
     /**
      * Encrypted project configuration files are stored in encrypted form
@@ -140,25 +145,25 @@ public interface DBPProject extends DBFFileSystemContainer, SMAuthSpace, DBAPerm
      * Finds resources that match the supplied {@code properties} map.
      */
     @NotNull
-    String[] findResources(@NotNull Map<String, ?> properties) throws DBException;
+    String[] findResources(@NotNull Map<String, String> properties) throws DBException;
 
     @Nullable
-    Map<String, Object> getResourceProperties(@NotNull String resourcePath);
+    Map<String, String> getResourceProperties(@NotNull String resourcePath);
 
-    void setResourceProperties(@NotNull String resourcePath, @NotNull Map<String, Object> newProps);
+    void setResourceProperties(@NotNull String resourcePath, @NotNull Map<String, String> newProps);
 
     @Nullable
-    Object getResourceProperty(@NotNull String resourcePath, @NotNull String propName);
+    String getResourceProperty(@NotNull String resourcePath, @NotNull String propName);
 
-    void setResourceProperty(@NotNull String resourcePath, @NotNull String propName, @Nullable Object propValue);
+    void setResourceProperty(@NotNull String resourcePath, @NotNull String propName, @Nullable String propValue);
 
     void moveResourceProperties(@NotNull String oldResourcePath, @NotNull String newResourcePath);
 
-    void refreshProject(DBRProgressMonitor monitor);
+    void refreshProject();
 
     void updateProject(@Nullable String newName, @Nullable String description) throws DBException;
 
-    @Nullable
+    @NotNull
     DBNModel getNavigatorModel();
 
     /**

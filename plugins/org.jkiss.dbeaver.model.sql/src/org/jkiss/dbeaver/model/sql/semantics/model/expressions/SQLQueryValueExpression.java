@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,23 +19,41 @@ package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 import org.antlr.v4.runtime.misc.Interval;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbol;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolOrigin;
 import org.jkiss.dbeaver.model.sql.semantics.context.*;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModel;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
+import org.jkiss.dbeaver.utils.ListNode;
 
 public abstract class SQLQueryValueExpression extends SQLQueryNodeModel {
 
     @NotNull
     protected SQLQueryExprType type = SQLQueryExprType.UNKNOWN;
+    @Nullable
+    private final SQLQueryLexicalScope operandScope;
 
     public SQLQueryValueExpression(@NotNull STMTreeNode syntaxNode, @Nullable SQLQueryNodeModel ... subnodes) {
         this(syntaxNode.getRealInterval(), syntaxNode, subnodes);
     }
 
     public SQLQueryValueExpression(@NotNull Interval region, STMTreeNode syntaxNode, @Nullable SQLQueryNodeModel ... subnodes) {
+        this(region, syntaxNode, null, subnodes);
+    }
+
+    protected SQLQueryValueExpression(
+        @NotNull Interval region,
+        @Nullable STMTreeNode syntaxNode,
+        @Nullable SQLQueryLexicalScope operandScope,
+        @Nullable SQLQueryNodeModel[] subnodes
+    ) {
         super(region, syntaxNode, subnodes);
+        this.operandScope = operandScope;
+        if (operandScope != null) {
+            this.registerLexicalScope(operandScope);
+        }
     }
 
     @NotNull
@@ -76,13 +94,80 @@ public abstract class SQLQueryValueExpression extends SQLQueryNodeModel {
     /**
      * Propagate information about values and row tuples across the query model
      */
-    public final void resolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
-        traverseSubtreeSimple(
+    public final boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
+        return tryTraverseSubtreeSimple(
             this,
             SQLQueryValueExpression.class,
-            n -> n.resolveValueType(context, statistics),
+            node -> node.resolveValueInScope(context, context, statistics),
             () -> statistics.getMonitor().isCanceled()
         );
+    }
+
+    /**
+     * Resolve a clause that can see projection aliases while keeping aggregate and window operands in the query input.
+     */
+    public final boolean tryResolveContextAwareValueRelations(
+        @NotNull SQLQueryRowsDataContext clauseContext,
+        @NotNull SQLQueryRowsDataContext queryInput,
+        @NotNull SQLQueryRecognitionContext statistics
+    ) {
+        if (clauseContext == queryInput) {
+            return this.tryResolveValueRelations(clauseContext, statistics);
+        }
+
+        var monitor = statistics.getMonitor();
+        ListNode<SQLQueryValueExpression> stack = ListNode.of(this);
+        while (stack != null && !monitor.isCanceled()) {
+            SQLQueryValueExpression node = stack.data;
+            if (node == null) {
+                // Ordinary clause operands have already been visited.
+                stack = stack.next;
+                stack.data.resolveValueInScope(clauseContext, clauseContext, statistics);
+                stack = stack.next;
+                continue;
+            }
+
+            var children = node.getSubnodes();
+            boolean aggregate = node instanceof SQLQueryValueAggregateCallExpression;
+            if (aggregate || node instanceof SQLQueryValueWindowExpression) {
+                // Switch before visiting the operands, so nothing is resolved twice.
+                if (children != null) {
+                    for (int i = children.size() - 1; i >= 0; i--) {
+                        if (children.get(i) instanceof SQLQueryValueExpression child
+                            && !child.tryResolveValueRelations(queryInput, statistics)) {
+                            return false;
+                        }
+                    }
+                }
+                if (monitor.isCanceled()) {
+                    return false;
+                }
+                node.resolveValueInScope(clauseContext, aggregate ? queryInput : clauseContext, statistics);
+                stack = stack.next;
+            } else if (children == null) {
+                node.resolveValueInScope(clauseContext, clauseContext, statistics);
+                stack = stack.next;
+            } else {
+                stack = ListNode.push(stack, null);
+                for (SQLQueryNodeModel child : children) {
+                    if (child instanceof SQLQueryValueExpression value) {
+                        stack = ListNode.push(stack, value);
+                    }
+                }
+            }
+        }
+        return stack == null && !monitor.isCanceled();
+    }
+
+    private void resolveValueInScope(
+        @NotNull SQLQueryRowsDataContext context,
+        @NotNull SQLQueryRowsDataContext operandContext,
+        @NotNull SQLQueryRecognitionContext statistics
+    ) {
+        if (this.operandScope != null) {
+            this.operandScope.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(operandContext));
+        }
+        this.resolveValueType(context, statistics);
     }
 
     /**

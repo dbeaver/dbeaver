@@ -146,6 +146,7 @@ public class DataImporterCSV extends StreamImporterAbstract {
                         log.debug("Cannot guess data type for column '" + columnInfo.getName() + "', defaulting to VARCHAR");
                         columnInfo.updateType(DBPDataKind.STRING, "VARCHAR");
                     }
+                    columnInfo.setLengthEstimated(columnInfo.getDataKind() == DBPDataKind.STRING);
                 }
             }
         } catch (IOException e) {
@@ -263,7 +264,9 @@ public class DataImporterCSV extends StreamImporterAbstract {
                                 }
                                 if (trimWhitespaces) {
                                     for (int i = 0; i < line.length; i++) {
-                                        line[i] = line[i].trim();
+                                        if (line[i] != null) {
+                                            line[i] = line[i].trim();
+                                        }
                                     }
                                 }
                                 if (emptyStringNull) {

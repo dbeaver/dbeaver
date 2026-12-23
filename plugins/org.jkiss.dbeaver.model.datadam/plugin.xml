@@ -2,11 +2,50 @@
 <?eclipse version="3.2"?>
 
 <plugin>
+    <extension point="org.jkiss.dbeaver.service">
+        <service name="org.jkiss.dbeaver.model.app.DBPProjectVisibilityPolicy"
+                 class="org.jkiss.dbeaver.model.datadam.DDProjectVisibilityService"/>
+    </extension>
+
+    <extension-point id="dbeaver.datadam.damService" name="DataDam RPC services" schema="schema/dbeaver.datadam.damService.exsd"/>
+
+    <extension point="com.dbeaver.ai.function">
+        <function
+            id="listDatasources"
+            purpose="DAM"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
+            name="List datasources"
+            description="List database connections available on the selected Dam. For db_* calls, copy projectId and datasourceId from one entry. If requiresManualConnection is true, the connection is offline. Tools can try to connect; if that fails, connect in DBeaver."
+            class="org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction">
+            <parameter name="projectId" type="string" required="false" description="ID from listProjects. Omit for all projects."/>
+        </function>
+        <function
+            id="listProjects"
+            purpose="DAM"
+            readOnlyHint="true"
+            destructiveHint="false"
+            idempotentHint="true"
+            name="List projects"
+            description="List projects with MCP connections. Use a project id to filter listDatasources."
+            class="org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpListProjectsFunction"/>
+    </extension>
+
+    <extension point="dbeaver.datadam.damService">
+        <service id="mcp" class="org.jkiss.dbeaver.model.datadam.mcp.DDMcpDesktopRpcRegistration"/>
+        <service id="sharedProjects" class="org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectDesktopRpcRegistration"/>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.pluginService">
+        <service class="org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionPluginService"/>
+    </extension>
+
     <extension point="com.dbeaver.ai.engine">
         <completionEngine
             id="datadam" label="DataDam AI"
-            class="org.jkiss.dbeaver.model.datadam.DDAIEngine"
+            class="org.jkiss.dbeaver.model.datadam.ai.DDAIEngine"
             supportsFunctions="true"
-            properties="org.jkiss.dbeaver.model.datadam.DDAIEngineProperties"/>
+            properties="org.jkiss.dbeaver.model.datadam.ai.DDAIEngineProperties"/>
     </extension>
 </plugin>

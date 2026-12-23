@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,7 +36,7 @@ import java.util.*;
 public class FireBirdView extends GenericView implements FireBirdTableBase, DBSObjectWithScript, DBSView {
 
     private String ownerName;
-    private Map<String, String> columnDomainTypes;
+    private Map<String, FireBirdColumnDomain> columnDomains;
 
     public FireBirdView(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
@@ -70,11 +70,33 @@ public class FireBirdView extends GenericView implements FireBirdTableBase, DBSO
         return columns;
     }
 
-    public String getColumnDomainType(DBRProgressMonitor monitor, FireBirdTableColumn column) throws DBException {
-        if (columnDomainTypes == null) {
-            columnDomainTypes = FireBirdUtils.readColumnDomainTypes(monitor, this);
+    @Nullable
+    @Override
+    public FireBirdColumnDomain getColumnDomain(@NotNull DBRProgressMonitor monitor, @NotNull FireBirdTableColumn column) throws DBException {
+        if (columnDomains == null) {
+            columnDomains = FireBirdUtils.readColumnDomains(monitor, this);
         }
-        return columnDomainTypes.get(column.getName());
+        return columnDomains.get(column.getName());
     }
 
+    @Override
+    public void setColumnDomains(@NotNull Map<String, FireBirdColumnDomain> columnDomains) {
+        this.columnDomains = columnDomains;
+    }
+
+    /**
+     * Objects this view depends on, from RDB$DEPENDENCIES
+     */
+    @NotNull
+    public List<FireBirdDependency> getDependencies(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return FireBirdDependency.readDependencies(monitor, this, FireBirdDependency.RELATION_TYPES, false);
+    }
+
+    /**
+     * Objects that use this view, from RDB$DEPENDENCIES
+     */
+    @NotNull
+    public List<FireBirdDependency> getDependents(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return FireBirdDependency.readDependencies(monitor, this, FireBirdDependency.RELATION_TYPES, true);
+    }
 }

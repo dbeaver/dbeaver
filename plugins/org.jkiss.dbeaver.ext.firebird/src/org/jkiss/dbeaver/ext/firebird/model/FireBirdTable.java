@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,12 +23,15 @@ import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTable;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
 
@@ -37,7 +40,7 @@ public class FireBirdTable extends GenericTable implements FireBirdTableBase, DB
     private int keyLength;
     private String externalFile;
     private String ownerName;
-    private Map<String, String> columnDomainTypes;
+    private Map<String, FireBirdColumnDomain> columnDomains;
 
     public FireBirdTable(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
@@ -83,11 +86,43 @@ public class FireBirdTable extends GenericTable implements FireBirdTableBase, DB
         return columns;
     }
 
-    public String getColumnDomainType(DBRProgressMonitor monitor, FireBirdTableColumn column) throws DBException {
-        if (columnDomainTypes == null) {
-            columnDomainTypes = FireBirdUtils.readColumnDomainTypes(monitor, this);
+    @Nullable
+    @Override
+    public List<GenericTableIndex> getIndexes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        FireBirdIndexCache cache = ((FireBirdDataSource) getDataSource()).getFireBirdIndexCache();
+        if (cache.isFullyCached()) {
+            // Rebuilding the cache after a rename omits tables without indexes.
+            return CommonUtils.safeList(cache.getCachedObjects(this));
         }
-        return columnDomainTypes.get(column.getName());
+        return cache.getObjects(monitor, getContainer(), this);
     }
 
+    @Nullable
+    @Override
+    public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        ((FireBirdDataSource) getDataSource()).getFireBirdIndexCache().clearObjectCache(this);
+        return super.refreshObject(monitor);
+    }
+
+    @Nullable
+    @Override
+    public FireBirdColumnDomain getColumnDomain(@NotNull DBRProgressMonitor monitor, @NotNull FireBirdTableColumn column) throws DBException {
+        if (columnDomains == null) {
+            columnDomains = FireBirdUtils.readColumnDomains(monitor, this);
+        }
+        return columnDomains.get(column.getName());
+    }
+
+    @Override
+    public void setColumnDomains(@NotNull Map<String, FireBirdColumnDomain> columnDomains) {
+        this.columnDomains = columnDomains;
+    }
+
+    /**
+     * Objects that use this table, from RDB$DEPENDENCIES
+     */
+    @NotNull
+    public List<FireBirdDependency> getDependents(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return FireBirdDependency.readDependencies(monitor, this, FireBirdDependency.RELATION_TYPES, true);
+    }
 }

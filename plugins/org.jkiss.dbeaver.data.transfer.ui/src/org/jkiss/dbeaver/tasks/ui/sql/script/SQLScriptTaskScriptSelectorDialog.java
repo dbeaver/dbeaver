@@ -27,14 +27,16 @@ import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Shell;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.navigator.DBNLocalFolder;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.navigator.DBNProject;
 import org.jkiss.dbeaver.model.navigator.DBNResource;
-import org.jkiss.dbeaver.tools.transfer.internal.DTMessages;
 import org.jkiss.dbeaver.tools.transfer.ui.internal.DTUIMessages;
+import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.controls.ViewerColumnController;
 import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 import org.jkiss.dbeaver.ui.navigator.INavigatorFilter;
@@ -52,13 +54,14 @@ class SQLScriptTaskScriptSelectorDialog extends BaseDialog {
     private DatabaseNavigatorTree scriptsTree;
     private final List<DBNNode> selectedScripts = new ArrayList<>();
 
-    SQLScriptTaskScriptSelectorDialog(Shell parentShell, DBNProject projectNode) {
-        super(parentShell, DTMessages.sql_script_task_page_settings_group_files, null);
+    SQLScriptTaskScriptSelectorDialog(@NotNull Shell parentShell, @NotNull DBNProject projectNode) {
+        super(parentShell, DTUIMessages.sql_script_task_page_settings_group_files, null);
         this.projectNode = projectNode;
     }
 
+    @NotNull
     @Override
-    protected Composite createDialogArea(Composite parent) {
+    protected Composite createDialogArea(@NotNull Composite parent) {
         Composite dialogArea = super.createDialogArea(parent);
 
         INavigatorFilter scriptFilter = new INavigatorFilter() {
@@ -68,17 +71,17 @@ class SQLScriptTaskScriptSelectorDialog extends BaseDialog {
             }
 
             @Override
-            public boolean isLeafObject(Object object) {
+            public boolean isLeafObject(@NotNull Object object) {
                 return object instanceof DBNResource && ((DBNResource) object).getResource() instanceof IFile;
             }
 
             @Override
-            public boolean select(Object element) {
+            public boolean select(@NotNull Object element) {
                 return element instanceof DBNLocalFolder || element instanceof DBNResource || element instanceof TreeNodeSpecial;
             }
 
             @Override
-            public boolean filterObjectByPattern(Object object) {
+            public boolean filterObjectByPattern(@NotNull Object object) {
                 return object instanceof DBNResource && ((DBNResource) object).getResource() instanceof IFile;
             }
         };
@@ -95,7 +98,7 @@ class SQLScriptTaskScriptSelectorDialog extends BaseDialog {
         scriptsTree.setLayoutData(gd);
         scriptsTree.getViewer().addFilter(new ViewerFilter() {
             @Override
-            public boolean select(Viewer viewer, Object parentElement, Object element) {
+            public boolean select(@NotNull Viewer viewer, @Nullable Object parentElement, @NotNull Object element) {
                 if (element instanceof TreeNodeSpecial) {
                     return true;
                 }
@@ -123,62 +126,94 @@ class SQLScriptTaskScriptSelectorDialog extends BaseDialog {
         enableButton(IDialogConstants.OK_ID, !selectedScripts.isEmpty());
     }
 
+    @NotNull
     public List<DBNNode> getSelectedScripts() {
         return selectedScripts;
     }
 
     @Override
-    protected void createButtonsForButtonBar(Composite parent) {
+    protected void createButtonsForButtonBar(@NotNull Composite parent) {
         super.createButtonsForButtonBar(parent);
         enableButton(IDialogConstants.OK_ID, false);
     }
 
-    static void createScriptColumns(ColumnViewer viewer) {
+    static void createScriptColumns(@NotNull ColumnViewer viewer) {
         final ILabelProvider mainLabelProvider = (ILabelProvider) viewer.getLabelProvider();
-        ViewerColumnController<?,?> columnController = new ViewerColumnController<>("sqlTaskScriptViewer", viewer);
+        ViewerColumnController<?, ?> columnController = new ViewerColumnController<>("sqlTaskScriptViewer", viewer);
         columnController.setForceAutoSize(true);
-        columnController.addColumn(ModelMessages.model_navigator_Name, DTUIMessages.sql_script_task_selector_dialog_column_description_script, SWT.LEFT, true, true, new ColumnLabelProvider() {
-            @Override
-            public String getText(Object element) {
-                return mainLabelProvider.getText(element);
-            }
-            @Override
-            public Image getImage(Object element) {
-                return mainLabelProvider.getImage(element);
-            }
-            @Override
-            public String getToolTipText(Object element) {
-                if (mainLabelProvider instanceof IToolTipProvider) {
-                    return ((IToolTipProvider) mainLabelProvider).getToolTipText(element);
+        columnController.addColumn(
+            ModelMessages.model_navigator_Name,
+            DTUIMessages.sql_script_task_selector_dialog_column_description_script,
+            SWT.LEFT,
+            true,
+            true,
+            new ColumnLabelProvider() {
+                @Nullable
+                @Override
+                public String getText(@NotNull Object element) {
+                    return mainLabelProvider.getText(element);
                 }
-                return null;
-            }
-        });
 
-        columnController.addColumn(ModelMessages.model_navigator_Connection, DTUIMessages.sql_script_task_selector_dialog_column_description_script_data_source, SWT.LEFT, true, true, new ColumnLabelProvider() {
-            @Override
-            public String getText(Object element) {
-                if (element instanceof DBNResource) {
-                    Collection<DBPDataSourceContainer> containers = ((DBNResource) element).getAssociatedDataSources();
-                    if (!CommonUtils.isEmpty(containers)) {
-                        StringBuilder text = new StringBuilder();
-                        for (DBPDataSourceContainer container : containers) {
-                            if (!text.isEmpty()) {
-                                text.append(", ");
-                            }
-                            text.append(container.getName());
-                        }
-                        return text.toString();
+                @Nullable
+                @Override
+                public Image getImage(@NotNull Object element) {
+                    return mainLabelProvider.getImage(element);
+                }
+
+                @Nullable
+                @Override
+                public String getToolTipText(@NotNull Object element) {
+                    if (mainLabelProvider instanceof IToolTipProvider) {
+                        return ((IToolTipProvider) mainLabelProvider).getToolTipText(element);
                     }
+                    return null;
                 }
-                return "";
             }
+        );
 
-        });
+        columnController.addColumn(
+            ModelMessages.model_navigator_Connection,
+            DTUIMessages.sql_script_task_selector_dialog_column_description_script_data_source,
+            SWT.LEFT,
+            true,
+            true,
+            new ColumnLabelProvider() {
+                @NotNull
+                @Override
+                public String getText(@NotNull Object element) {
+                    if (element instanceof DBNResource) {
+                        Collection<DBPDataSourceContainer> containers = ((DBNResource) element).getAssociatedDataSources();
+                        if (!CommonUtils.isEmpty(containers)) {
+                            StringBuilder text = new StringBuilder();
+                            for (DBPDataSourceContainer container : containers) {
+                                if (!text.isEmpty()) {
+                                    text.append(", ");
+                                }
+                                text.append(container.getName());
+                            }
+                            return text.toString();
+                        }
+                    }
+                    return "";
+                }
+
+                @Nullable
+                @Override
+                public Image getImage(@NotNull Object element) {
+                    if (element instanceof DBNResource resource) {
+                        Collection<DBPDataSourceContainer> containers = resource.getAssociatedDataSources();
+                        if (!CommonUtils.isEmpty(containers)) {
+                            return DBeaverIcons.getImage(containers.iterator().next().getDriver().getIcon());
+                        }
+                    }
+                    return null;
+                }
+            }
+        );
         columnController.createColumns(true);
     }
 
-    private boolean isResourceApplicable(DBNResource element) {
+    private boolean isResourceApplicable(@NotNull DBNResource element) {
         IResource resource = element.getResource();
         if (resource instanceof IFolder) {
             // FIXME: this is a hack

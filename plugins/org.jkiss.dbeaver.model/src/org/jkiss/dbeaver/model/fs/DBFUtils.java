@@ -17,6 +17,7 @@
 
 package org.jkiss.dbeaver.model.fs;
 
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -39,11 +40,11 @@ import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.IOUtils;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -139,6 +140,76 @@ public class DBFUtils {
         return IOUtils.isLocalPath(path) ? path.toString() : DBFUtils.getUriFromPath(path).toString();
     }
 
+    /**
+     * Copies a file, using staged writes instead of NIO's delete-and-copy fallback for foreign providers.
+     * Copies within one provider keep that provider's native behavior.
+     */
+    public static void copyFile(@NotNull DBRProgressMonitor monitor, @NotNull Path source, @NotNull Path target) throws IOException {
+        var targetProvider = target.getFileSystem().provider();
+        if (targetProvider instanceof DBFAbortableOutputStream.Provider && targetProvider != source.getFileSystem().provider()) {
+            checkCopyCanceled(monitor);
+            copyFile(monitor, Files.newInputStream(source), target);
+        } else {
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /**
+     * Copies and closes the source stream. For staged providers, publishes only after the source has been read and closed.
+     */
+    public static void copyFile(@NotNull DBRProgressMonitor monitor, @NotNull InputStream source, @NotNull Path target) throws IOException {
+        OutputStream output = null;
+        try {
+            try (source) {
+                if (!(target.getFileSystem().provider() instanceof DBFAbortableOutputStream.Provider)) {
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                    return;
+                }
+                checkCopyCanceled(monitor);
+                // Pin the replacement to the existing item rather than deleting it or resolving its name again.
+                Path destination;
+                StandardOpenOption option;
+                try {
+                    destination = target.toRealPath();
+                    option = StandardOpenOption.TRUNCATE_EXISTING;
+                } catch (NoSuchFileException e) {
+                    destination = target;
+                    option = StandardOpenOption.CREATE_NEW;
+                }
+                checkCopyCanceled(monitor);
+                output = Files.newOutputStream(destination, StandardOpenOption.WRITE, option);
+                byte[] buffer = new byte[IOUtils.DEFAULT_BUFFER_SIZE];
+                for (;;) {
+                    checkCopyCanceled(monitor);
+                    int count = source.read(buffer);
+                    if (count < 0) {
+                        break;
+                    }
+                    output.write(buffer, 0, count);
+                }
+            }
+            checkCopyCanceled(monitor);
+            output.close();
+        } catch (IOException | RuntimeException | Error failure) {
+            if (output instanceof DBFAbortableOutputStream staged) {
+                try {
+                    staged.abort();
+                } catch (IOException | RuntimeException cleanupFailure) {
+                    if (cleanupFailure != failure) {
+                        failure.addSuppressed(cleanupFailure);
+                    }
+                }
+            }
+            throw failure;
+        }
+    }
+
+    private static void checkCopyCanceled(@NotNull DBRProgressMonitor monitor) {
+        if (monitor.isCanceled() || Thread.currentThread().isInterrupted()) {
+            throw new OperationCanceledException("File copy was canceled");
+        }
+    }
+
     public static URI getUriFromPath(Path path) {
         URI uri = path.toUri();
         String fileSystemId = getFileSystemId(path.getFileSystem());
@@ -168,22 +239,6 @@ public class DBFUtils {
         return uri;
     }
 
-    @NotNull
-    public static Map<String, String> getQueryParameters(@Nullable String query) {
-        if (query == null || query.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        final Map<String, String> result = new LinkedHashMap<>();
-        final String[] pairs = query.split("&");
-        for (String pair : pairs) {
-            final int idx = pair.indexOf("=");
-            final String key = idx > 0 ? URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8) : pair;
-            final String value = idx > 0 && pair.length() > idx + 1 ? URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8) : null;
-            result.put(key, value);
-        }
-        return result;
-    }
-
     public static String getFileSystemId(FileSystem fs) {
         return fileSystemIdCache.get(fs);
     }
@@ -201,10 +256,10 @@ public class DBFUtils {
      */
     @Nullable
     public static DBPDataSourceContainer createTemporaryDataSourceContainer(
-        String connectionName,
-        DBPProject project,
-        DBPDriver driver,
-        DBPConnectionConfiguration configuration
+        @NotNull String connectionName,
+        @NotNull DBPProject project,
+        @NotNull DBPDriver driver,
+        @NotNull DBPConnectionConfiguration configuration
     ) {
         DBPDataSourceRegistry registry = project.getDataSourceRegistry();
         String connectionId = "file_database_" + CommonUtils.truncateString(CommonUtils.escapeIdentifier(configuration.getDatabaseName()),

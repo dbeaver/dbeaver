@@ -43,6 +43,7 @@ import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.connection.DBPConnectionType;
 import org.jkiss.dbeaver.model.data.DBDDataFilter;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
+import org.jkiss.dbeaver.model.data.resultset.DBCSmartTransactionManager;
 import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.impl.AbstractExecutionSource;
 import org.jkiss.dbeaver.model.impl.AbstractStatement;
@@ -63,7 +64,6 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.jobs.DataSourceJob;
 import org.jkiss.dbeaver.runtime.ui.DBPPlatformUI;
 import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
-import org.jkiss.dbeaver.ui.ISmartTransactionManager;
 import org.jkiss.dbeaver.ui.UITask;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetPreferences;
@@ -119,6 +119,7 @@ public class SQLQueryJob extends DataSourceJob {
     private Throwable lastError = null;
 
     private DBCStatistics statistics;
+    private boolean hasFetchedRows;
     private int fetchResultSetNumber;
     private int resultSetNumber;
     private SQLScriptElement lastGoodQuery;
@@ -210,10 +211,10 @@ public class SQLQueryJob extends DataSourceJob {
 
     @NotNull
     @Override
-    protected IStatus run(@NotNull DBRProgressMonitor monitor)
-    {
+    protected IStatus run(@NotNull DBRProgressMonitor monitor) {
         RuntimeUtils.setThreadName("SQL script execution");
         statistics = new DBCStatistics();
+        hasFetchedRows = false;
         skipConfirmation = false;
         if (queryNum == queries.size()) {
             queryNum = 0;
@@ -269,7 +270,7 @@ public class SQLQueryJob extends DataSourceJob {
                         log.error(lastError);
                         boolean isQueue = isQueue();
                         DBPPlatformUI.UserResponse response = ExecutionQueueErrorJob.showError(
-                            (isQueue ? "SQL script execution" : "SQL query execution") +
+                            (isQueue ? SQLEditorMessages.sql_script_execution_error_title : SQLEditorMessages.sql_query_execution_error_title) +
                                 "\n" +  GeneralUtils.getFirstMessage(lastError),
                             lastError,
                             isQueue);
@@ -491,7 +492,9 @@ public class SQLQueryJob extends DataSourceJob {
             // Validate all transactional queries
             if (!SQLSemanticProcessor.isSelectQuery(session.getDataSource().getSQLDialect(), sqlQuery.getText())) {
 
-                int confirmResult = confirmQueryExecution(sqlQuery, queries.size() > 1);
+                int confirmResult = confirmQueryExecution(
+                    getDataSourceContainer().getConnectionConfiguration().getConnectionType(), sqlQuery, queries.size() > 1
+                );
                 switch (confirmResult) {
                     case IDialogConstants.NO_ID:
                         return true;
@@ -593,7 +596,7 @@ public class SQLQueryJob extends DataSourceJob {
                     //statistics.setRowsUpdated(0);
 
                     // Toggle smart commit mode
-                    if (resultsConsumer instanceof ISmartTransactionManager && ((ISmartTransactionManager) resultsConsumer).isSmartAutoCommit()) {
+                    if (resultsConsumer instanceof DBCSmartTransactionManager && ((DBCSmartTransactionManager) resultsConsumer).isSmartAutoCommit()) {
                         changedToManualCommit = DBExecUtils.checkSmartAutoCommit(session, execStatement.getText());
                     }
                     long execStartTime = System.currentTimeMillis();
@@ -632,7 +635,9 @@ public class SQLQueryJob extends DataSourceJob {
             }
         }
         catch (Throwable ex) {
-            if (DBExecUtils.isExecutionCanceled(dataSource, ex) || monitor.isCanceled()) {
+            // Statement timeouts raise the same SQL state as a user cancel (e.g. 57014 in PostgreSQL),
+            // so only a canceled monitor means that the user stopped the query
+            if (monitor.isCanceled()) {
                 executionCanceled = true;
             } else if (!(ex instanceof DBException)) {
                 log.error("Unexpected error while processing SQL", ex);
@@ -779,6 +784,9 @@ public class SQLQueryJob extends DataSourceJob {
                                         statistics.setError(e);
                                     }
                                 }
+                            } else {
+                                // The result is skipped without reading any rows, so the max rows check must not use a count left from the previous fetch
+                                rowsFetched = 0;
                             }
                         }
                     }
@@ -864,7 +872,8 @@ public class SQLQueryJob extends DataSourceJob {
         if (isShowExecutionResult()) { // Single statement with some stats
             SQLQuery query = new SQLQuery(session.getDataSource(), "", -1, -1);
             if (queries.size() == 1) {
-                query.setText(queries.get(0).getText());
+                SQLScriptElement source = queries.getFirst();
+                query.setText(source.getText(), source instanceof SQLQuery sqlQuery && sqlQuery.representsOneStatement());
             }
             query.setData(STATS_RESULTS); // It will set tab name to "Stats"
             DBDDataReceiver dataReceiver = resultsConsumer.getDataReceiver(query, resultSetNumber);
@@ -886,7 +895,7 @@ public class SQLQueryJob extends DataSourceJob {
             case ALWAYS:
                 return true;
             case NEVER:
-                return resultSetNumber <= 0 || statistics.getRowsFetched() <= 0;
+                return !hasFetchedRows;
             case FOR_MULTIPLE_QUERIES:
                 if (resultSetNumber <= 0 || statistics.getRowsUpdated() >= 0) {
                     // If there are no results or we have updated some rows, always display statistics
@@ -1034,8 +1043,11 @@ public class SQLQueryJob extends DataSourceJob {
             if (updateStatistics) {
                 statistics.addFetchTime(System.currentTimeMillis() - fetchStartTime);
             }
-        }
-        finally {
+        } finally {
+            // Remember rows from any query result, including a partially fetched result.
+            if (updateStatistics && fetchProgress.getRowCount() > 0) {
+                hasFetchedRows = true;
+            }
             if (!keepCursor) {
                 try {
                     resultSet.close();
@@ -1113,6 +1125,7 @@ public class SQLQueryJob extends DataSourceJob {
         query.reset();
 
         statistics = new DBCStatistics();
+        hasFetchedRows = false;
         resultSetNumber = resultNumber;
         //session.getProgressMonitor().beginTask(CommonUtils.truncateString(query.getText(), 512), 1);
         session.getProgressMonitor().subTask(CommonUtils.truncateString(query.getText(), 512));
@@ -1157,8 +1170,11 @@ public class SQLQueryJob extends DataSourceJob {
         closeStatement();
     }
 
-    private int confirmQueryExecution(@NotNull final SQLQuery query, final boolean scriptMode) {
-        final DBPConnectionType connectionType = getDataSourceContainer().getConnectionConfiguration().getConnectionType();
+    public static int confirmQueryExecution(
+        @NotNull DBPConnectionType connectionType,
+        @NotNull SQLQuery query,
+        boolean scriptMode
+    ) {
         return new UITask<Integer>() {
             @Override
             protected Integer runTask() {

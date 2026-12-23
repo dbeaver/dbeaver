@@ -28,6 +28,33 @@ command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
+clone_dependencies() {
+    [ -f "$1/project.deps" ] || return 0
+
+    while IFS= read -r dependency || [ -n "$dependency" ]; do
+        dependency=${dependency#"${dependency%%[![:space:]]*}"}
+        dependency=${dependency%"${dependency##*[![:space:]]}"}
+        case "$dependency" in
+            ''|'#'*) continue ;;
+        esac
+        case "$visited_dependencies" in
+            *" $dependency "*) continue ;;
+        esac
+        visited_dependencies="$visited_dependencies$dependency "
+
+        dependency_dir="$WORKSPACE_DIR/$dependency"
+        if git_prefix=$(git -C "$dependency_dir" rev-parse --show-prefix 2>/dev/null) &&
+            [ -z "$git_prefix" ]; then
+            log "$dependency repository already exists at $dependency_dir"
+        else
+            log "Cloning $dependency repository..."
+            git clone --branch devel "https://github.com/dbeaver/$dependency.git" "$dependency_dir"
+        fi
+
+        clone_dependencies "$dependency_dir"
+    done < "$1/project.deps"
+}
+
 ###############################################################################
 # Dependency Checks
 ###############################################################################
@@ -43,9 +70,10 @@ fi
 ###############################################################################
 
 # Define paths relative to the script location
-WORKSPACE_DIR="$(dirname "$(dirname "$SCRIPT_DIR")")"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+WORKSPACE_DIR="$(dirname "$PROJECT_DIR")"
 DBEAVER_COMMON_DIR="${WORKSPACE_DIR}/dbeaver-common"
-PRODUCT_DIR="${SCRIPT_DIR}/../product"
+PRODUCT_DIR="${PROJECT_DIR}/product"
 AGGREGATE_DIR="${PRODUCT_DIR}/aggregate"
 
 # Simple check for product directory
@@ -55,16 +83,11 @@ if [ ! -d "$PRODUCT_DIR" ]; then
 fi
 
 ###############################################################################
-# DBeaver Common Repository Management
+# Repository Dependencies
 ###############################################################################
 
-# Clone or verify dbeaver-common repository
-if [ ! -d "$DBEAVER_COMMON_DIR" ]; then
-    log "Cloning dbeaver-common repository..."
-    git clone https://github.com/dbeaver/dbeaver-common.git "$DBEAVER_COMMON_DIR"
-else
-    log "DBeaver common directory already exists at $DBEAVER_COMMON_DIR"
-fi
+visited_dependencies=" $(basename "$PROJECT_DIR") "
+clone_dependencies "$PROJECT_DIR"
 
 ###############################################################################
 # Build Process
@@ -73,6 +96,6 @@ fi
 # Execute Maven build
 log "Starting Maven build..."
 
-"$DBEAVER_COMMON_DIR/mvnw" clean install -Pproduct-dbeaver-ce,product-dbeaver-eclipse-ce,appstore -T 1C -f "$AGGREGATE_DIR"
+"$DBEAVER_COMMON_DIR/mvnw" clean install -Pproduct-dbeaver-ce,product-dbeaver-eclipse-ce,eclipse-babel -T 1C -f "$AGGREGATE_DIR"
 
 log "Build completed successfully"

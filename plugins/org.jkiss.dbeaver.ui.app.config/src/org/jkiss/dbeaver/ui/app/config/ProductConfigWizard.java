@@ -16,24 +16,36 @@
  */
 package org.jkiss.dbeaver.ui.app.config;
 
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.wizard.IWizardPage;
 import org.eclipse.jface.wizard.Wizard;
+import org.eclipse.osgi.util.NLS;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.config.ProductConfigRegistry;
+import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.app.config.nls.ProductConfigMessages;
 import org.jkiss.dbeaver.ui.app.config.pages.ProductConfigWizardPage;
 import org.jkiss.dbeaver.ui.app.config.registry.ProductConfigPageDescriptor;
 import org.jkiss.dbeaver.ui.app.config.registry.ProductConfigWizardRegistry;
+import org.jkiss.dbeaver.utils.GeneralUtils;
 
 public final class ProductConfigWizard extends Wizard {
+    public enum Origin {
+        AUTOMATIC,
+        BY_USER
+    }
+
     private static final Log log = Log.getLog(ProductConfigWizard.class);
 
-    private final boolean canBeSkipped;
+    private final Origin origin;
+    private final boolean featureUpdate;
     private boolean restartRequired = false;
 
-    public ProductConfigWizard(boolean canBeSkipped) {
-        this.canBeSkipped = canBeSkipped;
-        setWindowTitle("Product Configuration");
+    public ProductConfigWizard(@NotNull Origin origin) {
+        this.origin = origin;
+        featureUpdate = origin == Origin.AUTOMATIC && ProductConfigRegistry.getInstance().hasConfiguredFeatures();
+        setWindowTitle(ProductConfigMessages.wizard_title);
     }
 
     @Override
@@ -46,7 +58,8 @@ public final class ProductConfigWizard extends Wizard {
                 log.error("Error creating easy config page " + descriptor.getId(), e);
                 continue;
             }
-            if (page.isPageApplicable()) {
+            page.setWizard(this);
+            if ((!featureUpdate || page.isApplicableToFeatureUpdate()) && page.isPageApplicable()) {
                 addPage(page);
                 page.loadSettings();
             }
@@ -61,8 +74,14 @@ public final class ProductConfigWizard extends Wizard {
 
     @Override
     public boolean performCancel() {
-        // Can't cancel - force the user to go through, or apply defaults by pressing "Finish"
-        return isCanBeSkipped();
+        if (origin == Origin.BY_USER) {
+            return true;
+        }
+        return UIUtils.confirmAction(
+            getShell(),
+            ProductConfigMessages.confirm_exit_title,
+            NLS.bind(ProductConfigMessages.confirm_exit_message, GeneralUtils.getProductName())
+        );
     }
 
     /**
@@ -77,8 +96,13 @@ public final class ProductConfigWizard extends Wizard {
         return restartRequired;
     }
 
-    public boolean isCanBeSkipped() {
-        return canBeSkipped || Platform.inDevelopmentMode();
+    @NotNull
+    public Origin getOrigin() {
+        return origin;
+    }
+
+    public boolean isFeatureUpdate() {
+        return featureUpdate;
     }
 
     private void applySettings() {

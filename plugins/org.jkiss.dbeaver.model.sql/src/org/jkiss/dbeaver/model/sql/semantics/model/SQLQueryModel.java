@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +23,8 @@ import org.jkiss.dbeaver.model.sql.semantics.*;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.dbeaver.model.stm.STMUtils;
+import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectReference;
 import org.jkiss.dbeaver.utils.ListNode;
 
 import java.util.Collection;
@@ -58,19 +60,35 @@ public class SQLQueryModel extends SQLQueryNodeModel {
         return symbolEntries;
     }
 
+    /**
+     * Returns distinct database objects already resolved by semantic recognition that match any of the requested types.
+     * This method only collects existing references from the model; it does not perform metadata lookups.
+     * The order of the returned references is unspecified.
+     * An empty set matches nothing; {@code DBSObject.class} matches all types.
+     * Unresolved names and dummy metadata are omitted, so the result may be partial.
+     */
+    @NotNull
+    public DBSObjectReference[] collectDbObjectReferences(@NotNull Set<Class<? extends DBSObject>> objectTypes) {
+        return SQLQueryDbObjectCollector.collect(this, objectTypes);
+    }
+
     @Nullable
     public SQLQueryModelContent getQueryModel() {
         return this.queryContent;
     }
 
-    /**
-     * Propagate semantics context and establish relations through the query model
-     */
-    public void resolveRelations(@NotNull SQLQueryRowsSourceContext rowsContext, @NotNull SQLQueryRecognitionContext recognitionContext) {
+    public boolean tryResolveRelations(@NotNull SQLQueryRowsSourceContext rowsContext, @NotNull SQLQueryRecognitionContext recognitionContext) {
 
         if (this.queryContent != null) {
             this.queryContent.resolveObjectAndRowsReferences(rowsContext, recognitionContext);
-            this.queryContent.resolveValueRelations(rowsContext.makeEmptyTuple(), recognitionContext);
+
+            if (recognitionContext.getMonitor().isCanceled()) {
+                return false;
+            }
+
+            if (!this.queryContent.tryResolveValueRelations(rowsContext.makeEmptyTuple(), recognitionContext)) {
+                return false;
+            }
         }
 
         int actualTailPosition = this.getSyntaxNode().getRealInterval().b;
@@ -87,6 +105,9 @@ public class SQLQueryModel extends SQLQueryNodeModel {
                 this.setTailOrigin(tailOrigin);
             }
         }
+
+        // ensure we didn't misinterpret cancellation during metadata reading as resolution failure
+        return !recognitionContext.getMonitor().isCanceled();
     }
 
     /**
@@ -117,10 +138,10 @@ public class SQLQueryModel extends SQLQueryNodeModel {
         ListNode<SQLQueryNodeModel> stack = ListNode.of(this);
         { // walk down through the model till the deepest node describing given position
             SQLQueryNodeModel node = this;
-            SQLQueryNodeModel nested = node.findChildNodeContaining(textOffset);
+            SQLQueryNodeModel nested = node.findChildNodeForLexicalContext(textOffset);
             while (nested != null) {
                 stack = ListNode.push(stack, nested);
-                nested = nested.findChildNodeContaining(textOffset);
+                nested = nested.findChildNodeForLexicalContext(textOffset);
             }
         }
 
@@ -175,7 +196,7 @@ public class SQLQueryModel extends SQLQueryNodeModel {
     }
 
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitSelectionModel(this, arg);
     }
 }

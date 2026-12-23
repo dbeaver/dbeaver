@@ -27,6 +27,7 @@ import org.jkiss.dbeaver.model.exec.DBCLogicalOperator;
 import org.jkiss.dbeaver.model.impl.data.formatters.BinaryFormatterHexNative;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.*;
 import org.jkiss.dbeaver.model.sql.parser.EmptyTokenPredicateSet;
 import org.jkiss.dbeaver.model.sql.parser.SQLTokenPredicateSet;
@@ -226,6 +227,11 @@ public abstract class AbstractSQLDialect implements SQLDialect {
     @Override
     public Collection<String> getFunctions() {
         return functions.values();
+    }
+
+    @Override
+    public boolean isFunction(@NotNull String name) {
+        return functions.containsKey(name.toUpperCase(DEF_LOCALE));
     }
 
     @NotNull
@@ -436,14 +442,16 @@ public abstract class AbstractSQLDialect implements SQLDialect {
     }
 
     @Override
-    public boolean isQuotedIdentifier(String identifier) {
+    public boolean isQuotedIdentifier(@NotNull String identifier) {
         {
             final String[][] quoteStrings = this.getIdentifierQuoteStrings();
             if (ArrayUtils.isEmpty(quoteStrings)) {
                 return false;
             }
             for (String[] quoteString : quoteStrings) {
-                if (identifier.startsWith(quoteString[0]) && identifier.endsWith(quoteString[1])) {
+                // The length check keeps a lone quote character (e.g. a column named ") from counting as quoted
+                if (identifier.length() >= quoteString[0].length() + quoteString[1].length()
+                    && identifier.startsWith(quoteString[0]) && identifier.endsWith(quoteString[1])) {
                     return true;
                 }
             }
@@ -471,6 +479,9 @@ public abstract class AbstractSQLDialect implements SQLDialect {
     }
 
     public boolean mustBeQuoted(@NotNull String str, boolean forceCaseSensitive) {
+        if (isQuoteIdentifiersAlways()) {
+            return true;
+        }
         // Check for keyword conflict
         final DBPKeywordType keywordType = this.getKeywordType(str);
         boolean hasBadChars = (keywordType == DBPKeywordType.KEYWORD || keywordType == DBPKeywordType.TYPE || keywordType == DBPKeywordType.OTHER) &&
@@ -532,10 +543,13 @@ public abstract class AbstractSQLDialect implements SQLDialect {
         if (ArrayUtils.isEmpty(quoteStrings)) {
             quoteStrings = BasicSQLDialect.DEFAULT_IDENTIFIER_QUOTES;
         }
-        for (int i = 0; i < quoteStrings.length; i++) {
-            identifier = DBUtils.getUnQuotedIdentifier(identifier, quoteStrings[i][0], quoteStrings[i][1]);
-            if (unescapeQuotesInsideIdentifier) {
-                identifier = identifier.replace(quoteStrings[i][0] + quoteStrings[i][0], quoteStrings[i][0]);
+        for (String[] quoteString : quoteStrings) {
+            if (identifier.startsWith(quoteString[0]) && identifier.endsWith(quoteString[1])) {
+                identifier = DBUtils.getUnQuotedIdentifier(identifier, quoteString[0], quoteString[1]);
+                if (unescapeQuotesInsideIdentifier) {
+                    identifier = identifier.replace(quoteString[1] + quoteString[1], quoteString[1]);
+                }
+                return identifier;
             }
         }
         return identifier;
@@ -906,10 +920,20 @@ public abstract class AbstractSQLDialect implements SQLDialect {
 
     @Override
     public void generateStoredProcedureCall(
-        StringBuilder sql, 
-        DBSProcedure proc, 
-        Collection<? extends DBSProcedureParameter> parameters, 
+        @NotNull StringBuilder sql,
+        @NotNull DBSProcedure proc,
+        @Nullable Collection<? extends DBSProcedureParameter> parameters,
         boolean castParams
+    ) {
+        generateStoredProcedureCall(sql, proc, parameters, castParams, getStoredProcedureCallInitialClause(proc));
+    }
+
+    protected void generateStoredProcedureCall(
+        @NotNull StringBuilder sql,
+        @NotNull DBSProcedure proc,
+        @Nullable Collection<? extends DBSProcedureParameter> parameters,
+        boolean castParams,
+        @NotNull String initialClause
     ) {
         List<DBSProcedureParameter> inParameters = new ArrayList<>();
         if (parameters != null) {
@@ -926,7 +950,7 @@ public abstract class AbstractSQLDialect implements SQLDialect {
         String namedParameterPrefix = prefStore.getString(ModelPreferences.SQL_NAMED_PARAMETERS_PREFIX);        
         boolean useBrackets = useBracketsForExec(proc);
         if (useBrackets) sql.append("{ ");
-        sql.append(getStoredProcedureCallInitialClause(proc)).append("(");
+        sql.append(initialClause).append("(");
         if (!inParameters.isEmpty()) {
             boolean first = true;
             for (DBSProcedureParameter parameter : inParameters) {
@@ -1025,6 +1049,12 @@ public abstract class AbstractSQLDialect implements SQLDialect {
     @Override
     public boolean hasCaseSensitiveFiltration() {
         return false;
+    }
+
+    @NotNull
+    @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return SQLDialectFeatures.Default.getInstance();
     }
 
 }

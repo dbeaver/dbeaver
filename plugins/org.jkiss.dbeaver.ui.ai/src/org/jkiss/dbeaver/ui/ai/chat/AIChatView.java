@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIContextSettings;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsEventListener;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.ui.IActionConstants;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -42,10 +43,43 @@ public class AIChatView extends ViewPart {
     private AIChatControl chat;
     private AIChatViewHandler handler;
     private AISettingsEventListener aiSettingsEventListener;
+    private Composite chatParent;
 
     @Override
     public void createPartControl(@NotNull Composite parent) {
-        chat = new AIChatControl(parent, new AIChatControllerMain());
+        chatParent = parent;
+        if (!AIUtils.isAiEnabled()) {
+            // A persisted workbench layout can restore the view before its activity is evaluated.
+            UIUtils.asyncExec(() -> {
+                if (!parent.isDisposed()) {
+                    getSite().getPage().hideView(this);
+                }
+            });
+            return;
+        }
+        if (!parent.getShell().isVisible()) {
+            // Creating the browser during workbench initialization blocks the UI thread on Windows.
+            UIUtils.asyncExec(this::initializeAfterWindowOpens);
+        } else {
+            initializeChat();
+        }
+    }
+
+    private void initializeAfterWindowOpens() {
+        if (chatParent == null || chatParent.isDisposed()) {
+            return;
+        }
+        if (chat == null) {
+            initializeChat();
+        }
+        chatParent.layout(true, true);
+        if (getSite().getPage().getActivePart() == this) {
+            chat.setFocusOnPrompt();
+        }
+    }
+
+    private void initializeChat() {
+        chat = new AIChatControl(chatParent, new AIChatControllerMain());
         handler = new AIChatViewHandler(this);
 
         IContextService service = getSite().getService(IContextService.class);
@@ -59,17 +93,22 @@ public class AIChatView extends ViewPart {
         AIUIFeatures.AI_CHAT.use(AIUIFeatures.buildFeatureParameters(container));
 
         aiSettingsEventListener = registry -> {
-            if (registry.getSettings().isAiDisabled()) {
-                // What are we doing here?
-                hide();
-            }
+            UIUtils.asyncExec(() -> {
+                AISettingsManager.Availability availability = registry.getAvailability();
+                if (availability == null || !availability.aiEnabled()) {
+                    // What are we doing here?
+                    hide();
+                }
+            });
         };
         AISettingsManager.getInstance().addChangedListener(aiSettingsEventListener);
     }
 
     @Override
     public void setFocus() {
-        chat.setFocusOnPrompt();
+        if (chat != null) {
+            chat.setFocusOnPrompt();
+        }
     }
 
     @Override
@@ -89,6 +128,9 @@ public class AIChatView extends ViewPart {
 
     @NotNull
     public static AIChatView show() throws DBException {
+        if (!AIUtils.isAiEnabled()) {
+            throw new DBException("AI integration is disabled");
+        }
         IWorkbenchWindow window = UIUtils.getActiveWorkbenchWindow();
         IWorkbenchPage page = window.getActivePage();
         IViewPart view = UIUtils.findView(window, IActionConstants.CHAT_VIEW_ID);
@@ -113,6 +155,9 @@ public class AIChatView extends ViewPart {
 
     @NotNull
     public AIChatControl getChat() {
+        if (chat == null) {
+            initializeChat();
+        }
         return chat;
     }
 

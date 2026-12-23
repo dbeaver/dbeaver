@@ -38,10 +38,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.LoggingProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.OSDescriptor;
 import org.jkiss.dbeaver.model.sql.SQLDialectMetadata;
-import org.jkiss.dbeaver.registry.DataSourceProviderDescriptor;
-import org.jkiss.dbeaver.registry.DataSourceProviderRegistry;
-import org.jkiss.dbeaver.registry.NativeClientDescriptor;
-import org.jkiss.dbeaver.registry.RegistryConstants;
+import org.jkiss.dbeaver.registry.*;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
@@ -86,6 +83,9 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
     private final DataSourceProviderDescriptor providerDescriptor;
     private final String id;
+    @Nullable
+    private InheritedConfiguration<DriverDescriptor> declaration;
+    private DBPDataSourceType dataSourceType;
     private String category;
     private final List<String> categories;
     private String name;
@@ -115,7 +115,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     private DBPImage iconBig;
     private DBPImage logoImage;
     private boolean embedded, origEmbedded;
-    private boolean supportsDistributedMode;
+    private boolean supportsDistributedMode, origSupportsDistributedMode;
     private boolean notAvailableDriver;
     private boolean singleConnection;
     private boolean origThreadSafe, threadSafe;
@@ -124,8 +124,8 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     private boolean anonymousAccess, origAnonymousAccess;
     private boolean allowsEmptyPassword, origAllowsEmptyPassword;
     private boolean licenseRequired;
-    private boolean customDriverLoader;
-    private boolean useURLTemplate;
+    private boolean customDriverLoader, origCustomDriverLoader;
+    private boolean useURLTemplate, origUseURLTemplate;
     private boolean customEndpointInformation;
     private boolean instantiable, origInstantiable;
     private boolean custom;
@@ -138,8 +138,12 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     private Set<String> supportedPageFields = new HashSet<>(Set.of(DBConstants.PROP_HOST, DBConstants.PROP_PORT, DBConstants.PROP_DATABASE));
     private final List<DBPNativeClientLocation> nativeClientHomes = new ArrayList<>();
     private final List<DriverFileSource> fileSources = new ArrayList<>();
+    @NotNull
     private final List<DBPDriverLibrary> libraries = new ArrayList<>();
+    @NotNull
     private final List<DBPDriverLibrary> origLibraries = new ArrayList<>();
+    @Nullable
+    private volatile IConfigurationElement[] pendingLibraryConfigs;
     private final List<ProviderPropertyDescriptor> mainPropertyDescriptors = new ArrayList<>();
     private final Set<ProviderPropertyDescriptor> providerPropertyDescriptors = new LinkedHashSet<>();
     private final List<OSDescriptor> supportedSystems = new ArrayList<>();
@@ -224,6 +228,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         if (copyFrom != null) {
             // Copy props from source
             applyFrom(copyFrom);
+            this.dataSourceType = providerDescriptor.getRegistry().resolveDataSourceType(DBPDataSourceType.CUSTOM_ID, this);
         } else {
             this.name = "";
         }
@@ -263,11 +268,11 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         for (DriverFileSource fs : copyFrom.fileSources) {
             this.fileSources.add(new DriverFileSource(fs));
         }
-        for (DBPDriverLibrary library : copyFrom.libraries) {
+        for (DBPDriverLibrary library : copyFrom.getDriverLibraries()) {
             if (library instanceof DriverLibraryAbstract dla) {
-                this.libraries.add(dla.copyLibrary(this));
+                getDriverLibraries().add(dla.copyLibrary(this));
             } else {
-                this.libraries.add(library);
+                getDriverLibraries().add(library);
             }
         }
         this.mainPropertyDescriptors.addAll(copyFrom.mainPropertyDescriptors);
@@ -287,10 +292,26 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
     // Predefined driver constructor
     public DriverDescriptor(@NotNull DataSourceProviderDescriptor providerDescriptor, @NotNull IConfigurationElement config) {
-        super(providerDescriptor.getPluginId());
+        this(providerDescriptor, config, null);
+    }
+
+    public DriverDescriptor(
+        @NotNull DataSourceProviderDescriptor providerDescriptor,
+        @NotNull IConfigurationElement element,
+        @Nullable DriverDescriptor parent
+    ) {
+        super(element);
         this.providerDescriptor = providerDescriptor;
-        this.id = CommonUtils.notEmpty(config.getAttribute(RegistryConstants.ATTR_ID));
+        this.declaration = new InheritedConfiguration<>(element, this, parent == null ? null : parent.declaration);
+        InheritedConfiguration<DriverDescriptor> config = this.declaration;
+        this.id = CommonUtils.notEmpty(element.getAttribute(RegistryConstants.ATTR_ID));
         this.origName = this.name = CommonUtils.notEmpty(config.getAttribute(RegistryConstants.ATTR_LABEL));
+
+        String dataSourceTypeId = config.getAttribute(RegistryConstants.ATTR_DATA_SOURCE_TYPE);
+        if (CommonUtils.isEmpty(dataSourceTypeId)) {
+            dataSourceTypeId = providerDescriptor.getDataSourceTypeId();
+        }
+
         if (CommonUtils.isEmpty(name)) {
             // Driver with no name is just a stub from old deprecated and replaced driver
             categories = List.of();
@@ -298,10 +319,14 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
             origClassName = null;
             origDefaultHost = origDefaultPort = origDefaultDatabase = origDefaultServer = origDefaultUser = null;;
             origSampleURL = null;;
+            iconPlain = DBIcon.DATABASE_DEFAULT;
+            iconBig = DBIcon.DATABASE_BIG_DEFAULT;
+            dataSourceType = providerDescriptor.getRegistry().resolveDataSourceType(dataSourceTypeId, this);
+            makeIconExtensions();
             return;
         }
         this.category = config.getAttribute(RegistryConstants.ATTR_CATEGORY);
-        this.categories = Arrays.asList(CommonUtils.split(config.getAttribute(RegistryConstants.ATTR_CATEGORIES), ","));
+        this.categories = new ArrayList<>(Arrays.asList(CommonUtils.split(config.getAttribute(RegistryConstants.ATTR_CATEGORIES), ",")));
         this.origDescription = this.description = config.getAttribute(RegistryConstants.ATTR_DESCRIPTION);
         this.origClassName = this.driverClassName = config.getAttribute(RegistryConstants.ATTR_CLASS);
         this.origDefaultHost = this.driverDefaultHost = config.getAttribute(RegistryConstants.ATTR_DEFAULT_HOST);
@@ -315,8 +340,10 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         this.databaseDocumentationSuffixURL = config.getAttribute(RegistryConstants.ATTR_DATABASE_DOCUMENTATION_SUFFIX_URL);
         this.propertiesWebURL = config.getAttribute(RegistryConstants.ATTR_PROPERTIES_WEB_URL);
         this.clientRequired = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_CLIENT_REQUIRED), false);
-        this.customDriverLoader = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_CUSTOM_DRIVER_LOADER), false);
-        this.useURLTemplate = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_USE_URL_TEMPLATE), true);
+        this.origCustomDriverLoader = this.customDriverLoader =
+            CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_CUSTOM_DRIVER_LOADER), false);
+        this.origUseURLTemplate = this.useURLTemplate =
+            CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_USE_URL_TEMPLATE), true);
         this.customEndpointInformation = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_CUSTOM_ENDPOINT), false);
         this.promoted = CommonUtils.toInt(config.getAttribute(RegistryConstants.ATTR_PROMOTED), 0);
         this.supportsDriverProperties = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_SUPPORTS_DRIVER_PROPERTIES), true);
@@ -329,16 +356,11 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         this.origPropagateDriverProperties = this.propagateDriverProperties =
             CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_PROPAGATE_DRIVER_PROPERTIES));
         this.licenseRequired = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_LICENSE_REQUIRED));
-        this.supportsDistributedMode = CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_SUPPORTS_DISTRIBUTED_MODE), true);
+        this.origSupportsDistributedMode = this.supportsDistributedMode =
+            CommonUtils.getBoolean(config.getAttribute(RegistryConstants.ATTR_SUPPORTS_DISTRIBUTED_MODE), true);
         this.custom = false;
 
-        for (IConfigurationElement lib : config.getChildren(RegistryConstants.TAG_FILE)) {
-            DriverLibraryAbstract library = DriverLibraryAbstract.createFromConfig(this, lib);
-            if (library != null) {
-                this.libraries.add(library);
-            }
-        }
-        this.origLibraries.addAll(this.libraries);
+        this.pendingLibraryConfigs = element.getChildren(RegistryConstants.TAG_FILE);
 
         String[] supportedConfigurationTypes = CommonUtils.split(
             config.getAttribute(RegistryConstants.ATTR_SUPPORTED_CONFIGURATION_TYPES), ",");
@@ -353,27 +375,33 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         if (supportedPageFields.length > 0) {
             this.supportedPageFields = Stream.of(supportedPageFields).collect(Collectors.toSet());
         }
-        for (IConfigurationElement lib : config.getChildren(RegistryConstants.TAG_FILE_SOURCE)) {
+        for (IConfigurationElement lib : element.getChildren(RegistryConstants.TAG_FILE_SOURCE)) {
             this.fileSources.add(new DriverFileSource(lib));
         }
 
-        this.iconPlain = iconToImage(config.getAttribute(RegistryConstants.ATTR_ICON));
+        this.dataSourceType = CommonUtils.isEmpty(dataSourceTypeId) ? null :
+            providerDescriptor.getRegistry().getDataSourceType(dataSourceTypeId);
+
+        this.iconPlain = config.getAttributeSource(RegistryConstants.ATTR_ICON)
+            .iconToImage(config.getAttribute(RegistryConstants.ATTR_ICON));
         if (this.iconPlain == null) {
-            this.iconPlain = providerDescriptor.getIcon();
+            this.iconPlain = dataSourceType == null ? providerDescriptor.getIcon() : dataSourceType.getIcon();
         }
-        this.iconBig = this.iconPlain;
-        if (config.getAttribute(RegistryConstants.ATTR_ICON_BIG) != null) {
-            this.iconBig = iconToImage(config.getAttribute(RegistryConstants.ATTR_ICON_BIG));
+        this.iconBig = config.getAttributeSource(RegistryConstants.ATTR_ICON_BIG)
+            .iconToImage(config.getAttribute(RegistryConstants.ATTR_ICON_BIG));
+        if (this.iconBig == null) {
+            this.iconBig = dataSourceType == null ? this.iconPlain : dataSourceType.getIconBig();
         }
-        String logoImageAttr = config.getAttribute("logoImage");
-        if (!CommonUtils.isEmpty(logoImageAttr)) {
-            this.logoImage = iconToImage(logoImageAttr);
+        this.logoImage = config.getAttributeSource("logoImage").iconToImage(config.getAttribute("logoImage"));
+        if (this.logoImage == null && dataSourceType != null) {
+            this.logoImage = dataSourceType.getLogoImage();
         }
+        this.dataSourceType = providerDescriptor.getRegistry().resolveDataSourceType(dataSourceTypeId, this);
         makeIconExtensions();
 
         {
             // OSes
-            for (IConfigurationElement os : config.getChildren(RegistryConstants.TAG_OS)) {
+            for (IConfigurationElement os : element.getChildren(RegistryConstants.TAG_OS)) {
                 supportedSystems.add(new OSDescriptor(
                         os.getAttribute(RegistryConstants.ATTR_NAME),
                         os.getAttribute(RegistryConstants.ATTR_ARCH)
@@ -382,7 +410,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         }
 
         {
-            IConfigurationElement[] pp = config.getChildren(RegistryConstants.TAG_MAIN_PROPERTIES);
+            IConfigurationElement[] pp = element.getChildren(RegistryConstants.TAG_MAIN_PROPERTIES);
             if (!ArrayUtils.isEmpty(pp)) {
                 String copyFromDriverId = pp[0].getAttribute("copyFrom");
                 if (!CommonUtils.isEmpty(copyFromDriverId)) {
@@ -402,7 +430,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         }
 
         {
-            IConfigurationElement[] pp = config.getChildren(RegistryConstants.TAG_PROVIDER_PROPERTIES);
+            IConfigurationElement[] pp = element.getChildren(RegistryConstants.TAG_PROVIDER_PROPERTIES);
             if (!ArrayUtils.isEmpty(pp)) {
                 String copyFromDriverId = pp[0].getAttribute("copyFrom");
                 if (!CommonUtils.isEmpty(copyFromDriverId)) {
@@ -423,7 +451,11 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
         {
             // Driver parameters
-            IConfigurationElement[] paramElements = config.getChildren(RegistryConstants.TAG_PARAMETER);
+            if (parent != null) {
+                defaultParameters.putAll(parent.defaultParameters);
+                customParameters.putAll(parent.defaultParameters);
+            }
+            IConfigurationElement[] paramElements = element.getChildren(RegistryConstants.TAG_PARAMETER);
             for (IConfigurationElement param : paramElements) {
                 String paramName = param.getAttribute(RegistryConstants.ATTR_NAME);
                 String paramValue = param.getAttribute(RegistryConstants.ATTR_VALUE);
@@ -438,7 +470,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
         {
             // Connection properties
-            IConfigurationElement[] propElements = config.getChildren(RegistryConstants.TAG_PROPERTY);
+            IConfigurationElement[] propElements = element.getChildren(RegistryConstants.TAG_PROPERTY);
             for (IConfigurationElement param : propElements) {
                 String paramName = param.getAttribute(RegistryConstants.ATTR_NAME);
                 String paramValue = param.getAttribute(RegistryConstants.ATTR_VALUE);
@@ -457,7 +489,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
         {
             // Driver replacements
-            IConfigurationElement[] replaceElements = config.getChildren(RegistryConstants.TAG_REPLACE);
+            IConfigurationElement[] replaceElements = element.getChildren(RegistryConstants.TAG_REPLACE);
             for (IConfigurationElement replace : replaceElements) {
                 String providerId = replace.getAttribute(RegistryConstants.ATTR_PROVIDER);
                 String driverId = replace.getAttribute(RegistryConstants.ATTR_DRIVER);
@@ -468,12 +500,12 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         }
 
         {
-            IConfigurationElement[] notAvailable = config.getChildren(RegistryConstants.ATTR_NOT_AVAILABLE_DRIVER);
-            for (IConfigurationElement element : notAvailable) {
+            IConfigurationElement[] notAvailable = element.getChildren(RegistryConstants.ATTR_NOT_AVAILABLE_DRIVER);
+            for (IConfigurationElement unavailable : notAvailable) {
                 this.stub = new DBPDriverStub(
-                    element.getAttribute(RegistryConstants.ATTR_MESSAGE),
-                    element.getAttribute(RegistryConstants.ATTR_TITLE),
-                    element.getAttribute(RegistryConstants.ATTR_DESCRIPTION));
+                    unavailable.getAttribute(RegistryConstants.ATTR_MESSAGE),
+                    unavailable.getAttribute(RegistryConstants.ATTR_TITLE),
+                    unavailable.getAttribute(RegistryConstants.ATTR_DESCRIPTION));
             }
         }
     }
@@ -542,6 +574,16 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     @Override
     public DataSourceProviderDescriptor getProviderDescriptor() {
         return providerDescriptor;
+    }
+
+    @NotNull
+    @Override
+    public DBPDataSourceType getDataSourceType() {
+        if (dataSourceType == null) {
+            dataSourceType = providerDescriptor.getRegistry().resolveDataSourceType(
+                isCustom() ? DBPDataSourceType.CUSTOM_ID : providerDescriptor.getDataSourceTypeId(), this);
+        }
+        return dataSourceType;
     }
 
     @NotNull
@@ -994,15 +1036,39 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         }
     }
 
+    private void ensureLibrariesInitialized() {
+        if (pendingLibraryConfigs == null) {
+            return;
+        }
+        synchronized (this) {
+            IConfigurationElement[] configs = pendingLibraryConfigs;
+            if (configs == null) {
+                return;
+            }
+            List<DBPDriverLibrary> initialLibraries = new ArrayList<>(configs.length);
+            for (IConfigurationElement config : configs) {
+                DriverLibraryAbstract library = DriverLibraryAbstract.createFromConfig(this, config);
+                if (library != null) {
+                    initialLibraries.add(library);
+                }
+            }
+            libraries.addAll(initialLibraries);
+            origLibraries.addAll(initialLibraries);
+            pendingLibraryConfigs = null;
+        }
+    }
+
     @NotNull
     @Override
-    public List<? extends DBPDriverLibrary> getDriverLibraries() {
+    public List<DBPDriverLibrary> getDriverLibraries() {
+        ensureLibrariesInitialized();
         return libraries;
     }
 
-    public void setDriverLibraries(List<? extends DBPDriverLibrary> libs) {
+    public void setDriverLibraries(@NotNull List<? extends DBPDriverLibrary> libs) {
+        List<DBPDriverLibrary> driverLibraries = getDriverLibraries();
         List<DBPDriverLibrary> deletedLibs = new ArrayList<>();
-        for (DBPDriverLibrary lib : this.libraries) {
+        for (DBPDriverLibrary lib : driverLibraries) {
             if (!lib.isCustom() && !libs.contains(lib)) {
                 lib.setDisabled(true);
                 deletedLibs.add(lib);
@@ -1012,15 +1078,69 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
             lib.setDisabled(false);
         }
 
-        this.libraries.clear();
-        this.libraries.addAll(deletedLibs);
-        this.libraries.addAll(libs);
+        driverLibraries.clear();
+        driverLibraries.addAll(deletedLibs);
+        driverLibraries.addAll(libs);
+    }
+
+    public void resetToDefaults() {
+        if (this.origName == null) {
+            throw new IllegalStateException("Driver '" + this.id + "' has no default configuration");
+        }
+        this.name = this.origName;
+        this.description = this.origDescription;
+        this.driverClassName = this.origClassName;
+        this.driverDefaultHost = this.origDefaultHost;
+        this.driverDefaultPort = this.origDefaultPort;
+        this.driverDefaultDatabase = this.origDefaultDatabase;
+        this.driverDefaultServer = this.origDefaultServer;
+        this.driverDefaultUser = this.origDefaultUser;
+        this.sampleURL = this.origSampleURL;
+        this.dialectId = this.origDialectId;
+        this.embedded = this.origEmbedded;
+        this.propagateDriverProperties = this.origPropagateDriverProperties;
+        this.threadSafe = this.origThreadSafe;
+        this.anonymousAccess = this.origAnonymousAccess;
+        this.allowsEmptyPassword = this.origAllowsEmptyPassword;
+        this.instantiable = this.origInstantiable;
+        this.customDriverLoader = this.origCustomDriverLoader;
+        this.useURLTemplate = this.origUseURLTemplate;
+        this.supportsDistributedMode = this.origSupportsDistributedMode;
+
+        this.customParameters.clear();
+        this.customParameters.putAll(this.defaultParameters);
+        this.customConnectionProperties.clear();
+        this.customConnectionProperties.putAll(this.originalConnectionProperties);
+        this.nativeClientHomes.clear();
+
+        var resolvedFiles = getDefaultDriverLoader().getResolvedFiles();
+        Map<DBPDriverLibrary, List<DriverFileInfo>> bundledFiles = new HashMap<>();
+        List<DBPDriverLibrary> originalLibraries = getOrigLibraries();
+        for (DBPDriverLibrary library : originalLibraries) {
+            library.setDisabled(false);
+            if (library instanceof DriverLibraryMavenArtifact mavenArtifact) {
+                mavenArtifact.resetToDefaults();
+            } else if (library instanceof DriverLibraryLocal && !library.isDownloadable()) {
+                List<DriverFileInfo> files = resolvedFiles.get(library);
+                if (!CommonUtils.isEmpty(files)) {
+                    bundledFiles.put(library, files);
+                }
+            }
+        }
+        List<DBPDriverLibrary> driverLibraries = getDriverLibraries();
+        driverLibraries.clear();
+        driverLibraries.addAll(originalLibraries);
+
+        resetDriverInstance();
+        // Keep the bundled file mappings in drivers.xml so distributed loaders can find them.
+        resolvedFiles.putAll(bundledFiles);
+        setModified(!bundledFiles.isEmpty());
     }
 
     @NotNull
     public List<DBPDriverLibrary> getEnabledDriverLibraries() {
         List<DBPDriverLibrary> filtered = new ArrayList<>();
-        for (DBPDriverLibrary lib : libraries) {
+        for (DBPDriverLibrary lib : getDriverLibraries()) {
             if (!lib.isDisabled()) {
                 filtered.add(lib);
             }
@@ -1030,7 +1150,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
     @Nullable
     public DBPDriverLibrary getDriverLibrary(@NotNull String path) {
-        for (DBPDriverLibrary lib : libraries) {
+        for (DBPDriverLibrary lib : getDriverLibraries()) {
             if (lib.getPath().equals(path)) {
                 return lib;
             }
@@ -1040,7 +1160,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
     @NotNull
     public DBPDriverLibrary addDriverLibrary(@NotNull String path, @NotNull DBPDriverLibrary.FileType fileType) {
-        for (DBPDriverLibrary lib : libraries) {
+        for (DBPDriverLibrary lib : getDriverLibraries()) {
             if (lib.getPath().equals(path)) {
                 return lib;
             }
@@ -1051,19 +1171,20 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     }
 
     public boolean addDriverLibrary(@NotNull DBPDriverLibrary descriptor, boolean resetCache) {
+        List<DBPDriverLibrary> driverLibraries = getDriverLibraries();
         if (resetCache && descriptor instanceof DriverLibraryMavenArtifact mavenLib) {
             mavenLib.resetVersion();
             resetDriverInstance();
         }
-        if (!libraries.contains(descriptor)) {
-            this.libraries.add(descriptor);
+        if (!driverLibraries.contains(descriptor)) {
+            driverLibraries.add(descriptor);
             return true;
         }
         return false;
     }
 
     public void disabledAllDefaultLibraries() {
-        libraries.stream()
+        getDriverLibraries().stream()
                 .filter(s -> !s.isCustom())
                 .forEach(libr -> libr.setDisabled(true));
     }
@@ -1077,9 +1198,14 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     @Override
     public synchronized DriverLoaderDescriptor getDefaultDriverLoader() {
         if (defaultDriverLoader == null) {
-            defaultDriverLoader = new DriverLoaderDescriptor(DriverLoaderDescriptor.DEFAULT_LOADER_ID, this);
+            defaultDriverLoader = createDriverLoader(DriverLoaderDescriptor.DEFAULT_LOADER_ID);
         }
         return defaultDriverLoader;
+    }
+
+    @NotNull
+    protected DriverLoaderDescriptor createDriverLoader(@NotNull String loaderId) {
+        return new DriverLoaderDescriptor(loaderId, this);
     }
 
     @NotNull
@@ -1105,7 +1231,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
         }
         DriverLoaderDescriptor loader = driverLoaders.get(loaderId);
         if (loader == null) {
-            loader = new DriverLoaderDescriptor(loaderId, this);
+            loader = createDriverLoader(loaderId);
             driverLoaders.put(loaderId, loader);
         }
         return loader;
@@ -1123,7 +1249,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
                     for (DBPAuthModelDescriptor authModel : DataSourceProviderRegistry.getInstance().getApplicableAuthModels(this)) {
                         List<? extends DBPDriverLibrary> driverLibraries = authModel.getDriverLibraries();
                         if (!CommonUtils.isEmpty(driverLibraries) && !driverLoaders.containsKey(authModel.getId())) {
-                            DriverLoaderDescriptor loader = new DriverLoaderDescriptor(authModel.getId(), this);
+                            DriverLoaderDescriptor loader = createDriverLoader(authModel.getId());
                             loader.addLibraryProvider(authModel);
                             driverLoaders.put(authModel.getId(), loader);
                         }
@@ -1257,7 +1383,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     @Nullable
     @Override
     public String getLicense() {
-        for (DBPDriverLibrary file : libraries) {
+        for (DBPDriverLibrary file : getDriverLibraries()) {
             if (file.getType() == DBPDriverLibrary.FileType.license) {
                 final Path licenseFile = file.getLocalFile();
                 if (licenseFile != null && Files.exists(licenseFile)) {
@@ -1295,14 +1421,14 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
     @Override
     public DBPDriver createOriginalCopy() {
         DriverDescriptor driverCopy = getProviderDescriptor().createDriver(this);
-        for (DBPDriverLibrary lib : this.origLibraries) {
+        for (DBPDriverLibrary lib : getOrigLibraries()) {
             if (lib instanceof DriverLibraryLocal libraryLocal && !lib.isCustom()) {
                 DBPDriverLibrary libCopy = libraryLocal.copyLibrary(this);
                 libCopy.setDisabled(false);
                 if (libCopy instanceof DriverLibraryLocal libraryLocal2) {
                     libraryLocal2.setUseOriginalJar(true);
                 }
-                driverCopy.libraries.add(libCopy);
+                driverCopy.getDriverLibraries().add(libCopy);
             }
         }
 
@@ -1400,6 +1526,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
 
     @NotNull
     public List<DBPDriverLibrary> getOrigLibraries() {
+        getDriverLibraries();
         return origLibraries;
     }
 
@@ -1494,7 +1621,7 @@ public class DriverDescriptor extends AbstractDescriptor implements DBPDriver {
                     homeFolder = homeFolder.getParent().resolve(DBConstants.DEFAULT_DRIVERS_FOLDER);
                 } else {
                     log.warn("Can't find folder path for drivers. Use home folder");
-                    return RuntimeUtils.getUserHomeDir().toPath().resolve(DBConstants.DEFAULT_DRIVERS_FOLDER);
+                    return RuntimeUtils.getUserHomePath().resolve(DBConstants.DEFAULT_DRIVERS_FOLDER);
                 }
             } else {
                 homeFolder = platform.getApplication().getGlobalDataPath().resolve(DBConstants.DEFAULT_DRIVERS_FOLDER);

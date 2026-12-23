@@ -22,6 +22,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.WorkspaceConfigEventManager;
 import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCException;
@@ -42,28 +43,14 @@ public class AIToolboxRegistry implements AIToolboxManager {
     public static final String TOOLS_CONFIG_FILE_NAME = "ai-tools.json";
 
     private final AIToolboxInternalDescriptor internalToolbox;
-    private final Map<String, AIToolboxDescriptor> externalToolboxes = new LinkedHashMap<>();
+    protected final Map<String, AIToolboxDescriptor> externalToolboxes = new LinkedHashMap<>();
     private AIFunctionSettings functionSettings;
     private final Map<String, AIFunctionCategoryDescriptor> categoriesById = new LinkedHashMap<>();
 
     public AIToolboxRegistry() {
         internalToolbox = new AIToolboxInternalDescriptor();
         // Load function settings
-        try {
-            String mcpConfig = DBWorkbench.getPlatform().getConfigurationController().loadConfigurationFile(TOOLS_CONFIG_FILE_NAME);
-            if (!CommonUtils.isEmpty(mcpConfig)) {
-                try (Reader configReader = new StringReader(mcpConfig)) {
-                    functionSettings = JSONUtils.GSON.fromJson(configReader, AIFunctionSettings.class);
-                } catch (IOException e) {
-                    log.error("Error parsing tools configuration", e);
-                }
-            }
-        } catch (DBException e) {
-            log.error("Error reading tools configuration", e);
-        }
-        if (functionSettings == null) {
-            functionSettings = new AIFunctionSettings();
-        }
+        loadFunctionSettings();
 
         for (IConfigurationElement el : Platform.getExtensionRegistry().getConfigurationElementsFor(
             AIFunctionInternalDescriptor.EXTENSION_ID)
@@ -73,6 +60,13 @@ public class AIToolboxRegistry implements AIToolboxManager {
                 categoriesById.put(cd.getId(), cd);
             }
         }
+        loadExternalToolboxes();
+        WorkspaceConfigEventManager.addConfigChangedListener(
+            TOOLS_CONFIG_FILE_NAME, o -> loadFunctionSettings()
+        );
+    }
+
+    protected void loadExternalToolboxes() {
         try {
             List<AIToolboxDescriptor> toolboxes = readExternalToolboxes();
             for (AIToolboxDescriptor toolbox : toolboxes) {
@@ -80,6 +74,27 @@ public class AIToolboxRegistry implements AIToolboxManager {
             }
         } catch (DBException e) {
             log.error("Error loading MCP configuration", e);
+        }
+    }
+
+    private void loadFunctionSettings() {
+        try {
+            String mcpConfig = DBWorkbench.getPlatform().getConfigurationController().loadConfigurationFile(TOOLS_CONFIG_FILE_NAME);
+            if (!CommonUtils.isEmpty(mcpConfig)) {
+                try (Reader configReader = new StringReader(mcpConfig)) {
+                    functionSettings = JSONUtils.GSON.fromJson(configReader, AIFunctionSettings.class);
+                    if (functionSettings != null) {
+                        functionSettings.finishSettingsLoading();
+                    }
+                } catch (IOException e) {
+                    log.error("Error parsing tools configuration", e);
+                }
+            }
+        } catch (DBException e) {
+            log.error("Error reading tools configuration", e);
+        }
+        if (functionSettings == null) {
+            functionSettings = new AIFunctionSettings();
         }
     }
 

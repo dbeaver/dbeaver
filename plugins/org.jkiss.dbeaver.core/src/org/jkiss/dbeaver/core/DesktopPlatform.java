@@ -87,8 +87,7 @@ public class DesktopPlatform extends BasePlatformImpl implements DBPPlatformDesk
         log.debug("Initialize desktop platform...");
 
         if (getPreferenceStore().getBoolean(DBeaverPreferences.SECURITY_USE_BOUNCY_CASTLE)) {
-            // Register BC security provider
-            SecurityProviderUtils.registerSecurityProvider();
+            SecurityProviderUtils.registerSecurityProviderInBackground();
         }
 
         this.certificateStorage = new DefaultCertificateStorage(
@@ -128,8 +127,6 @@ public class DesktopPlatform extends BasePlatformImpl implements DBPPlatformDesk
             // Shutdown in headless mode
             ac.setHeadlessMode(true);
         }
-
-        DBRFeatureRegistry.getInstance().endTracking();
 
         super.dispose();
 

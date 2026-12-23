@@ -17,7 +17,9 @@
 package org.jkiss.dbeaver.model.sql.parser;
 
 import org.eclipse.jface.text.Document;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -27,6 +29,7 @@ import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCSQLDialect;
+import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.sql.*;
 import org.jkiss.dbeaver.model.sql.parser.rules.ScriptParameterRule;
@@ -36,6 +39,7 @@ import org.jkiss.util.SQLEditorTestUtil;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 
@@ -100,6 +104,117 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
             element = SQLScriptParser.parseQuery(context, 0, modifiedQuery.length(), pos, false, false);
             Assertions.assertEquals("begin transaction", element.getText());
         }
+    }
+
+    /**
+     * Issue 41618.
+     * A semicolon inside a trigger body must not end the CREATE TRIGGER statement.
+     */
+    @Test
+    public void parseSQLiteTrigger() throws DBException {
+        assertParse("sqlite",
+            "CREATE TABLE Test (\n    Id INTEGER PRIMARY KEY\n);\n\n" +
+                "CREATE TRIGGER TestTrigger\nAFTER INSERT ON Test\nBEGIN\n    SELECT 1;\nEND;\n",
+            new String[]{
+                "CREATE TABLE Test (\n    Id INTEGER PRIMARY KEY\n)",
+                "CREATE TRIGGER TestTrigger\nAFTER INSERT ON Test\nBEGIN\n    SELECT 1;\nEND"
+            }
+        );
+
+        String trigger = "CREATE TEMPORARY TRIGGER IF NOT EXISTS log_test AFTER UPDATE ON Test\n" +
+            "WHEN CASE WHEN new.Id > 0 THEN 1 ELSE 0 END\n" +
+            "BEGIN\n" +
+            "    INSERT INTO Log VALUES (new.Id);\n" +
+            "    DELETE FROM Log WHERE Id < 0;\n" +
+            "END";
+        assertParse("sqlite", trigger + ";\nSELECT 1;", new String[]{trigger, "SELECT 1"});
+    }
+
+    /**
+     * Issue 39525.
+     * The END of a CASE expression must not close the trigger body.
+     */
+    @Test
+    public void parseSQLiteTriggerWithCaseExpression() throws DBException {
+        String trigger = "create trigger if not exists trg_test\n" +
+            "   after insert on test for each row\n" +
+            "   begin\n" +
+            "     update test set somecol = case when 1=1 then 42 end\n" +
+            "     ;\n" +
+            "   end";
+        String script = "create table test (somecol integer);\n\n" + trigger + ";\n";
+        assertParse("sqlite", script, new String[]{"create table test (somecol integer)", trigger});
+
+        SQLParserContext context = createParserContext(setDialect("sqlite"), script);
+        SQLScriptElement element = SQLScriptParser.extractQueryAtPos(context, script.indexOf("update test"), false);
+        Assertions.assertNotNull(element);
+        Assertions.assertEquals(trigger, element.getText());
+    }
+
+    /**
+     * The semicolon before the END of a trigger body must still close the body after the editor stops
+     * treating it as a delimiter, which it was when the connection opened.
+     */
+    @Test
+    public void parseSQLiteTriggerAfterDelimiterChange() throws DBException {
+        SQLDialect dialect = setDialect("sqlite");
+        DBPPreferenceStore preferenceStore = Mockito.mock(
+            DBPPreferenceStore.class,
+            AdditionalAnswers.delegatesTo(dataSourceContainer.getPreferenceStore())
+        );
+        Mockito.doReturn(true).when(preferenceStore).getBoolean(ModelPreferences.SCRIPT_IGNORE_NATIVE_DELIMITER);
+        Mockito.doReturn("$$").when(preferenceStore).getString(ModelPreferences.SCRIPT_STATEMENT_DELIMITER);
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferenceStore);
+
+        String trigger = "CREATE TRIGGER TestTrigger\nAFTER INSERT ON Test\nBEGIN\n    SELECT 1;\nEND";
+        String script = "CREATE TABLE Test (Id INTEGER PRIMARY KEY)\n$$\n" + trigger + "\n$$\nSELECT 2\n$$\n";
+        SQLParserContext context = createParserContext(dialect, script);
+        List<String> queries = SQLScriptParser.extractScriptQueries(context, 0, script.length(), false, false, false)
+            .stream()
+            .map(element -> element.getText().strip())
+            .toList();
+        Assertions.assertEquals(List.of("CREATE TABLE Test (Id INTEGER PRIMARY KEY)", trigger, "SELECT 2"), queries);
+    }
+
+    /**
+     * Issue 41256.
+     * BEGIN TRANSACTION must not open a block that swallows the rest of the script.
+     */
+    @Test
+    public void parseSQLiteScriptWithTransaction() throws DBException {
+        String[] statements = {
+            "-- 1. Disable foreign key constraints temporarily to prevent errors\nPRAGMA foreign_keys=OFF",
+            "-- 2. Start a transaction so the migration is safe and atomic\nBEGIN TRANSACTION",
+            "-- 3. Rename the existing table to a temporary name\nALTER TABLE Event RENAME TO EventOld",
+            "-- 4. Create the new table with your desired column data types\nCREATE TABLE \"Event\" (\n" +
+                "\tevent_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,\n" +
+                "\tathlete_id INTEGER NOT NULL,\n" +
+                "\tevent_id TEXT(2) NOT NULL,\n" +
+                "\tevent_name TEXT(10) NOT NULL,\n" +
+                "\tevent_date TEXT(25) NOT NULL,\n" +
+                "\tFOREIGN KEY (athlete_id) REFERENCES Athlete(athlete_id)\n" +
+                ")",
+            "-- 5. Copy the data from the old table into the new table\n" +
+                "--INSERT INTO my_table (id, column1, column2)\n" +
+                "--SELECT id, column1, column2 \n" +
+                "--FROM my_table_old;\n" +
+                "-- 6. Drop the old table\nDROP TABLE EventOld",
+            "-- 7. Commit the transaction to save all changes safely\nCOMMIT",
+            "-- 8. Re-enable foreign key constraints\nPRAGMA foreign_keys=ON"
+        };
+        assertParse("sqlite", String.join(";\n", statements) + ";\n", statements);
+    }
+
+    @Test
+    public void parseSQLiteTransactionStatements() throws DBException {
+        String[] statements = {
+            "BEGIN", "SELECT 1", "END",
+            "begin immediate", "select 2", "commit",
+            "BEGIN DEFERRED TRANSACTION", "SELECT 3", "END TRANSACTION",
+            "BEGIN EXCLUSIVE", "SELECT 4", "ROLLBACK",
+            "BEGIN TRANSACTION", "SELECT 5", "COMMIT"
+        };
+        assertParse("sqlite", String.join(";\n", statements) + ";", statements);
     }
 
     @Test
@@ -168,6 +283,67 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
                 + "$$"
         };
         assertParse("snowflake", query);
+    }
+
+    @Test
+    public void parseBigQueryDdlStatementsContainingIf() throws DBException {
+        List<String> statements = List.of(
+            "CREATE SCHEMA IF NOT EXISTS project_id.dataset_name",
+            "CREATE CONNECTION IF NOT EXISTS `project_id.us.connection_name`",
+            "CREATE MODEL IF NOT EXISTS dataset_name.model_name OPTIONS(model_type='linear_reg') AS SELECT 1 AS label",
+            "CREATE PROPERTY GRAPH IF NOT EXISTS dataset_name.graph_name NODE TABLES (dataset_name.nodes)",
+            "CREATE FUNCTION IF NOT EXISTS dataset_name.increment(x INT64) AS (x + 1)",
+            "CREATE PROCEDURE IF NOT EXISTS dataset_name.proc_name() BEGIN SELECT 1; END",
+            "CREATE TABLE IF NOT EXISTS dataset_name.table_name (id INT64)",
+            "CREATE VIEW IF NOT EXISTS dataset_name.view_name AS SELECT 1",
+            "CREATE SEARCH INDEX IF NOT EXISTS index_name ON dataset_name.table_name(ALL COLUMNS)",
+            "CREATE ROW ACCESS POLICY IF NOT EXISTS policy_name ON dataset_name.table_name " +
+                "GRANT TO ('allAuthenticatedUsers') FILTER USING (TRUE)",
+            "CREATE DATA_POLICY IF NOT EXISTS `project_id.region-us.data_policy_name` " +
+                "OPTIONS(data_policy_type='DATA_MASKING_POLICY', masking_expression='DEFAULT_MASKING_VALUE')",
+            "ALTER TABLE dataset_name.table_name ADD COLUMN IF NOT EXISTS value STRING",
+            "ALTER TABLE dataset_name.table_name ADD CONSTRAINT IF NOT EXISTS fk FOREIGN KEY(id) " +
+                "REFERENCES dataset_name.parent_table(id) NOT ENFORCED",
+            "ALTER TABLE dataset_name.table_name DROP PRIMARY KEY IF EXISTS",
+            "DROP SCHEMA IF EXISTS project_id.dataset_name",
+            "DROP CONNECTION IF EXISTS `project_id.us.connection_name`",
+            "DROP MODEL IF EXISTS dataset_name.model_name",
+            "DROP PROPERTY GRAPH IF EXISTS dataset_name.graph_name",
+            "DROP FUNCTION IF EXISTS dataset_name.increment",
+            "DROP PROCEDURE IF EXISTS dataset_name.proc_name",
+            "DROP TABLE IF EXISTS dataset_name.table_name",
+            "DROP VIEW IF EXISTS dataset_name.view_name",
+            "DROP SEARCH INDEX IF EXISTS index_name ON dataset_name.table_name",
+            "DROP ROW ACCESS POLICY IF EXISTS policy_name ON dataset_name.table_name",
+            "DROP DATA_POLICY IF EXISTS `project_id.region-us.data_policy_name`",
+            "DROP CAPACITY IF EXISTS project_id.us.capacity_commitment_id",
+            "DROP RESERVATION IF EXISTS project_id.us.reservation_name",
+            "DROP ASSIGNMENT IF EXISTS project_id.us.reservation_name.assignment_id",
+            "UNDROP SCHEMA IF NOT EXISTS project_id.dataset_name"
+        );
+
+        for (String statement : statements) {
+            assertBigQueryStatementSeparation(statement);
+        }
+    }
+
+    @Test
+    public void parseBigQueryNonDdlStatementsContainingIf() throws DBException {
+        List<String> statements = List.of(
+            "IF TRUE THEN SELECT 1; END IF",
+            "IF NOT EXISTS (SELECT 1) THEN SELECT 1; END IF",
+            "IF TRUE THEN SELECT 1; ELSEIF FALSE THEN SELECT 2; ELSE SELECT 3; END IF",
+            "IF TRUE THEN IF FALSE THEN SELECT 1; END IF; END IF",
+            "BEGIN IF TRUE THEN SELECT 1; END IF; END",
+            "IF TRUE THEN SELECT 1; END /* comment */ IF",
+            "-- leading comment\nCREATE SCHEMA IF NOT EXISTS project_id.dataset_name",
+            "CREATE SCHEMA /* object */ IF /* condition */ NOT /* existence */ EXISTS project_id.dataset_name",
+            "BEGIN CREATE TABLE IF NOT EXISTS dataset_name.table_name (id INT64); SELECT 1; END"
+        );
+
+        for (String statement : statements) {
+            assertBigQueryStatementSeparation(statement);
+        }
     }
 
     public void checkSmartBlankLineIsAStatementDelimiterMode() throws DBException {
@@ -303,6 +479,27 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
             actualParamNames.add(sqlQueryParameter.getName());
         }
         Assertions.assertEquals(List.of("1", "\"SYs_B_1\"", "\"MyVar8\"", "AbC", "\"#d2\""), actualParamNames);
+    }
+
+    @Test
+    public void parseAnonymousParametersOnlyWhenEnabled() throws DBException {
+        String query = "SELECT '?', ? -- ?";
+        SQLParserContext disabled = createParameterParserContext(query, false);
+        Assertions.assertNull(SQLScriptParser.parseParametersAndVariables(disabled, 0, query.length()));
+
+        SQLParserContext enabled = createParameterParserContext(query, true);
+        List<SQLQueryParameter> parameters = SQLScriptParser.parseParametersAndVariables(enabled, 0, query.length());
+        Assertions.assertNotNull(parameters);
+        Assertions.assertEquals(1, parameters.size());
+        Assertions.assertEquals(query.indexOf(", ?") + 2, parameters.get(0).getTokenOffset());
+        Assertions.assertFalse(parameters.get(0).isNativeBinding());
+    }
+
+    @Test
+    public void skipParametersInDDL() throws DBException {
+        String query = "CREATE TABLE t (id INT DEFAULT :value, other_id INT DEFAULT ?)";
+        SQLParserContext context = createParameterParserContext(query, true);
+        Assertions.assertNull(SQLScriptParser.parseParametersAndVariables(context, 0, query.length()));
     }
 
     @Test
@@ -445,6 +642,37 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
     }
 
 
+    @Test
+    public void nestedProcedureTemporaryTablesStayInOneScriptElement() {
+        String sql = """
+            CREATE PROCEDURE qa_temps AS BEGIN
+                CREATE TEMP TABLE removed (id INT);
+                CREATE TEMP TABLE replaced (id INT);
+                CREATE TEMP TABLE retained (id INT);
+                BEGIN
+                    DROP TABLE removed, replaced;
+                    CREATE TEMP TABLE replaced (id TEXT);
+                END;
+                SELECT id FROM removed;
+                SELECT id FROM replaced;
+                SELECT id FROM retained;
+            END;
+            """;
+        Mockito.when(dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
+        SQLParserContext context = createParserContext(BasicSQLDialect.INSTANCE, sql);
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context, 0, sql.length(), false, false, false
+        );
+        Assertions.assertEquals(1, elements.size());
+        for (String name : List.of("removed", "replaced", "retained")) {
+            int caret = sql.lastIndexOf("FROM " + name) + "FROM ".length() + 1;
+            SQLScriptElement element = SQLScriptParser.parseQuery(context, 0, sql.length(), caret, false, false);
+            Assertions.assertNotNull(element);
+            Assertions.assertTrue(element.getText().startsWith("CREATE PROCEDURE qa_temps"), name);
+            Assertions.assertTrue(element.getText().contains("SELECT id FROM retained"), name);
+        }
+    }
+
     private void assertParse(String dialectName, String[] expected) throws DBException {
         String source = Arrays.stream(expected).filter(e -> e != null).collect(Collectors.joining());
         List<String> expectedParts = new ArrayList<>(expected.length);
@@ -467,6 +695,35 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
             Assertions.assertEquals(expected[index], elements.get(index).getText());
         }
         Assertions.assertEquals(expected.length, elements.size());
+    }
+
+    private void assertBigQueryStatementSeparation(String statement) throws DBException {
+        String sentinel = "SELECT 'sentinel'";
+        String script = statement + ";\n" + sentinel + ";";
+        SQLParserContext context = createParserContext(setDialect("google_bigquery"), script);
+        List<SQLScriptElement> elements = SQLScriptParser.extractScriptQueries(
+            context,
+            0,
+            context.getDocument().getLength(),
+            false,
+            false,
+            false
+        );
+        Assertions.assertEquals(2, elements.size(), statement);
+        Assertions.assertEquals(statement, elements.get(0).getText().replaceFirst(";$", ""), statement);
+        Assertions.assertEquals(sentinel, elements.get(1).getText(), statement);
+    }
+
+    @NotNull
+    private SQLParserContext createParameterParserContext(@NotNull String query, boolean anonymousEnabled) throws DBException {
+        DBPPreferenceStore preferences = Mockito.mock(DBPPreferenceStore.class);
+        Mockito.when(preferences.getBoolean(ModelPreferences.SQL_PARAMETERS_ENABLED)).thenReturn(true);
+        Mockito.when(preferences.getBoolean(ModelPreferences.SQL_ANONYMOUS_PARAMETERS_ENABLED)).thenReturn(anonymousEnabled);
+        Mockito.when(preferences.getString(ModelPreferences.SQL_NAMED_PARAMETERS_PREFIX)).thenReturn(":");
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferences);
+        SQLParserContext context = createParserContext(setDialect("snowflake"), query);
+        context.setPreferenceStore(preferences);
+        return context;
     }
 
     private SQLParserContext createParserContext(SQLDialect dialect, String query) {
