@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ext.firebird.ui.tools;
 
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
@@ -37,12 +39,14 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.connection.DBPDriverLoader;
+import org.jkiss.dbeaver.model.net.DBWUtils;
+import org.jkiss.dbeaver.model.runtime.AbstractJob;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 import org.jkiss.utils.CommonUtils;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.text.SimpleDateFormat;
@@ -61,6 +65,9 @@ public class FireBirdEventDialog extends BaseDialog {
     private Button stopButton;
     private Text logText;
 
+    // Both lifecycle jobs use this lock; the display thread never waits for it.
+    private final Object eventManagerLock = new Object();
+    private volatile boolean closing;
     private Object eventManager;
     private Object listenerProxy;
     private Class<?> eventListenerClass;
@@ -175,28 +182,73 @@ public class FireBirdEventDialog extends BaseDialog {
             return;
         }
 
-        try {
-            initEventManager(eventNames);
-            activeEvents.clear();
-            activeEvents.addAll(eventNames);
-
-            startButton.setEnabled(false);
-            stopButton.setEnabled(true);
-            eventsText.setEnabled(false);
-
-            logMessage(NLS.bind(FireBirdUIMessages.dialog_events_log_started, String.join(", ", eventNames)));
-        } catch (Exception e) {
-            log.error("Error starting Firebird event listener", e);
-            DBWorkbench.getPlatformUI().showError(
-                FireBirdUIMessages.dialog_events_error_connect,
-                e.getMessage(),
-                e
-            );
-            stopListening();
-        }
+        startButton.setEnabled(false);
+        eventsText.setEnabled(false);
+        AbstractJob job = new AbstractJob(FireBirdUIMessages.dialog_events_button_start) {
+            @NotNull
+            @Override
+            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
+                synchronized (eventManagerLock) {
+                    try {
+                        if (!closing && !monitor.isCanceled()) {
+                            initEventManager(monitor, eventNames);
+                        }
+                        if (closing || monitor.isCanceled()) {
+                            disconnectEventManager();
+                            UIUtils.asyncExec(() -> resetControls(false));
+                            return Status.CANCEL_STATUS;
+                        }
+                        UIUtils.asyncExec(() -> {
+                            if (!closing && !stopButton.isDisposed()) {
+                                stopButton.setEnabled(true);
+                                logMessage(NLS.bind(FireBirdUIMessages.dialog_events_log_started, String.join(", ", eventNames)));
+                            }
+                        });
+                    } catch (Exception e) {
+                        disconnectEventManager();
+                        log.error("Error starting Firebird event listener", e);
+                        boolean canceled = monitor.isCanceled();
+                        UIUtils.asyncExec(() -> {
+                            resetControls(false);
+                            if (!closing && !startButton.isDisposed() && !canceled) {
+                                DBWorkbench.getPlatformUI().showError(
+                                    FireBirdUIMessages.dialog_events_error_connect,
+                                    e.getMessage(),
+                                    e
+                                );
+                            }
+                        });
+                    }
+                    return Status.OK_STATUS;
+                }
+            }
+        };
+        job.setSystem(true);
+        job.schedule();
     }
 
     private void stopListening() {
+        stopButton.setEnabled(false);
+        scheduleDisconnect();
+    }
+
+    private void scheduleDisconnect() {
+        AbstractJob job = new AbstractJob(FireBirdUIMessages.dialog_events_button_stop) {
+            @NotNull
+            @Override
+            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
+                synchronized (eventManagerLock) {
+                    disconnectEventManager();
+                }
+                UIUtils.asyncExec(() -> resetControls(true));
+                return Status.OK_STATUS;
+            }
+        };
+        job.setSystem(true);
+        job.schedule();
+    }
+
+    private void disconnectEventManager() {
         if (eventManager != null) {
             try {
                 if (listenerProxy != null && eventListenerClass != null) {
@@ -222,30 +274,28 @@ public class FireBirdEventDialog extends BaseDialog {
                 activeEvents.clear();
             }
         }
+    }
 
-        if (startButton != null && !startButton.isDisposed()) {
+    private void resetControls(boolean logStopped) {
+        if (!closing && !startButton.isDisposed()) {
             startButton.setEnabled(true);
             stopButton.setEnabled(false);
             eventsText.setEnabled(true);
-            logMessage(FireBirdUIMessages.dialog_events_log_stopped);
+            if (logStopped) {
+                logMessage(FireBirdUIMessages.dialog_events_log_stopped);
+            }
         }
     }
 
-    private void initEventManager(@NotNull List<String> eventNames) throws DBException {
+    private void initEventManager(@NotNull DBRProgressMonitor monitor, @NotNull List<String> eventNames) throws DBException {
         DBPDataSourceContainer container = dataSource.getContainer();
         DBPDriver driver = container.getDriver();
         DBPDriverLoader loader = driver.getDriverLoader(container);
         ClassLoader classLoader = loader.getClassLoader();
         if (classLoader == null) {
             try {
-                UIUtils.runInProgressService(monitor -> {
-                    try {
-                        loader.loadDriver(monitor);
-                    } catch (DBException e) {
-                        throw new InvocationTargetException(e);
-                    }
-                });
-            } catch (Exception e) {
+                loader.loadDriver(monitor);
+            } catch (DBException e) {
                 log.error("Cannot load driver", e);
             }
             classLoader = loader.getClassLoader();
@@ -292,15 +342,16 @@ public class FireBirdEventDialog extends BaseDialog {
         }
 
         DBPConnectionConfiguration cfg = container.getActualConnectionConfiguration();
-        String host = cfg.getHostName();
+        DBWUtils.ConnectivityParameters endpoint = DBWUtils.getConnectivityParameters(cfg, driver);
+        String host = endpoint.hostName();
         if (CommonUtils.isEmpty(host)) {
-            host = cfg.getServerName();
+            host = endpoint.server();
         }
         if (CommonUtils.isEmpty(host)) {
             host = "localhost";
         }
-        int port = CommonUtils.toInt(cfg.getHostPort(), 3050);
-        String database = cfg.getDatabaseName();
+        int port = CommonUtils.toInt(endpoint.hostPort(), 3050);
+        String database = endpoint.databaseName();
         String user = cfg.getUserName();
         String password = cfg.getUserPassword();
 
@@ -316,6 +367,10 @@ public class FireBirdEventDialog extends BaseDialog {
         }
         if (!CommonUtils.isEmpty(password)) {
             setProperty(eventManager, new String[]{"setPassword"}, String.class, password);
+        }
+
+        if (closing || monitor.isCanceled()) {
+            return;
         }
 
         // Connect
@@ -369,7 +424,11 @@ public class FireBirdEventDialog extends BaseDialog {
         try {
             Method addListenerMethod = eventManager.getClass().getMethod("addEventListener", String.class, eventListenerClass);
             for (String eventName : eventNames) {
+                if (closing || monitor.isCanceled()) {
+                    return;
+                }
                 addListenerMethod.invoke(eventManager, eventName, listenerProxy);
+                activeEvents.add(eventName);
             }
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
@@ -406,7 +465,10 @@ public class FireBirdEventDialog extends BaseDialog {
 
     @Override
     public boolean close() {
-        stopListening();
+        if (!closing) {
+            closing = true;
+            scheduleDisconnect();
+        }
         return super.close();
     }
 }

@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.firebird.ui.tools;
 
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -25,6 +26,7 @@ import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
 
 public class FireBirdEventToolCommandHandler extends AbstractHandler {
@@ -46,11 +48,11 @@ public class FireBirdEventToolCommandHandler extends AbstractHandler {
                 }
             }
             if (dataSource != null) {
-                FireBirdEventDialog dialog = new FireBirdEventDialog(
-                    HandlerUtil.getActiveWorkbenchWindow(event).getShell(),
-                    dataSource
-                );
-                return dialog.open();
+                Shell shell = UIUtils.getActiveWorkbenchShell();
+                if (shell != null && !shell.isDisposed()) {
+                    return new FireBirdEventDialog(shell, dataSource).open();
+                }
+                return null;
             }
         }
         return null;
