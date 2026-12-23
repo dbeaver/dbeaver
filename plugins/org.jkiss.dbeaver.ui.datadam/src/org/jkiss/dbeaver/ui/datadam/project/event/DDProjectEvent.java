@@ -25,8 +25,6 @@ import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.SyncResult;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding.ProjectNames;
 
-
-
 /** A request to operate on a project; execution and UI callbacks are not part of the event. */
 public sealed interface DDProjectEvent<R> {
     record Synchronize(@NotNull DBPProject project) implements DDProjectEvent<SyncResult> {
@@ -52,8 +50,5 @@ public sealed interface DDProjectEvent<R> {
     record UpdateMetadata(@NotNull DDSharedProject project, @NotNull String name, @Nullable String description)
         implements DDProjectEvent<DDSharedProject> {
     }
-
-
-
 
 }

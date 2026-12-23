@@ -78,6 +78,7 @@ import org.jkiss.dbeaver.ui.datadam.project.DDProjectEditDialog;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectView;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
 import org.jkiss.dbeaver.ui.datadam.project.event.actions.ProjectDeletedAction;
 import org.jkiss.dbeaver.ui.dialogs.StandardErrorDialog;
@@ -903,7 +904,21 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             ? NLS.bind(DDTrackingUIMessages.project_sync_unbind_confirm_message, projects.get(0).getName())
             : DDTrackingUIMessages.projects_unbind_selected_confirm_message;
         if (UIUtils.confirmAction(getShell(), DDTrackingUIMessages.project_sync_unbind_confirm_title, message)) {
-            runOperation(monitor -> uiManager.unbindProjects(projects, monitor));
+            uiManager.unbindProjects(projects, result -> UIUtils.asyncExec(() -> {
+                if (viewer.getControl().isDisposed()) {
+                    return;
+                }
+                uiManager.refreshProjectVisibility();
+                List<String> errors = result.results().stream()
+                    .filter(outcome -> outcome.status() == DDProjectEventResult.Status.FAILED)
+                    .map(outcome -> ((DDProjectEvent.Unbind) outcome.event()).project().getName()
+                        + ": " + outcome.error().getMessage())
+                    .toList();
+                if (!errors.isEmpty()) {
+                    showError(DDTrackingUIMessages.project_sync_unbind_failed,
+                        new DBException(String.join("\n", errors)));
+                }
+            }));
         }
     }
 

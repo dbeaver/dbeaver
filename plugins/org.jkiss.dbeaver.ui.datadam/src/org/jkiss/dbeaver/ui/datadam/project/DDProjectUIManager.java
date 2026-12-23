@@ -47,6 +47,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventListener;
@@ -352,15 +353,10 @@ public class DDProjectUIManager {
         );
     }
 
-    @NotNull
-    public ProjectJobBatchResult<DBPProject> unbindProjects(
-        @NotNull List<DBPProject> projects, @NotNull DBRProgressMonitor monitor
+    public void unbindProjects(
+        @NotNull List<DBPProject> projects, @NotNull Consumer<DDProjectEventBatchResult> onComplete
     ) {
-        List<DDProjectUnbindJob> jobs = projects.stream().map(DDProjectUnbindJob::new).toList();
-        return runJobs(
-            DDTrackingUIMessages.project_sync_unbind_job, jobs,
-            projects.stream().map(DBPProject::getName).toList(), 0, monitor
-        );
+        eventService.submit(projects.stream().map(DDProjectEvent.Unbind::new).toList(), onComplete);
     }
 
     public void shareProject(
