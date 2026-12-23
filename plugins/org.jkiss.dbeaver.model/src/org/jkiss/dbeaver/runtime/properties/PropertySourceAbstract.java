@@ -287,6 +287,17 @@ public abstract class PropertySourceAbstract implements DBPPropertyManager, IPro
     }
 
     public boolean collectProperties(boolean collectLocalizedNames) {
+        return collectProperties(collectLocalizedNames, locale);
+    }
+
+    /**
+     * Collects localized property metadata for this request without changing the source's default locale.
+     */
+    public boolean collectProperties(@Nullable String locale) {
+        return collectProperties(true, locale);
+    }
+
+    private boolean collectProperties(boolean collectLocalizedNames, @Nullable String locale) {
         lazyValues.clear();
         props.clear();
         propValues.clear();

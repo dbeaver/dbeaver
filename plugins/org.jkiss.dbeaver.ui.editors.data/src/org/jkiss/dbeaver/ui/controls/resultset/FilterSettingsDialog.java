@@ -24,7 +24,6 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.events.SelectionListener;
-import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.*;
@@ -288,19 +287,19 @@ class FilterSettingsDialog extends AbstractPopupPanel {
                 ToolBar toolbar = new ToolBar(tph, SWT.HORIZONTAL | SWT.FLAT);
                 toolbar.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
                 moveTopButton = createToolItem(toolbar, ResultSetMessages.dialog_toolbar_move_to_top, UIIcon.ARROW_TOP, () -> {
-                    moveSelectedItems(false, false);
+                    moveSelectedItemsToEdge(false);
                 });
                 moveTopButton.setEnabled(false);
                 moveUpButton = createToolItem(toolbar, ResultSetMessages.dialog_toolbar_move_up, UIIcon.ARROW_UP, () -> {
-                    moveSelectedItems(false, true);
+                    moveSelectedItemsOneStep(false);
                 });
                 moveUpButton.setEnabled(false);
                 moveDownButton = createToolItem(toolbar, ResultSetMessages.dialog_toolbar_move_down, UIIcon.ARROW_DOWN, () -> {
-                    moveSelectedItems(true, true);
+                    moveSelectedItemsOneStep(true);
                 });
                 moveDownButton.setEnabled(false);
                 moveBottomButton = createToolItem(toolbar, ResultSetMessages.dialog_toolbar_move_to_bottom, UIIcon.ARROW_BOTTOM, () -> {
-                    moveSelectedItems(true, false);
+                    moveSelectedItemsToEdge(true);
                 });
                 moveBottomButton.setEnabled(false);
                 UIUtils.createToolBarSeparator(toolbar, SWT.VERTICAL);
@@ -367,14 +366,11 @@ class FilterSettingsDialog extends AbstractPopupPanel {
         return parent;
     }
 
-    private int getItemsCount() {
-        return columnsViewer.getTree().getItemCount();
-    }
-
     private void refreshData() {
         attributes.sort(activeSorter);
         columnsViewer.refresh();
         columnsViewer.expandAll();
+        updateButtons();
     }
 
     private void moveColumns(TreeItem curItem, int newIndex, boolean reverse)
@@ -406,32 +402,6 @@ class FilterSettingsDialog extends AbstractPopupPanel {
         swappingConstraint.setVisualPosition(currentVisualPosition);
         ArrayUtils.swap(constraints, i, currentVisualPosition);
         return swappingConstraintVisualPosition;
-    }
-
-    private void moveColumns(int curIndex, int newIndex)
-    {
-        if (curIndex == newIndex) {
-            return;
-        }
-        final DBDAttributeConstraint curAttr = getBindingConstraint((DBDAttributeBinding) columnsViewer.getTree().getItem(curIndex).getData());
-        // Update other constraints indexes
-        for (DBDAttributeConstraint c : constraints) {
-            if (newIndex < curIndex) {
-                if (c.getVisualPosition() >= newIndex && c.getVisualPosition() < curIndex) {
-                    c.setVisualPosition(c.getVisualPosition() + 1);
-                }
-            } else {
-                if (c.getVisualPosition() > curIndex && c.getVisualPosition() <= newIndex) {
-                    c.setVisualPosition(c.getVisualPosition() - 1);
-                }
-            }
-        }
-        curAttr.setVisualPosition(newIndex);
-        refreshData();
-        moveTopButton.setEnabled(newIndex > 0);
-        moveUpButton.setEnabled(newIndex > 0);
-        moveDownButton.setEnabled(newIndex < getItemsCount() - 1);
-        moveBottomButton.setEnabled(newIndex < getItemsCount() - 1);
     }
 
     private void createCustomFilters(CTabFolder tabFolder)
@@ -532,8 +502,14 @@ class FilterSettingsDialog extends AbstractPopupPanel {
         final TreeItem[] selection = tree.getSelection();
         final boolean moveDownEnabled = selection.length > 0 && tree.indexOf(selection[selection.length - 1]) != tree.getItemCount() - 1;
         final boolean moveUpEnabled = selection.length > 0 && tree.indexOf(selection[0]) != 0;
-        final boolean moveToBottomEnabled = selection.length > 0 && tree.indexOf(selection[0]) != tree.getItemCount() - selection.length;
-        final boolean moveToTopEnabled = selection.length > 0 && tree.indexOf(selection[selection.length - 1]) != selection.length - 1;
+        boolean moveToBottomEnabled = false;
+        boolean moveToTopEnabled = false;
+        for (var entry : getSelectedColumnsByParent(selection).entrySet()) {
+            final List<DBDAttributeBinding> columns = getOrderedColumns(entry.getKey());
+            final Set<DBDAttributeBinding> selected = entry.getValue();
+            moveToTopEnabled |= !selected.containsAll(columns.subList(0, selected.size()));
+            moveToBottomEnabled |= !selected.containsAll(columns.subList(columns.size() - selected.size(), columns.size()));
+        }
         moveBottomButton.setEnabled(moveToBottomEnabled);
         moveDownButton.setEnabled(moveDownEnabled);
 
@@ -541,77 +517,59 @@ class FilterSettingsDialog extends AbstractPopupPanel {
         moveUpButton.setEnabled(moveUpEnabled);
     }
 
-    private void moveSelectedItems(boolean reverse, boolean singleStep) {
+    @NotNull
+    private Map<TreeItem, Set<DBDAttributeBinding>> getSelectedColumnsByParent(@NotNull TreeItem[] selection) {
+        final Map<TreeItem, Set<DBDAttributeBinding>> selectedColumns = new HashMap<>();
+        for (TreeItem item : selection) {
+            selectedColumns.computeIfAbsent(item.getParentItem(), parent -> new HashSet<>()).add((DBDAttributeBinding) item.getData());
+        }
+        return selectedColumns;
+    }
+
+    @NotNull
+    private List<DBDAttributeBinding> getOrderedColumns(@Nullable TreeItem parent) {
+        if (parent == null) {
+            return attributes;
+        }
+        final DBDAttributeBinding binding = (DBDAttributeBinding) parent.getData();
+        return CommonUtils.safeList(binding.getNestedBindings()).stream().sorted(activeSorter).toList();
+    }
+
+    private void moveSelectedItemsToEdge(boolean toBottom) {
+        for (var entry : getSelectedColumnsByParent(columnsViewer.getTree().getSelection()).entrySet()) {
+            List<DBDAttributeBinding> columns = getOrderedColumns(entry.getKey());
+            Set<DBDAttributeBinding> selected = entry.getValue();
+            // Reuse the siblings' positions so the move does not shift columns in other groups.
+            int[] positions = columns.stream().mapToInt(column -> getBindingConstraint(column).getVisualPosition()).toArray();
+            List<DBDAttributeBinding> reordered = new ArrayList<>(columns);
+            Comparator<DBDAttributeBinding> selectedLast = Comparator.comparing(selected::contains);
+            reordered.sort(toBottom ? selectedLast : selectedLast.reversed());
+            for (int i = 0; i < reordered.size(); i++) {
+                getBindingConstraint(reordered.get(i)).setVisualPosition(positions[i]);
+            }
+        }
+        Arrays.sort(constraints, Comparator.comparingInt(DBDAttributeConstraintBase::getVisualPosition));
+        refreshData();
+    }
+
+    private void moveSelectedItemsOneStep(boolean reverse) {
         Tree tree = columnsViewer.getTree();
         TreeItem[] selection = tree.getSelection();
-        int j = 0;
         if (reverse) {
             for (int i = selection.length - 1; i >= 0; i--) {
-                if (singleStep && tree.indexOf(selection[i]) == tree.getItemCount() - 1 - j) {
+                if (tree.indexOf(selection[i]) == tree.getItemCount() - 1) {
                     continue;
                 }
-                moveColumns(selection[i], !singleStep ? getItemsCount() - 1 - j++ : tree.indexOf(selection[i]) + 1, true);
-                updateButtons();
+                moveColumns(selection[i], tree.indexOf(selection[i]) + 1, true);
             }
         } else {
             for (TreeItem treeItem : selection) {
-                if (singleStep && tree.indexOf(treeItem) == j) {
+                if (tree.indexOf(treeItem) == 0) {
                     continue;
                 }
-                moveColumns(treeItem, !singleStep ? j++ : tree.indexOf(treeItem) - 1, false);
-                updateButtons();
+                moveColumns(treeItem, tree.indexOf(treeItem) - 1, false);
             }
         }
-    }
-
-    class ColumnLabelProvider extends LabelProvider implements ITableLabelProvider
-    {
-        @Nullable
-        @Override
-        public Image getColumnImage(Object element, int columnIndex)
-        {
-            DBDAttributeBinding binding = (DBDAttributeBinding) element;
-            if (columnIndex == 0) {
-                return DBeaverIcons.getImage(
-                    DBValueFormatting.getObjectImage(binding.getMetaAttribute()));
-            }
-            if (columnIndex == 2) {
-                DBDAttributeConstraint constraint = getBindingConstraint(binding);
-                if (constraint.getOrderPosition() > 0) {
-                    return DBeaverIcons.getImage(constraint.isOrderDescending() ? UIIcon.SORT_INCREASE : UIIcon.SORT_DECREASE);
-                }
-            }
-            return null;
-        }
-
-        @Override
-        public String getColumnText(Object element, int columnIndex) {
-            DBDAttributeBinding binding = (DBDAttributeBinding) element;
-            DBDAttributeConstraint constraint = getBindingConstraint(binding);
-            switch (columnIndex) {
-                case 0: return constraint.getAttribute().getName();
-                case 1: return String.valueOf(constraint.getOriginalVisualPosition() + 1);
-                case 2: {
-                    int orderPosition = constraint.getOrderPosition();
-                    if (orderPosition > 0) {
-                        return " " + String.valueOf(orderPosition);
-                    }
-                    return ""; //$NON-NLS-1$
-                }
-                case 3: {
-                    DBCExecutionContext executionContext = resultSetViewer.getExecutionContext();
-                    if (executionContext != null) {
-                        String condition = SQLUtils.getConstraintCondition(executionContext.getDataSource(), constraint, null, true);
-                        if (condition != null) {
-                            return condition;
-                        }
-                    }
-                    return ""; //$NON-NLS-1$
-                }
-                default: return ""; //$NON-NLS-1$
-            }
-        }
-
     }
 
     @NotNull
@@ -622,22 +580,6 @@ class FilterSettingsDialog extends AbstractPopupPanel {
             }
         }
         throw new IllegalStateException("Can't find constraint for binding " + binding);
-    }
-
-    class CheckStateProvider implements ICheckStateProvider {
-
-        @Override
-        public boolean isChecked(Object element)
-        {
-            return getBindingConstraint(((DBDAttributeBinding)element)).isVisible();
-        }
-
-        @Override
-        public boolean isGrayed(Object element)
-        {
-            return false;
-        }
-
     }
 
     private static ToolItem createToolItem(ToolBar toolBar, String text, DBIcon icon, final Runnable action)

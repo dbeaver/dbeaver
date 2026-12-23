@@ -1,7 +1,7 @@
 /*
  * DBeaver - Universal Database Manager
  * Copyright (C) 2013-2015 Denis Forveille (titou10.titou10@gmail.com)
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,8 @@
  */
 package org.jkiss.dbeaver.ext.db2.editors;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.db2.model.*;
@@ -260,18 +262,21 @@ public enum DB2ObjectType implements DBSObjectType {
     }),
 
     VARIABLE(DBIcon.TREE_ATTRIBUTE, DB2Variable.class, new ObjectFinder() {
+        @Nullable
         @Override
-        public DB2Variable findObject(DBRProgressMonitor monitor, DB2Schema schema, String objectName) throws DBException
-        {
+        public DB2Variable findObject(
+            @NotNull DBRProgressMonitor monitor,
+            @NotNull DB2Schema schema,
+            @NotNull String objectName
+        ) throws DBException {
             // Variable may be global or from a Module
-            DB2Variable variable;
-            DB2DataSource db2DataSource = schema.getDataSource();
-            String[] tokens = objectName.split(SPLIT_DOT);
-            if (tokens.length == 1) {
-                variable = db2DataSource.getVariableCache().getObject(monitor, db2DataSource, tokens[0]);
-            } else {
-                DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
-                variable = module.getVariableCache().getObject(monitor, module, tokens[1]);
+            DB2Variable variable = schema.getVariable(monitor, objectName);
+            if (variable == null && schema.getModuleCache() != null) {
+                String[] tokens = objectName.split(SPLIT_DOT);
+                if (tokens.length > 1) {
+                    DB2Module module = schema.getModuleCache().getObject(monitor, schema, tokens[0]);
+                    variable = module == null ? null : module.getVariableCache().getObject(monitor, module, tokens[1]);
+                }
             }
             return variable;
         }

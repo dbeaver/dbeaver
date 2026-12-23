@@ -26,6 +26,8 @@ public class MySQLMessages extends NLS {
 
     public static String exception_direct_database_rename;
 
+    public static String task_retrieve_index_ddl;
+
     static {
         NLS.initializeMessages(BUNDLE_NAME, MySQLMessages.class);
     }

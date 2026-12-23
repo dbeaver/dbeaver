@@ -22,15 +22,22 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.content.IContentDescription;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.fs.DBFUtils;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.utils.GeneralUtils;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 /**
  * NIOFile
@@ -57,14 +64,8 @@ public final class EFSNIOFile extends EFSNIOResource implements IFile {
         create(source, (force ? IResource.FORCE : IResource.NONE), monitor);
     }
 
-    public void create(InputStream source, int updateFlags, IProgressMonitor monitor) throws CoreException {
-        try {
-            Files.copy(source, getNioPath(), StandardCopyOption.REPLACE_EXISTING);
-
-            EFSNIOMonitor.notifyResourceChange(this, EFSNIOListener.Action.CREATE);
-        } catch (Exception e) {
-            throw new CoreException(GeneralUtils.makeExceptionStatus(e));
-        }
+    public void create(@NotNull InputStream source, int updateFlags, @Nullable IProgressMonitor monitor) throws CoreException {
+        write(source, monitor, EFSNIOListener.Action.CREATE);
     }
 
     public void createLink(IPath localLocation, int updateFlags, IProgressMonitor monitor) throws CoreException {
@@ -150,12 +151,22 @@ public final class EFSNIOFile extends EFSNIOResource implements IFile {
         setContents(source.getContents(), updateFlags, monitor);
     }
 
-    public void setContents(InputStream source, int updateFlags, IProgressMonitor monitor) throws CoreException {
-        try {
-            Files.copy(source, getNioPath(), StandardCopyOption.REPLACE_EXISTING);
+    public void setContents(@NotNull InputStream source, int updateFlags, @Nullable IProgressMonitor monitor) throws CoreException {
+        write(source, monitor, EFSNIOListener.Action.CHANGE);
+    }
 
-            EFSNIOMonitor.notifyResourceChange(this, EFSNIOListener.Action.CHANGE);
-        } catch (Exception e) {
+    private void write(
+        @NotNull InputStream source,
+        @Nullable IProgressMonitor monitor,
+        @NotNull EFSNIOListener.Action action
+    ) throws CoreException {
+        try {
+            var progress = monitor == null ? new VoidProgressMonitor() : RuntimeUtils.makeMonitor(monitor);
+            DBFUtils.copyFile(progress, source, getNioPath());
+            EFSNIOMonitor.notifyResourceChange(this, action);
+        } catch (OperationCanceledException e) {
+            throw new CoreException(Status.CANCEL_STATUS);
+        } catch (IOException | RuntimeException e) {
             throw new CoreException(GeneralUtils.makeExceptionStatus(e));
         }
     }

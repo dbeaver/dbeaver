@@ -37,6 +37,8 @@ public interface DBEObjectMaker<OBJECT_TYPE extends DBSObject, CONTAINER_TYPE> e
     long FEATURE_DELETE_CASCADE             = 1 << 3;
     long FEATURE_SUPPORTS_COPY              = 1 << 4;
     long FEATURE_CLOSE_EXISTING_CONNECTIONS = 1 << 5;
+    /** In a transient context, use the new object directly. The first insert creates it in the database. */
+    long FEATURE_CREATE_ON_INSERT           = 1 << 6;
 
     long getMakerOptions(@NotNull DBPDataSource dataSource);
 

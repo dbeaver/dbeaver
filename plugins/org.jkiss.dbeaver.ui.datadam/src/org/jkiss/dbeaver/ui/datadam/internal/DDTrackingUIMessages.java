@@ -32,8 +32,6 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_account_signed_in;
     public static String sync_preference_page_account_signed_in_as;
     public static String sync_preference_page_account_not_signed_in;
-    public static String sync_preference_page_account_loading;
-    public static String sync_preference_page_account_unavailable;
     public static String sync_preference_page_server_unavailable;
     public static String sync_preference_page_desktop_sign_in;
     public static String sync_preference_page_desktop_sign_out;
@@ -41,6 +39,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_logout_confirm_message;
     public static String sync_preference_page_project_deletion_confirm_message;
     public static String sync_preference_page_open_account;
+    public static String sync_preference_page_open_datadam;
     public static String sync_preference_page_dam_name_label;
     public static String sync_preference_page_dam_id_label;
     public static String sync_preference_page_dam_name_edit;
@@ -50,9 +49,12 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_dam_name_unavailable;
     public static String sync_preference_page_dam_name_update_failed;
     public static String sync_preference_page_dam_name_max_length;
+    public static String sync_preference_page_dam_description_label;
+    public static String sync_preference_page_dam_description_update_failed;
+    public static String sync_preference_page_dam_description_max_length;
     public static String sync_preference_page_mcp_enabled;
     public static String sync_preference_page_mcp_hint;
-    public static String sync_preference_page_mcp_loading;
+    public static String sync_preference_page_mcp_connections_info;
     public static String sync_preference_page_mcp_unavailable;
     public static String sync_preference_page_mcp_globally_disabled;
     public static String sync_preference_page_mcp_settings_link;
@@ -61,15 +63,15 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_import_keys_button;
     public static String sync_preference_page_generate_keys_button;
     public static String sync_preference_page_generate_keys_failed;
-    public static String sync_preference_page_key_status_loading;
-    public static String sync_preference_page_key_status_unavailable;
-    public static String sync_preference_page_key_status_retry;
     public static String sync_preference_page_key_manage_unavailable;
     public static String sync_preference_page_forget_keys_button;
     public static String sync_preference_page_forget_keys_confirm_title;
     public static String sync_preference_page_forget_keys_confirm_message;
     public static String sync_preference_page_import_keys_failed;
     public static String sync_preference_page_login_failed;
+    public static String keyring_missing;
+    public static String keyring_denied;
+    public static String keyring_reset;
     public static String sync_preference_page_logout_failed;
     public static String sync_preference_page_cannot_forget_keys;
 
@@ -101,6 +103,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String mcp_processing_time_label;
     public static String mcp_duration;
     public static String mcp_input_parameters;
+    public static String mcp_show_query;
     public static String mcp_show_response;
 
     public static String project_sync_title;
@@ -151,16 +154,16 @@ public class DDTrackingUIMessages extends NLS {
     public static String projects_show_remote;
     public static String projects_stream_sync_checkbox;
     public static String projects_stream_sync_description;
-    public static String projects_stream_sync_active;
     public static String projects_stream_sync_update_failed;
     public static String projects_push_changes;
-    public static String projects_refresh;
     public static String projects_page_description;
     public static String projects_page_about_link;
     public static String projects_page_sign_in_help;
+    public static String projects_enable_integration;
     public static String projects_page_sync_help;
     public static String projects_name;
     public static String projects_description;
+    public static String projects_description_max_length;
     public static String projects_status;
     public static String projects_last_revision;
     public static String projects_edit;

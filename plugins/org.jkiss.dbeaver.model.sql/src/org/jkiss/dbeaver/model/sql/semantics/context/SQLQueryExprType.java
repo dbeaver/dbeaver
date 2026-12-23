@@ -327,6 +327,10 @@ public abstract class SQLQueryExprType {
                 a instanceof SQLQueryExprDescribedIndexableType x3 &&
                 b instanceof SQLQueryExprDescribedIndexableType y3 &&
                 x3.typeDesc.equals(y3.typeDesc)
+            ) || (
+                a instanceof SQLQueryExprSynthesizedIndexableType x4 &&
+                b instanceof SQLQueryExprSynthesizedIndexableType y4 &&
+                tryCombineIfMatches(x4.elementType, y4.elementType) != null
             );
         
         // TODO consider dialect-dependent coercions, consider generalizing coercion 
@@ -824,13 +828,14 @@ public abstract class SQLQueryExprType {
             return this.displayName;
         }
 
+        @Nullable
         @Override
         public SQLQueryExprType findIndexedItemType(
             @NotNull DBRProgressMonitor monitor,
             int depth,
             @Nullable boolean[] slicingSpec
         ) throws DBException {
-            return slicingSpec == null && depth == 1 ? this.elementType : null;
+            return depth == 1 && (slicingSpec == null || (slicingSpec.length == 1 && !slicingSpec[0])) ? this.elementType : null;
         }
 
         @NotNull

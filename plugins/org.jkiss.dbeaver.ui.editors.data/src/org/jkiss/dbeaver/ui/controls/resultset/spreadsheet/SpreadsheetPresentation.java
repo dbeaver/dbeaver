@@ -99,6 +99,7 @@ import org.jkiss.utils.xml.XMLUtils;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -117,6 +118,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
 
     private Spreadsheet spreadsheet;
     private final ResultSetColumnFilter columnFilter = new ResultSetColumnFilter();
+    private final ContentProvider contentProvider = new ContentProvider();
 
     private SpreadsheetFindReplaceTarget findReplaceTarget;
     private ResultsetFindReplaceOverlay findReplaceOverlay;
@@ -223,7 +225,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             SWT.MULTI | SWT.VIRTUAL | SWT.H_SCROLL | SWT.V_SCROLL,
             controller.getSite(),
             this,
-            new ContentProvider(),
+            contentProvider,
             new GridLabelProvider(),
             this,
             verticalSlider);
@@ -2608,7 +2610,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             {
                 // Background
                 info.background = getCellBackground(
-                    attr, row, cellValue, rowElement.getVisualPosition(), selected, false);
+                    attr, row, cellValue, rowElement.getVisualPosition(), selected, false, info);
 
                 // Foreground
                 info.foreground = getCellForeground(attr, row, cellValue, info.background, selected);
@@ -2638,6 +2640,37 @@ public class SpreadsheetPresentation extends AbstractPresentation
                 return formatValue(gridColumn, gridRow, value);
             } else {
                 return value;
+            }
+        }
+
+        @Nullable
+        private String getMatchingCellText(@NotNull Pattern pattern, @NotNull GridCell cell) {
+            DBDAttributeBinding attribute = getAttributeFromGrid(cell.col, cell.row);
+            Object value = getCellValue(cell.col, cell.row, false);
+            return getMatchingCellText(pattern, attribute, value, formatValue(cell.col, cell.row, value));
+        }
+
+        @Nullable
+        private String getMatchingCellText(
+            @NotNull Pattern pattern,
+            @Nullable DBDAttributeBinding attribute,
+            @Nullable Object value,
+            @Nullable Object displayValue
+        ) {
+            if (attribute == null || value == DBDVoid.INSTANCE) {
+                return null;
+            }
+            String displayText = CommonUtils.toString(displayValue);
+            if (pattern.matcher(displayText).find()) {
+                return displayText;
+            }
+            try {
+                String editText = attribute.getValueRenderer().getValueDisplayString(
+                    attribute.getAttribute(), value, DBDDisplayFormat.EDIT);
+                return pattern.matcher(editText).find() ? editText : null;
+            } catch (Exception e) {
+                log.debug("Error formatting cell value for search", e);
+                return null;
             }
         }
 
@@ -2836,7 +2869,8 @@ public class SpreadsheetPresentation extends AbstractPresentation
             @Nullable Object cellValue,
             int rowPosition,
             boolean cellSelected,
-            boolean ignoreRowSelection)
+            boolean ignoreRowSelection,
+            @NotNull CellInformation cellInfo)
         {
             if (cellValue == DBDVoid.INSTANCE) {
                 return ResultSetThemeSettings.instance.cellHeaderBackground;
@@ -2859,7 +2893,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             }
 
             if (cellSelected) {
-                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true);
+                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true, cellInfo);
                 if (normalColor == null || normalColor == backgroundDefault || isHighContrastTheme) {
                     return ResultSetThemeSettings.instance.backgroundSelected;
                 }
@@ -2877,12 +2911,11 @@ public class SpreadsheetPresentation extends AbstractPresentation
                     rowPosition >= highlightScopeFirstLine &&
                     rowPosition <= highlightScopeLastLine;
                 if (!hasScope || inScope) {
-                    java.util.regex.Pattern searchPattern = findReplaceTarget.getSearchPattern();
-                    if (searchPattern != null) {
-                        String cellText = CommonUtils.toString(cellValue);
-                        if (searchPattern.matcher(cellText).find()) {
-                            return ResultSetThemeSettings.instance.backgroundMatched;
-                        }
+                    Pattern searchPattern = findReplaceTarget.getSearchPattern();
+                    if (searchPattern != null &&
+                        getMatchingCellText(searchPattern, attribute, cellInfo.value, cellInfo.text) != null)
+                    {
+                        return ResultSetThemeSettings.instance.backgroundMatched;
                     }
                 }
                 if (!controller.isRecordMode() && inScope) {
@@ -2891,7 +2924,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             }
 
             if (!ignoreRowSelection && highlightRowsWithSelectedCells && spreadsheet.isRowSelected(rowPosition)) {
-                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true);
+                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true, cellInfo);
                 Color selectedCellColor;
                 if (normalColor == null || normalColor == backgroundDefault || isHighContrastTheme) {
                     selectedCellColor = ResultSetThemeSettings.instance.backgroundSelected;
@@ -3286,6 +3319,11 @@ public class SpreadsheetPresentation extends AbstractPresentation
         final DBDAttributeBinding attr = (DBDAttributeBinding)(recordMode ? cell.row.getElement() : cell.col.getElement());
         final ResultSetRow row = (ResultSetRow)(recordMode ? cell.col.getElement() : cell.row.getElement());
         return makeResultSetCellLocation(attr, row, cell.row);
+    }
+
+    @Nullable
+    String getMatchingCellText(@NotNull Pattern pattern, @NotNull GridCell cell) {
+        return contentProvider.getMatchingCellText(pattern, cell);
     }
 
     @NotNull
