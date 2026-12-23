@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.model.datadam.rpc;
 
-import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.service.desktop.DDSharedProjectEventsService;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
@@ -43,7 +42,6 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
     private DDRemoteDamChannel channel;
     @Nullable
     private DDRemoteDamSubscription observation;
-    private boolean streamSyncEnabled;
 
     public DDSharedProjectDesktopRpcRegistration() {
         keys.addListener(ignored -> keyBundleChanged());
@@ -68,7 +66,6 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
         if (endpoint.isClosed()) {
             throw new MessagingRpcException(MessagingRpcException.Reason.CLOSED);
         }
-        streamSyncEnabled = settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
         if (registeredEndpoint != endpoint) {
             unregister();
             if (observation != null) {
@@ -98,7 +95,6 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
 
     private synchronized void sessionChanged(@NotNull DDRemoteDamChannelStatus status) {
         if (status.isReady()) {
-            streamSyncEnabled = status.session().settings().isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false);
             updateRegistration();
             if (subscription != null) {
                 service.start();
@@ -110,7 +106,7 @@ public class DDSharedProjectDesktopRpcRegistration implements DBDamRpcRegistrati
 
     private synchronized void updateRegistration() {
         MessagingRpcEndpoint endpoint = registeredEndpoint;
-        if (endpoint == null || endpoint.isClosed() || !streamSyncEnabled) {
+        if (endpoint == null || endpoint.isClosed()) {
             unregister();
             return;
         }

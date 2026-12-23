@@ -18,51 +18,51 @@ package org.jkiss.dbeaver.ui.datadam.project.handler;
 
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.jobs.IJobChangeEvent;
-import org.eclipse.core.runtime.jobs.Job;
-import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.osgi.util.NLS;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.app.DBPProject;
-import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
 
-import java.util.function.Consumer;
-
-/** Navigator selection, job scheduling and completion shared by DataDam project commands. */
-abstract class DDProjectHandler<J extends Job> extends AbstractHandler {
+/** Navigator selection and notifications shared by DataDam project commands. */
+abstract class DDProjectHandler extends AbstractHandler {
     @NotNull
-    protected final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
+    protected final DDProjectUIManager uiManager;
+
+    protected DDProjectHandler() {
+        this(DDProjectUIManager.getInstance());
+    }
+
+    protected DDProjectHandler(@NotNull DDProjectUIManager uiManager) {
+        this.uiManager = uiManager;
+    }
 
     @Nullable
     @Override
-    public Object execute(@NotNull ExecutionEvent event) {
-        if (!uiManager.isProjectSyncReady()) {
-            return null;
-        }
+    public final Object execute(@NotNull ExecutionEvent event) {
         DBPProject project = NavigatorUtils.getSelectedProject(
             HandlerUtil.getCurrentSelection(event), HandlerUtil.getActivePart(event));
         if (project != null) {
-            J job = createJob(event, project);
-            if (job != null) {
-                scheduleJob(project, job);
-            }
+            handleProject(project, HandlerUtil.getActiveShell(event));
         }
         return null;
     }
 
-    @Nullable
-    protected abstract J createJob(@NotNull ExecutionEvent event, @NotNull DBPProject project);
+    /** Invoked on the UI thread, either by a navigator command or after a server notification. */
+    public final void handleProject(@NotNull DBPProject project, @NotNull Shell shell) {
+        if (!uiManager.isProjectSyncReady()) {
+            return;
+        }
+        doHandleProject(project, shell);
+    }
 
-    protected abstract void onSuccess(@NotNull DBPProject project, @NotNull J job);
+    protected abstract void doHandleProject(@NotNull DBPProject project, @NotNull Shell shell);
 
     protected void showMessage(@NotNull DBPProject project, @NotNull String message) {
         DDUIUtils.showNotification(projectTitle(project), message, DBPMessageType.INFORMATION, null);
@@ -77,29 +77,5 @@ abstract class DDProjectHandler<J extends Job> extends AbstractHandler {
     @NotNull
     protected String projectTitle(@NotNull DBPProject project) {
         return NLS.bind(DDTrackingUIMessages.project_sync_conflict_project, project.getName());
-    }
-
-    protected void scheduleJob(@NotNull DBPProject project, @NotNull J job) {
-        scheduleBackgroundJob(job, status -> {
-            if (status.isOK()) {
-                onSuccess(project, job);
-            } else if (status.getSeverity() == IStatus.ERROR) {
-                showError(project, status.getMessage(), new DBException(status.getMessage(), status.getException()));
-            }
-        });
-    }
-
-    protected void scheduleBackgroundJob(@NotNull Job job, @NotNull Consumer<IStatus> onComplete) {
-        job.setUser(true);
-        job.addJobChangeListener(new JobChangeAdapter() {
-            @Override
-            public void done(@NotNull IJobChangeEvent event) {
-                UIUtils.asyncExec(() -> {
-                    uiManager.refreshProjectVisibility();
-                    onComplete.accept(event.getResult());
-                });
-            }
-        });
-        job.schedule();
     }
 }

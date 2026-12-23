@@ -16,32 +16,43 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.handler;
 
-import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.window.Window;
-import org.eclipse.ui.handlers.HandlerUtil;
+import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectEditDialog;
-import org.jkiss.dbeaver.ui.datadam.project.job.DDProjectSharingJob;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
-public class DDProjectShareHandler extends DDProjectHandler<DDProjectSharingJob> {
-    @Nullable
+public class DDProjectShareHandler extends DDProjectHandler {
     @Override
-    protected DDProjectSharingJob createJob(@NotNull ExecutionEvent event, @NotNull DBPProject project) {
+    protected void doHandleProject(@NotNull DBPProject project, @NotNull Shell shell) {
         DDProjectEditDialog<DBPProject> dialog = new DDProjectEditDialog<>(
-            HandlerUtil.getActiveShell(event), DDTrackingUIMessages.projects_connect,
+            shell, DDTrackingUIMessages.projects_connect,
             project, project.getName(), project.getDescription());
         if (dialog.open() != Window.OK) {
-            return null;
+            return;
         }
         var details = dialog.getDetails();
-        return new DDProjectSharingJob(details.project(), details.name(), details.description());
+        DDProjectEventService.getInstance().submit(
+            new DDProjectEvent.Share(details.project(), details.name(), details.description()),
+            outcome -> UIUtils.asyncExec(() -> {
+                if (!shell.isDisposed()) {
+                    showShareResult(project, outcome);
+                }
+            }));
     }
 
-    @Override
-    protected void onSuccess(@NotNull DBPProject project, @NotNull DDProjectSharingJob job) {
-        showMessage(project, DDTrackingUIMessages.project_sync_share_success);
+    private void showShareResult(@NotNull DBPProject project, @NotNull DDProjectEventResult<?> outcome) {
+        // A failed upload may still have created the local binding.
+        uiManager.refreshProjectVisibility();
+        if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
+            showMessage(project, DDTrackingUIMessages.project_sync_share_success);
+        } else if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+            showError(project, DDTrackingUIMessages.project_sync_share_failed, outcome.error());
+        }
     }
 }

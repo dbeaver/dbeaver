@@ -31,24 +31,31 @@ import org.jkiss.dbeaver.model.runtime.RunnableWithResult;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.DBDamTokenUIManager;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
 import java.time.LocalDateTime;
+import java.util.function.Consumer;
 
 /** Coordinates revision loading, conflict choice and the corresponding project operation. */
 public class DDProjectConflictResolver {
     private final DDProjectUIManager uiManager;
+    private final DDProjectEventService eventService = DDProjectEventService.getInstance();
 
     public DDProjectConflictResolver(@NotNull DDProjectUIManager uiManager) {
         this.uiManager = uiManager;
     }
 
-    @Nullable
-    public ProjectStatus resolve(
-        @NotNull DBPProject project, @NotNull DBRProgressMonitor monitor, @NotNull Shell shell
+    /** The callback receives null when no choice is made. */
+    public void resolve(
+        @NotNull DBPProject project, @NotNull DBRProgressMonitor monitor, @NotNull Shell shell,
+        @NotNull Consumer<DDProjectEventResult<ProjectStatus>> onComplete
     ) throws DBException {
         ConflictDetails details = loadConflictDetails(project, monitor);
         if (details == null || monitor.isCanceled()) {
-            return null;
+            onComplete.accept(null);
+            return;
         }
         Choice choice = UIUtils.syncExec(new RunnableWithResult<>() {
             @Nullable
@@ -57,7 +64,17 @@ public class DDProjectConflictResolver {
                 return openConflictDialog(shell, details);
             }
         });
-        return choice == null || monitor.isCanceled() ? null : applyConflictChoice(project, choice, monitor);
+        if (choice == null || monitor.isCanceled()) {
+            onComplete.accept(null);
+            return;
+        }
+        if (choice == Choice.UNBIND) {
+            eventService.submit(new DDProjectEvent.Unbind(project), onComplete);
+        } else {
+            ConflictResolution resolution = choice == Choice.USE_LOCAL
+                ? ConflictResolution.USE_LOCAL_VERSION : ConflictResolution.USE_SERVER_VERSION;
+            eventService.submit(new DDProjectEvent.ResolveConflict(project, resolution), onComplete);
+        }
     }
 
     @Nullable
@@ -92,32 +109,6 @@ public class DDProjectConflictResolver {
             return null;
         }
         return choice;
-    }
-
-    @Nullable
-    public ProjectStatus applyConflictChoice(
-        @NotNull DBPProject project, @NotNull Choice choice, @NotNull DBRProgressMonitor monitor
-    ) throws DBException {
-        monitor.beginTask(DDTrackingUIMessages.project_sync_resolve_job, 1);
-        try {
-            if (monitor.isCanceled()) {
-                return null;
-            }
-            DDProjectManager manager = uiManager.getProjectManager();
-            if (choice == Choice.UNBIND) {
-                manager.unbindProject(project);
-                return monitor.isCanceled() ? null : ProjectStatus.NOT_SYNC;
-            }
-            if (!DBDamTokenUIManager.getInstance().ensureTokenReady(monitor)) {
-                return null;
-            }
-            ConflictResolution resolution = choice == Choice.USE_LOCAL
-                ? ConflictResolution.USE_LOCAL_VERSION : ConflictResolution.USE_SERVER_VERSION;
-            ProjectStatus status = manager.resolveConflict(project, resolution);
-            return monitor.isCanceled() ? null : status;
-        } finally {
-            monitor.done();
-        }
     }
 
     public record ConflictDetails(@NotNull DBPProject project, @NotNull ProjectRevisions revisions) {

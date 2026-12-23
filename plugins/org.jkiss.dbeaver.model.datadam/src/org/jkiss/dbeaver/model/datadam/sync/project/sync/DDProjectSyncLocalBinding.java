@@ -32,16 +32,13 @@ public record DDProjectSyncLocalBinding(
     @NotNull UUID accountId,
     @NotNull DDSharedProjectRevision lastSyncedRevision,
     @NotNull Set<String> unitIds,
-    @Nullable LocalDateTime lastSyncTime
+    @Nullable LocalDateTime lastSyncTime,
+    @Nullable ProjectNames projectNames
 ) {
-    public DDProjectSyncLocalBinding(
-        @NotNull UUID remoteProjectId, @NotNull UUID accountId,
-        @NotNull DDSharedProjectRevision lastSyncedRevision, @NotNull Set<String> unitIds
-    ) {
-        this(remoteProjectId, accountId, lastSyncedRevision, unitIds, null);
-    }
-
     public DDProjectSyncLocalBinding {
         unitIds = Set.copyOf(unitIds);
+    }
+
+    public record ProjectNames(@NotNull String serverName, @NotNull String appliedLocalName) {
     }
 }

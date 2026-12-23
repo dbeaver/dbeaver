@@ -56,6 +56,15 @@ public class DDShareClient {
         }
     }
 
+    @Nullable
+    public DDSharedProject getProject(@NotNull UUID projectId) throws DDShareException {
+        try {
+            return remote().getProject(projectId);
+        } catch (DBException | MessagingRpcException e) {
+            throw new DDShareException("Failed to get project: " + projectId, e);
+        }
+    }
+
     @NotNull
     public DDSharedProject createProject(
         @NotNull UUID projectId, @NotNull String name, @Nullable String description

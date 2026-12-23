@@ -18,12 +18,32 @@ package org.jkiss.dbeaver.ui.datadam.project;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.runtime.ui.UIServiceProjectRename;
+import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
+import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
 public class DDProjectRenameService implements UIServiceProjectRename {
     @Override
     public void afterRename(@NotNull DBPProject project) throws DBException {
-        DDProjectUIManager.getInstance().renameProject(project);
+        synchronizeNames(project);
+    }
+
+    public void synchronizeNames(@NotNull DBPProject project) {
+        DDProjectEventService.getInstance().submit(new DDProjectEvent.SynchronizeNames(project), outcome -> UIUtils.asyncExec(() -> {
+            if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
+                DDProjectUIManager.getInstance().refreshProjectVisibility();
+            } else if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+                DDUIUtils.showNotification(DDTrackingUIMessages.project_sync_title,
+                    DDTrackingUIMessages.project_sync_update_failed, DBPMessageType.ERROR,
+                    () -> DDUIUtils.showError(DDTrackingUIMessages.project_sync_title,
+                        DDTrackingUIMessages.project_sync_update_failed, outcome.error()));
+            }
+        }));
     }
 }

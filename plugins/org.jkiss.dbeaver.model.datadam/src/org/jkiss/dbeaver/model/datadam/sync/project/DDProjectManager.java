@@ -33,9 +33,7 @@ import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncBindingSto
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding;
 import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncService;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.utils.CommonUtils;
 
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,17 +56,21 @@ public class DDProjectManager {
     @NotNull
     private final DDProjectSyncService syncService;
     private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
-    private final ConcurrentMap<Path, DDProject> projects = new ConcurrentHashMap<>();
+    @NotNull
+    private final DDProjectSyncBindingStore bindingStore;
+    private final ConcurrentMap<UUID, DDProject> projects = new ConcurrentHashMap<>();
     private final Set<UUID> creatingProjects = ConcurrentHashMap.newKeySet();
 
     DDProjectManager(
         @NotNull DBPWorkspace workspace,
         @NotNull DDShareClient client,
-        @NotNull DDProjectSyncService syncService
+        @NotNull DDProjectSyncService syncService,
+        @NotNull DDProjectSyncBindingStore bindingStore
     ) {
         this.workspace = workspace;
         this.client = client;
         this.syncService = syncService;
+        this.bindingStore = bindingStore;
     }
 
     @NotNull
@@ -77,23 +79,36 @@ public class DDProjectManager {
             DBPWorkspace workspace = DBWorkbench.getPlatform().getWorkspace();
             DDShareClient client = new DDShareClient();
             DDProjectSyncService syncService = new DDProjectSyncService(client);
-            instance = new DDProjectManager(workspace, client, syncService);
+            instance = new DDProjectManager(workspace, client, syncService, DDProjectSyncBindingStore.getInstance());
             instance.loadProjects();
         }
         return instance;
     }
 
     @NotNull
-    public DDSharedProject shareProject(
+    public synchronized DDSharedProject shareProject(
         @NotNull DBPProject project, @NotNull String name, @Nullable String description
     ) throws DBException {
         requireAccountId();
+        if (readBinding(project) != null) {
+            throw new DBException("Project is already bound to DataDam: " + project.getName());
+        }
         UUID remoteProjectId = UUID.randomUUID();
+        DDProject local = getOrCreate(remoteProjectId);
         creatingProjects.add(remoteProjectId);
         try {
-            return getOrCreate(project).share(project, remoteProjectId, name, description);
+            return local.share(project, name, description);
         } finally {
             creatingProjects.remove(remoteProjectId);
+            // A failed initial upload may already have persisted the binding; keep its coordinator for retry.
+            try {
+                DDProjectSyncLocalBinding binding = readBinding(project);
+                if (binding == null || !remoteProjectId.equals(binding.remoteProjectId())) {
+                    projects.remove(remoteProjectId, local);
+                }
+            } catch (DBException e) {
+                log.warn("Cannot read DataDam project binding after sharing", e);
+            }
         }
     }
 
@@ -114,7 +129,14 @@ public class DDProjectManager {
 
     private void loadProjects() {
         for (DBPProject project : workspace.getProjects()) {
-            getOrCreate(project);
+            try {
+                DDProjectSyncLocalBinding binding = readBinding(project);
+                if (binding != null) {
+                    getOrCreate(binding.remoteProjectId());
+                }
+            } catch (DBException | RuntimeException e) {
+                log.warn("Cannot load DataDam project binding for '" + project.getName() + "'", e);
+            }
         }
     }
 
@@ -138,6 +160,26 @@ public class DDProjectManager {
         );
     }
 
+    @Nullable
+    public LocalProjectInfo findLocalProject(@NotNull UUID remoteProjectId) throws DBException {
+        for (DBPProject project : workspace.getVisibleProjects()) {
+            LocalProjectInfo local = getLocalProject(project);
+            if (remoteProjectId.equals(local.remoteProjectId())) {
+                return local;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    public DDProjectSyncLocalBinding.ProjectNames syncNames(@NotNull DBPProject project) throws DBException {
+        DDProjectSyncLocalBinding binding = readBinding(project);
+        if (binding == null) {
+            return null;
+        }
+        return getOrCreate(binding.remoteProjectId()).syncNames(project);
+    }
+
     @NotNull
     public BindingStatus getBindingStatus(@NotNull DBPProject project) throws DBException {
         if (project.getWorkspace().getProject(project.getName()) != project) {
@@ -145,7 +187,7 @@ public class DDProjectManager {
         }
         DDProjectSyncLocalBinding binding;
         try {
-            binding = getOrCreate(project).getBinding(project);
+            binding = readBinding(project);
         } catch (IllegalStateException e) {
             if (project.getWorkspace().getProject(project.getName()) != project) {
                 return BindingStatus.PROJECT_REMOVED;
@@ -175,22 +217,29 @@ public class DDProjectManager {
     @NotNull
     public ProjectStatus calculateSyncStatus(@NotNull DBPProject project) throws DBException {
         DDProjectSyncLocalBinding binding = getAccountBinding(project);
-        return binding == null ? ProjectStatus.NOT_SYNC : getOrCreate(project).calculateSyncStatus(project);
+        return binding == null ? ProjectStatus.NOT_SYNC
+            : getOrCreate(binding.remoteProjectId()).calculateSyncStatus(project);
     }
 
     @NotNull
     public SyncResult synchronizeProject(@NotNull DBPProject project) throws DBException {
         DDProjectSyncLocalBinding binding = getAccountBinding(project);
-        return new SyncResult(project, binding == null ? ProjectStatus.NOT_SYNC : getOrCreate(project).synchronize(project));
+        return new SyncResult(project,
+            binding == null ? ProjectStatus.NOT_SYNC : getOrCreate(binding.remoteProjectId()).synchronize(project));
     }
 
     public void unbindProject(@NotNull DBPProject project) throws DBException {
         UUID accountId = requireAccountId();
-        DDProjectSyncLocalBinding binding = getOrCreate(project).getBinding(project);
-        if (binding != null && !binding.accountId().equals(accountId)) {
+        DDProjectSyncLocalBinding binding = readBinding(project);
+        if (binding == null) {
+            return;
+        }
+        if (!binding.accountId().equals(accountId)) {
             throw new DBException("Project is bound to another DataDam account: " + project.getName());
         }
-        getOrCreate(project).unbind(project);
+        DDProject local = getOrCreate(binding.remoteProjectId());
+        local.unbind(project);
+        projects.remove(binding.remoteProjectId(), local);
     }
 
     /** Removes only local shared projects bound to the account whose keys are being discarded. */
@@ -202,10 +251,12 @@ public class DDProjectManager {
             throw new DBException("Select an unshared local project before deleting DataDam projects");
         }
         for (DBPProject project : accountProjects) {
-            Path bindingFile = DDProjectSyncBindingStore.getBindingFile(project);
+            DDProjectSyncLocalBinding binding = readBinding(project);
             log.debug("Deleting local DataDam project '" + project.getName() + "'");
             workspace.deleteProject(project);
-            projects.remove(bindingFile);
+            if (binding != null) {
+                projects.remove(binding.remoteProjectId());
+            }
             log.debug("Deleted local DataDam project '" + project.getName() + "'");
         }
     }
@@ -214,7 +265,7 @@ public class DDProjectManager {
     public synchronized List<DBPProject> getAccountProjects(@NotNull UUID accountId) throws DBException {
         List<DBPProject> accountProjects = new ArrayList<>();
         for (DBPProject project : List.copyOf(workspace.getProjects())) {
-            DDProjectSyncLocalBinding binding = getOrCreate(project).getBinding(project);
+            DDProjectSyncLocalBinding binding = readBinding(project);
             if (binding != null && accountId.equals(binding.accountId())) {
                 accountProjects.add(project);
             }
@@ -228,7 +279,8 @@ public class DDProjectManager {
         @NotNull ConflictResolution resolution
     ) throws DBException {
         DDProjectSyncLocalBinding binding = getAccountBinding(project);
-        return binding == null ? ProjectStatus.NOT_SYNC : getOrCreate(project).resolveConflict(project, resolution);
+        return binding == null ? ProjectStatus.NOT_SYNC
+            : getOrCreate(binding.remoteProjectId()).resolveConflict(project, resolution);
     }
 
     @NotNull
@@ -237,6 +289,15 @@ public class DDProjectManager {
             return client.listProjects();
         } catch (DDShareException e) {
             throw new DBException("Error listing DataDam projects", e);
+        }
+    }
+
+    @Nullable
+    public DDSharedProject getRemoteProject(@NotNull UUID remoteProjectId) throws DBException {
+        try {
+            return client.getProject(remoteProjectId);
+        } catch (DDShareException e) {
+            throw new DBException("Error reading DataDam project: " + remoteProjectId, e);
         }
     }
 
@@ -269,30 +330,37 @@ public class DDProjectManager {
             }
         }
 
-        DBPProject project = workspace.createProject(uniqueProjectName(remote.name()), remote.description());
-
+        DBPProject project = workspace.createProject(
+            DDProjectSyncUtils.uniqueProjectName(workspace, remote.name(), null), remote.description());
+        DDProject local = getOrCreate(remote.id());
         try {
-            getOrCreate(project).importProject(project, remote);
+            local.importProject(project, remote);
             return project;
         } catch (DBException e) {
+            projects.remove(remote.id(), local);
             rollbackImport(project, e);
             throw e;
         } catch (Exception e) {
+            projects.remove(remote.id(), local);
             rollbackImport(project, e);
             throw new DBException("Error importing DataDam project '" + remote.name() + "'", e);
         }
     }
 
     @NotNull
-    private DDProject getOrCreate(@NotNull DBPProject project) {
-        Path bindingFile = DDProjectSyncBindingStore.getBindingFile(project);
-        return projects.computeIfAbsent(bindingFile, path -> new DDProject(path, syncService));
+    private DDProject getOrCreate(@NotNull UUID remoteProjectId) {
+        return projects.computeIfAbsent(remoteProjectId, id -> new DDProject(id, syncService, bindingStore));
+    }
+
+    @Nullable
+    private DDProjectSyncLocalBinding readBinding(@NotNull DBPProject project) throws DBException {
+        return bindingStore.load(project);
     }
 
     @Nullable
     private DDProjectSyncLocalBinding getAccountBinding(@NotNull DBPProject project) throws DBException {
         UUID accountId = requireAccountId();
-        DDProjectSyncLocalBinding binding = getOrCreate(project).getBinding(project);
+        DDProjectSyncLocalBinding binding = readBinding(project);
         return binding != null && binding.accountId().equals(accountId) ? binding : null;
     }
 
@@ -312,16 +380,6 @@ public class DDProjectManager {
         } catch (DBException e) {
             cause.addSuppressed(e);
         }
-    }
-
-    @NotNull
-    private String uniqueProjectName(@Nullable String remoteName) {
-        String base = CommonUtils.isEmpty(remoteName) ? "DataDam Project" : remoteName;
-        String name = base;
-        for (int suffix = 2; workspace.getProject(name) != null; suffix++) {
-            name = base + " (" + suffix + ")";
-        }
-        return name;
     }
 
     public record SyncResult(@NotNull DBPProject project, @NotNull ProjectStatus status) {

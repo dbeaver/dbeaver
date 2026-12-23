@@ -42,8 +42,11 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
-import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectListing;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventBatchResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 import org.jkiss.dbeaver.ui.dialogs.BaseDialog;
 
 import java.time.format.DateTimeFormatter;
@@ -52,13 +55,21 @@ import java.util.List;
 import java.util.function.Function;
 
 public class DDProjectImportHandler extends AbstractHandler {
-    private final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
+    private final DDProjectUIManager uiManager;
+
+    public DDProjectImportHandler() {
+        this(DDProjectUIManager.getInstance());
+    }
+
+    public DDProjectImportHandler(@NotNull DDProjectUIManager uiManager) {
+        this.uiManager = uiManager;
+    }
 
     @Nullable
     @Override
     public Object execute(@NotNull ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        AbstractJob job = new AbstractJob(DDTrackingUIMessages.project_sync_import_job) {
+        AbstractJob job = new AbstractJob(DDTrackingUIMessages.project_sync_import_list_job) {
             @NotNull
             @Override
             protected IStatus run(@NotNull DBRProgressMonitor monitor) {
@@ -77,7 +88,8 @@ public class DDProjectImportHandler extends AbstractHandler {
                     if (selected == null || monitor.isCanceled()) {
                         return Status.CANCEL_STATUS;
                     }
-                    return importProjects(selected, monitor);
+                    importProjects(selected, shell);
+                    return Status.OK_STATUS;
                 } catch (DBException e) {
                     UIUtils.asyncExec(() -> showError(DDTrackingUIMessages.project_sync_import_list_failed, e));
                     return Status.error(DDTrackingUIMessages.project_sync_import_list_failed, e);
@@ -87,6 +99,15 @@ public class DDProjectImportHandler extends AbstractHandler {
         job.setUser(true);
         job.schedule();
         return null;
+    }
+
+    public void importRemoteProject(@NotNull DDSharedProject remote, @NotNull Shell shell) {
+        importProjects(List.of(remote), shell);
+    }
+
+    private void importProjects(@NotNull List<DDSharedProject> projects, @NotNull Shell shell) {
+        DDProjectEventService.getInstance().submit(projects.stream().map(DDProjectEvent.Import::new).toList(),
+            result -> UIUtils.asyncExec(() -> showImportResult(shell, result)));
     }
 
     @Nullable
@@ -109,26 +130,25 @@ public class DDProjectImportHandler extends AbstractHandler {
         return dialog.open() == Window.OK ? dialog.getSelectedProjects() : null;
     }
 
-    @NotNull
-    public IStatus importProjects(@NotNull List<DDSharedProject> selected, @NotNull DBRProgressMonitor monitor) {
-        ProjectJobBatchResult<?> result = uiManager.importProjects(selected, monitor);
+    private void showImportResult(@NotNull Shell shell, @NotNull DDProjectEventBatchResult result) {
+        if (shell.isDisposed()) {
+            return;
+        }
         uiManager.refreshProjectVisibility();
-        UIUtils.asyncExec(() -> {
-            if (!result.canceled()) {
-                if (!result.results().isEmpty()) {
-                    DDUIUtils.showNotification(DDTrackingUIMessages.project_sync_title,
-                        NLS.bind(DDTrackingUIMessages.project_sync_import_success, result.results().size()),
-                        DBPMessageType.INFORMATION, null);
-                }
-                if (!result.failures().isEmpty()) {
-                    String errors = String.join("\n", result.failures().stream()
-                        .map(failure -> failure.projectName() + ": " + failure.error().getMessage()).toList());
-                    DDUIUtils.showNotification(DDTrackingUIMessages.project_sync_title,
-                        NLS.bind(DDTrackingUIMessages.projects_errors, errors), DBPMessageType.ERROR, null);
-                }
-            }
-        });
-        return result.canceled() ? Status.CANCEL_STATUS : Status.OK_STATUS;
+        long imported = result.results().stream()
+            .filter(outcome -> outcome.status() == DDProjectEventResult.Status.SUCCESS && outcome.value() != null).count();
+        if (imported > 0) {
+            DDUIUtils.showNotification(DDTrackingUIMessages.project_sync_title,
+                NLS.bind(DDTrackingUIMessages.project_sync_import_success, imported), DBPMessageType.INFORMATION, null);
+        }
+        List<String> errors = result.results().stream()
+            .filter(outcome -> outcome.status() == DDProjectEventResult.Status.FAILED)
+            .map(outcome -> ((DDProjectEvent.Import) outcome.event()).project().name()
+                + ": " + outcome.error().getMessage()).toList();
+        if (!errors.isEmpty()) {
+            DDUIUtils.showNotification(DDTrackingUIMessages.project_sync_title,
+                NLS.bind(DDTrackingUIMessages.projects_errors, String.join("\n", errors)), DBPMessageType.ERROR, null);
+        }
     }
 
     private void showError(@NotNull String message, @NotNull Throwable error) {

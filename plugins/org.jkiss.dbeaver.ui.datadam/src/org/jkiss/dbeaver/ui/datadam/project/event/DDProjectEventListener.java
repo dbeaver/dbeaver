@@ -16,121 +16,121 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.event;
 
+import com.dbeaver.datadam.dam.remote.api.DDRemoteDamSettingKeys;
 import com.dbeaver.datadam.dam.remote.api.model.DDSharedProjectEvent;
-import org.eclipse.core.runtime.jobs.IJobChangeEvent;
-import org.eclipse.core.runtime.jobs.JobChangeAdapter;
+import com.dbeaver.datadam.share.api.model.DDSharedProject;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventSource;
+import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteResolver;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectRenameService;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
-import org.jkiss.dbeaver.ui.datadam.project.event.actions.*;
+import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectImportHandler;
+import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectStartupSyncHandler;
+import org.jkiss.dbeaver.ui.datadam.project.handler.DDProjectUpdateHandler;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
-public class DDProjectEventListener implements DDSharedProjectEventSource.Subscriber {
+/** Routes server notifications through the project handlers once a workbench window is available. */
+public final class DDProjectEventListener implements DDSharedProjectEventSource.Subscriber {
     private static final Log log = Log.getLog(DDProjectEventListener.class);
+
     private final DDProjectUIManager uiManager;
     private final List<DDSharedProjectEvent> pendingEvents = new ArrayList<>();
+    private final DDProjectImportHandler importHandler;
+    private final DDProjectRenameService renameService;
+    private final DDProjectUpdateHandler updateHandler;
+    private final DDProjectStartupSyncHandler startupSyncHandler;
+    private final DDProjectMissingRemoteResolver missingRemoteResolver;
     private State state = State.STOPPED;
-    private boolean syncRunning;
-    private boolean syncRequested;
+    private volatile boolean fileSyncEnabled;
+    @Nullable
     private CompletableFuture<Shell> waitingForShell;
+    @Nullable
+    private Shell shell;
 
     private enum State {
-        STOPPED, SYNCHRONIZING, LISTENING
+        STOPPED, WAITING_FOR_SHELL, LISTENING
     }
 
     public DDProjectEventListener(@NotNull DDProjectUIManager uiManager) {
         this.uiManager = uiManager;
+        // The listener is constructed before DDProjectUIManager.getInstance() can return this manager.
+        importHandler = new DDProjectImportHandler(uiManager);
+        renameService = new DDProjectRenameService();
+        updateHandler = new DDProjectUpdateHandler(uiManager);
+        startupSyncHandler = new DDProjectStartupSyncHandler(uiManager, updateHandler);
+        missingRemoteResolver = new DDProjectMissingRemoteResolver();
+        DBDamSettingsStore.getInstance().addListener(settings -> updateFileSyncEnabled(settings != null
+            && settings.isDamEnabled(DDRemoteDamSettingKeys.PROJECTS_STREAM_SYNC, false)));
+    }
+
+    private synchronized void updateFileSyncEnabled(boolean enabled) {
+        boolean wasEnabled = fileSyncEnabled;
+        fileSyncEnabled = enabled;
+        if (enabled && !wasEnabled && state == State.LISTENING) {
+            Shell currentShell = shell;
+            if (currentShell == null || currentShell.isDisposed()) {
+                state = State.WAITING_FOR_SHELL;
+                waitForShell();
+            } else {
+                startupSyncHandler.synchronize(currentShell);
+            }
+        }
     }
 
     @Override
     public synchronized void start() {
-        if (state != State.STOPPED) {
-            return;
-        }
-        state = State.SYNCHRONIZING;
-        log.debug("Started DataDam project stream sync");
-        if (syncRunning) {
-            syncRequested = true;
-        } else {
-            startSynchronization();
-        }
-    }
-
-    public synchronized void requestSynchronization() {
         if (state == State.STOPPED) {
-            return;
-        }
-        state = State.SYNCHRONIZING;
-        if (syncRunning) {
-            syncRequested = true;
-        } else {
-            startSynchronization();
+            state = State.WAITING_FOR_SHELL;
+            waitForShell();
         }
     }
 
     @Override
     public synchronized void stop() {
-        if (state != State.STOPPED) {
-            log.debug("Stopped DataDam project stream sync");
-        }
         state = State.STOPPED;
-        syncRequested = false;
         pendingEvents.clear();
+        shell = null;
         if (waitingForShell != null) {
             waitingForShell.cancel(false);
             waitingForShell = null;
-            syncRunning = false;
         }
     }
 
     @Override
     public synchronized void onEvent(@NotNull DDSharedProjectEvent event) throws DBException {
-        switch (state) {
-            case STOPPED -> log.debug("Ignoring shared project event " + event.change()
-                + " for project " + event.projectId() + ": stream sync stopped");
-            case SYNCHRONIZING -> pendingEvents.add(event);
-            case LISTENING -> DDSharedProjectEventSource.Subscriber.super.onEvent(event);
-            default -> throw new IllegalStateException("Unexpected project sync state: " + state);
+        if (state == State.STOPPED) {
+            return;
         }
+        if (state == State.WAITING_FOR_SHELL) {
+            pendingEvents.add(event);
+            return;
+        }
+        if (shell == null || shell.isDisposed()) {
+            state = State.WAITING_FOR_SHELL;
+            pendingEvents.add(event);
+            waitForShell();
+            return;
+        }
+        DDSharedProjectEventSource.Subscriber.super.onEvent(event);
     }
 
-    private void startSynchronization() {
-        syncRunning = true;
-        CompletableFuture<Shell> ready = waitForWorkbenchShell();
-        waitingForShell = ready;
-        ready.thenAccept(shell -> {
-            synchronized (DDProjectEventListener.this) {
-                if (!ready.equals(waitingForShell) || state == State.STOPPED) {
-                    return;
-                }
-                waitingForShell = null;
-                SyncAllJob job = new SyncAllJob(uiManager, shell);
-                job.addJobChangeListener(new JobChangeAdapter() {
-                    @Override
-                    public void done(@NotNull IJobChangeEvent event) {
-                        job.removeJobChangeListener(this);
-                        synchronizationFinished();
-                    }
-                });
-                job.setUser(true);
-                job.schedule();
-            }
-        });
-    }
-
-    @NotNull
-    private CompletableFuture<Shell> waitForWorkbenchShell() {
+    private void waitForShell() {
         CompletableFuture<Shell> ready = new CompletableFuture<>();
+        waitingForShell = ready;
         UIUtils.asyncExec(new Runnable() {
             @Override
             public void run() {
@@ -139,9 +139,9 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
                 }
                 if (PlatformUI.isWorkbenchRunning()) {
                     for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
-                        Shell shell = window.getShell();
-                        if (shell != null && !shell.isDisposed() && shell.isVisible()) {
-                            ready.complete(shell);
+                        Shell windowShell = window.getShell();
+                        if (windowShell != null && !windowShell.isDisposed() && windowShell.isVisible()) {
+                            ready.complete(windowShell);
                             return;
                         }
                     }
@@ -149,53 +149,79 @@ public class DDProjectEventListener implements DDSharedProjectEventSource.Subscr
                 Display.getCurrent().timerExec(250, this);
             }
         });
-        return ready;
+        // Do not fetch remote projects or open dialogs on the UI thread while draining buffered events.
+        ready.thenAcceptAsync(windowShell -> {
+            synchronized (DDProjectEventListener.this) {
+                if (state != State.WAITING_FOR_SHELL || waitingForShell != ready) {
+                    return;
+                }
+                waitingForShell = null;
+                shell = windowShell;
+                state = State.LISTENING;
+                for (DDSharedProjectEvent event : pendingEvents) {
+                    try {
+                        DDSharedProjectEventSource.Subscriber.super.onEvent(event);
+                    } catch (DBException | RuntimeException e) {
+                        log.warn("Could not process buffered shared project event", e);
+                    }
+                }
+                pendingEvents.clear();
+            }
+            startupSyncHandler.synchronize(windowShell);
+        });
     }
 
-    private synchronized void synchronizationFinished() {
-        syncRunning = false;
-        if (state == State.STOPPED) {
-            return;
-        }
-        if (syncRequested) {
-            syncRequested = false;
-            startSynchronization();
-            return;
-        }
-        state = State.LISTENING;
-        for (DDSharedProjectEvent event : pendingEvents) {
-            try {
-                DDSharedProjectEventSource.Subscriber.super.onEvent(event);
-            } catch (DBException | RuntimeException e) {
-                log.warn("Could not process buffered shared project event", e);
-            }
-        }
-        pendingEvents.clear();
+    @NotNull
+    private Shell shell() {
+        return Objects.requireNonNull(shell);
     }
 
     @Override
     public void projectCreated(@NotNull DDSharedProjectEvent event) throws DBException {
-        schedule(new ProjectCreatedAction(uiManager, event.projectId()));
+        if (!fileSyncEnabled) {
+            return;
+        }
+        DDProjectManager manager = uiManager.getProjectManager();
+        if (manager.isCreatingProject(event.projectId()) || uiManager.findLocalProject(event.projectId()) != null) {
+            return;
+        }
+        DDSharedProject remote = manager.getRemoteProject(event.projectId());
+        if (remote != null) {
+            Shell windowShell = shell();
+            UIUtils.asyncExec(() -> importHandler.importRemoteProject(remote, windowShell));
+        }
     }
 
     @Override
     public void projectMetadataUpdated(@NotNull DDSharedProjectEvent event) throws DBException {
-        log.debug("Shared project metadata updated: " + event.projectId());
-        // Metadata is currently fetched through the client whenever it is needed.
+        var local = uiManager.findLocalProject(event.projectId());
+        if (local != null) {
+            UIUtils.asyncExec(() -> renameService.synchronizeNames(local.project()));
+        }
     }
 
     @Override
     public void projectConfigurationUpdated(@NotNull DDSharedProjectEvent event) throws DBException {
-        schedule(new ProjectConfigurationUpdatedAction(uiManager, event.projectId()));
+        if (!fileSyncEnabled) {
+            return;
+        }
+        var local = uiManager.findLocalProject(event.projectId());
+        if (local != null) {
+            Shell windowShell = shell();
+            UIUtils.asyncExec(() -> updateHandler.handleProject(local.project(), windowShell));
+        }
     }
 
     @Override
     public void projectDeleted(@NotNull DDSharedProjectEvent event) throws DBException {
-        schedule(new ProjectDeletedAction(uiManager, event.projectId()));
-    }
-
-    private void schedule(@NotNull AbstractProjectEventJob job) {
-        job.setUser(true);
-        job.schedule();
+        if (!fileSyncEnabled) {
+            return;
+        }
+        var local = uiManager.findLocalProject(event.projectId());
+        if (local != null) {
+            Shell windowShell = shell();
+            UIUtils.asyncExec(() -> missingRemoteResolver.resolve(
+                local.project(), windowShell, uiManager::refreshProjectVisibility));
+        }
     }
 }

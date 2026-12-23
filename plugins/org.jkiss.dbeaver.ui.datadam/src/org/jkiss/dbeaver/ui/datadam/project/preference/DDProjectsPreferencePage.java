@@ -23,7 +23,6 @@ import com.dbeaver.datadam.share.api.model.DDSharedProject;
 import com.dbeaver.datadam.sso.api.DDPermissionIds;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.MultiStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ActionContributionItem;
@@ -76,10 +75,12 @@ import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectConflictResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectEditDialog;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
-import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectView;
-import org.jkiss.dbeaver.ui.datadam.project.event.actions.ProjectDeletedAction;
-import org.jkiss.dbeaver.ui.dialogs.StandardErrorDialog;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventBatchResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 import org.jkiss.dbeaver.ui.preferences.AbstractPrefPage;
 import org.jkiss.dbeaver.utils.PrefUtils;
 
@@ -93,13 +94,13 @@ import java.util.function.Predicate;
 public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkbenchPreferencePage {
     private static final Log log = Log.getLog(DDProjectsPreferencePage.class);
     public static final String PAGE_ID = "org.jkiss.dbeaver.preferences.synchronization.projects";
-    private static final String PLUGIN_ID = "org.jkiss.dbeaver.ui.datadam";
     private static final String PREF_SHOW_REMOTE_PROJECTS = "datadam.projects.showRemoteProjects";
     private static final int MIN_VISIBLE_ROWS = 6;
     private static final int MAX_VISIBLE_ROWS = 12;
 
     private final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
     private final DDProjectConflictResolver conflictResolver = new DDProjectConflictResolver(uiManager);
+    private final DDProjectMissingRemoteResolver missingRemoteResolver = new DDProjectMissingRemoteResolver();
     private final DBDamKeyBundleService keyBundles = DBDamKeyBundleService.getInstance();
     private final DBDamSettingsStore settingsStore = DBDamSettingsStore.getInstance();
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -138,7 +139,6 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private Button syncAllButton;
     private Button importAllButton;
     private ActionContributionItem unbindItem;
-    private boolean operationRunning;
     @Nullable
     private AbstractJob projectRefreshJob;
     private boolean projectRefreshPending;
@@ -485,7 +485,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     private void updateSelectionActions() {
         List<DDProjectView> selection = selectedRows();
         SelectionSyncAction syncAction = selectionSyncAction(selection);
-        boolean available = !operationRunning && uiManager.isProjectSyncReady();
+        boolean available = uiManager.isProjectSyncReady();
         editAction.setEnabled(available && selection.size() == 1 && selection.get(0).remoteProject() != null);
         this.syncAction.setEnabled(available && syncAction != SelectionSyncAction.NONE);
         boolean download = syncAction == SelectionSyncAction.DOWNLOAD;
@@ -503,7 +503,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         boolean hasRemote = false;
         for (var item : viewer.getTable().getItems()) {
             DDProjectView view = (DDProjectView) item.getData();
-            hasLocal |= canSynchronize(view) || isMissingOnServer(view);
+            hasLocal |= canSynchronize(view);
             hasRemote |= canImport(view);
         }
         syncAllButton.setEnabled(available && hasLocal);
@@ -653,7 +653,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void scheduleProjectRefresh() {
-        if (!isIntegrationEnabled() || !projectRefreshPending || projectRefreshJob != null || loadingProjects || operationRunning
+        if (!isIntegrationEnabled() || !projectRefreshPending || projectRefreshJob != null || loadingProjects
             || viewer.getControl().isDisposed()) {
             return;
         }
@@ -769,7 +769,9 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             getShell(), DDTrackingUIMessages.projects_connect, project, project.getName(), project.getDescription());
         if (editor.open() == Window.OK) {
             var details = editor.getDetails();
-            runOperation(monitor -> uiManager.shareProject(details.project(), details.name(), details.description(), monitor));
+            DDProjectEventService.getInstance().submit(
+                new DDProjectEvent.Share(details.project(), details.name(), details.description()),
+                outcome -> handleMetadataResult(outcome, DDTrackingUIMessages.project_sync_share_failed));
         }
     }
 
@@ -783,8 +785,25 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             getShell(), DDTrackingUIMessages.projects_edit, project, project.name(), project.description());
         if (editor.open() == Window.OK) {
             var details = editor.getDetails();
-            runOperation(monitor -> uiManager.updateProject(details.project(), details.name(), details.description(), monitor));
+            DDProjectEventService.getInstance().submit(
+                new DDProjectEvent.UpdateMetadata(details.project(), details.name(), details.description()),
+                outcome -> handleMetadataResult(outcome, DDTrackingUIMessages.project_edit_failed));
         }
+    }
+
+    private void handleMetadataResult(
+        @NotNull DDProjectEventResult<DDSharedProject> outcome, @NotNull String failureMessage
+    ) {
+        UIUtils.asyncExec(() -> {
+            if (viewer.getControl().isDisposed()) {
+                return;
+            }
+            if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
+                uiManager.refreshProjectVisibility();
+            } else if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+                showError(failureMessage, outcome.error());
+            }
+        });
     }
 
     private void syncSelected() {
@@ -798,73 +817,68 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private void syncProjects(@NotNull List<DBPProject> projects) {
-        syncProjects(projects, List.of());
-    }
-
-    private void syncProjects(@NotNull List<DBPProject> projects, @NotNull List<UUID> missingProjectIds) {
-        ProjectJobBatchResult<?> result = runOperation(monitor -> {
-            ProjectJobBatchResult<?> synced = uiManager.synchronizeProjects(projects, monitor);
-            if (!synced.canceled()) {
-                for (UUID projectId : missingProjectIds) {
-                    if (monitor.isCanceled()) {
-                        break;
-                    }
-                    IStatus status = new ProjectDeletedAction(uiManager, projectId).runDirectly(monitor);
-                    if (status.matches(IStatus.CANCEL)) {
-                        continue;
-                    }
-                    if (status.getSeverity() == IStatus.ERROR) {
-                        break;
+        DDProjectEventService.getInstance().submit(projects.stream().map(DDProjectEvent.Synchronize::new).toList(),
+            result -> UIUtils.asyncExec(() -> {
+                if (viewer.getControl().isDisposed()) {
+                    return;
+                }
+                finishBatch(result);
+                List<DBPProject> conflicts = getConflictedProjects(result);
+                if (conflicts.size() == 1) {
+                    resolveProjectConflict(conflicts.getFirst());
+                } else if (!conflicts.isEmpty()) {
+                    showConflictWarning(conflicts);
+                }
+                for (DDProjectEventResult<?> outcome : result.results()) {
+                    if (outcome.status() == DDProjectEventResult.Status.SUCCESS
+                        && outcome.value() instanceof SyncResult sync
+                        && sync.status() == ProjectStatus.MISSING_ON_SERVER) {
+                        missingRemoteResolver.resolve(sync.project(), getShell(), this::refreshAfterOperation);
                     }
                 }
-            }
-            return synced;
-        });
-        if (result != null) {
-            List<DBPProject> conflicts = getConflictedProjects(result);
-            if (conflicts.size() == 1) {
-                resolveProjectConflict(conflicts.getFirst());
-            } else if (!conflicts.isEmpty()) {
-                showConflictWarning(result);
-            }
-        }
+            }));
     }
 
     private void importProjects(@NotNull List<DDSharedProject> projects) {
-        runOperation(monitor -> uiManager.importProjects(projects, monitor));
+        DDProjectEventService.getInstance().submit(projects.stream().map(DDProjectEvent.Import::new).toList(),
+            result -> UIUtils.asyncExec(() -> {
+                if (!viewer.getControl().isDisposed()) {
+                    finishBatch(result);
+                }
+            }));
     }
 
     private void resolveProjectConflict(@NotNull DBPProject project) {
-        if (operationRunning) {
-            return;
-        }
-        operationRunning = true;
-        updateSelectionActions();
         Shell shell = getShell();
-        DBRRunnableWithResult<ProjectStatus> operation = new DBRRunnableWithResult<>() {
-            @Override
-            public void run(@NotNull DBRProgressMonitor monitor) throws InvocationTargetException {
+        try {
+            UIUtils.runInProgressDialog(monitor -> {
                 try {
-                    result = conflictResolver.resolve(project, monitor, shell);
+                    conflictResolver.resolve(project, monitor, shell,
+                        outcome -> UIUtils.asyncExec(() -> finishConflictResolution(project, outcome)));
                 } catch (DBException e) {
                     throw new InvocationTargetException(e);
                 }
-            }
-        };
-        try {
-            UIUtils.runInProgressDialog(operation);
-            if (operation.getResult() == ProjectStatus.CONFLICT) {
+            });
+        } catch (InvocationTargetException e) {
+            showError(DDTrackingUIMessages.project_sync_resolve_failed, e.getTargetException());
+            finishConflictResolution(project, null);
+        }
+    }
+
+    private void finishConflictResolution(
+        @NotNull DBPProject project, @Nullable DDProjectEventResult<ProjectStatus> outcome
+    ) {
+        if (outcome != null && !viewer.getControl().isDisposed()) {
+            if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+                showError(DDTrackingUIMessages.project_sync_resolve_failed, outcome.error());
+            } else if (outcome.status() == DDProjectEventResult.Status.SUCCESS
+                && outcome.value() == ProjectStatus.CONFLICT) {
                 MessageDialog.openWarning(getShell(), DDTrackingUIMessages.project_sync_title,
                     NLS.bind(DDTrackingUIMessages.projects_conflicts, project.getName()));
             }
-        } catch (InvocationTargetException e) {
-            showError(DDTrackingUIMessages.project_sync_resolve_failed, e.getTargetException());
-        } finally {
-            operationRunning = false;
-            if (!viewer.getControl().isDisposed()) {
-                uiManager.refreshProjectVisibility();
-                loadProjects();
-            }
+        }
+        if (!viewer.getControl().isDisposed()) {
+            refreshAfterOperation();
         }
     }
 
@@ -878,26 +892,29 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             ? NLS.bind(DDTrackingUIMessages.project_sync_unbind_confirm_message, projects.get(0).getName())
             : DDTrackingUIMessages.projects_unbind_selected_confirm_message;
         if (UIUtils.confirmAction(getShell(), DDTrackingUIMessages.project_sync_unbind_confirm_title, message)) {
-            runOperation(monitor -> uiManager.unbindProjects(projects, monitor));
+            DDProjectEventService.getInstance().submit(projects.stream().map(DDProjectEvent.Unbind::new).toList(),
+                result -> UIUtils.asyncExec(() -> {
+                    if (viewer.getControl().isDisposed()) {
+                        return;
+                    }
+                    uiManager.refreshProjectVisibility();
+                    List<String> errors = result.results().stream()
+                        .filter(outcome -> outcome.status() == DDProjectEventResult.Status.FAILED)
+                        .map(outcome -> ((DDProjectEvent.Unbind) outcome.event()).project().getName()
+                            + ": " + outcome.error().getMessage())
+                        .toList();
+                    if (!errors.isEmpty()) {
+                        showError(DDTrackingUIMessages.project_sync_unbind_failed,
+                            new DBException(String.join("\n", errors)));
+                    }
+                }));
         }
     }
 
     private void syncAll() {
         List<DBPProject> projects = getProjectViews(this::canSynchronize).stream()
             .map(DDProjectView::localProject).toList();
-        List<UUID> missingProjectIds = new ArrayList<>();
-        try {
-            for (DDProjectView view : getProjectViews(this::isMissingOnServer)) {
-                UUID projectId = uiManager.getProjectManager().getLocalProject(view.localProject()).remoteProjectId();
-                if (projectId != null) {
-                    missingProjectIds.add(projectId);
-                }
-            }
-        } catch (DBException e) {
-            showError(DDTrackingUIMessages.project_sync_deleted_failed, e);
-            return;
-        }
-        syncProjects(projects, missingProjectIds);
+        syncProjects(projects);
     }
 
     private void importAll() {
@@ -919,12 +936,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     private boolean canSynchronize(@NotNull DDProjectView view) {
-        return view.localProject() != null && view.status() != ProjectStatus.NOT_SYNC
-            && view.status() != ProjectStatus.MISSING_ON_SERVER;
-    }
-
-    private boolean isMissingOnServer(@NotNull DDProjectView view) {
-        return view.localProject() != null && view.status() == ProjectStatus.MISSING_ON_SERVER;
+        return view.localProject() != null && view.status() != ProjectStatus.NOT_SYNC;
     }
 
     private boolean canImport(@NotNull DDProjectView view) {
@@ -954,55 +966,37 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         SYNCHRONIZE
     }
 
-    @Nullable
-    private ProjectJobBatchResult<?> runOperation(@NotNull Function<DBRProgressMonitor, ProjectJobBatchResult<?>> operation) {
-        if (operationRunning) {
-            return null;
+    private void finishBatch(@NotNull DDProjectEventBatchResult result) {
+        refreshAfterOperation();
+        List<String> errors = result.results().stream()
+            .filter(outcome -> outcome.status() == DDProjectEventResult.Status.FAILED)
+            .map(outcome -> projectName(outcome.event()) + ": " + outcome.error().getMessage()).toList();
+        if (!errors.isEmpty()) {
+            showError(NLS.bind(DDTrackingUIMessages.projects_errors, String.join("\n", errors)),
+                new DBException(String.join("\n", errors)));
         }
-        operationRunning = true;
-        updateSelectionActions();
-        ProjectJobBatchResult<?> result = null;
-        try {
-            DBRRunnableWithResult<ProjectJobBatchResult<?>> runner = new DBRRunnableWithResult<>() {
-                @Override
-                public void run(@NotNull DBRProgressMonitor monitor) {
-                    this.result = operation.apply(monitor);
-                }
-            };
-            try {
-                UIUtils.runInProgressDialog(runner);
-                result = runner.getResult();
-            } catch (InvocationTargetException e) {
-                showError(DDTrackingUIMessages.project_sync_title, e.getTargetException());
-            }
-        } finally {
-            operationRunning = false;
-            if (!viewer.getControl().isDisposed()) {
-                uiManager.refreshProjectVisibility();
-                loadProjects();
-            }
-        }
-        if (result == null) {
-            return null;
-        }
-        if (!result.failures().isEmpty() && !viewer.getControl().isDisposed()) {
-            IStatus[] errors = result.failures().stream().map(failure -> {
-                String message = failure.projectName() + ": " + failure.error().getMessage();
-                return Status.error(message, new DBException(message, failure.error().getException()));
-            }).toArray(IStatus[]::new);
-            String message = NLS.bind(DDTrackingUIMessages.projects_errors,
-                String.join("\n", Arrays.stream(errors).map(IStatus::getMessage).toList()));
-            new StandardErrorDialog(getShell(), DDTrackingUIMessages.project_sync_title, message,
-                new MultiStatus(PLUGIN_ID, 0, errors, message, null), IStatus.ERROR).open();
-        }
-        return result;
     }
 
-    private void showConflictWarning(@NotNull ProjectJobBatchResult<?> result) {
+    private void refreshAfterOperation() {
+        if (!viewer.getControl().isDisposed()) {
+            uiManager.refreshProjectVisibility();
+            loadProjects();
+        }
+    }
+
+    @NotNull
+    private String projectName(@NotNull DDProjectEvent<?> event) {
+        return switch (event) {
+            case DDProjectEvent.Import request -> request.project().name();
+            case DDProjectEvent.Synchronize request -> request.project().getName();
+            default -> throw new IllegalArgumentException("Unexpected batch event: " + event);
+        };
+    }
+
+    private void showConflictWarning(@NotNull List<DBPProject> conflictedProjects) {
         if (viewer.getControl().isDisposed()) {
             return;
         }
-        List<DBPProject> conflictedProjects = getConflictedProjects(result);
         if (!conflictedProjects.isEmpty()) {
             MessageDialog.openWarning(getShell(), DDTrackingUIMessages.project_sync_title,
                 NLS.bind(DDTrackingUIMessages.projects_conflicts,
@@ -1011,20 +1005,15 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
     }
 
     @NotNull
-    private List<DBPProject> getConflictedProjects(@NotNull ProjectJobBatchResult<?> result) {
+    private List<DBPProject> getConflictedProjects(@NotNull DDProjectEventBatchResult result) {
         List<DBPProject> conflictedProjects = new ArrayList<>();
-        for (Object value : result.results()) {
-            DBPProject project = conflictedProject(value);
-            if (project != null) {
-                conflictedProjects.add(project);
+        for (DDProjectEventResult<?> outcome : result.results()) {
+            if (outcome.status() == DDProjectEventResult.Status.SUCCESS
+                && outcome.value() instanceof SyncResult sync && sync.status() == ProjectStatus.CONFLICT) {
+                conflictedProjects.add(sync.project());
             }
         }
         return conflictedProjects;
-    }
-
-    @Nullable
-    private DBPProject conflictedProject(@NotNull Object value) {
-        return value instanceof SyncResult sync && sync.status() == ProjectStatus.CONFLICT ? sync.project() : null;
     }
 
     private void showError(@NotNull String message, @NotNull Throwable error) {

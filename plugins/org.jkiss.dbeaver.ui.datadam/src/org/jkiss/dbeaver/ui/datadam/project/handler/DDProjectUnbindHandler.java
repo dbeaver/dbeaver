@@ -16,31 +16,35 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.handler;
 
-import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.osgi.util.NLS;
-import org.eclipse.ui.handlers.HandlerUtil;
+import org.eclipse.swt.widgets.Shell;
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
-import org.jkiss.dbeaver.ui.datadam.project.job.DDProjectUnbindJob;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
-public class DDProjectUnbindHandler extends DDProjectHandler<DDProjectUnbindJob> {
-    @Nullable
+public class DDProjectUnbindHandler extends DDProjectHandler {
     @Override
-    protected DDProjectUnbindJob createJob(@NotNull ExecutionEvent event, @NotNull DBPProject project) {
+    protected void doHandleProject(@NotNull DBPProject project, @NotNull Shell shell) {
         if (!UIUtils.confirmAction(
-            HandlerUtil.getActiveShell(event),
+            shell,
             DDTrackingUIMessages.project_sync_unbind_confirm_title,
             NLS.bind(DDTrackingUIMessages.project_sync_unbind_confirm_message, project.getName()))) {
-            return null;
+            return;
         }
-        return new DDProjectUnbindJob(project);
-    }
-
-    @Override
-    protected void onSuccess(@NotNull DBPProject project, @NotNull DDProjectUnbindJob job) {
-        showMessage(project, DDTrackingUIMessages.project_sync_unbind_success);
+        DDProjectEventService.getInstance().submit(new DDProjectEvent.Unbind(project), outcome -> UIUtils.asyncExec(() -> {
+            if (shell.isDisposed()) {
+                return;
+            }
+            uiManager.refreshProjectVisibility();
+            if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
+                showMessage(project, DDTrackingUIMessages.project_sync_unbind_success);
+            } else if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+                showError(project, DDTrackingUIMessages.project_sync_unbind_failed, outcome.error());
+            }
+        }));
     }
 }

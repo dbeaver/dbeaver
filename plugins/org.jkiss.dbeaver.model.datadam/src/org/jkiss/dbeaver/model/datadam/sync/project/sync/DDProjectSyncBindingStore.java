@@ -36,21 +36,25 @@ public final class DDProjectSyncBindingStore {
     private static final Log log = Log.getLog(DDProjectSyncBindingStore.class);
     private static final String BINDING_FILE_NAME = "datadam-sync.json";
     private static final Gson GSON = JSONUtils.PRETTY_GSON;
-    @NotNull
-    private final Path bindingFile;
+    private static final DDProjectSyncBindingStore INSTANCE = new DDProjectSyncBindingStore();
 
-    DDProjectSyncBindingStore(@NotNull Path bindingFile) {
-        this.bindingFile = bindingFile.toAbsolutePath().normalize();
+    private DDProjectSyncBindingStore() {
     }
 
-    /** Canonical lookup key; resolving it does not create the metadata directory. */
     @NotNull
-    public static Path getBindingFile(@NotNull DBPProject project) {
+    public static synchronized DDProjectSyncBindingStore getInstance() {
+        return INSTANCE;
+    }
+
+    /** Resolves the local binding file without creating the metadata directory. */
+    @NotNull
+    public Path getBindingFile(@NotNull DBPProject project) {
         return project.getMetadataFolder(false).resolve(BINDING_FILE_NAME).toAbsolutePath().normalize();
     }
 
     @Nullable
-    DDProjectSyncLocalBinding load() throws DBException {
+    public DDProjectSyncLocalBinding load(@NotNull DBPProject project) throws DBException {
+        Path bindingFile = getBindingFile(project);
         if (!Files.isRegularFile(bindingFile)) {
             return null;
         }
@@ -63,7 +67,8 @@ public final class DDProjectSyncBindingStore {
         }
     }
 
-    void save(@NotNull DDProjectSyncLocalBinding binding) throws DBException {
+    public void save(@NotNull DBPProject project, @NotNull DDProjectSyncLocalBinding binding) throws DBException {
+        Path bindingFile = getBindingFile(project);
         validate(binding);
         Path temporary = null;
         try {
@@ -88,7 +93,8 @@ public final class DDProjectSyncBindingStore {
         }
     }
 
-    void delete() throws DBException {
+    public void delete(@NotNull DBPProject project) throws DBException {
+        Path bindingFile = getBindingFile(project);
         try {
             Files.deleteIfExists(bindingFile);
         } catch (IOException e) {
@@ -106,6 +112,10 @@ public final class DDProjectSyncBindingStore {
             if (CommonUtils.isEmpty(unitId)) {
                 throw new DBException("Invalid DataDam project binding");
             }
+        }
+        DDProjectSyncLocalBinding.ProjectNames names = binding.projectNames();
+        if (names != null && (CommonUtils.isEmpty(names.serverName()) || CommonUtils.isEmpty(names.appliedLocalName()))) {
+            throw new DBException("Invalid DataDam project binding");
         }
     }
 

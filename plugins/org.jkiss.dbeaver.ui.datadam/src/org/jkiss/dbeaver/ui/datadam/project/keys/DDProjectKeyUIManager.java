@@ -272,9 +272,6 @@ public final class DDProjectKeyUIManager {
             projectOperationLock.unlock();
             finishProjectCleanup();
         }
-        if (replacement != null) {
-            DDProjectUIManager.getInstance().requestFullSync();
-        }
     }
 
     private void prepareProjectDeletion(@NotNull DDProjectManager manager, @NotNull UUID accountId) throws DBException {

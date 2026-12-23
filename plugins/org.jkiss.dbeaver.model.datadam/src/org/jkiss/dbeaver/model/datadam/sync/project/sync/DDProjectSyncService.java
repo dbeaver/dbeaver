@@ -50,6 +50,34 @@ public class DDProjectSyncService {
     }
 
     @NotNull
+    public DDSharedProject getRemoteProject(@NotNull UUID projectId) throws DBException {
+        try {
+            DDSharedProject project = client.getProject(projectId);
+            if (project == null) {
+                throw new ProjectMissingException(projectId);
+            }
+            return project;
+        } catch (DDShareException e) {
+            throw new DBException("Error reading DataDam project: " + projectId, e);
+        }
+    }
+
+    static class ProjectMissingException extends DBException {
+        ProjectMissingException(@NotNull UUID projectId) {
+            super("DataDam project not found: " + projectId);
+        }
+    }
+
+    @NotNull
+    public DDSharedProject updateProjectName(@NotNull DDSharedProject project, @NotNull String name) throws DBException {
+        try {
+            return client.updateProject(project.id(), name, project.description());
+        } catch (DDShareException e) {
+            throw new DBException("Error renaming DataDam project: " + project.id(), e);
+        }
+    }
+
+    @NotNull
     public DDProjectSyncSnapshot getProjectSyncSnapshot(
         @NotNull DBPProject project,
         @NotNull DDProjectSyncLocalBinding binding
@@ -170,7 +198,8 @@ public class DDProjectSyncService {
 
             DDSharedProjectRevision revision = client.getCurrentProjectRevision(remoteProjectId);
             DDProjectSyncLocalBinding binding = new DDProjectSyncLocalBinding(
-                remoteProjectId, remote.projectOwner(), revision, content.getUnitIds());
+                remoteProjectId, remote.projectOwner(), revision, content.getUnitIds(), null,
+                new DDProjectSyncLocalBinding.ProjectNames(remote.name(), project.getName()));
             log.debug("Shared project '" + project.getName() + "' as DataDam project " + remoteProjectId);
             return new ShareResult(remote, binding);
         } catch (Exception e) {
@@ -194,7 +223,8 @@ public class DDProjectSyncService {
 
             content.write(project, pullResult.files());
             DDProjectSyncLocalBinding binding = new DDProjectSyncLocalBinding(
-                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds(), LocalDateTime.now());
+                remote.id(), remote.projectOwner(), pullResult.currentRevision(), content.getUnitIds(), LocalDateTime.now(),
+                new DDProjectSyncLocalBinding.ProjectNames(remote.name(), project.getName()));
             log.debug("Imported DataDam project " + remote.id() + " as local project '" + project.getName() + "'");
             return binding;
         } catch (DBException e) {
