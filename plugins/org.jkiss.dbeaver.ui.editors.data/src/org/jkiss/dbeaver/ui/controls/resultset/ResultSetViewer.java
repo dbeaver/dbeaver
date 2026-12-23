@@ -949,10 +949,7 @@ public class ResultSetViewer extends Viewer
                 changed = CommonUtils.isEmpty(this.availablePresentations) || !newPresentations.equals(this.availablePresentations);
                 this.availablePresentations = newPresentations;
                 if (!this.availablePresentations.isEmpty()) {
-                    var layout = presentations.getLayout();
-                    boolean parallel = layout != null && layout.id() == null;
-                    if (activePresentationDescriptor != null && !changed &&
-                        (parallel || !metadataChanged || activePresentationDescriptor.getPresentationType().isPersistent())) {
+                    if (activePresentationDescriptor != null && !changed && (!metadataChanged || presentations.canReuseAll())) {
                         updateFilterPanelVisibility();
                         fireResultSetModelPrepared();
                         return;
@@ -965,7 +962,8 @@ public class ResultSetViewer extends Viewer
                         (!metadataChanged || activePresentationDescriptor.getPresentationType().isPersistent())) {
                         fallback = activePresentationDescriptor;
                     }
-                    presentations.restore(fallback, presentationSwitchFolder != null && CommonUtils.isEmpty(preferredPresentationId));
+                    boolean allowSplit = presentationSwitchFolder != null && CommonUtils.isEmpty(preferredPresentationId);
+                    presentations.restore(fallback, allowSplit, metadataChanged);
                     changed = true;
                 } else {
                     log.debug("No presentations for result set [" + resultSet.getClass().getSimpleName() + "]");

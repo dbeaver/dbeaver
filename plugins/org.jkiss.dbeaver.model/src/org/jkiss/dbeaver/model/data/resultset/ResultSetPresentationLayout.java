@@ -35,20 +35,20 @@ public record ResultSetPresentationLayout(
     @NotNull List<ResultSetPresentationLayout> children
 ) {
     public enum Edge {
-        TOP(false, true), BOTTOM(false, false), LEFT(true, true), RIGHT(true, false);
+        TOP, BOTTOM, LEFT, RIGHT;
 
-        private final boolean horizontal;
-        private final boolean before;
+        private boolean isHorizontal() {
+            return this == LEFT || this == RIGHT;
+        }
 
-        Edge(boolean horizontal, boolean before) {
-            this.horizontal = horizontal;
-            this.before = before;
+        private boolean isBefore() {
+            return this == TOP || this == LEFT;
         }
     }
 
     public ResultSetPresentationLayout {
         children = List.copyOf(children);
-        if (!(weight > 0) || !Double.isFinite(weight) ||
+        if (weight <= 0 || !Double.isFinite(weight) ||
             (id == null ? children.size() < 2 : id.isBlank() || !children.isEmpty())) {
             throw new IllegalArgumentException("Invalid presentation layout");
         }
@@ -83,13 +83,13 @@ public record ResultSetPresentationLayout(
         }
         // Split the whole result, never just the focused pane.
         var pane = new ResultSetPresentationLayout(presentationId);
-        if (id != null || horizontal != edge.horizontal) {
+        if (id != null || horizontal != edge.isHorizontal()) {
             var block = withWeight(1);
-            return new ResultSetPresentationLayout(null, edge.horizontal, weight,
-                edge.before ? List.of(pane, block) : List.of(block, pane));
+            return new ResultSetPresentationLayout(null, edge.isHorizontal(), weight,
+                edge.isBefore() ? List.of(pane, block) : List.of(block, pane));
         }
         var parts = new ArrayList<>(children);
-        parts.add(edge.before ? 0 : parts.size(), pane.withWeight(totalWeight() / parts.size()));
+        parts.add(edge.isBefore() ? 0 : parts.size(), pane.withWeight(totalWeight() / parts.size()));
         return new ResultSetPresentationLayout(null, horizontal, weight, parts);
     }
 
@@ -134,7 +134,7 @@ public record ResultSetPresentationLayout(
         if (group == null) {
             return this;
         }
-        if (group.horizontal != edge.horizontal) {
+        if (group.horizontal != edge.isHorizontal()) {
             return close(presentationId).open(presentationId, edge);
         }
         var parts = new ArrayList<>(group.children);
@@ -142,7 +142,7 @@ public record ResultSetPresentationLayout(
         while (!presentationId.equals(parts.get(index).id)) {
             index++;
         }
-        int neighbor = index + (edge.before ? -1 : 1);
+        int neighbor = index + (edge.isBefore() ? -1 : 1);
         if (neighbor < 0 || neighbor >= parts.size()) {
             return this;
         }

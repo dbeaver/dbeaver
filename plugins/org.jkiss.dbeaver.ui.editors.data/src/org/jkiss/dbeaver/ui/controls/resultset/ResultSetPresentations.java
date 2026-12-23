@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -161,32 +162,50 @@ final class ResultSetPresentations {
     }
 
     void showSpecial(@NotNull IResultSetPresentation presentation) {
-        install(null, createPane(null, presentation, false));
+        install(null, Collections.singletonMap(null, createPane(null, presentation, false)));
     }
 
-    void restore(@NotNull ResultSetPresentationDescriptor fallback, boolean allowSplit) {
+    boolean canReuseAll() {
+        return panes.values().stream().allMatch(pane ->
+            pane.descriptor != null && pane.descriptor.getPresentationType().isPersistent());
+    }
+
+    void restore(@NotNull ResultSetPresentationDescriptor fallback, boolean allowSplit, boolean metadataChanged) {
         var root = layout.getRoot();
         if (allowSplit && root == null) {
             root = readLayout();
         }
         if (allowSplit && root != null && root.id() == null) {
-            var available = new HashSet<String>();
+            Map<String, Pane> restored = new LinkedHashMap<>();
             for (var descriptor : viewer.getAvailablePresentations()) {
-                if (root.contains(descriptor.getId()) && open(descriptor, false)) {
-                    available.add(descriptor.getId());
+                if (root.contains(descriptor.getId())) {
+                    var pane = restorePane(descriptor, metadataChanged);
+                    if (pane != null) {
+                        restored.put(descriptor.getId(), pane);
+                    }
                 }
             }
-            root = root.retain(available::remove);
+            root = root.retain(new HashSet<>(restored.keySet())::remove);
             if (root != null) {
-                install(root, null);
+                install(root, restored);
                 return;
             }
         }
-        if (open(fallback, false)) {
-            install(new ResultSetPresentationLayout(fallback.getId()), null);
+        var pane = restorePane(fallback, metadataChanged);
+        if (pane != null) {
+            install(new ResultSetPresentationLayout(fallback.getId()), Collections.singletonMap(fallback.getId(), pane));
         } else {
             viewer.showEmptyPresentation();
         }
+    }
+
+    @Nullable
+    private Pane restorePane(@NotNull ResultSetPresentationDescriptor descriptor, boolean metadataChanged) {
+        // Transformers can bind to specific columns when their controls are created.
+        if (isOpen(descriptor) && (!metadataChanged || descriptor.getPresentationType().isPersistent())) {
+            return panes.get(descriptor.getId());
+        }
+        return open(descriptor, false);
     }
 
     boolean change(@NotNull ResultSetPresentationLayout next, @NotNull ResultSetPresentationDescriptor descriptor) {
@@ -199,11 +218,17 @@ final class ResultSetPresentations {
                 presentation.applyChanges();
             }
         }
-        if (next.contains(descriptor.getId()) && !open(descriptor, true)) {
-            return false;
+        var nextPanes = new LinkedHashMap<>(panes);
+        nextPanes.keySet().removeIf(id -> id == null || !next.contains(id));
+        if (next.contains(descriptor.getId()) && !isOpen(descriptor)) {
+            var pane = open(descriptor, true);
+            if (pane == null) {
+                return false;
+            }
+            nextPanes.put(descriptor.getId(), pane);
         }
         int visibleColumns = viewer.getModel().getVisibleAttributeCount();
-        install(next, null);
+        install(next, nextPanes);
         if (viewer.getModel().getVisibleAttributeCount() != visibleColumns) {
             // Disposing the grid restores columns hidden by its temporary column filter.
             viewer.refreshPresentations(true, false, true);
@@ -212,21 +237,18 @@ final class ResultSetPresentations {
         return true;
     }
 
-    private boolean open(@NotNull ResultSetPresentationDescriptor descriptor, boolean refresh) {
-        if (isOpen(descriptor)) {
-            return true;
-        }
+    @Nullable
+    private Pane open(@NotNull ResultSetPresentationDescriptor descriptor, boolean refresh) {
         try {
             var presentation = descriptor.createInstance();
             if (!presentation.canShowPresentation(viewer)) {
-                return false;
+                return null;
             }
-            panes.put(descriptor.getId(), createPane(descriptor, presentation, refresh));
-            return true;
+            return createPane(descriptor, presentation, refresh);
         } catch (Throwable e) {
             DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_activate_presentation_title,
                 NLS.bind(ResultSetMessages.error_instantiate_presentation, descriptor.getLabel()), e);
-            return false;
+            return null;
         }
     }
 
@@ -285,28 +307,30 @@ final class ResultSetPresentations {
         }
     }
 
-    private void install(@Nullable ResultSetPresentationLayout next, @Nullable Pane special) {
+    private void install(@Nullable ResultSetPresentationLayout next, @NotNull Map<String, Pane> nextPanes) {
         boolean hadFocus = UIUtils.isParent(parent, parent.getDisplay().getFocusControl());
         var previous = viewer.getActivePresentation();
         changing = true;
         parent.setRedraw(false);
         try {
-            panes.entrySet().removeIf(entry -> {
-                var pane = entry.getValue();
-                if (entry.getKey() != null && next != null && next.contains(entry.getKey())) {
-                    return false;
+            Pane preferred = null;
+            for (var entry : panes.entrySet()) {
+                var old = entry.getValue();
+                var replacement = nextPanes.get(entry.getKey());
+                if (old.presentation == previous) {
+                    preferred = replacement;
                 }
-                pane.dispose();
-                return true;
-            });
-            if (special != null) {
-                panes.put(null, special);
+                if (replacement != old) {
+                    old.dispose();
+                }
             }
+            panes.clear();
+            panes.putAll(nextPanes);
             instances = panes.values().stream().map(Pane::presentation).toList();
             updateRecordMode();
             layout.setRoot(next);
-            var active = visibleInstances.contains(previous) ? previous : visibleInstances.getFirst();
-            Pane selected = panes.values().stream().filter(pane -> pane.presentation == active).findFirst().orElseThrow();
+            Pane selected = preferred != null && visibleInstances.contains(preferred.presentation) ? preferred :
+                panes.values().stream().filter(pane -> pane.presentation == visibleInstances.getFirst()).findFirst().orElseThrow();
             viewer.activatePresentation(selected);
             if (hadFocus && previous != selected.presentation) {
                 UIUtils.asyncExec(() -> {

@@ -138,7 +138,10 @@ class ResultSetPresentationLayoutTest {
     void restoresOnlyOneCopyOfEachFormatAndRejectsInvalidWeights() {
         var duplicate = new ResultSetPresentationLayout(null, false, 1, List.of(grid, grid));
         Assertions.assertEquals(grid, duplicate.retain(new HashSet<>(Set.of("grid"))::remove));
-        Assertions.assertThrows(IllegalArgumentException.class, () -> new ResultSetPresentationLayout("grid", false, -1, List.of()));
+        for (double weight : new double[] {-1, 0, Double.NaN, Double.POSITIVE_INFINITY}) {
+            Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new ResultSetPresentationLayout("grid", false, weight, List.of()));
+        }
         Assertions.assertThrows(IllegalArgumentException.class, () -> new ResultSetPresentationLayout(null, true, 1, List.of(grid)));
     }
 
