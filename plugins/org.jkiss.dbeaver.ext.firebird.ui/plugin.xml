@@ -18,7 +18,7 @@
 
     <extension point="org.jkiss.dbeaver.tools">
         <tools>
-            <toolGroup id="org.jkiss.dbeaver.ext.firebird.tools" label="Firebird Tools"/>
+            <toolGroup id="org.jkiss.dbeaver.ext.firebird.tools" label="%tool.org.jkiss.dbeaver.ext.firebird.group.label"/>
             <tool
                     description="%tool.org.jkiss.dbeaver.ext.firebird.events.description"
                     id="org.jkiss.dbeaver.ext.firebird.ui.tools.FireBirdToolEvents"
