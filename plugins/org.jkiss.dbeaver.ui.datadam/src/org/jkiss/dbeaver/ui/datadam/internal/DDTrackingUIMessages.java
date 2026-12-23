@@ -106,14 +106,11 @@ public class DDTrackingUIMessages extends NLS {
     public static String project_sync_title;
     public static String project_no_projects_title;
     public static String project_no_projects_message;
-    public static String project_sync_share_job;
     public static String project_sync_share_success;
     public static String project_sync_share_failed;
-    public static String project_sync_update_job;
     public static String project_sync_update_success;
     public static String project_sync_update_count;
     public static String project_sync_update_failed;
-    public static String project_sync_resolve_job;
     public static String project_sync_resolve_failed;
     public static String project_sync_revisions_job;
     public static String project_sync_revisions_failed;
@@ -131,7 +128,6 @@ public class DDTrackingUIMessages extends NLS {
     public static String project_sync_conflict_stop;
     public static String project_sync_unbind_confirm_title;
     public static String project_sync_unbind_confirm_message;
-    public static String project_sync_unbind_job;
     public static String project_sync_unbind_success;
     public static String project_sync_unbind_failed;
     public static String project_sync_deleted_title;
@@ -142,9 +138,7 @@ public class DDTrackingUIMessages extends NLS {
     public static String project_sync_deleted_failed;
     public static String project_sync_import_list_job;
     public static String project_sync_import_list_failed;
-    public static String project_sync_import_job;
     public static String project_sync_import_success;
-    public static String project_sync_import_failed;
     public static String project_edit_job;
     public static String project_edit_failed;
 

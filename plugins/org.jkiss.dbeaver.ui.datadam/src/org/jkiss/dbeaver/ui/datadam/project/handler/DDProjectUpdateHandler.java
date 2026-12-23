@@ -17,73 +17,80 @@
 package org.jkiss.dbeaver.ui.datadam.project.handler;
 
 import org.eclipse.core.commands.ExecutionEvent;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Status;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.handlers.HandlerUtil;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.app.DBPProject;
+import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.SyncResult;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
-import org.jkiss.dbeaver.model.runtime.AbstractJob;
-import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectConflictResolver;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteHandler;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
-import org.jkiss.dbeaver.ui.datadam.project.job.DDProjectSynchronizationJob;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
-public class DDProjectUpdateHandler extends DDProjectHandler<DDProjectSynchronizationJob> {
+import java.lang.reflect.InvocationTargetException;
+
+public class DDProjectUpdateHandler extends DDProjectHandler {
     private final DDProjectConflictResolver conflictResolver = new DDProjectConflictResolver(uiManager);
 
-    @NotNull
     @Override
-    protected DDProjectSynchronizationJob createJob(@NotNull ExecutionEvent event, @NotNull DBPProject project) {
-        return new DDProjectSynchronizationJob(project);
+    protected void handle(@NotNull ExecutionEvent event, @NotNull DBPProject project) {
+        Shell shell = HandlerUtil.getActiveShell(event);
+        DDProjectEventService.getInstance().submit(new DDProjectEvent.Synchronize(project),
+            outcome -> UIUtils.asyncExec(() -> {
+                if (!shell.isDisposed()) {
+                    showSyncResult(shell, project, outcome);
+                }
+            }));
     }
 
-    public void synchronizeProject(@NotNull DBPProject project) {
-        scheduleJob(project, new DDProjectSynchronizationJob(project));
-    }
-
-    @Override
-    protected void onSuccess(@NotNull DBPProject project, @NotNull DDProjectSynchronizationJob job) {
-        var status = job.getOperationResult();
-        if (status == null) {
+    private void showSyncResult(
+        @NotNull Shell shell, @NotNull DBPProject project, @NotNull DDProjectEventResult<SyncResult> outcome
+    ) {
+        uiManager.refreshProjectVisibility();
+        if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+            showError(project, DDTrackingUIMessages.project_sync_update_failed, outcome.error());
             return;
         }
-        switch (status.status()) {
+        if (outcome.status() != DDProjectEventResult.Status.SUCCESS || outcome.value() == null) {
+            return;
+        }
+        switch (outcome.value().status()) {
             case UP_TO_DATE -> showMessage(project, DDTrackingUIMessages.project_sync_update_success);
-            case CONFLICT -> resolveConflict(status.project());
+            case CONFLICT -> resolveConflict(shell, project);
+            case MISSING_ON_SERVER -> DDProjectMissingRemoteHandler.resolve(shell, project,
+                uiManager::refreshProjectVisibility);
             default ->
                 showError(project, DDTrackingUIMessages.project_sync_update_failed,
-                    new DBException("Project synchronization ended with status: " + status.status()));
+                    new DBException("Project synchronization ended with status: " + outcome.value().status()));
         }
     }
 
-    private void resolveConflict(@NotNull DBPProject project) {
-        Shell shell = UIUtils.getActiveWorkbenchShell();
-        var resolution = new AbstractJob(DDTrackingUIMessages.project_sync_resolve_job) {
-            @NotNull
-            @Override
-            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
+    private void resolveConflict(@NotNull Shell shell, @NotNull DBPProject project) {
+        try {
+            UIUtils.runInProgressDialog(monitor -> {
                 try {
                     conflictResolver.resolve(project, monitor, shell,
-                        result -> UIUtils.asyncExec(() -> showResolutionResult(project, result)));
-                    return Status.OK_STATUS;
+                        result -> UIUtils.asyncExec(() -> {
+                            if (!shell.isDisposed()) {
+                                showResolutionResult(project, result);
+                            }
+                        }));
                 } catch (DBException e) {
-                    return Status.error(DDTrackingUIMessages.project_sync_resolve_failed, e);
+                    throw new InvocationTargetException(e);
                 }
-            }
-        };
-        scheduleBackgroundJob(resolution, status -> {
-            if (status.getSeverity() == IStatus.ERROR) {
-                showError(project, status.getMessage(), status.getException());
-            }
-        });
+            });
+        } catch (InvocationTargetException e) {
+            showError(project, DDTrackingUIMessages.project_sync_resolve_failed, e.getTargetException());
+        }
     }
 
     private void showResolutionResult(@NotNull DBPProject project, @Nullable DDProjectEventResult<ProjectStatus> outcome) {

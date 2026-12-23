@@ -30,15 +30,11 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPProjectManager;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
-import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
-import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventsServiceDesktop;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.LocalProjectInfo;
-import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.SyncResult;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
-import org.jkiss.dbeaver.model.datadam.sync.project.sync.DDProjectSyncLocalBinding.ProjectNames;
 import org.jkiss.dbeaver.model.navigator.DBNEmptyNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
@@ -46,12 +42,6 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
-import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
-import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventBatchResult;
-import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
-import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
-import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventListener;
-import org.jkiss.dbeaver.ui.datadam.project.job.*;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectSyncPropertyTester;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorContent;
@@ -61,7 +51,6 @@ import org.jkiss.dbeaver.ui.navigator.project.ProjectExplorerView;
 import org.jkiss.dbeaver.ui.navigator.project.ProjectNavigatorView;
 
 import java.util.*;
-import java.util.function.Consumer;
 
 public class DDProjectUIManager {
     private static final int VIEW_LOAD_THREADS = 4;
@@ -71,12 +60,8 @@ public class DDProjectUIManager {
     private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @NotNull
     private final DDProjectManager projectManager = DDProjectManager.getInstance();
-    @NotNull
-    private final DDProjectEventService eventService = DDProjectEventService.getInstance();
-    private final DDProjectEventListener eventListener = new DDProjectEventListener(this);
 
     private DDProjectUIManager() {
-        DDSharedProjectEventsServiceDesktop.getInstance().subscribe(eventListener);
         DBDamSettingsStore.getInstance().addListener(settings -> DDProjectSyncPropertyTester.firePropertyChange());
         keys.addListener(status -> {
             if (!DDProjectKeyUIManager.getInstance().isCleanupInProgress()) {
@@ -97,10 +82,6 @@ public class DDProjectUIManager {
     public boolean isProjectSyncReady() {
         return DDProductConfig.isIntegrationEnabled()
             && keys.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION;
-    }
-
-    public void requestFullSync() {
-        eventListener.requestSynchronization();
     }
 
     @NotNull
@@ -317,125 +298,6 @@ public class DDProjectUIManager {
     }
 
     @NotNull
-    public ProjectJobBatchResult<ProjectNames> synchronizeProjectNames(
-        @NotNull List<DBPProject> projects, @NotNull DBRProgressMonitor monitor
-    ) {
-        List<DDProjectNameSyncJob> jobs = projects.stream().map(DDProjectNameSyncJob::new).toList();
-        try {
-            return runJobs(
-                DDTrackingUIMessages.project_sync_update_job, jobs,
-                projects.stream().map(DBPProject::getName).toList(), 0, monitor
-            );
-        } finally {
-            refreshProjectVisibility();
-        }
-    }
-
-    @NotNull
-    public ProjectJobBatchResult<SyncResult> synchronizeProjects(
-        @NotNull List<DBPProject> projects, @NotNull DBRProgressMonitor monitor
-    ) {
-        List<DDProjectSynchronizationJob> jobs = projects.stream().map(DDProjectSynchronizationJob::new).toList();
-        return runJobs(
-            DDTrackingUIMessages.project_sync_update_job, jobs,
-            projects.stream().map(DBPProject::getName).toList(), 0, monitor
-        );
-    }
-
-    @NotNull
-    public ProjectJobBatchResult<DBPProject> importProjects(
-        @NotNull List<DDSharedProject> projects, @NotNull DBRProgressMonitor monitor
-    ) {
-        List<DDProjectImportJob> jobs = projects.stream().map(DDProjectImportJob::new).toList();
-        return runJobs(
-            DDTrackingUIMessages.project_sync_import_job, jobs,
-            projects.stream().map(DDSharedProject::name).toList(), 1, monitor
-        );
-    }
-
-    public void unbindProjects(
-        @NotNull List<DBPProject> projects, @NotNull Consumer<DDProjectEventBatchResult> onComplete
-    ) {
-        eventService.submit(projects.stream().map(DDProjectEvent.Unbind::new).toList(), onComplete);
-    }
-
-    public void shareProject(
-        @NotNull DBPProject project, @NotNull String name, @Nullable String description,
-        @NotNull Consumer<DDProjectEventResult<DDSharedProject>> onComplete
-    ) {
-        eventService.submit(new DDProjectEvent.Share(project, name, description), onComplete);
-    }
-
-    public void updateProject(
-        @NotNull DDSharedProject project, @NotNull String name, @Nullable String description,
-        @NotNull Consumer<DDProjectEventResult<DDSharedProject>> onComplete
-    ) {
-        eventService.submit(new DDProjectEvent.UpdateMetadata(project, name, description), onComplete);
-    }
-
-    @NotNull
-    private <T, J extends DDProjectOperationJob<T>> ProjectJobBatchResult<T> runJobs(
-        @NotNull String title,
-        @NotNull List<J> jobs,
-        @NotNull List<String> projectNames,
-        int maxThreads,
-        @NotNull DBRProgressMonitor monitor
-    ) {
-        if (!DDProductConfig.isIntegrationEnabled()) {
-            return new ProjectJobBatchResult<>(List.of(), List.of(), true);
-        }
-        if (jobs.isEmpty()) {
-            return new ProjectJobBatchResult<>(List.of(), List.of(), false);
-        }
-        DDKeyBundle validatedKeys;
-        try {
-            if (!DDProjectKeyUIManager.getInstance().ensureKeysReady(monitor)) {
-                return new ProjectJobBatchResult<>(List.of(), List.of(), true);
-            }
-            var snapshot = keys.getBundle();
-            validatedKeys = snapshot.status() == DBDamKeyBundleService.Status.MATCHES_SESSION ? snapshot.bundle() : null;
-            if (validatedKeys == null) {
-                return new ProjectJobBatchResult<>(List.of(), List.of(), true);
-            }
-        } catch (DBException e) {
-            return new ProjectJobBatchResult<>(List.of(), List.of(new ProjectJobFailure(title, Status.error(title, e))), false);
-        }
-        JobGroup group = createJobGroup(title, maxThreads, jobs.size());
-        boolean canceled;
-        monitor.beginTask(title, jobs.size());
-        try {
-            for (J job : jobs) {
-                job.setValidatedKeys(validatedKeys);
-                job.setJobGroup(group);
-                job.setSystem(true);
-                job.schedule();
-            }
-            canceled = joinJobs(group, monitor);
-        } finally {
-            monitor.done();
-        }
-        List<T> results = new ArrayList<>();
-        List<ProjectJobFailure> failures = new ArrayList<>();
-        for (int i = 0; i < jobs.size(); i++) {
-            J job = jobs.get(i);
-            IStatus status = job.getResult();
-            if (status == null) {
-                canceled = true;
-            } else if (status.getSeverity() == IStatus.ERROR) {
-                failures.add(new ProjectJobFailure(projectNames.get(i), status));
-            } else if (status.matches(IStatus.CANCEL)) {
-                canceled = true;
-            } else if (status.isOK()) {
-                T value = job.getOperationResult();
-                if (value != null) {
-                    results.add(value);
-                }
-            }
-        }
-        return new ProjectJobBatchResult<>(results, failures, canceled);
-    }
-
-    @NotNull
     private JobGroup createJobGroup(@NotNull String title, int maxThreads, int jobCount) {
         return new JobGroup(title, maxThreads, jobCount) {
             @Override
@@ -473,20 +335,6 @@ public class DDProjectUIManager {
         }
         if (interrupted) {
             Thread.currentThread().interrupt();
-        }
-    }
-
-    public record ProjectJobFailure(@NotNull String projectName, @NotNull IStatus error) {
-    }
-
-    public record ProjectJobBatchResult<T>(
-        @NotNull List<T> results,
-        @NotNull List<ProjectJobFailure> failures,
-        boolean canceled
-    ) {
-        public ProjectJobBatchResult {
-            results = List.copyOf(results);
-            failures = List.copyOf(failures);
         }
     }
 }

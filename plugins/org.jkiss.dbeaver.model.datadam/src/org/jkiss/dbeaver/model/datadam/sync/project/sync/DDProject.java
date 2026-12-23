@@ -130,13 +130,21 @@ public class DDProject {
 
     @NotNull
     public synchronized ProjectStatus calculateSyncStatus(@NotNull DBPProject project) throws DBException {
-        DDProjectSyncSnapshot snapshot = prepareSnapshot(project);
-        return snapshot == null ? ProjectStatus.NOT_SYNC : status(snapshot.change());
+        try {
+            DDProjectSyncSnapshot snapshot = prepareSnapshot(project);
+            return snapshot == null ? ProjectStatus.NOT_SYNC : status(snapshot.change());
+        } catch (DDProjectSyncService.ProjectMissingException e) {
+            return ProjectStatus.MISSING_ON_SERVER;
+        }
     }
 
     @NotNull
     public synchronized ProjectStatus synchronize(@NotNull DBPProject project) throws DBException {
-        return synchronize(project, prepareSnapshot(project));
+        try {
+            return synchronize(project, prepareSnapshot(project));
+        } catch (DDProjectSyncService.ProjectMissingException e) {
+            return ProjectStatus.MISSING_ON_SERVER;
+        }
     }
 
     @NotNull
@@ -177,7 +185,9 @@ public class DDProject {
         DDProjectSyncService.ShareResult result = syncService.createRemoteProject(project, remoteProjectId, name, description);
         saveBinding(project, result.binding());
         // Persist the new association before uploading, so a failed upload can be retried without sharing again.
-        synchronize(project);
+        if (synchronize(project) == ProjectStatus.MISSING_ON_SERVER) {
+            throw new DBException("DataDam project disappeared during sharing: " + remoteProjectId);
+        }
         return result.remoteProject();
     }
 
@@ -212,7 +222,12 @@ public class DDProject {
         @NotNull DBPProject project,
         @NotNull ConflictResolution resolution
     ) throws DBException {
-        DDProjectSyncSnapshot snapshot = prepareSnapshot(project);
+        DDProjectSyncSnapshot snapshot;
+        try {
+            snapshot = prepareSnapshot(project);
+        } catch (DDProjectSyncService.ProjectMissingException e) {
+            return ProjectStatus.MISSING_ON_SERVER;
+        }
         if (snapshot == null || snapshot.change() != DDSyncChange.CONFLICT) {
             return synchronize(project, snapshot);
         }
@@ -244,6 +259,7 @@ public class DDProject {
         if (binding == null) {
             return null;
         }
+        syncService.getRemoteProject(binding.remoteProjectId());
         DDProjectSyncSnapshot snapshot = syncService.getProjectSyncSnapshot(project, binding);
         DDProjectSyncUtils.validateProject(project);
         return snapshot;

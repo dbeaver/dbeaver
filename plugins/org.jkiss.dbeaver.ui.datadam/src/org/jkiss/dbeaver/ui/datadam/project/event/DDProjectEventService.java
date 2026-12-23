@@ -133,6 +133,7 @@ public final class DDProjectEventService {
                 case DDProjectEvent.SynchronizeNames request -> synchronizeNames(request.project());
                 case DDProjectEvent.ResolveConflict request -> resolveConflict(request.project(), request.choice());
                 case DDProjectEvent.Unbind request -> unbind(request.project());
+                case DDProjectEvent.DeleteLocal request -> deleteLocal(request.project());
                 case DDProjectEvent.Import request -> importProject(request.project());
                 case DDProjectEvent.Share request -> shareProject(request.project(), request.name(), request.description());
                 case DDProjectEvent.UpdateMetadata request -> updateMetadata(
@@ -163,6 +164,15 @@ public final class DDProjectEventService {
     private ProjectStatus unbind(@NotNull DBPProject project) throws DBException {
         projectManager.unbindProject(project);
         return ProjectStatus.NOT_SYNC;
+    }
+
+    @NotNull
+    private DBPProject deleteLocal(@NotNull DBPProject project) throws DBException {
+        if (project.getWorkspace().getActiveProject() == project) {
+            throw new DBException("Cannot delete the active project: " + project.getName());
+        }
+        project.getWorkspace().deleteProject(project);
+        return project;
     }
 
     @NotNull

@@ -40,6 +40,9 @@ public sealed interface DDProjectEvent<R> {
     record Unbind(@NotNull DBPProject project) implements DDProjectEvent<ProjectStatus> {
     }
 
+    record DeleteLocal(@NotNull DBPProject project) implements DDProjectEvent<DBPProject> {
+    }
+
     record Import(@NotNull DDSharedProject project) implements DDProjectEvent<DBPProject> {
     }
 

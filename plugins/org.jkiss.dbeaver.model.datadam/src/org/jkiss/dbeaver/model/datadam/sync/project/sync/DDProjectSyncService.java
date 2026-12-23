@@ -54,11 +54,17 @@ public class DDProjectSyncService {
         try {
             DDSharedProject project = client.getProject(projectId);
             if (project == null) {
-                throw new DBException("DataDam project not found: " + projectId);
+                throw new ProjectMissingException(projectId);
             }
             return project;
         } catch (DDShareException e) {
             throw new DBException("Error reading DataDam project: " + projectId, e);
+        }
+    }
+
+    static class ProjectMissingException extends DBException {
+        ProjectMissingException(@NotNull UUID projectId) {
+            super("DataDam project not found: " + projectId);
         }
     }
 
