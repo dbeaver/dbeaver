@@ -57,6 +57,7 @@ import org.jkiss.utils.CommonUtils;
 import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.stream.Collectors;
 
 /**
  * Completion analyzer
@@ -102,8 +103,20 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         }
     }
 
+    /**
+     * Returns the completion proposals.
+     * <p>
+     * Table partitions are hidden when at least one regular table or view is proposed. The decision is made here,
+     * after the navigator filters were applied, so partitions are still offered as a fallback
+     * when the matching regular table is not visible.
+     */
     public List<SQLCompletionProposalBase> getProposals() {
-        return proposals;
+        if (proposals.stream().noneMatch(p -> SQLCompletionHelper.isNonPartitionTableOrView(p.getObject()))) {
+            return proposals;
+        }
+        return proposals.stream()
+            .filter(p -> !SQLCompletionHelper.isTablePartition(p.getObject()))
+            .collect(Collectors.toCollection(ArrayList::new));
     }
 
     public boolean isSearchFinished() {
@@ -1176,6 +1189,7 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         assistantParams.setCaseSensitive(request.getWordDetector().isQuoted(objectName));
         assistantParams.setGlobalSearch(request.getContext().isSearchGlobally());
         assistantParams.setMaxResults(MAX_STRUCT_PROPOSALS);
+        assistantParams.setSortNonPartitionsFirst(true);
         Collection<DBSObjectReference> references = assistant.findObjectsByMask(monitor, request.getContext().getExecutionContext(), assistantParams);
         for (DBSObjectReference reference : references) {
             proposals.add(

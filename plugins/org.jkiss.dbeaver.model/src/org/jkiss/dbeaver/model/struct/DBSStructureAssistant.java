@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -83,6 +83,7 @@ public interface DBSStructureAssistant<CONTEXT extends DBCExecutionContext> {
         private boolean searchInDefinitions;
         private boolean globalSearch;
         private boolean isLikeCondition;
+        private boolean sortNonPartitionsFirst;
 
         public ObjectsSearchParams(@NotNull DBSObjectType[] objectTypes, @NotNull String mask) {
             this.objectTypes = objectTypes;
@@ -158,6 +159,17 @@ public interface DBSStructureAssistant<CONTEXT extends DBCExecutionContext> {
 
         public void setLikeCondition(boolean likeCondition) {
             isLikeCondition = likeCondition;
+        }
+
+        /**
+         * Orders regular tables and views before table partitions, so partitions do not fill a limited result set.
+         */
+        public boolean isSortNonPartitionsFirst() {
+            return sortNonPartitionsFirst;
+        }
+
+        public void setSortNonPartitionsFirst(boolean sortNonPartitionsFirst) {
+            this.sortNonPartitionsFirst = sortNonPartitionsFirst;
         }
     }
 }

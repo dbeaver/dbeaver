@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestBuilder;
 import org.jkiss.dbeaver.model.sql.analyzer.builder.request.RequestResult;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionProposalBase;
+import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -312,6 +313,56 @@ public class SQLCompletionAnalyzerTest extends DBeaverUnitTest {
             Assertions.assertEquals("Tbl5 t", proposals.get(1).getReplacementString());
             Assertions.assertEquals("Tbl6 t", proposals.get(2).getReplacementString());
         }
+    }
+
+    @Test
+    public void testTablePartitionCompletionVisibility() throws DBException {
+        final RequestResult request = RequestBuilder
+            .tables(s -> {
+                s.table("partitioned_table", empty());
+                s.partitionTable("partitioned_table_p1", empty());
+                s.partitionTable("partitioned_table_p2", empty());
+                s.table("regular_table", empty());
+            })
+            .prepare();
+
+        List<String> tableProposals = request.request("SELECT * FROM partitioned_|").stream()
+            .map(SQLCompletionProposalBase::getReplacementString)
+            .toList();
+        Assertions.assertTrue(tableProposals.stream().anyMatch(s -> s.startsWith("partitioned_table ")));
+        Assertions.assertFalse(tableProposals.stream().anyMatch(s -> s.startsWith("partitioned_table_p")));
+
+        List<String> partitionProposals = request.request("SELECT * FROM partitioned_table_p|").stream()
+            .map(SQLCompletionProposalBase::getReplacementString)
+            .toList();
+        Assertions.assertTrue(partitionProposals.stream().anyMatch(s -> s.startsWith("partitioned_table_p1")));
+    }
+
+    @Test
+    public void testTablePartitionFallbackWhenParentIsFilteredOut() throws DBException {
+        DBSObjectFilter filter = new DBSObjectFilter();
+        filter.setEnabled(true);
+        filter.addExclude("partitioned_table");
+
+        final RequestResult request = RequestBuilder
+            .tables(s -> {
+                s.table("partitioned_table", empty());
+                s.partitionTable("partitioned_table_p1", empty());
+                s.partitionTable("partitioned_table_p2", empty());
+            })
+            .navigatorFilter(filter)
+            .prepare();
+
+        // The matching regular table is hidden by the navigator filter, so partitions are offered as a fallback
+        List<String> proposals = request.request("SELECT * FROM partitioned_|").stream()
+            .map(SQLCompletionProposalBase::getReplacementString)
+            .toList();
+        Assertions.assertTrue(
+            proposals.stream().anyMatch(s -> s.startsWith("partitioned_table_p1")),
+            proposals::toString);
+        Assertions.assertFalse(
+            proposals.stream().anyMatch(s -> s.equals("partitioned_table") || s.startsWith("partitioned_table ")),
+            proposals::toString);
     }
 
     @Test
