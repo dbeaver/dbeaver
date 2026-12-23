@@ -48,6 +48,8 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
     // Pattern letters whose output never starts with a digit: am/pm, era, offsets and zone names
     private static final String TEXT_LETTERS = "aGXZz";
 
+    private static final String GREGORIAN_CALENDAR_TYPE = "gregory";
+
     private String pattern;
     private ZoneId zone;
     private DateFormat dateFormat;
@@ -139,6 +141,11 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 }
             }
         }
+        if (isPrintedWithNonIsoYears(typeHint)) {
+            synchronized (dateFormat) {
+                return dateFormat.parse(value);
+            }
+        }
         try {
             if (hasZone) {
                 return parseTemporal(value, OffsetDateTime::from);
@@ -148,6 +155,16 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         } catch (Exception e) {
             return dateFormat.parse(value);
         }
+    }
+
+    /**
+     * Without a timezone, dates are printed by {@code dateFormat}. In some locales its calendar is not Gregorian,
+     * as the Buddhist one in th_TH, and java.time would read the printed year as an ISO year.
+     */
+    private boolean isPrintedWithNonIsoYears(@Nullable Class<?> typeHint) {
+        return zone == null
+            && (typeHint == null || Date.class.isAssignableFrom(typeHint))
+            && !GREGORIAN_CALENDAR_TYPE.equals(dateFormat.getCalendar().getCalendarType());
     }
 
     @NotNull

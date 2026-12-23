@@ -27,6 +27,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -104,6 +105,27 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
             DateTimeDataFormatter formatter = formatter("EEEE dd MMMM yyyy HH:mm:ss", "UTC", entry.getKey());
             Assertions.assertEquals(entry.getValue(), formatter.formatValue(utcTimestamp(0)));
         }
+    }
+
+    @Test
+    public void buddhistYearsRoundTripWithoutTimezone() throws ParseException {
+        Locale thai = Locale.of("th", "TH");
+        for (String pattern : new String[]{"dd MMMM yyyy HH:mm:ss[.fff]", "yyyy-MM-dd HH:mm:ss[.fff]", "yyyy-MM-dd hh:mm:ss a"}) {
+            DateTimeDataFormatter formatter = formatter(pattern, null, thai);
+            Timestamp value = utcTimestamp(0);
+            String text = formatter.formatValue(value);
+            Assertions.assertTrue(text.contains("2565"), text);
+            Assertions.assertEquals(value.getTime(), ((Date) formatter.parseValue(text, null)).getTime(), text);
+            Assertions.assertEquals(value.getTime(), ((Date) formatter.parseValue(text, Timestamp.class)).getTime(), text);
+            // java.time values are printed with ISO years
+            Assertions.assertEquals(dateTime(0), formatter.parseValue(formatter.formatValue(dateTime(0)), LocalDateTime.class));
+            // And so are all values when a timezone is set
+            DateTimeDataFormatter withZone = formatter(pattern, "UTC", thai);
+            Assertions.assertEquals(dateTime(0), withZone.parseValue(withZone.formatValue(value), null));
+        }
+        DateTimeDataFormatter millis = formatter("yyyy-MM-dd HH:mm:ss[.fff]", null, thai);
+        Timestamp value = utcTimestamp(80_000_000);
+        Assertions.assertEquals(value, millis.parseValue(millis.formatValue(value), null));
     }
 
     @Test
