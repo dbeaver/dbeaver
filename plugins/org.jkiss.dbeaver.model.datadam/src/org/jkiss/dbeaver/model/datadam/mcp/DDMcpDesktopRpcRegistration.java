@@ -90,9 +90,8 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         DDMcpDesktopFunctionService execution = enableExecution ? new DDMcpDesktopFunctionService(browserSignIns) : null;
         MessagingSubscription registered = null;
         try {
-            var functionCodec = new DDMcpDesktopFunctionCodec(codec);
             DDMcpFunctionService service = execution == null ? new CatalogOnly() : new DDMcpTrackingFunctionService(execution);
-            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, functionCodec);
+            registered = endpoint.register(DDMcpFunctionService.SERVICE_ID, DDMcpFunctionService.class, service, codec);
         } catch (RuntimeException e) {
             if (registered != null) {
                 registered.close();

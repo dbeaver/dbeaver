@@ -32,7 +32,6 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -67,20 +66,6 @@ public class DDMcpScopeUtils {
         Set<String> ids = new LinkedHashSet<>();
         Collections.addAll(ids, customObjectIds);
         return AITextUtils.loadCustomEntities(monitor, dataSource, ids);
-    }
-
-    static void remapScope(
-        @NotNull AIContextSettingsDataSource settings, @NotNull DBPDataSourceContainer source,
-        @NotNull DBPDataSourceContainer target
-    ) {
-        String[] ids = settings.getCustomObjectIds();
-        if (ids != null) {
-            String originalId = source.getId();
-            settings.setCustomObjectIds(Arrays.stream(ids)
-                .filter(id -> id.equals(originalId) || id.startsWith(originalId + "/"))
-                .map(id -> target.getId() + id.substring(originalId.length()))
-                .toArray(String[]::new));
-        }
     }
 
     @NotNull

@@ -20,6 +20,7 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication.Request;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Map;
 
 class DDMcpDatabaseSessionsTest {
@@ -53,7 +55,11 @@ class DDMcpDatabaseSessionsTest {
         Mockito.when(provider.detectConnectionAuthModel(driver, original)).thenReturn(authModel);
         Mockito.when(source.getDriver()).thenReturn(driver);
         Mockito.when(source.getConnectionConfiguration()).thenReturn(original);
-        Mockito.when(registry.createDataSource(source)).thenReturn(failed, failed, isolated);
+        Mockito.when(failed.isTemporary()).thenReturn(true);
+        Mockito.when(failed.getId()).thenReturn("source");
+        Mockito.when(isolated.isTemporary()).thenReturn(true);
+        Mockito.when(isolated.getId()).thenReturn("source");
+        Mockito.when(source.createIsolatedCopy()).thenReturn(failed, failed, isolated);
         Mockito.when(isolated.connectWithCredentials(Mockito.any(), Mockito.any())).thenAnswer(invocation -> {
             DBPAuthInfo submitted = invocation.getArgument(1);
             Assertions.assertEquals("test-user", submitted.getUserName());
@@ -100,9 +106,13 @@ class DDMcpDatabaseSessionsTest {
                 new Request("native", "metadata", requestId, Map.of("userName", "other-user", "userPassword", "other-password")),
                 catalog).status());
             Mockito.verify(isolated).connectWithCredentials(Mockito.any(), Mockito.any());
+            Mockito.when(source.getModifyPermission()).thenReturn(List.of(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS));
+            Assertions.assertNull(sessions.find("client-a", source, null).getConnection());
+            Mockito.when(source.getModifyPermission()).thenReturn(List.of());
+            Assertions.assertSame(isolated, sessions.find("client-a", source, null).getConnection());
             Mockito.when(source.isConnectionReadOnly()).thenReturn(true);
             Assertions.assertNull(sessions.find("client-a", source, null).getConnection());
-            Mockito.verify(isolated).setTemporary(true);
+            Mockito.verify(registry, Mockito.never()).createDataSource(source);
             Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
             Mockito.verify(registry, Mockito.never()).updateDataSource(Mockito.any());
             Assertions.assertNotNull(sessions.request("abandoned", "query", "project", source));

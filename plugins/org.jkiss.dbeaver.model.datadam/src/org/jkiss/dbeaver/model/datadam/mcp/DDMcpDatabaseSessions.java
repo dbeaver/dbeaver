@@ -23,6 +23,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.access.DBACredentialsProvider;
 import org.jkiss.dbeaver.model.access.DBAUserCredentialsProvider;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
@@ -175,8 +176,10 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     private static DBPDataSourceContainer open(
         @NotNull DBPDataSourceContainer source, @NotNull String username, @NotNull String password
     ) {
-        var connection = source.getRegistry().createDataSource(source);
-        connection.setTemporary(true);
+        var connection = source.createIsolatedCopy();
+        if (connection == null || connection == source || !connection.isTemporary() || !source.getId().equals(connection.getId())) {
+            return null;
+        }
         boolean connected = false;
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
             connected = connection.connectWithCredentials(new VoidProgressMonitor(), new DBPAuthInfo(username, password, false));
@@ -337,6 +340,8 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         private final DBPDataSourceContainer source;
         private final DBPConnectionConfiguration configuration;
         private final boolean readOnly;
+        private final boolean accessCheckRequired;
+        private final List<DBPDataSourcePermission> restrictions;
         private volatile long deadline = System.nanoTime() + REQUEST_TIMEOUT.toNanos();
         private int attempts;
         @Nullable
@@ -352,6 +357,8 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             this.source = source;
             this.configuration = new DBPConnectionConfiguration(source.getConnectionConfiguration());
             this.readOnly = source.isConnectionReadOnly();
+            this.accessCheckRequired = source.isAccessCheckRequired();
+            this.restrictions = List.copyOf(source.getModifyPermission());
         }
 
         private boolean matches(@NotNull String binding, @NotNull DBPDataSourceContainer original) {
@@ -363,7 +370,10 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         }
 
         private boolean hasCurrentConfiguration() {
-            return readOnly == source.isConnectionReadOnly() && configuration.equals(source.getConnectionConfiguration());
+            return readOnly == source.isConnectionReadOnly()
+                && accessCheckRequired == source.isAccessCheckRequired()
+                && restrictions.equals(source.getModifyPermission())
+                && configuration.equals(source.getConnectionConfiguration());
         }
 
         @Nullable

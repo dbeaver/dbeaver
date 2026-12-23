@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.registry;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceConfigurationStorage;
+import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
@@ -41,6 +42,36 @@ import java.util.concurrent.TimeUnit;
 
 public class DataSourceDescriptorTest extends DBeaverUnitTest {
     private static final String TEST_EXTENSION = "test.settings";
+
+    @Test
+    public void testIsolatedConnectionsKeepPermissionsWithoutSharingRuntimeState() throws DBException {
+        var configuration = new DBPConnectionConfiguration();
+        configuration.setUserPassword("owner-password");
+        configuration.setRuntimeAttribute("session", "owner");
+        var source = createDataSource(configuration);
+        source.setConnectionReadOnly(true);
+        source.setModifyPermissions(List.of(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS));
+        var first = source.createIsolatedCopy();
+        var second = source.createIsolatedCopy();
+
+        Assertions.assertEquals(source.getId(), first.getId());
+        Assertions.assertTrue(first.isTemporary());
+        Assertions.assertTrue(first.isConnectionReadOnly());
+        Assertions.assertFalse(first.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EDIT_DATA));
+        Assertions.assertFalse(first.hasModifyPermission(DBPDataSourcePermission.PERMISSION_EXECUTE_SCRIPTS));
+        Assertions.assertEquals(source.isAccessCheckRequired(), first.isAccessCheckRequired());
+        Assertions.assertNull(first.getConnectionConfiguration().getUserPassword());
+        Assertions.assertTrue(first.getConnectionConfiguration().getRuntimeAttribute().isEmpty());
+        first.getConnectionConfiguration().setRuntimeAttribute("session", "client");
+        Assertions.assertNull(second.getConnectionConfiguration().getRuntimeAttribute("session"));
+        Assertions.assertEquals("owner", configuration.getRuntimeAttribute("session"));
+        Assertions.assertEquals("owner-password", configuration.getUserPassword());
+        Assertions.assertFalse(first.persistConfiguration(true));
+        Assertions.assertThrows(DBException.class, () -> first.connect(Mockito.mock(DBRProgressMonitor.class), true, true));
+        first.fireEvent(Mockito.mock(DBPEvent.class));
+        Mockito.verify(source.getRegistry(), Mockito.never()).notifyDataSourceListeners(Mockito.any());
+        Mockito.verify(source.getRegistry(), Mockito.never()).updateDataSource(Mockito.any(), Mockito.anyBoolean());
+    }
 
     @Test
     public void testOnlyExplicitCredentialConnectionSuppressesEvents() {

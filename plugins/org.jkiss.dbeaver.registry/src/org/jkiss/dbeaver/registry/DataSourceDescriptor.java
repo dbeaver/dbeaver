@@ -162,6 +162,7 @@ public class DataSourceDescriptor
     private String lastConnectionError;
 
     private boolean temporary;
+    private boolean isolated;
     private boolean hidden;
 
     @NotNull
@@ -776,7 +777,7 @@ public class DataSourceDescriptor
 
     @Override
     public boolean isAccessCheckRequired() {
-        return isManageable() && accessCheckRequired;
+        return (isolated || isManageable()) && accessCheckRequired;
     }
 
     public void setAccessCheckRequired(boolean accessCheckRequired) {
@@ -826,7 +827,7 @@ public class DataSourceDescriptor
             this.reconnect(monitor, false);
         }
 
-        getRegistry().notifyDataSourceListeners(new DBPEvent(
+        fireEvent(new DBPEvent(
             DBPEvent.Action.OBJECT_UPDATE,
             DataSourceDescriptor.this));
 
@@ -898,6 +899,9 @@ public class DataSourceDescriptor
 
     @Override
     public boolean persistConfiguration(boolean forcePersistSecrets) {
+        if (isolated) {
+            return false;
+        }
         try {
             registry.updateDataSource(this, forcePersistSecrets);
         } catch (DBException e) {
@@ -950,6 +954,9 @@ public class DataSourceDescriptor
 
     //TODO move secret management logic to separate service
     void persistSecrets(DBSSecretController secretController, boolean isNewDataSource) throws DBException {
+        if (isolated) {
+            return;
+        }
         if (!CommonUtils.isBitSet(
             secretController.getSupportedFeatures(),
             isSharedCredentials() ? DBSSecretController.FEATURE_SHARED_SECRETS_EDIT : DBSSecretController.FEATURE_PRIVATE_SECRETS_EDIT)
@@ -1071,7 +1078,28 @@ public class DataSourceDescriptor
 
     @Override
     public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
+        if (isolated) {
+            throw new DBException("Isolated database connections require explicit credentials");
+        }
         return connect(monitor, initialize, null);
+    }
+
+    @NotNull
+    @Override
+    public DataSourceDescriptor createIsolatedCopy() {
+        var copy = new DataSourceDescriptor(this, registry, false);
+        copy.isolated = true;
+        copy.temporary = true;
+        copy.accessCheckRequired = isAccessCheckRequired();
+        copy.savePassword = false;
+        copy.prepareForExplicitCredentials();
+        return copy;
+    }
+
+    private void prepareForExplicitCredentials() {
+        connectionInfo = DBPConnectionConfiguration.copyWithIndependentRuntimeAttributes(connectionInfo);
+        connectionInfo.getRuntimeAttribute().clear();
+        connectionInfo.setUserPassword(null);
     }
 
     @Override
@@ -1112,10 +1140,8 @@ public class DataSourceDescriptor
 
             if (credentials == null) {
                 this.dataSource = openConnectionDetached(monitor, detachedProcess);
-            } else {
-                connectionInfo = DBPConnectionConfiguration.copyWithIndependentRuntimeAttributes(connectionInfo);
-                connectionInfo.getRuntimeAttribute().clear();
-                connectionInfo.setUserPassword(null);
+            } else if (!isolated) {
+                prepareForExplicitCredentials();
             }
             succeeded = this.dataSource != null;
             if (!succeeded) {
@@ -1473,7 +1499,7 @@ public class DataSourceDescriptor
     }
 
     protected void resolveSecretsIfNeeded() throws DBException {
-        if (secretsResolved || !getProject().isUseSecretStorage()) {
+        if (isolated || secretsResolved || !getProject().isUseSecretStorage()) {
             return;
         }
         if (registry.getDataSource(getId()) == null) {
@@ -1787,7 +1813,9 @@ public class DataSourceDescriptor
 
     @Override
     public void fireEvent(@NotNull DBPEvent event) {
-        registry.notifyDataSourceListeners(event);
+        if (!isolated) {
+            registry.notifyDataSourceListeners(event);
+        }
     }
 
     @NotNull
@@ -2300,7 +2328,7 @@ public class DataSourceDescriptor
             actualConfig.setUserPassword(authInfo.getUserPassword());
             dataSourceContainer.setSavePassword(authInfo.isSavePassword());
         }
-        if (authInfo.isSavePassword()) {
+        if (authInfo.isSavePassword() && !dataSourceContainer.isolated) {
             if (connConfig != actualConfig) {
                 if (authType == DBWTunnel.AuthCredentials.CREDENTIALS) {
                     if (networkHandler != null) {
@@ -2351,7 +2379,7 @@ public class DataSourceDescriptor
     }
 
     private void updateDataSourceObject(boolean succeeded, DBPEvent.Action action) {
-        getRegistry().notifyDataSourceListeners(new DBPEvent(
+        fireEvent(new DBPEvent(
             action,
             this,
             succeeded));

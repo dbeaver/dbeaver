@@ -238,6 +238,12 @@ public interface DBPDataSourceContainer extends
      */
     boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException;
 
+    /** Unregistered connection with the same object IDs and access restrictions, for explicit credentials only. */
+    @Nullable
+    default DBPDataSourceContainer createIsolatedCopy() {
+        return null;
+    }
+
     default boolean connectWithCredentials(@NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials) throws DBException {
         throw new DBException("Explicit credentials are unavailable for this connection");
     }

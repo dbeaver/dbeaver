@@ -79,13 +79,16 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
     @NotNull
     @Override
     public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+        if (call.requiredDatabaseSession() != null) {
+            throw authenticatedSessionUnavailable();
+        }
         return callFunction(call, null);
     }
 
     @Override
     @NotNull
     public DDMcpFunctionResult callAuthenticatedFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
-        UUID session = DDMcpDesktopFunctionCodec.requiredDatabaseSession(call);
+        UUID session = call.requiredDatabaseSession();
         if (session == null) {
             throw authenticatedSessionUnavailable();
         }
@@ -141,7 +144,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
             String projectId = requiredString(arguments, DDMcpAiFunctionCatalog.PROJECT_ID_PARAMETER);
             String datasourceId = requiredString(arguments, DDMcpAiFunctionCatalog.DATASOURCE_ID_PARAMETER);
             var source = connections.getAllowedConnection(projectId, datasourceId).connection();
-            String binding = DDMcpDesktopFunctionCodec.clientBinding(call);
+            String binding = call.clientBinding();
             if (binding != null) {
                 var session = databaseSessions.find(binding, source, requiredSession);
                 if (session != null) {
@@ -272,16 +275,15 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                     CommonUtils.isEmpty(connectionError) ? "Database connection is unavailable" : connectionError);
             }
             DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
-            AIContextSettingsDataSource settings = new AIContextSettingsDataSource(source);
-            AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, source, executionContext);
             if (connection != source) {
-                DDMcpScopeUtils.remapScope(settings, source, connection);
+                // A long-lived session must observe permission changes on the registered connection.
+                String extension = AIContextSettingsDataSource.AI_DS_EXTENSION;
+                connection.setExtension(extension, source.getExtension(extension));
             }
-            AIDatabaseContext.Builder builder = new AIDatabaseContext.Builder(new DBSLogicalDataSource(connection), settings)
+            var settings = new AIContextSettingsDataSource(connection);
+            AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, connection, executionContext);
+            var builder = new AIDatabaseContext.Builder(new DBSLogicalDataSource(connection))
                 .setExecutionContext(executionContext);
-            if (connection != source) {
-                builder.setReportedDataSourceId(source.getId());
-            }
             if (scope != null) {
                 builder.setScope(scope);
             }
