@@ -41,9 +41,6 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
 
     @Test
     public void testCompareObjectsRefreshMetadataSuccess() throws Exception {
-        CompareObjectsSettings settings = new CompareObjectsSettings();
-        settings.setRefreshMetadata(true);
-
         DBNDatabaseNode parentNode = Mockito.mock(DBNDatabaseNode.class);
         DBNDatabaseNode node = Mockito.mock(DBNDatabaseNode.class);
         DBSObject object = Mockito.mock(DBSObject.class);
@@ -53,7 +50,8 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         Mockito.when(node.refreshNode(Mockito.any(), Mockito.eq(DBNEvent.FORCE_REFRESH))).thenReturn(parentNode);
         Mockito.when(node.isDisposed()).thenReturn(false);
 
-        settings.setNodes(List.of(node));
+        CompareObjectsSettings settings = new CompareObjectsSettings(List.of(node));
+        settings.setRefreshMetadata(true);
 
         try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
             dbnUtils.when(() -> DBNUtils.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false)))
@@ -67,9 +65,6 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
 
     @Test
     public void testCompareObjectsRefreshMetadataDelegatedRefreshSuccess() throws Exception {
-        CompareObjectsSettings settings = new CompareObjectsSettings();
-        settings.setRefreshMetadata(true);
-
         DBNDatabaseNode ancestorNode = Mockito.mock(DBNDatabaseNode.class);
         DBNDatabaseNode childNode = Mockito.mock(DBNDatabaseNode.class);
         DBSObject object = Mockito.mock(DBSObject.class);
@@ -80,7 +75,8 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         Mockito.when(childNode.refreshNode(Mockito.any(), Mockito.eq(DBNEvent.FORCE_REFRESH))).thenReturn(ancestorNode);
         Mockito.when(childNode.isDisposed()).thenReturn(false);
 
-        settings.setNodes(List.of(childNode));
+        CompareObjectsSettings settings = new CompareObjectsSettings(List.of(childNode));
+        settings.setRefreshMetadata(true);
 
         try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
             dbnUtils.when(() -> DBNUtils.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false)))
@@ -94,9 +90,6 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
 
     @Test
     public void testCompareObjectsRefreshMetadataFolderRootSuccess() throws Exception {
-        CompareObjectsSettings settings = new CompareObjectsSettings();
-        settings.setRefreshMetadata(true);
-
         DBNDatabaseFolder folderNode = Mockito.mock(DBNDatabaseFolder.class);
         DBSObject object = Mockito.mock(DBSObject.class);
         Mockito.when(folderNode.getObject()).thenReturn(object);
@@ -104,7 +97,8 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         Mockito.when(folderNode.refreshNode(Mockito.any(), Mockito.eq(DBNEvent.FORCE_REFRESH))).thenReturn(folderNode);
         Mockito.when(folderNode.isDisposed()).thenReturn(false);
 
-        settings.setNodes(List.of(folderNode));
+        CompareObjectsSettings settings = new CompareObjectsSettings(List.of(folderNode));
+        settings.setRefreshMetadata(true);
 
         try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
             dbnUtils.when(() -> DBNUtils.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false)))
@@ -142,9 +136,8 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         Mockito.when(root.getParentNode()).thenReturn(connection);
         Mockito.when(connection.getChildren(Mockito.any())).thenReturn(new DBNDatabaseNode[]{root});
 
-        CompareObjectsSettings settings = new CompareObjectsSettings();
+        CompareObjectsSettings settings = new CompareObjectsSettings(List.of(root));
         settings.setRefreshMetadata(true);
-        settings.setNodes(List.of(root));
         CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
         try {
             Assertions.assertNotNull(executor.compareObjects(new VoidProgressMonitor(), List.of(root)));
@@ -155,9 +148,6 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
 
     @Test
     public void testCompareObjectsRefreshMetadataStaleDetachedNodeThrowsException() throws Exception {
-        CompareObjectsSettings settings = new CompareObjectsSettings();
-        settings.setRefreshMetadata(true);
-
         DBNDatabaseNode parentNode = Mockito.mock(DBNDatabaseNode.class);
         DBNDatabaseNode node = Mockito.mock(DBNDatabaseNode.class);
         DBSObject object = Mockito.mock(DBSObject.class);
@@ -169,7 +159,8 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         Mockito.when(node.isDisposed()).thenReturn(false);
         Mockito.when(node.getNodeFullName()).thenReturn("TestTable");
 
-        settings.setNodes(List.of(node));
+        CompareObjectsSettings settings = new CompareObjectsSettings(List.of(node));
+        settings.setRefreshMetadata(true);
 
         CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
         Assertions.assertThrows(DBException.class, () -> {
@@ -179,9 +170,6 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
 
     @Test
     public void testCompareObjectsRefreshMetadataDroppedRootThrowsException() throws Exception {
-        CompareObjectsSettings settings = new CompareObjectsSettings();
-        settings.setRefreshMetadata(true);
-
         DBNDatabaseNode node = Mockito.mock(DBNDatabaseNode.class);
         DBSObject object = Mockito.mock(DBSObject.class);
         Mockito.when(node.getObject()).thenReturn(object);
@@ -189,7 +177,8 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         Mockito.when(node.isDisposed()).thenReturn(false);
         Mockito.when(node.getNodeFullName()).thenReturn("TestTable");
 
-        settings.setNodes(List.of(node));
+        CompareObjectsSettings settings = new CompareObjectsSettings(List.of(node));
+        settings.setRefreshMetadata(true);
 
         try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
             // Simulate that the object/node is no longer attached (dropped during refresh)
