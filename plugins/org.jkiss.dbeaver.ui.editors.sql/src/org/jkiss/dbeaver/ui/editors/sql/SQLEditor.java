@@ -159,7 +159,8 @@ public class SQLEditor extends SQLEditorBase implements
     DBPDataSourceAcquirer,
     IResultSetProvider,
     DBCSmartTransactionManager,
-    IStatefulEditor
+    IStatefulEditor,
+    IIconThemeAware
 {
     private static final IStatus CANCEL_LARGE_SCRIPT_OPEN_STATUS = new Status(
         IStatus.CANCEL,
@@ -3862,6 +3863,11 @@ public class SQLEditor extends SQLEditorBase implements
         if (outputViewer != null && executionContext != null) {
             outputViewer.setExecutionContext(executionContext);
         }
+    }
+
+    @Override
+    public void refreshIcons() {
+        refreshEditorIconAndTitle();
     }
 
     /**
