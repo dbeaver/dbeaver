@@ -33,11 +33,13 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
 import org.jkiss.dbeaver.ext.firebird.ui.internal.FireBirdUIMessages;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.connection.DBPDriverLoader;
 import org.jkiss.dbeaver.model.net.DBWUtils;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
@@ -342,7 +344,12 @@ public class FireBirdEventDialog extends BaseDialog {
         }
 
         DBPConnectionConfiguration cfg = container.getActualConnectionConfiguration();
-        DBWUtils.ConnectivityParameters endpoint = DBWUtils.getConnectivityParameters(cfg, driver);
+        DBWUtils.ConnectivityParameters endpoint = cfg.getConfigurationType() == DBPDriverConfigurationType.URL
+            ? FireBirdUtils.parseRemoteUrl(driver.getConnectionURL(cfg))
+            : null;
+        if (endpoint == null) {
+            endpoint = DBWUtils.getConnectivityParameters(cfg, driver);
+        }
         String host = endpoint.hostName();
         if (CommonUtils.isEmpty(host)) {
             host = endpoint.server();

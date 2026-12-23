@@ -32,6 +32,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
+import org.jkiss.dbeaver.model.net.DBWUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
@@ -53,6 +54,21 @@ import java.util.regex.Pattern;
 public class FireBirdUtils {
 
     private static final Log log = Log.getLog(FireBirdUtils.class);
+    private static final Pattern REMOTE_URL =
+        Pattern.compile("jdbc:firebirdsql://(?<host>\\[[^\\]]+\\]|[^\\s:/?\\[\\]@]+)(?::(?<port>[0-9]+))?/(?<file>[^?]+)(?:\\?.*)?");
+
+    @Nullable
+    public static DBWUtils.ConnectivityParameters parseRemoteUrl(@Nullable String url) {
+        if (url == null) {
+            return null;
+        }
+        Matcher matcher = REMOTE_URL.matcher(url);
+        if (!matcher.matches()) {
+            return null;
+        }
+        // Consume only the URL's separator slash; a second slash is part of an absolute database path.
+        return new DBWUtils.ConnectivityParameters(matcher.group("host"), matcher.group("port"), matcher.group("file"), null, null);
+    }
 
     public static String getProcedureSource(DBRProgressMonitor monitor, GenericProcedure procedure)
         throws DBException
