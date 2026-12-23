@@ -33,7 +33,7 @@ public class SMUserProvisioning {
     private final String authRole;
 
     @NotNull
-    private final List<String> externalTeamIds;
+    private final List<String> teamIds;
 
     public SMUserProvisioning(@NotNull String userId, @NotNull Map<String, String> metaParameters, @Nullable String authRole) {
         this(userId, metaParameters, authRole, List.of());
@@ -43,9 +43,9 @@ public class SMUserProvisioning {
         @NotNull String userId,
         @NotNull Map<String, String> metaParameters,
         @Nullable String authRole,
-        @NotNull List<String> externalTeamIds
+        @NotNull List<String> teamIds
     ) {
-        this.externalTeamIds = List.copyOf(externalTeamIds);
+        this.teamIds = List.copyOf(teamIds);
         this.userId = userId;
         this.metaParameters = metaParameters;
         this.authRole = authRole;
@@ -67,8 +67,8 @@ public class SMUserProvisioning {
     }
 
     @NotNull
-    public List<String> getExternalTeamIds() {
-        return externalTeamIds;
+    public List<String> getTeamIds() {
+        return teamIds;
     }
 
     public static SMUserProvisioningBuilder builder() {
