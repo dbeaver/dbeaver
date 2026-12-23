@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.tools.compare.simple;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceFolder;
@@ -24,15 +25,15 @@ import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNEvent;
 import org.jkiss.dbeaver.model.navigator.DBNLocalFolder;
+import org.jkiss.dbeaver.model.navigator.DBNModel;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.navigator.DBNProjectDatabases;
-import org.jkiss.dbeaver.model.navigator.DBNUtils;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import java.util.List;
@@ -43,8 +44,7 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
     public void testCompareObjectsRefreshMetadataSuccess() throws Exception {
         DBNDatabaseNode parentNode = Mockito.mock(DBNDatabaseNode.class);
         DBNDatabaseNode node = Mockito.mock(DBNDatabaseNode.class);
-        DBSObject object = Mockito.mock(DBSObject.class);
-        Mockito.when(node.getObject()).thenReturn(object);
+        registerObjectLookup(node);
         Mockito.when(node.getParentNode()).thenReturn(parentNode);
         Mockito.when(parentNode.getChildren(Mockito.any())).thenReturn(new DBNDatabaseNode[]{node});
         Mockito.when(node.refreshNode(Mockito.any(), Mockito.eq(DBNEvent.FORCE_REFRESH))).thenReturn(parentNode);
@@ -53,13 +53,11 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         CompareObjectsSettings settings = new CompareObjectsSettings(List.of(node));
         settings.setRefreshMetadata(true);
 
-        try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
-            dbnUtils.when(() -> DBNUtils.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false)))
-                .thenReturn(node);
-
-            CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
-            CompareReport report = executor.compareObjects(new VoidProgressMonitor(), List.of(node));
-            Assertions.assertNotNull(report);
+        CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
+        try {
+            Assertions.assertNotNull(executor.compareObjects(new VoidProgressMonitor(), List.of(node)));
+        } finally {
+            executor.dispose();
         }
     }
 
@@ -67,8 +65,7 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
     public void testCompareObjectsRefreshMetadataDelegatedRefreshSuccess() throws Exception {
         DBNDatabaseNode ancestorNode = Mockito.mock(DBNDatabaseNode.class);
         DBNDatabaseNode childNode = Mockito.mock(DBNDatabaseNode.class);
-        DBSObject object = Mockito.mock(DBSObject.class);
-        Mockito.when(childNode.getObject()).thenReturn(object);
+        registerObjectLookup(childNode);
         Mockito.when(childNode.getParentNode()).thenReturn(ancestorNode);
         Mockito.when(ancestorNode.getChildren(Mockito.any())).thenReturn(new DBNDatabaseNode[]{childNode});
         // Delegated refresh returns ancestorNode instead of childNode
@@ -78,20 +75,18 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         CompareObjectsSettings settings = new CompareObjectsSettings(List.of(childNode));
         settings.setRefreshMetadata(true);
 
-        try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
-            dbnUtils.when(() -> DBNUtils.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false)))
-                .thenReturn(childNode);
-
-            CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
-            CompareReport report = executor.compareObjects(new VoidProgressMonitor(), List.of(childNode));
-            Assertions.assertNotNull(report);
+        CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
+        try {
+            Assertions.assertNotNull(executor.compareObjects(new VoidProgressMonitor(), List.of(childNode)));
+        } finally {
+            executor.dispose();
         }
     }
 
     @Test
     public void testCompareObjectsRefreshMetadataFolderRootSuccess() throws Exception {
         DBNDatabaseFolder folderNode = Mockito.mock(DBNDatabaseFolder.class);
-        DBSObject object = Mockito.mock(DBSObject.class);
+        DBSObjectContainer object = Mockito.mock(DBSObjectContainer.class);
         Mockito.when(folderNode.getObject()).thenReturn(object);
         Mockito.when(folderNode.getParentNode()).thenReturn(null);
         Mockito.when(folderNode.refreshNode(Mockito.any(), Mockito.eq(DBNEvent.FORCE_REFRESH))).thenReturn(folderNode);
@@ -100,13 +95,13 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         CompareObjectsSettings settings = new CompareObjectsSettings(List.of(folderNode));
         settings.setRefreshMetadata(true);
 
-        try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
-            dbnUtils.when(() -> DBNUtils.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false)))
-                .thenReturn(folderNode);
-
-            CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
-            CompareReport report = executor.compareObjects(new VoidProgressMonitor(), List.of(folderNode));
-            Assertions.assertNotNull(report);
+        CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
+        try {
+            VoidProgressMonitor monitor = new VoidProgressMonitor();
+            Assertions.assertNotNull(executor.compareObjects(monitor, List.of(folderNode)));
+            Mockito.verify(object).cacheStructure(monitor, DBSObjectContainer.STRUCT_ALL);
+        } finally {
+            executor.dispose();
         }
     }
 
@@ -163,9 +158,11 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         settings.setRefreshMetadata(true);
 
         CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
-        Assertions.assertThrows(DBException.class, () -> {
-            executor.compareObjects(new VoidProgressMonitor(), List.of(node));
-        });
+        try {
+            Assertions.assertThrows(DBException.class, () -> executor.compareObjects(new VoidProgressMonitor(), List.of(node)));
+        } finally {
+            executor.dispose();
+        }
     }
 
     @Test
@@ -180,15 +177,18 @@ public class CompareObjectsExecutorTest extends DBeaverUnitTest {
         CompareObjectsSettings settings = new CompareObjectsSettings(List.of(node));
         settings.setRefreshMetadata(true);
 
-        try (MockedStatic<DBNUtils> dbnUtils = Mockito.mockStatic(DBNUtils.class)) {
-            // Simulate that the object/node is no longer attached (dropped during refresh)
-            dbnUtils.when(() -> DBNUtils.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false)))
-                .thenReturn(null);
-
-            CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
-            Assertions.assertThrows(DBException.class, () -> {
-                executor.compareObjects(new VoidProgressMonitor(), List.of(node));
-            });
+        CompareObjectsExecutor executor = new CompareObjectsExecutor(settings);
+        try {
+            Assertions.assertThrows(DBException.class, () -> executor.compareObjects(new VoidProgressMonitor(), List.of(node)));
+        } finally {
+            executor.dispose();
         }
+    }
+
+    private static void registerObjectLookup(@NotNull DBNDatabaseNode node) {
+        DBPDataSourceContainer object = Mockito.mock(DBPDataSourceContainer.class, Mockito.RETURNS_DEEP_STUBS);
+        DBNModel navigator = object.getRegistry().getProject().getNavigatorModel();
+        Mockito.when(navigator.getNodeByObject(Mockito.any(), Mockito.eq(object), Mockito.eq(false))).thenReturn(node);
+        Mockito.when(node.getObject()).thenReturn(object);
     }
 }
