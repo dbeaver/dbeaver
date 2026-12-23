@@ -37,6 +37,12 @@ public class SQLEditorMessages extends NLS {
     public static String sql_editor_open_new_error;
     public static String sql_editor_open_title;
     public static String sql_editor_open_error;
+    public static String sql_editor_large_file_title;
+    public static String sql_editor_large_file_message;
+    public static String sql_editor_large_file_open_anyway;
+    public static String sql_editor_large_file_open_externally;
+    public static String sql_editor_large_file_open_cancelled;
+    public static String sql_editor_large_file_external_error;
     public static String sql_console_open_title;
     public static String sql_outline_toggle_title;
     public static String sql_outline_open_error;
@@ -199,6 +205,8 @@ public class SQLEditorMessages extends NLS {
     public static String pref_page_sql_editor_label_auto_save_on_close;
     public static String pref_page_sql_editor_label_save_on_query_execute;
     public static String pref_page_sql_editor_label_save_active_schema;
+    public static String pref_page_sql_editor_label_format_on_save;
+    public static String pref_page_sql_editor_label_format_on_save_tip;
     public static String pref_page_sql_editor_group_result_view;
     public static String pref_page_sql_editor_label_close_results_tab_on_error;
     public static String pref_page_sql_editor_label_close_results_tab_on_error_tip;

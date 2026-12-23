@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.ai.preferences;
 import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.jface.dialogs.ControlEnableState;
 import org.eclipse.jface.wizard.IWizardContainer;
+import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.custom.StyledText;
@@ -33,8 +34,10 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.ai.AIContextSettings;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
 import org.jkiss.dbeaver.model.ai.AIDatabaseScope;
+import org.jkiss.dbeaver.model.ai.AISettingsPolicy;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableContext;
 import org.jkiss.dbeaver.registry.configurator.UIPropertyConfiguratorDescriptor;
 import org.jkiss.dbeaver.registry.configurator.UIPropertyConfiguratorRegistry;
@@ -59,10 +62,12 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
     private AIContextSettingsDataSource settings;
     private Button enableAiCheck;
     private Combo metadataScopeCombo;
+    private Combo dataReadingCombo;
     private IObjectPropertyConfigurator<AIContextSettingsDataSource, PrefPageDataSourceAI> aiConfigurator;
     private Composite aiSettingsContent;
     private ControlEnableState aiConfiguratorEnableState;
     private Composite mcpSettingsGroup;
+    private boolean activated;
 
     @NotNull
     @Override
@@ -99,6 +104,30 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
             updateMcpSettingsLayout();
         }
         return content;
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        super.setVisible(visible);
+        if (visible && dataReadingCombo != null) {
+            String defaultLabel = getDefaultDataReadingLabel();
+            if (!defaultLabel.equals(dataReadingCombo.getItem(0))) {
+                // GTK can clear the selection when replacing the selected item.
+                int selection = dataReadingCombo.getSelectionIndex();
+                dataReadingCombo.setItem(0, defaultLabel);
+                dataReadingCombo.select(selection);
+                dataReadingCombo.requestLayout();
+            }
+        }
+        if (visible && !activated) {
+            activated = true;
+            UIUtils.asyncExec(() -> {
+                Control control = getControl();
+                if (control != null && !control.isDisposed() && control.isVisible()) {
+                    UIUtils.resizeShell(getShell());
+                }
+            });
+        }
     }
 
     @NotNull
@@ -195,7 +224,36 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
             SelectionListener.widgetSelectedAdapter(selectionEvent -> configureCustomScope(connection))
         );
         scopeItem.setEnabled(connection.getRegistry().getDataSource(connection.getId()) != null);
+        dataReadingCombo = UIUtils.createLabelCombo(
+            settingsGroup,
+            AIUIMessages.ai_data_reading_label,
+            AIUIMessages.ai_data_reading_tip,
+            SWT.DROP_DOWN | SWT.READ_ONLY
+        );
+        dataReadingCombo.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false, 2, 1));
+        dataReadingCombo.setItems(
+            getDefaultDataReadingLabel(),
+            AIUIMessages.ai_data_reading_enabled,
+            AIUIMessages.ai_data_reading_disabled
+        );
+        updateDataReadingSelection();
         updateScopeSelection();
+        if (AISettingsPolicy.isLocked()) {
+            UIUtils.enableWithChildren(settingsGroup, false);
+        }
+    }
+
+    @NotNull
+    private static String getDefaultDataReadingLabel() {
+        String value = AIContextSettings.isDataReadingAllowedByDefault()
+            ? AIUIMessages.ai_data_reading_enabled
+            : AIUIMessages.ai_data_reading_disabled;
+        return NLS.bind(AIUIMessages.ai_data_reading_default, value);
+    }
+
+    private void updateDataReadingSelection() {
+        Boolean allowed = settings.getDataReadingAllowed();
+        dataReadingCombo.select(allowed == null ? 0 : allowed ? 1 : 2);
     }
 
     private void configureCustomScope(@NotNull DBPDataSourceContainer connection) {
@@ -236,7 +294,23 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
         if (settings == null) {
             return;
         }
+        if (AISettingsPolicy.isLocked()) {
+            // Other connection configurators may contain settings outside this policy.
+            if (aiConfigurator != null) {
+                aiConfigurator.saveSettings(this);
+            }
+            DBPDataSourceContainer connection = getConnection();
+            if (connection != null) {
+                settings.saveSettingsToDataSource(connection);
+            }
+            return;
+        }
         settings.setMetaTransferConfirmed(enableAiCheck.getSelection());
+        settings.setDataReadingAllowed(switch (dataReadingCombo.getSelectionIndex()) {
+            case 1 -> Boolean.TRUE;
+            case 2 -> Boolean.FALSE;
+            default -> null;
+        });
         if (aiConfigurator != null) {
             aiConfigurator.saveSettings(this);
         }
@@ -249,11 +323,12 @@ public class PrefPageDataSourceAI extends AbstractPrefPage implements IWorkbench
     @Override
     protected void performDefaults() {
         super.performDefaults();
-        if (settings == null) {
+        if (settings == null || AISettingsPolicy.isLocked()) {
             return;
         }
         settings.loadSettingsFromMap(Map.of());
         enableAiCheck.setSelection(settings.isMetaTransferConfirmed());
+        updateDataReadingSelection();
         updateScopeSelection();
         if (aiConfigurator != null) {
             restoreConfiguratorEnablement(aiSettingsContent);

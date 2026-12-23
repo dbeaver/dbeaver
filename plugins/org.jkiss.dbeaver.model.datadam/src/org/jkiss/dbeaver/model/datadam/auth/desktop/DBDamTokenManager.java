@@ -29,6 +29,8 @@ import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoClient;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoLogin;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
+import org.jkiss.utils.CommonUtils;
 
 import java.net.URI;
 import java.time.Instant;
@@ -131,7 +133,7 @@ public class DBDamTokenManager {
             }
             throw e;
         } finally {
-            notifyListeners(DBDamAccessListener::accessChanged);
+            notifyAccessChanged();
         }
     }
 
@@ -152,8 +154,9 @@ public class DBDamTokenManager {
             }
             return current.accessToken();
         } finally {
-            if (previous != getStatus()) {
-                notifyListeners(DBDamAccessListener::accessChanged);
+            Status current = getStatus();
+            if (previous != current) {
+                notifyAccessChanged();
             }
         }
     }
@@ -209,26 +212,65 @@ public class DBDamTokenManager {
 
     public void signIn(@NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor)
     throws DBException, InterruptedException {
+        signIn(accountUrl, storageUrl, monitor, null);
+    }
+
+    @FunctionalInterface
+    public interface KeyringRecovery {
+        boolean retry(@NotNull DBKeychainException failure) throws DBException;
+    }
+
+    private void signIn(
+        @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery
+    ) throws DBException, InterruptedException {
         notifyListeners(DBDamAccessListener::accessChanging);
+        boolean signedIn = false;
         try {
-            signIn(accountUrl, storageUrl, monitor, DBDamSsoLogin::openBrowser);
+            DBDamUserToken saved = requestToken(accountUrl, storageUrl, monitor);
+            // Retry only persistence. Never hold the token manager lock while prompting the user.
+            while (true) {
+                try {
+                    saveToken(saved);
+                    signedIn = true;
+                    return;
+                } catch (DBException e) {
+                    var failure = CommonUtils.getCauseOfType(e, DBKeychainException.class);
+                    if (failure == null || recovery == null) {
+                        throw e;
+                    }
+                    if (monitor.isCanceled() || !recovery.retry(failure) || monitor.isCanceled()) {
+                        return;
+                    }
+                    if (validator.isExpired(saved)) {
+                        throw new DBException("DataDam desktop token has expired");
+                    }
+                }
+            }
         } finally {
-            notifyListeners(DBDamAccessListener::accessChanged);
+            if (signedIn && getStatus() == Status.SIGNED_IN) {
+                notifyListeners(DBDamAccessListener::signedIn);
+            } else {
+                notifyAccessChanged();
+            }
         }
     }
 
     public void signIn(@NotNull DBRProgressMonitor monitor) throws DBException, InterruptedException {
-        signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor);
+        signIn(monitor, null);
     }
 
-    private void signIn(
-        @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor,
-        @NotNull DBDamSsoLogin.BrowserOpener browser
+    public void signIn(@NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery) throws DBException, InterruptedException {
+        signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor, recovery);
+    }
+
+    @NotNull
+    private DBDamUserToken requestToken(
+        @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor
     ) throws DBException, InterruptedException {
         log.debug("Signing in to DataDam desktop access");
         var result = login.login(URI.create(DDEndpoints.getSsoBaseUrl()), null,
             Set.of(DDSsoConstants.SCOPE_ACCOUNT_FULL_ACCESS, DDSsoConstants.SCOPE_DBEAVER_STORAGE_FULL_ACCESS,
-                DDSsoConstants.SCOPE_MCP_CONNECT), monitor, browser);
+                DDSsoConstants.SCOPE_MCP_CONNECT), monitor, DBDamSsoLogin::openBrowser);
         DBDamUserToken saved = new DBDamUserToken(
             result.accessToken(), validator.getIssuer(result.accessToken()), Set.of(accountUrl.toString(), storageUrl.toString()),
             DDSsoScopes.parse(result.scope()), result.refreshToken()
@@ -242,7 +284,7 @@ public class DBDamTokenManager {
         if (saved.refreshToken() == null) {
             log.debug("DataDam desktop sign-in returned no refresh token; access cannot be refreshed after expiry");
         }
-        saveToken(saved);
+        return saved;
     }
 
     private synchronized void saveToken(@NotNull DBDamUserToken saved) throws DBException {
@@ -262,9 +304,14 @@ public class DBDamTokenManager {
             store.clear();
             log.debug("Cleared DataDam desktop token");
         } finally {
-            notifyListeners(DBDamAccessListener::accessChanged);
+            notifyAccessChanged();
             revoke(previous);
         }
+    }
+
+    private void notifyAccessChanged() {
+        Status current = getStatus();
+        notifyListeners(listener -> listener.accessChanged(current));
     }
 
     private void notifyListeners(@NotNull Consumer<DBDamAccessListener> event) {

@@ -50,6 +50,7 @@ import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -79,6 +80,7 @@ public final class RuntimeUtils {
     private static final Pattern WINDOWS_VIRTUAL_INTERFACE = Pattern.compile(
         "\\b(?:virtual|vmware|hyper-v|vethernet|virtualbox)\\b", Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern COMMAND_VARIABLE = Pattern.compile("\\$\\{(\\w+)}");
 
     static {
         String arch = Platform.getOSArch();
@@ -323,8 +325,13 @@ public final class RuntimeUtils {
             if (waitTime > 0 && System.currentTimeMillis() - startTime > waitTime) {
                 break;
             }
-            if (headlessMode || !DBWorkbench.getPlatformUI().readAndDispatchEvents()) {
-                pause(50);
+            try {
+                if (headlessMode || !DBWorkbench.getPlatformUI().readAndDispatchEvents()) {
+                    pause(50);
+                }
+            } catch (Throwable e) {
+                // Dispatched UI callbacks are unrelated to the task we are waiting for.
+                log.error("Error dispatching UI events while waiting for task '" + taskName + "'", e);
             }
         }
 
@@ -612,6 +619,20 @@ public final class RuntimeUtils {
      */
     @NotNull
     public static List<String> splitCommandLine(@NotNull String input, boolean escapesSupported) {
+        return splitCommandLine(input, escapesSupported, false);
+    }
+
+    /**
+     * Splits a command line into separate arguments, respecting quoted strings and optional backslash escapes.
+     *
+     * @param input            input string to be split
+     * @param escapesSupported whether escapes using {@code \} are supported or not
+     * @param strict           whether to reject malformed input instead of accepting it
+     * @return a list of separate, unquoted arguments
+     * @throws IllegalArgumentException in strict mode for NUL, an unterminated quote, or a dangling enabled escape
+     */
+    @NotNull
+    public static List<String> splitCommandLine(@NotNull String input, boolean escapesSupported, boolean strict) {
         final List<String> arguments = new ArrayList<>();
         final StringBuilder argument = new StringBuilder();
         CommandLineState state = CommandLineState.NONE;
@@ -621,7 +642,15 @@ public final class RuntimeUtils {
             final char ch = input.charAt(index);
             final char quote = state == CommandLineState.SINGLE_QUOTE ? '\'' : '"';
 
+            if (strict && ch == '\0') {
+                throw new IllegalArgumentException("Command line must not contain NUL");
+            }
+
             if (escaped) {
+                // Inside quotes, a backslash only escapes the matching quote or another backslash.
+                if (state != CommandLineState.NORMAL && ch != quote && ch != '\\') {
+                    argument.append('\\');
+                }
                 argument.append(ch);
                 escaped = false;
                 continue;
@@ -651,11 +680,7 @@ public final class RuntimeUtils {
                 case SINGLE_QUOTE:
                 case DOUBLE_QUOTE:
                     if (ch == '\\' && escapesSupported) {
-                        final char next = input.charAt(++index);
-                        if (next != quote && next != '\\') {
-                            argument.append(ch);
-                        }
-                        argument.append(next);
+                        escaped = true;
                     } else if (ch == quote) {
                         state = CommandLineState.NORMAL;
                         break;
@@ -669,12 +694,34 @@ public final class RuntimeUtils {
         }
 
         if (escaped) {
+            if (strict) {
+                throw new IllegalArgumentException("Dangling escape in command line");
+            }
             argument.append('\\');
-            arguments.add(argument.toString());
-        } else if (state != CommandLineState.NONE) {
+        }
+        if (strict && (state == CommandLineState.SINGLE_QUOTE || state == CommandLineState.DOUBLE_QUOTE)) {
+            throw new IllegalArgumentException("Unterminated quote in command line");
+        }
+        if (state != CommandLineState.NONE) {
             arguments.add(argument.toString());
         }
 
+        return arguments;
+    }
+
+    /**
+     * Splits a command template into arguments and then replaces {@code ${name}} variables in each argument.
+     * Variable values are inserted after splitting, so they are never parsed as command line syntax.
+     * All variables are replaced in a single pass, so {@code ${name}} inside an inserted value stays as is.
+     */
+    @NotNull
+    public static List<String> splitCommandTemplate(@NotNull String template, @NotNull Map<String, String> variables) {
+        List<String> arguments = new ArrayList<>();
+        for (String argument : splitCommandLine(template, true)) {
+            arguments.add(COMMAND_VARIABLE.matcher(argument).replaceAll(
+                match -> Matcher.quoteReplacement(variables.getOrDefault(match.group(1), match.group()))
+            ));
+        }
         return arguments;
     }
 

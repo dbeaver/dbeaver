@@ -32,6 +32,7 @@ import java.net.URI;
 public final class DBDamDesktopLifecycle implements AutoCloseable {
     private static final Log log = Log.getLog(DBDamDesktopLifecycle.class);
     private static final long TOKEN_LOAD_RETRY_DELAY = 30_000;
+    private static final long ACCOUNT_LOAD_RETRY_DELAY = 30_000;
     @FunctionalInterface
     public interface SessionFactory {
         @NotNull
@@ -44,6 +45,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
     private final URI storageUrl;
     private final Job tokenLoadRetry;
     private final Job keyBundleLoadRetry;
+    private final Job accountLoadRetry;
     private final long keyBundleLoadRetryDelay;
     @Nullable
     private DBDamSessionService session;
@@ -75,6 +77,7 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         this.keyBundleLoadRetryDelay = keyBundleLoadRetryDelay;
         tokenLoadRetry = Job.createSystem("Retry DataDam desktop token loading", this::retryTokenLoad);
         keyBundleLoadRetry = Job.createSystem("Retry DataDam local key loading", this::retryKeyBundleLoad);
+        accountLoadRetry = Job.createSystem("Retry DataDam account loading", this::retryAccountLoad);
     }
 
     private void retryTokenLoad(@NotNull IProgressMonitor monitor) {
@@ -109,12 +112,35 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         }
     }
 
+    private void retryAccountLoad(@NotNull IProgressMonitor monitor) {
+        if (monitor.isCanceled() || closed || keys.isAccountLoaded()) {
+            return;
+        }
+        try {
+            keys.loadAccount();
+        } catch (DBException e) {
+            log.debug("DataDam account loading will be retried", e);
+            synchronized (this) {
+                if (!closed && !monitor.isCanceled() && !keys.isAccountLoaded()) {
+                    accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
+                }
+            }
+        }
+    }
+
     public synchronized void start() throws DBException {
         if (started || closed) {
             return;
         }
         session = sessions.create();
-        observation = session.getChannel().observeState(this::updateKeys);
+        try {
+            keys.loadAccount();
+        } catch (DBException e) {
+            log.warn("Cannot load the last DataDam account", e);
+            accountLoadRetry.schedule(ACCOUNT_LOAD_RETRY_DELAY);
+        }
+        tokens.addAccessListener(keys);
+        observation = session.getChannel().observeState(this::updateAccount);
         try {
             keys.load();
         } catch (DBException e) {
@@ -131,11 +157,16 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
         session.start();
     }
 
-    private void updateKeys(@NotNull DDRemoteDamChannelStatus status) {
+    private void updateAccount(@NotNull DDRemoteDamChannelStatus status) {
         if (!closed && session != null) {
             DDRemoteDamSessionInfo sessionFromStatus = status.session();
-            if (session.getChannel().getStatus().session() == sessionFromStatus) {
-                keys.setSessionAccountId(status.isReady() && sessionFromStatus != null ? sessionFromStatus.accountId() :null);
+            if (status.isReady() && sessionFromStatus != null && sessionFromStatus.accountId() != null
+                && session.getChannel().getStatus().session() == sessionFromStatus) {
+                try {
+                    keys.accountChanged(sessionFromStatus.accountId());
+                } catch (DBException e) {
+                    log.warn("Cannot save the last DataDam account", e);
+                }
             }
         }
     }
@@ -146,13 +177,14 @@ public final class DBDamDesktopLifecycle implements AutoCloseable {
             return;
         }
         closed = true;
+        tokens.removeAccessListener(keys);
         tokenLoadRetry.cancel();
         keyBundleLoadRetry.cancel();
+        accountLoadRetry.cancel();
         if (observation != null) {
             observation.close();
             observation = null;
         }
-        keys.setSessionAccountId(null);
         if (session != null) {
             session.close();
             session = null;

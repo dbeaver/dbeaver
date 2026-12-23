@@ -297,6 +297,7 @@ final class WebViewMessageRenderer {
             hasException ? NLS.bind(AIChatMessagesUI.ai_chat_confirm_failed, toolName)
                 : NLS.bind(AIChatMessagesUI.ai_chat_confirm_auto_approved, toolName)
         );
+        args.put("toolName", toolName);
         args.put("functionName", functionCall.getFunctionName());
         args.put("functionCallId", functionCall.getId().toString());
         args.put("confirmed", confirmed);
@@ -407,7 +408,10 @@ final class WebViewMessageRenderer {
     }
 
     void showEmptyChat() {
-        execute("showCenterText", Map.of("text", AIChatMessagesUI.ai_chat_empty_hint));
+        execute("showCenterText", Map.of(
+            "text", AIChatMessagesUI.ai_chat_empty_hint,
+            "connectionsHint", AIChatMessagesUI.ai_chat_empty_connections_hint
+        ));
     }
 
     void execute(@NotNull String function, @NotNull Object... args) {

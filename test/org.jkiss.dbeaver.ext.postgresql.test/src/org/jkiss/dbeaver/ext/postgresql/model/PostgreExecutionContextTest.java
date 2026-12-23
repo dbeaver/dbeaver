@@ -71,6 +71,7 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         Mockito.when(defaultsStatement.executeQuery()).thenReturn(defaultsResults);
         Mockito.when(defaultsResults.next()).thenReturn(true, false);
         Mockito.when(defaultsResults.getString(1)).thenReturn("public");
+        Mockito.when(defaultsResults.getString(2)).thenReturn("test_user");
         Mockito.when(dataSource.getSQLDialect()).thenReturn(new PostgreDialect());
         context = Mockito.spy(new PostgreExecutionContext(database, "Context defaults test"));
         Mockito.doReturn(session).when(context).openSession(
@@ -87,6 +88,7 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.contains("reset_val"));
         Assertions.assertEquals(List.of("public", "$user"), context.computeSearchPath());
         Assertions.assertSame(schema, context.getDefaultSchema());
+        Assertions.assertEquals("test_user", context.getActiveUser());
     }
 
     @Test
@@ -97,5 +99,6 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
 
         Mockito.verify(session).prepareStatement("SELECT reset_val FROM pg_settings WHERE name = 'search_path'");
         Assertions.assertEquals(List.of("public", "$user"), context.computeSearchPath());
+        Assertions.assertEquals("test_user", context.getActiveUser());
     }
 }

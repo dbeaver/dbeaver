@@ -16,7 +16,10 @@
  */
 package org.jkiss.dbeaver.ui.datadam;
 
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannelState;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.swt.SWT;
@@ -32,6 +35,7 @@ import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPMessageType;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSessionService;
+import org.jkiss.dbeaver.model.datadam.transport.DDConnectionMonitor;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
@@ -48,10 +52,60 @@ import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 public class DDUIUtils {
     private DDUIUtils() {
+    }
+
+    public enum ConnectionStatus {
+        DISCONNECTED,
+        CONNECTING,
+        CONNECTED,
+        CLOSED,
+        RECONNECTING
+    }
+
+    /** Distinguishes an initial connection from a retry after a recorded channel failure. */
+    @NotNull
+    public static ConnectionStatus getConnectionStatus() throws DBException {
+        DDConnectionMonitor.Snapshot snapshot = DBDamSessionService.getInstance().getMonitor().snapshot();
+        return classifyConnectionStatus(snapshot.state(), snapshot.error());
+    }
+
+    @NotNull
+    private static ConnectionStatus classifyConnectionStatus(@NotNull DDRemoteDamChannelState state, @Nullable String error) {
+        return switch (state) {
+            case DISCONNECTED -> ConnectionStatus.DISCONNECTED;
+            case CONNECTING -> error == null ? ConnectionStatus.CONNECTING : ConnectionStatus.RECONNECTING;
+            case CONNECTED -> ConnectionStatus.CONNECTED;
+            case CLOSED -> ConnectionStatus.CLOSED;
+        };
+    }
+
+    @NotNull
+    public static DDRemoteDamSubscription observeConnectionStatus(@NotNull Consumer<ConnectionStatus> onChange) throws DBException {
+        DBDamSessionService session = DBDamSessionService.getInstance();
+        AtomicBoolean closed = new AtomicBoolean();
+        DDRemoteDamSubscription observation = session.getChannel().observeState(status -> {
+            ConnectionStatus uiStatus = classifyConnectionStatus(status.state(), session.getMonitor().snapshot().error());
+            UIUtils.asyncExec(() -> {
+                if (!closed.get()) {
+                    onChange.accept(uiStatus);
+                }
+            });
+        });
+        return () -> {
+            if (closed.compareAndSet(false, true)) {
+                observation.close();
+            }
+        };
+    }
+
+    @NotNull
+    public static String getDocumentationUrl(@NotNull String page) {
+        return DDEndpoints.DATADAM_DOCS_URL + page;
     }
 
     @FunctionalInterface
@@ -85,12 +139,15 @@ public class DDUIUtils {
                             onSuccess.accept(result);
                         }
                     });
+                    return Status.OK_STATUS;
                 } catch (DBException e) {
                     notifyFailure(e, monitor);
+                    return Status.error(jobName + " failed", e);
                 } catch (Exception e) {
-                    notifyFailure(new DBException(jobName + " failed", e), monitor);
+                    DBException failure = new DBException(jobName + " failed", e);
+                    notifyFailure(failure, monitor);
+                    return Status.error(failure.getMessage(), failure);
                 }
-                return Status.OK_STATUS;
             }
 
             private void notifyFailure(@NotNull DBException failure, @NotNull DBRProgressMonitor monitor) {
@@ -101,6 +158,25 @@ public class DDUIUtils {
                 });
             }
         };
+    }
+
+    @NotNull
+    public static IStatus runRpcJobWithProgress(@NotNull AbstractJob job) throws InvocationTargetException {
+        job.setSystem(true);
+        UIUtils.runInProgressDialog(monitor -> {
+            monitor.beginTask(job.getName(), IProgressMonitor.UNKNOWN);
+            try {
+                job.schedule();
+                job.join(0, monitor.getNestedMonitor());
+            } finally {
+                if (monitor.isCanceled()) {
+                    job.cancel();
+                }
+                monitor.done();
+            }
+        });
+        IStatus status = job.getResult();
+        return status == null ? Status.CANCEL_STATUS : status;
     }
 
     public static void openCredentialReset() {

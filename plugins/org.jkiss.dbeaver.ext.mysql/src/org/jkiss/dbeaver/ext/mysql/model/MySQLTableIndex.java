@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
+import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.jdbc.struct.JDBCTableIndex;
@@ -29,6 +30,7 @@ import org.jkiss.dbeaver.model.meta.IPropertyValueListProvider;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.meta.PropertyLength;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBStructUtils;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
@@ -36,12 +38,22 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * MySQLTableIndex
  */
-public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> implements DBPNamedObject2//, DBPOverloadedObject
+public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> implements DBPNamedObject2, DBPScriptObject//, DBPOverloadedObject
 {
+    private static final Pattern PRIMARY_KEY = Pattern.compile("PRIMARY\\s+KEY\\s*\\(", Pattern.CASE_INSENSITIVE);
+    // Group 1 is the index name: `quoted` (`` escapes a back-tick), "quoted" ("" escapes a quote) or bare
+    private static final Pattern NAMED_KEY = Pattern.compile(
+        "(?:UNIQUE\\s+)?(?:(?:FULLTEXT|SPATIAL|VECTOR|CLUSTERING)\\s+)?(?:KEY|INDEX)\\s+"
+            + "(`(?:[^`]|``)*`|\"(?:[^\"]|\"\")*\"|[^\\s(]+)\\s*\\(",
+        Pattern.CASE_INSENSITIVE);
+
     private boolean nonUnique;
     private String additionalInfo;
     private String indexComment;
@@ -192,6 +204,97 @@ public class MySQLTableIndex extends JDBCTableIndex<MySQLCatalog, MySQLTable> im
     public boolean isUniqueKeyIndex(DBRProgressMonitor monitor) throws DBException {
         MySQLTableConstraint uniqueKey = getTable().getUniqueKey(monitor, getName());
         return uniqueKey != null;
+    }
+
+    /**
+     * For persisted indexes the ALTER TABLE ... ADD clause is taken verbatim from
+     * SHOW CREATE TABLE, so prefix lengths, functional key parts, comments, visibility and other
+     * server-specific options are kept exactly as the server reports them.
+     */
+    @NotNull
+    @Override
+    public String getObjectDefinitionText(@NotNull DBRProgressMonitor monitor, @NotNull Map<String, Object> options) throws DBException {
+        MySQLTable table = getTable();
+        if (!isPersisted()) {
+            // SQLIndexManager quotes the name in place. Keep the editor's pending index unchanged.
+            MySQLTableIndex copy = new MySQLTableIndex(table, nonUnique, getName(), getIndexType(), indexComment, false);
+            copy.setColumns(columns);
+            return DBStructUtils.generateObjectDDL(monitor, copy, options, false);
+        }
+        String definition = table.getIndexDefinition(monitor, getName());
+        if (definition == null) {
+            throw new DBException("Definition of index '" + getName() + "' not found in DDL of table '" + table.getName() + "'");
+        }
+        return "ALTER TABLE " + DBUtils.getEntityScriptName(table, options) + " ADD " + definition;
+    }
+
+    /**
+     * Finds the index clause in SHOW CREATE TABLE output, e.g. {@code KEY `idx` (`a`,`b`) USING BTREE}.
+     * Only commas at the outer table level separate definitions. Quoted identifiers and strings
+     * may contain newlines, commas and parentheses, and key expressions can have nested arguments.
+     */
+    @Nullable
+    static String findIndexDefinition(@NotNull String tableDDL, @NotNull String indexName, boolean backslashEscapes) {
+        int depth = 0;
+        int start = 0;
+        char quote = 0;
+        for (int i = 0; i < tableDDL.length(); i++) {
+            char ch = tableDDL.charAt(i);
+            if (quote != 0) {
+                if (backslashEscapes && quote == '\'' && ch == '\\') {
+                    i++;
+                } else if (ch == quote && i + 1 < tableDDL.length() && tableDDL.charAt(i + 1) == quote) {
+                    i++;
+                } else if (ch == quote) {
+                    quote = 0;
+                }
+            } else if (ch == '`' || ch == '"' || ch == '\'') {
+                quote = ch;
+            } else if (tableDDL.startsWith("/*", i)) {
+                int end = tableDDL.indexOf("*/", i + 2);
+                if (end < 0) {
+                    return null;
+                }
+                i = end + 1;
+            } else if (ch == '(') {
+                depth++;
+                if (depth == 1) {
+                    start = i + 1;
+                }
+            } else if (depth == 1 && (ch == ',' || ch == ')')) {
+                String clause = tableDDL.substring(start, i).trim();
+                if (matchesIndex(clause, indexName)) {
+                    return clause;
+                }
+                if (ch == ')') {
+                    return null;
+                }
+                start = i + 1;
+            } else if (ch == ')') {
+                depth--;
+            }
+        }
+        return null;
+    }
+
+    private static boolean matchesIndex(@NotNull String clause, @NotNull String indexName) {
+        if (MySQLConstants.INDEX_PRIMARY.equals(indexName)) {
+            return PRIMARY_KEY.matcher(clause).lookingAt();
+        }
+        Matcher matcher = NAMED_KEY.matcher(clause);
+        return matcher.lookingAt() && indexName.equals(unquoteIdentifier(matcher.group(1)));
+    }
+
+    @NotNull
+    private static String unquoteIdentifier(@NotNull String identifier) {
+        if (identifier.length() >= 2) {
+            char quote = identifier.charAt(0);
+            if ((quote == '`' || quote == '"') && identifier.charAt(identifier.length() - 1) == quote) {
+                String doubledQuote = String.valueOf(quote) + quote;
+                return identifier.substring(1, identifier.length() - 1).replace(doubledQuote, String.valueOf(quote));
+            }
+        }
+        return identifier;
     }
 
     public static class IndexTypeModifyListProvider implements IPropertyValueListProvider<MySQLTableIndex> {

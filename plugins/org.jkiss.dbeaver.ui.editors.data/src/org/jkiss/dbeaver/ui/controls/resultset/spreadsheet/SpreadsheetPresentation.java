@@ -18,6 +18,7 @@
 package org.jkiss.dbeaver.ui.controls.resultset.spreadsheet;
 
 import org.eclipse.jface.action.*;
+import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.text.IFindReplaceTarget;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.ISelectionProvider;
@@ -39,6 +40,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Slider;
 import org.eclipse.ui.menus.CommandContributionItem;
 import org.eclipse.ui.themes.ITheme;
 import org.eclipse.ui.views.properties.IPropertySheetPage;
@@ -97,6 +99,7 @@ import org.jkiss.utils.xml.XMLUtils;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -115,6 +118,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
 
     private Spreadsheet spreadsheet;
     private final ResultSetColumnFilter columnFilter = new ResultSetColumnFilter();
+    private final ContentProvider contentProvider = new ContentProvider();
 
     private SpreadsheetFindReplaceTarget findReplaceTarget;
     private ResultsetFindReplaceOverlay findReplaceOverlay;
@@ -205,15 +209,33 @@ public class SpreadsheetPresentation extends AbstractPresentation
     public void createPresentation(@NotNull IResultSetController controller, @NotNull Composite parent) {
         super.createPresentation(controller, parent);
 
-        this.spreadsheet = new Spreadsheet(
-            parent,
+        Composite gridParent = parent;
+        Slider verticalSlider = null;
+        if ((controller.getDecorator().getDecoratorFeatures() & IResultSetDecorator.FEATURE_LEFT_VERTICAL_SCROLL_BAR) != 0) {
+            gridParent = new Composite(parent, SWT.NONE);
+            GridLayoutFactory.fillDefaults().numColumns(2).spacing(0, 0).applyTo(gridParent);
+            gridParent.setLayoutData(new GridData(GridData.FILL_BOTH));
+            verticalSlider = new Slider(gridParent, SWT.VERTICAL);
+            // Keep the gutter stable as the bar appears or disappears, so columns don't shift.
+            verticalSlider.setLayoutData(new GridData(SWT.BEGINNING, SWT.FILL, false, true));
+        }
+
+        Spreadsheet grid = new Spreadsheet(
+            gridParent,
             SWT.MULTI | SWT.VIRTUAL | SWT.H_SCROLL | SWT.V_SCROLL,
             controller.getSite(),
             this,
-            new ContentProvider(),
+            contentProvider,
             new GridLabelProvider(),
-            this);
-        this.spreadsheet.setLayoutData(new GridData(GridData.FILL_BOTH));
+            this,
+            verticalSlider);
+        grid.setLayoutData(new GridData(GridData.FILL_BOTH));
+        if (verticalSlider != null) {
+            gridParent.setTabList(new Control[] { grid });
+            // LightGrid still uses the slider to reset its scroll state during disposal.
+            gridParent.addDisposeListener(e -> grid.dispose());
+        }
+        this.spreadsheet = grid;
 
         ResultSetListenerAdapter columnFilterListener = new ResultSetListenerAdapter() {
             @Override
@@ -243,9 +265,10 @@ public class SpreadsheetPresentation extends AbstractPresentation
             }
         });
         spreadsheet.addTraverseListener(e -> {
-            if (e.detail == SWT.TRAVERSE_TAB_NEXT) {
-                if (controller.isPanelsVisible()) {
-                    controller.getVisiblePanel().setFocus();
+            if (e.detail == SWT.TRAVERSE_TAB_NEXT && controller.isPanelsVisible()) {
+                IResultSetPanel panel = controller.getVisiblePanel();
+                if (panel != null) {
+                    panel.setFocus();
                     e.doit = false;
                 }
             }
@@ -268,7 +291,17 @@ public class SpreadsheetPresentation extends AbstractPresentation
             @NotNull
             @Override
             protected Point obtainControlTopLeftPadding(@NotNull Control control) {
-                return new Point(spreadsheet.getRowHeaderWidth(), spreadsheet.getHeaderHeight());
+                return new Point(spreadsheet.isRowHeaderOnRight() ? 0 : spreadsheet.getRowHeaderWidth(), spreadsheet.getHeaderHeight());
+            }
+
+            @NotNull
+            @Override
+            protected Point obtainControlRightBottomPadding(@NotNull Control control) {
+                Point padding = super.obtainControlRightBottomPadding(control);
+                if (spreadsheet.isRowHeaderOnRight() && spreadsheet.isRowHeaderVisible()) {
+                    padding.x += spreadsheet.getRowHeaderWidth();
+                }
+                return padding;
             }
 
             @Override
@@ -2577,7 +2610,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             {
                 // Background
                 info.background = getCellBackground(
-                    attr, row, cellValue, rowElement.getVisualPosition(), selected, false);
+                    attr, row, cellValue, rowElement.getVisualPosition(), selected, false, info);
 
                 // Foreground
                 info.foreground = getCellForeground(attr, row, cellValue, info.background, selected);
@@ -2607,6 +2640,37 @@ public class SpreadsheetPresentation extends AbstractPresentation
                 return formatValue(gridColumn, gridRow, value);
             } else {
                 return value;
+            }
+        }
+
+        @Nullable
+        private String getMatchingCellText(@NotNull Pattern pattern, @NotNull GridCell cell) {
+            DBDAttributeBinding attribute = getAttributeFromGrid(cell.col, cell.row);
+            Object value = getCellValue(cell.col, cell.row, false);
+            return getMatchingCellText(pattern, attribute, value, formatValue(cell.col, cell.row, value));
+        }
+
+        @Nullable
+        private String getMatchingCellText(
+            @NotNull Pattern pattern,
+            @Nullable DBDAttributeBinding attribute,
+            @Nullable Object value,
+            @Nullable Object displayValue
+        ) {
+            if (attribute == null || value == DBDVoid.INSTANCE) {
+                return null;
+            }
+            String displayText = CommonUtils.toString(displayValue);
+            if (pattern.matcher(displayText).find()) {
+                return displayText;
+            }
+            try {
+                String editText = attribute.getValueRenderer().getValueDisplayString(
+                    attribute.getAttribute(), value, DBDDisplayFormat.EDIT);
+                return pattern.matcher(editText).find() ? editText : null;
+            } catch (Exception e) {
+                log.debug("Error formatting cell value for search", e);
+                return null;
             }
         }
 
@@ -2805,7 +2869,8 @@ public class SpreadsheetPresentation extends AbstractPresentation
             @Nullable Object cellValue,
             int rowPosition,
             boolean cellSelected,
-            boolean ignoreRowSelection)
+            boolean ignoreRowSelection,
+            @NotNull CellInformation cellInfo)
         {
             if (cellValue == DBDVoid.INSTANCE) {
                 return ResultSetThemeSettings.instance.cellHeaderBackground;
@@ -2828,7 +2893,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             }
 
             if (cellSelected) {
-                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true);
+                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true, cellInfo);
                 if (normalColor == null || normalColor == backgroundDefault || isHighContrastTheme) {
                     return ResultSetThemeSettings.instance.backgroundSelected;
                 }
@@ -2846,12 +2911,11 @@ public class SpreadsheetPresentation extends AbstractPresentation
                     rowPosition >= highlightScopeFirstLine &&
                     rowPosition <= highlightScopeLastLine;
                 if (!hasScope || inScope) {
-                    java.util.regex.Pattern searchPattern = findReplaceTarget.getSearchPattern();
-                    if (searchPattern != null) {
-                        String cellText = CommonUtils.toString(cellValue);
-                        if (searchPattern.matcher(cellText).find()) {
-                            return ResultSetThemeSettings.instance.backgroundMatched;
-                        }
+                    Pattern searchPattern = findReplaceTarget.getSearchPattern();
+                    if (searchPattern != null &&
+                        getMatchingCellText(searchPattern, attribute, cellInfo.value, cellInfo.text) != null)
+                    {
+                        return ResultSetThemeSettings.instance.backgroundMatched;
                     }
                 }
                 if (!controller.isRecordMode() && inScope) {
@@ -2860,7 +2924,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             }
 
             if (!ignoreRowSelection && highlightRowsWithSelectedCells && spreadsheet.isRowSelected(rowPosition)) {
-                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true);
+                Color normalColor = getCellBackground(attribute, row, cellValue, rowPosition, false, true, cellInfo);
                 Color selectedCellColor;
                 if (normalColor == null || normalColor == backgroundDefault || isHighContrastTheme) {
                     selectedCellColor = ResultSetThemeSettings.instance.backgroundSelected;
@@ -3265,6 +3329,11 @@ public class SpreadsheetPresentation extends AbstractPresentation
         final DBDAttributeBinding attr = (DBDAttributeBinding)(recordMode ? cell.row.getElement() : cell.col.getElement());
         final ResultSetRow row = (ResultSetRow)(recordMode ? cell.col.getElement() : cell.row.getElement());
         return makeResultSetCellLocation(attr, row, cell.row);
+    }
+
+    @Nullable
+    String getMatchingCellText(@NotNull Pattern pattern, @NotNull GridCell cell) {
+        return contentProvider.getMatchingCellText(pattern, cell);
     }
 
     @NotNull

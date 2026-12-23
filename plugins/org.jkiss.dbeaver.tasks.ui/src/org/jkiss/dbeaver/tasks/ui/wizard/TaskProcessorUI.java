@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.model.task.DBTTaskExecutionListener;
 import org.jkiss.dbeaver.model.task.DBTTaskOutputFiles;
 import org.jkiss.dbeaver.model.task.DBTTaskRun;
 import org.jkiss.dbeaver.registry.task.TaskRegistry;
+import org.jkiss.dbeaver.runtime.DBInterruptedException;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.DBeaverNotifications;
 import org.jkiss.dbeaver.runtime.ui.UIServiceSystemAgent;
@@ -127,7 +128,9 @@ public class TaskProcessorUI implements DBRRunnableContext, DBTTaskExecutionList
 
         long elapsedTime = System.currentTimeMillis() - startTime;
 
-        sendNotification(task, error, elapsedTime, settings);
+        if (!(error instanceof DBInterruptedException)) {
+            sendNotification(task, error, elapsedTime, settings);
+        }
 
     }
 

@@ -23,6 +23,7 @@ import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.viewers.*;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.SashForm;
 import org.eclipse.swt.custom.ScrolledComposite;
 import org.eclipse.swt.custom.StackLayout;
 import org.eclipse.swt.events.SelectionListener;
@@ -54,7 +55,6 @@ import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.internal.AIUIMessages;
-import org.jkiss.dbeaver.ui.controls.CustomSashForm;
 import org.jkiss.dbeaver.ui.preferences.AbstractPrefPage;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
@@ -71,8 +71,8 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
 
     private AIConfigurationProfile selectedProfile;
     private TableViewer profilesViewer;
-    private Button duplicateProfileButton;
-    private Button deleteProfileButton;
+    private ToolItem duplicateProfileItem;
+    private ToolItem deleteProfileItem;
 
     private final Map<String, EngineConfiguratorPage> profileConfiguratorMapping = new HashMap<>();
     private final Set<AIConfigurationProfile> resolvedProfiles = new HashSet<>();
@@ -87,7 +87,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
     private StackLayout settingsStackLayout;
     private Composite noProfilePanel;
     private Label noProfileLabel;
-    private CustomSashForm partDivider;
+    private SashForm partDivider;
     private Composite profilesPanel;
     private int pinnedTableHeight;
     private int engineGroupHeight;
@@ -164,7 +164,8 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
         Composite composite = UIUtils.createComposite(parent, 1);
         composite.setLayoutData(new GridData(GridData.FILL_BOTH));
 
-        partDivider = UIUtils.createPartDivider(null, composite, SWT.VERTICAL);
+        partDivider = new SashForm(composite, SWT.VERTICAL);
+        partDivider.setSashWidth(8);
         partDivider.setLayoutData(new GridData(GridData.FILL_BOTH));
 
         {
@@ -185,32 +186,29 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             }
             reloadEngines();
 
-            Composite buttonsPanel = UIUtils.createComposite(profilesPanel, 1);
-            buttonsPanel.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING));
             if (canManageConfiguration()) {
-                UIUtils.createPushButton(
-                    buttonsPanel,
-                    null,
+                ToolBar profilesToolbar = new ToolBar(profilesPanel, SWT.FLAT | SWT.VERTICAL);
+                profilesToolbar.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING));
+                UIUtils.createToolItem(
+                    profilesToolbar,
                     AIUIMessages.ai_engines_page_create_profile_tip,
                     UIIcon.ADD,
                     SelectionListener.widgetSelectedAdapter(e -> addNewProfile())
                 );
-                duplicateProfileButton = UIUtils.createPushButton(
-                    buttonsPanel,
-                    null,
+                duplicateProfileItem = UIUtils.createToolItem(
+                    profilesToolbar,
                     AIUIMessages.ai_engines_page_duplicate_profile_tip,
                     UIIcon.ROW_COPY,
                     SelectionListener.widgetSelectedAdapter(e -> duplicateProfile())
                 );
-                duplicateProfileButton.setEnabled(selectedProfile != null && selectedProfile.isAvailable());
-                deleteProfileButton = UIUtils.createPushButton(
-                    buttonsPanel,
-                    null,
+                duplicateProfileItem.setEnabled(selectedProfile != null && selectedProfile.isAvailable());
+                deleteProfileItem = UIUtils.createToolItem(
+                    profilesToolbar,
                     AIUIMessages.ai_engines_page_delete_profile_tip,
                     UIIcon.DELETE,
                     SelectionListener.widgetSelectedAdapter(e -> deleteProfile())
                 );
-                deleteProfileButton.setEnabled(selectedProfile != null);
+                deleteProfileItem.setEnabled(selectedProfile != null);
             }
         }
 
@@ -257,9 +255,9 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             profilesViewer.addSelectionChangedListener(event -> {
                 Object selItem = profilesViewer.getStructuredSelection().getFirstElement();
                 AIConfigurationProfile profile = selItem instanceof AIConfigurationProfile p ? p : null;
-                if (duplicateProfileButton != null) {
-                    duplicateProfileButton.setEnabled(profile != null && profile.isAvailable());
-                    deleteProfileButton.setEnabled(profile != null);
+                if (duplicateProfileItem != null) {
+                    duplicateProfileItem.setEnabled(profile != null && profile.isAvailable());
+                    deleteProfileItem.setEnabled(profile != null);
                 }
                 if (profile == selectedProfile) {
                     return;
@@ -288,10 +286,22 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
         }
 
         partDivider.addListener(SWT.Resize, e -> updateSashWeights());
-        partDivider.addCustomSashFormListener((topWeight, bottomWeight) -> {
-            int height = profilesPanel.getSize().y;
-            if (height > 0) {
-                pinnedTableHeight = height;
+        // SashForm creates its sash lazily during layout.
+        profilesPanel.addListener(SWT.Resize, new Listener() {
+            @Override
+            public void handleEvent(@NotNull Event event) {
+                for (Control child : partDivider.getChildren()) {
+                    if (child instanceof Sash sash) {
+                        sash.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+                            int height = profilesPanel.getSize().y;
+                            if (height > 0) {
+                                pinnedTableHeight = height;
+                            }
+                        }));
+                        profilesPanel.removeListener(SWT.Resize, this);
+                        return;
+                    }
+                }
             }
         });
         relayoutPage();
@@ -595,7 +605,7 @@ public class AIPreferencePageEngines extends AbstractPrefPage implements IWorkbe
             ? pinnedTableHeight
             : profilesPanel.computeSize(SWT.DEFAULT, SWT.DEFAULT).y;
         int totalHeight = partDivider.getClientArea().height - partDivider.getSashWidth();
-        if (totalHeight > 0 && !partDivider.isUpHidden() && !partDivider.isDownHidden()) {
+        if (totalHeight > 0) {
             partDivider.setWeights(Math.min(tableHeight, totalHeight), Math.max(totalHeight - tableHeight, 0));
         }
         return tableHeight;

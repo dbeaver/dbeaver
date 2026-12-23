@@ -119,6 +119,7 @@ public class SQLQueryJob extends DataSourceJob {
     private Throwable lastError = null;
 
     private DBCStatistics statistics;
+    private boolean hasFetchedRows;
     private int fetchResultSetNumber;
     private int resultSetNumber;
     private SQLScriptElement lastGoodQuery;
@@ -210,10 +211,10 @@ public class SQLQueryJob extends DataSourceJob {
 
     @NotNull
     @Override
-    protected IStatus run(@NotNull DBRProgressMonitor monitor)
-    {
+    protected IStatus run(@NotNull DBRProgressMonitor monitor) {
         RuntimeUtils.setThreadName("SQL script execution");
         statistics = new DBCStatistics();
+        hasFetchedRows = false;
         skipConfirmation = false;
         if (queryNum == queries.size()) {
             queryNum = 0;
@@ -491,7 +492,9 @@ public class SQLQueryJob extends DataSourceJob {
             // Validate all transactional queries
             if (!SQLSemanticProcessor.isSelectQuery(session.getDataSource().getSQLDialect(), sqlQuery.getText())) {
 
-                int confirmResult = confirmQueryExecution(sqlQuery, queries.size() > 1);
+                int confirmResult = confirmQueryExecution(
+                    getDataSourceContainer().getConnectionConfiguration().getConnectionType(), sqlQuery, queries.size() > 1
+                );
                 switch (confirmResult) {
                     case IDialogConstants.NO_ID:
                         return true;
@@ -632,7 +635,9 @@ public class SQLQueryJob extends DataSourceJob {
             }
         }
         catch (Throwable ex) {
-            if (DBExecUtils.isExecutionCanceled(dataSource, ex) || monitor.isCanceled()) {
+            // Statement timeouts raise the same SQL state as a user cancel (e.g. 57014 in PostgreSQL),
+            // so only a canceled monitor means that the user stopped the query
+            if (monitor.isCanceled()) {
                 executionCanceled = true;
             } else if (!(ex instanceof DBException)) {
                 log.error("Unexpected error while processing SQL", ex);
@@ -890,7 +895,7 @@ public class SQLQueryJob extends DataSourceJob {
             case ALWAYS:
                 return true;
             case NEVER:
-                return resultSetNumber <= 0 || statistics.getRowsFetched() <= 0;
+                return !hasFetchedRows;
             case FOR_MULTIPLE_QUERIES:
                 if (resultSetNumber <= 0 || statistics.getRowsUpdated() >= 0) {
                     // If there are no results or we have updated some rows, always display statistics
@@ -1038,8 +1043,11 @@ public class SQLQueryJob extends DataSourceJob {
             if (updateStatistics) {
                 statistics.addFetchTime(System.currentTimeMillis() - fetchStartTime);
             }
-        }
-        finally {
+        } finally {
+            // Remember rows from any query result, including a partially fetched result.
+            if (updateStatistics && fetchProgress.getRowCount() > 0) {
+                hasFetchedRows = true;
+            }
             if (!keepCursor) {
                 try {
                     resultSet.close();
@@ -1117,6 +1125,7 @@ public class SQLQueryJob extends DataSourceJob {
         query.reset();
 
         statistics = new DBCStatistics();
+        hasFetchedRows = false;
         resultSetNumber = resultNumber;
         //session.getProgressMonitor().beginTask(CommonUtils.truncateString(query.getText(), 512), 1);
         session.getProgressMonitor().subTask(CommonUtils.truncateString(query.getText(), 512));
@@ -1161,8 +1170,11 @@ public class SQLQueryJob extends DataSourceJob {
         closeStatement();
     }
 
-    private int confirmQueryExecution(@NotNull final SQLQuery query, final boolean scriptMode) {
-        final DBPConnectionType connectionType = getDataSourceContainer().getConnectionConfiguration().getConnectionType();
+    public static int confirmQueryExecution(
+        @NotNull DBPConnectionType connectionType,
+        @NotNull SQLQuery query,
+        boolean scriptMode
+    ) {
         return new UITask<Integer>() {
             @Override
             protected Integer runTask() {

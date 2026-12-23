@@ -461,12 +461,7 @@ public abstract class PostgreAttribute<OWNER extends DBSEntity & PostgreObject> 
         if (dataType == null) {
             return getTypeName();
         }
-        final PostgreTypeHandler handler = PostgreTypeHandlerProvider.getTypeHandler(dataType);
-        String typeName = dataType.getFullyQualifiedName(DBPEvaluationContext.DDL);
-        if (handler != null) {
-            return typeName + handler.getTypeModifiersString(dataType, typeMod);
-        }
-        return typeName;
+        return PostgreUtils.getFullTypeName(dataType, typeMod);
     }
 
     @Override

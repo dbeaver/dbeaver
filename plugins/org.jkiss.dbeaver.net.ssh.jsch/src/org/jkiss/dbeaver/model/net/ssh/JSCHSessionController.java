@@ -32,6 +32,7 @@ import org.jkiss.utils.CommonUtils;
 import org.jkiss.utils.SecurityUtils;
 
 import java.io.File;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
@@ -85,6 +86,7 @@ public class JSCHSessionController extends AbstractSessionController<JSCHSession
                 destination.hostname(),
                 destination.port()
             );
+            session.setLogger(new JschLogger(session));
 
             UserInfo userInfo = null;
             JSCHUserInfoPromptProvider userInfoPromptProvider = GeneralUtils.adapt(this, JSCHUserInfoPromptProvider.class);
@@ -218,7 +220,7 @@ public class JSCHSessionController extends AbstractSessionController<JSCHSession
         }
     }
 
-    private static class JschLogger implements Logger {
+    static class JschLogger implements Logger {
         private static final Pattern[] SENSITIVE_DATA_PATTERNS = {
             Pattern.compile("^Connecting to (.*?) port"),
             Pattern.compile("^Disconnecting from (.*?) port"),
@@ -226,13 +228,36 @@ public class JSCHSessionController extends AbstractSessionController<JSCHSession
             Pattern.compile("^Permanently added '(.*?)'")
         };
 
-        @Override
-        public boolean isEnabled(int level) {
-            return true;
+        @Nullable
+        private final Session session;
+
+        JschLogger() {
+            this(null);
+        }
+
+        JschLogger(@Nullable Session session) {
+            this.session = session;
         }
 
         @Override
-        public void log(int level, String message) {
+        public boolean isEnabled(int level) {
+            return level >= INFO;
+        }
+
+        @Override
+        public void log(int level, @NotNull String message, @Nullable Throwable cause) {
+            // Disconnect closes the socket while JSch's reader thread can still be blocked in a read.
+            if (level == INFO && cause instanceof SocketException && session != null && !session.isConnected()) {
+                return;
+            }
+            Logger.super.log(level, message, cause);
+        }
+
+        @Override
+        public void log(int level, @NotNull String message) {
+            if (!isEnabled(level)) {
+                return;
+            }
             String levelStr = switch (level) {
                 case INFO -> "INFO";
                 case WARN -> "WARN";

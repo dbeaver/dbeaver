@@ -92,4 +92,21 @@ function formatChatString(template, ...values) {
 }
 function setThemeStylesheet({href}) {
     document.getElementById('theme-stylesheet').href = href;
+    const stylesheetUrl = new URL(href);
+    const iconRoot = new URL('external/', stylesheetUrl).href;
+    const refreshIcon = source => {
+        if (!source || !source.startsWith(iconRoot)) return source;
+        const url = new URL(source);
+        if (url.pathname.endsWith('.svg')) {
+            url.searchParams.set('theme', stylesheetUrl.searchParams.get('theme'));
+        }
+        return url.href;
+    };
+    // Refresh existing message icons and the URLs used for messages added after the theme switch.
+    document.querySelectorAll('img').forEach(image => {
+        const source = refreshIcon(image.src);
+        if (source !== image.src) image.src = source;
+    });
+    [copyIcon, executeIcon, editorIcon, infoIcon, cleanIcon, closeIcon] =
+        [copyIcon, executeIcon, editorIcon, infoIcon, cleanIcon, closeIcon].map(refreshIcon);
 }
