@@ -492,7 +492,9 @@ public class SQLQueryJob extends DataSourceJob {
             // Validate all transactional queries
             if (!SQLSemanticProcessor.isSelectQuery(session.getDataSource().getSQLDialect(), sqlQuery.getText())) {
 
-                int confirmResult = confirmQueryExecution(sqlQuery, queries.size() > 1);
+                int confirmResult = confirmQueryExecution(
+                    getDataSourceContainer().getConnectionConfiguration().getConnectionType(), sqlQuery, queries.size() > 1
+                );
                 switch (confirmResult) {
                     case IDialogConstants.NO_ID:
                         return true;
@@ -1168,8 +1170,11 @@ public class SQLQueryJob extends DataSourceJob {
         closeStatement();
     }
 
-    private int confirmQueryExecution(@NotNull final SQLQuery query, final boolean scriptMode) {
-        final DBPConnectionType connectionType = getDataSourceContainer().getConnectionConfiguration().getConnectionType();
+    public static int confirmQueryExecution(
+        @NotNull DBPConnectionType connectionType,
+        @NotNull SQLQuery query,
+        boolean scriptMode
+    ) {
         return new UITask<Integer>() {
             @Override
             protected Integer runTask() {
