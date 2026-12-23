@@ -39,6 +39,7 @@ import org.jkiss.util.SQLEditorTestUtil;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 
@@ -103,6 +104,117 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
             element = SQLScriptParser.parseQuery(context, 0, modifiedQuery.length(), pos, false, false);
             Assertions.assertEquals("begin transaction", element.getText());
         }
+    }
+
+    /**
+     * Issue 41618.
+     * A semicolon inside a trigger body must not end the CREATE TRIGGER statement.
+     */
+    @Test
+    public void parseSQLiteTrigger() throws DBException {
+        assertParse("sqlite",
+            "CREATE TABLE Test (\n    Id INTEGER PRIMARY KEY\n);\n\n" +
+                "CREATE TRIGGER TestTrigger\nAFTER INSERT ON Test\nBEGIN\n    SELECT 1;\nEND;\n",
+            new String[]{
+                "CREATE TABLE Test (\n    Id INTEGER PRIMARY KEY\n)",
+                "CREATE TRIGGER TestTrigger\nAFTER INSERT ON Test\nBEGIN\n    SELECT 1;\nEND"
+            }
+        );
+
+        String trigger = "CREATE TEMPORARY TRIGGER IF NOT EXISTS log_test AFTER UPDATE ON Test\n" +
+            "WHEN CASE WHEN new.Id > 0 THEN 1 ELSE 0 END\n" +
+            "BEGIN\n" +
+            "    INSERT INTO Log VALUES (new.Id);\n" +
+            "    DELETE FROM Log WHERE Id < 0;\n" +
+            "END";
+        assertParse("sqlite", trigger + ";\nSELECT 1;", new String[]{trigger, "SELECT 1"});
+    }
+
+    /**
+     * Issue 39525.
+     * The END of a CASE expression must not close the trigger body.
+     */
+    @Test
+    public void parseSQLiteTriggerWithCaseExpression() throws DBException {
+        String trigger = "create trigger if not exists trg_test\n" +
+            "   after insert on test for each row\n" +
+            "   begin\n" +
+            "     update test set somecol = case when 1=1 then 42 end\n" +
+            "     ;\n" +
+            "   end";
+        String script = "create table test (somecol integer);\n\n" + trigger + ";\n";
+        assertParse("sqlite", script, new String[]{"create table test (somecol integer)", trigger});
+
+        SQLParserContext context = createParserContext(setDialect("sqlite"), script);
+        SQLScriptElement element = SQLScriptParser.extractQueryAtPos(context, script.indexOf("update test"), false);
+        Assertions.assertNotNull(element);
+        Assertions.assertEquals(trigger, element.getText());
+    }
+
+    /**
+     * The semicolon before the END of a trigger body must still close the body after the editor stops
+     * treating it as a delimiter, which it was when the connection opened.
+     */
+    @Test
+    public void parseSQLiteTriggerAfterDelimiterChange() throws DBException {
+        SQLDialect dialect = setDialect("sqlite");
+        DBPPreferenceStore preferenceStore = Mockito.mock(
+            DBPPreferenceStore.class,
+            AdditionalAnswers.delegatesTo(dataSourceContainer.getPreferenceStore())
+        );
+        Mockito.doReturn(true).when(preferenceStore).getBoolean(ModelPreferences.SCRIPT_IGNORE_NATIVE_DELIMITER);
+        Mockito.doReturn("$$").when(preferenceStore).getString(ModelPreferences.SCRIPT_STATEMENT_DELIMITER);
+        Mockito.when(dataSourceContainer.getPreferenceStore()).thenReturn(preferenceStore);
+
+        String trigger = "CREATE TRIGGER TestTrigger\nAFTER INSERT ON Test\nBEGIN\n    SELECT 1;\nEND";
+        String script = "CREATE TABLE Test (Id INTEGER PRIMARY KEY)\n$$\n" + trigger + "\n$$\nSELECT 2\n$$\n";
+        SQLParserContext context = createParserContext(dialect, script);
+        List<String> queries = SQLScriptParser.extractScriptQueries(context, 0, script.length(), false, false, false)
+            .stream()
+            .map(element -> element.getText().strip())
+            .toList();
+        Assertions.assertEquals(List.of("CREATE TABLE Test (Id INTEGER PRIMARY KEY)", trigger, "SELECT 2"), queries);
+    }
+
+    /**
+     * Issue 41256.
+     * BEGIN TRANSACTION must not open a block that swallows the rest of the script.
+     */
+    @Test
+    public void parseSQLiteScriptWithTransaction() throws DBException {
+        String[] statements = {
+            "-- 1. Disable foreign key constraints temporarily to prevent errors\nPRAGMA foreign_keys=OFF",
+            "-- 2. Start a transaction so the migration is safe and atomic\nBEGIN TRANSACTION",
+            "-- 3. Rename the existing table to a temporary name\nALTER TABLE Event RENAME TO EventOld",
+            "-- 4. Create the new table with your desired column data types\nCREATE TABLE \"Event\" (\n" +
+                "\tevent_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,\n" +
+                "\tathlete_id INTEGER NOT NULL,\n" +
+                "\tevent_id TEXT(2) NOT NULL,\n" +
+                "\tevent_name TEXT(10) NOT NULL,\n" +
+                "\tevent_date TEXT(25) NOT NULL,\n" +
+                "\tFOREIGN KEY (athlete_id) REFERENCES Athlete(athlete_id)\n" +
+                ")",
+            "-- 5. Copy the data from the old table into the new table\n" +
+                "--INSERT INTO my_table (id, column1, column2)\n" +
+                "--SELECT id, column1, column2 \n" +
+                "--FROM my_table_old;\n" +
+                "-- 6. Drop the old table\nDROP TABLE EventOld",
+            "-- 7. Commit the transaction to save all changes safely\nCOMMIT",
+            "-- 8. Re-enable foreign key constraints\nPRAGMA foreign_keys=ON"
+        };
+        assertParse("sqlite", String.join(";\n", statements) + ";\n", statements);
+    }
+
+    @Test
+    public void parseSQLiteTransactionStatements() throws DBException {
+        String[] statements = {
+            "BEGIN", "SELECT 1", "END",
+            "begin immediate", "select 2", "commit",
+            "BEGIN DEFERRED TRANSACTION", "SELECT 3", "END TRANSACTION",
+            "BEGIN EXCLUSIVE", "SELECT 4", "ROLLBACK",
+            "BEGIN TRANSACTION", "SELECT 5", "COMMIT"
+        };
+        assertParse("sqlite", String.join(";\n", statements) + ";", statements);
     }
 
     @Test
