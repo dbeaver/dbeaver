@@ -34,12 +34,14 @@ import org.jkiss.dbeaver.model.struct.DBSNamespace;
 import org.jkiss.dbeaver.model.struct.DBSNamespaceContainer;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
+import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.jkiss.dbeaver.model.struct.DBSObjectType;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -47,6 +49,7 @@ public class RequestBuilder {
     private final DataSource dataSource;
     private final DBSObject object;
     private final List<? extends DBSObject> children;
+    private DBSObjectFilter navigatorFilter;
 
     private RequestBuilder(@NotNull DataSource dataSource, @NotNull DBSObject object, @NotNull List<? extends DBSObject> children) {
         this.dataSource = dataSource;
@@ -104,6 +107,14 @@ public class RequestBuilder {
         return this;
     }
 
+    /**
+     * Makes the data source container return the given filter for every object type and container.
+     */
+    public RequestBuilder navigatorFilter(@NotNull DBSObjectFilter filter) {
+        this.navigatorFilter = filter;
+        return this;
+    }
+
     @NotNull
     public RequestResult prepare() throws DBException {
         final DBPConnectionConfiguration connectionConfiguration = new DBPConnectionConfiguration();
@@ -113,6 +124,9 @@ public class RequestBuilder {
         when(dataSourceContainer.getConnectionConfiguration()).thenReturn(connectionConfiguration);
         when(dataSourceContainer.getActualConnectionConfiguration()).thenReturn(connectionConfiguration);
         when(dataSourceContainer.getPreferenceStore()).thenReturn(preferenceStore);
+        if (navigatorFilter != null) {
+            when(dataSourceContainer.getObjectFilter(any(), any(), anyBoolean())).thenReturn(navigatorFilter);
+        }
 
         when(dataSource.getContainer()).thenReturn(dataSourceContainer);
         when(dataSource.getChild(any(), any())).then(x -> DBUtils.findObject(children, x.getArgument(1, String.class)));

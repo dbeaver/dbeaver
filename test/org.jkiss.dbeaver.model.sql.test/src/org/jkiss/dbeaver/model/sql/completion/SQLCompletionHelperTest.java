@@ -91,4 +91,59 @@ public class SQLCompletionHelperTest extends DBeaverUnitTest {
         Assertions.assertNull(SQLCompletionHelper.isTablePartitionReference(reference));
         verify(reference, never()).resolveObject(any());
     }
+
+    @Test
+    public void partitionFlagClassifiesReferenceAsPartition() throws DBException {
+        DBSObjectReference reference = mock(DBSObjectReference.class);
+        when(reference.isTablePartition()).thenReturn(true);
+        doReturn(DBSTable.class).when(reference).getObjectClass();
+
+        Assertions.assertTrue(SQLCompletionHelper.isTablePartition(reference));
+        Assertions.assertFalse(SQLCompletionHelper.isNonPartitionTableOrView(reference));
+        verify(reference, never()).resolveObject(any());
+    }
+
+    @Test
+    public void partitionFlagClassifiesReferenceAsRegularTable() throws DBException {
+        DBSObjectReference reference = mock(DBSObjectReference.class);
+        when(reference.isTablePartition()).thenReturn(false);
+        doReturn(DBSTable.class).when(reference).getObjectClass();
+
+        Assertions.assertFalse(SQLCompletionHelper.isTablePartition(reference));
+        Assertions.assertTrue(SQLCompletionHelper.isNonPartitionTableOrView(reference));
+        verify(reference, never()).resolveObject(any());
+    }
+
+    @Test
+    public void partitionClassClassifiesReferenceAsPartition() throws DBException {
+        DBSObjectReference reference = mock(DBSObjectReference.class);
+        when(reference.isTablePartition()).thenReturn(null);
+        doReturn(DBSTablePartition.class).when(reference).getObjectClass();
+
+        Assertions.assertTrue(SQLCompletionHelper.isTablePartition(reference));
+        Assertions.assertFalse(SQLCompletionHelper.isNonPartitionTableOrView(reference));
+        verify(reference, never()).resolveObject(any());
+    }
+
+    @Test
+    public void referenceWithoutPartitionFlagIsKeptAsFallback() throws DBException {
+        DBSObjectReference reference = mock(DBSObjectReference.class);
+        when(reference.isTablePartition()).thenReturn(null);
+        doReturn(DBSTable.class).when(reference).getObjectClass();
+
+        Assertions.assertFalse(SQLCompletionHelper.isTablePartition(reference));
+        Assertions.assertFalse(SQLCompletionHelper.isNonPartitionTableOrView(reference));
+        verify(reference, never()).resolveObject(any());
+    }
+
+    @Test
+    public void referenceToNonTableIsNotTableOrView() throws DBException {
+        DBSObjectReference reference = mock(DBSObjectReference.class);
+        when(reference.isTablePartition()).thenReturn(false);
+        doReturn(String.class).when(reference).getObjectClass();
+
+        Assertions.assertFalse(SQLCompletionHelper.isTablePartition(reference));
+        Assertions.assertFalse(SQLCompletionHelper.isNonPartitionTableOrView(reference));
+        verify(reference, never()).resolveObject(any());
+    }
 }

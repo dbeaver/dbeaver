@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.sql.completion;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
@@ -35,14 +36,40 @@ import org.jkiss.utils.CommonUtils;
  */
 public class SQLCompletionHelper {
 
+    private static final Log log = Log.getLog(SQLCompletionHelper.class);
+
     public static final int ADDITIONAL_INFO_WAIT_TIMEOUT = 3000;
 
+    /**
+     * Checks whether the given object is a table partition.
+     * <p>
+     * Unresolved references are classified by the partition flag they provide,
+     * see {@link #isTablePartitionReference(DBSObjectReference)}.
+     */
     public static boolean isTablePartition(@Nullable DBPNamedObject object) {
+        if (object instanceof DBSObjectReference reference) {
+            return Boolean.TRUE.equals(isTablePartitionReference(reference));
+        }
         return object instanceof DBSTablePartition;
     }
 
+    /**
+     * Checks whether the given object is a table or a view which is not a partition.
+     * <p>
+     * Unresolved references are classified by the partition flag they provide,
+     * see {@link #isTablePartitionReference(DBSObjectReference)}.
+     */
     public static boolean isNonPartitionTableOrView(@Nullable DBPNamedObject object) {
+        if (object instanceof DBSObjectReference reference) {
+            return Boolean.FALSE.equals(isTablePartitionReference(reference))
+                && isTableOrViewClass(reference.getObjectClass());
+        }
         return (object instanceof DBSTable || object instanceof DBSView) && !(object instanceof DBSTablePartition);
+    }
+
+    private static boolean isTableOrViewClass(@Nullable Class<?> objectClass) {
+        return objectClass != null
+            && (DBSTable.class.isAssignableFrom(objectClass) || DBSView.class.isAssignableFrom(objectClass));
     }
 
     /**
@@ -62,19 +89,6 @@ public class SQLCompletionHelper {
             return true;
         }
         return null;
-    }
-
-    /**
-     * @deprecated Use {@link #isTablePartitionReference(DBSObjectReference)} instead.
-     *             This overload is kept for API compatibility and does not resolve the reference.
-     */
-    @Deprecated
-    @Nullable
-    public static Boolean isTablePartitionReference(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull DBSObjectReference reference
-    ) {
-        return isTablePartitionReference(reference);
     }
 
     /**

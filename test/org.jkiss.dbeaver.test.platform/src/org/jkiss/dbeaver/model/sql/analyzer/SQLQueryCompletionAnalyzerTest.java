@@ -487,6 +487,36 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void testUsedTablePartitionStaysVisible() throws DBException {
+        final RequestResult request = RequestBuilder
+            .tables(s -> {
+                s.table("events", t -> t.attribute("id"));
+                s.partitionTable("events_p1", t -> t.attribute("id"));
+                s.partitionTable("events_p2", t -> t.attribute("id"));
+            })
+            .prepare();
+
+        // Partition already used in the query is proposed as a qualifier
+        Set<String> qualifierProposals = request.requestNewStrings(
+            "SELECT | FROM events JOIN events_p1 ON events.id = events_p1.id");
+        Assertions.assertTrue(qualifierProposals.contains("events_p1"), qualifierProposals::toString);
+
+        // Partitions are hidden in the table reference position while a regular table matches the prefix
+        Set<String> joinProposals = request.requestNewStrings(
+            "SELECT * FROM events JOIN events_p1 ON events.id = events_p1.id JOIN events|");
+        Assertions.assertTrue(
+            joinProposals.stream().anyMatch(s -> s.equals("events") || s.startsWith("events ")),
+            joinProposals::toString);
+        Assertions.assertFalse(joinProposals.stream().anyMatch(s -> s.startsWith("events_p")), joinProposals::toString);
+
+        // ...and offered as a fallback when no regular table matches the prefix
+        Set<String> fallbackProposals = request.requestNewStrings("SELECT * FROM events JOIN events_p|");
+        Assertions.assertTrue(
+            fallbackProposals.stream().anyMatch(s -> s.startsWith("events_p1")),
+            fallbackProposals::toString);
+    }
+
+    @Test
     public void testSchemaTableNamesCompletion() throws DBException {
         final RequestResult request = RequestBuilder
             .schemas(d -> {

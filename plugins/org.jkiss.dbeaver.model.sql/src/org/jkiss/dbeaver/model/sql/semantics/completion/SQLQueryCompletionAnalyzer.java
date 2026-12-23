@@ -134,7 +134,7 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
         for (SQLQueryCompletionSet completionSet : completionSets) {
             for (SQLQueryCompletionItem item : completionSet.getItems()) {
                 DBSObject object = SQLQueryConnectionDummyContext.isDummyObject(item.getObject()) ? null : item.getObject();
-                if (hasNonPartitionTableOrView && SQLCompletionHelper.isTablePartition(object)) {
+                if (hasNonPartitionTableOrView && isUnreferencedPartition(item, object)) {
                     continue;
                 }
                 String text = item.apply(textProvider);
@@ -160,6 +160,16 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
         }
 
         return proposals;
+    }
+
+    /**
+     * Checks whether the item proposes a table partition which is not referenced in the query yet.
+     * Partitions already used in the query are always proposed, so they can be used as qualifiers.
+     */
+    private static boolean isUnreferencedPartition(@NotNull SQLQueryCompletionItem item, @Nullable DBSObject object) {
+        return item instanceof SQLQueryCompletionItem.SQLTableNameCompletionItem tableItem
+            && !tableItem.isUsed
+            && SQLCompletionHelper.isTablePartition(object);
     }
 
     @NotNull

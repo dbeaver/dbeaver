@@ -103,6 +103,13 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         }
     }
 
+    /**
+     * Returns the completion proposals.
+     * <p>
+     * Table partitions are hidden when at least one regular table or view is proposed. The decision is made here,
+     * after the navigator filters were applied, so partitions are still offered as a fallback
+     * when the matching regular table is not visible.
+     */
     public List<SQLCompletionProposalBase> getProposals() {
         if (proposals.stream().noneMatch(p -> SQLCompletionHelper.isNonPartitionTableOrView(p.getObject()))) {
             return proposals;
@@ -1112,10 +1119,6 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
                     }
                 }
             }
-            if (parent instanceof DBSObjectContainer
-                && matchedObjects.stream().anyMatch(SQLCompletionHelper::isNonPartitionTableOrView)) {
-                matchedObjects.removeIf(SQLCompletionHelper::isTablePartition);
-            }
             if (!combinedMatch.isEmpty()) {
                 String replaceString = combinedMatch.toString();
 
@@ -1186,23 +1189,8 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         assistantParams.setCaseSensitive(request.getWordDetector().isQuoted(objectName));
         assistantParams.setGlobalSearch(request.getContext().isSearchGlobally());
         assistantParams.setMaxResults(MAX_STRUCT_PROPOSALS);
-        List<DBSObjectReference> references = new ArrayList<>(
-            assistant.findObjectsByMask(monitor, request.getContext().getExecutionContext(), assistantParams));
-        // Assistant returns unresolved references; classify them by the partition flag without resolving.
-        List<Boolean> partitionFlags = new ArrayList<>(references.size());
-        boolean hasNonPartitionTableOrView = false;
+        Collection<DBSObjectReference> references = assistant.findObjectsByMask(monitor, request.getContext().getExecutionContext(), assistantParams);
         for (DBSObjectReference reference : references) {
-            Boolean partitionFlag = SQLCompletionHelper.isTablePartitionReference(reference);
-            partitionFlags.add(partitionFlag);
-            if (Boolean.FALSE.equals(partitionFlag)) {
-                hasNonPartitionTableOrView = true;
-            }
-        }
-        for (int i = 0; i < references.size(); i++) {
-            if (hasNonPartitionTableOrView && Boolean.TRUE.equals(partitionFlags.get(i))) {
-                continue;
-            }
-            DBSObjectReference reference = references.get(i);
             proposals.add(
                 makeProposalsFromObject(
                     reference,
