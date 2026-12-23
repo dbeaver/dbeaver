@@ -58,7 +58,6 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
     private final boolean supportsNavigation;
     private final boolean supportsEdit;
     private final boolean supportsHints;
-    private final boolean requiresExplicitActivation;
 
     protected ResultSetPresentationDescriptor(@NotNull IConfigurationElement config) {
         super(config);
@@ -77,7 +76,6 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
         this.supportsNavigation = CommonUtils.getBoolean(config.getAttribute("supportsNavigation"), true);
         this.supportsEdit = CommonUtils.getBoolean(config.getAttribute("supportsEdit"), true);
         this.supportsHints = CommonUtils.getBoolean(config.getAttribute("supportsHints"), false);
-        this.requiresExplicitActivation = CommonUtils.getBoolean(config.getAttribute("requiresExplicitActivation"), false);
 
         for (IConfigurationElement typeCfg : config.getChildren(CONTENT_TYPE)) {
             String type = typeCfg.getAttribute("type");
@@ -189,13 +187,6 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
 
     public boolean supportsHints() {
         return supportsHints;
-    }
-
-    /**
-     * Whether this presentation must be opened explicitly before appearing in a viewer's presentation list.
-     */
-    public boolean requiresExplicitActivation() {
-        return requiresExplicitActivation;
     }
 
     @NotNull

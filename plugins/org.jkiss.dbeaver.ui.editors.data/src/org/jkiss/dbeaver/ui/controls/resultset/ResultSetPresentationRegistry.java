@@ -103,7 +103,7 @@ public class ResultSetPresentationRegistry {
     ) {
         List<ResultSetPresentationDescriptor> result = new ArrayList<>();
         for (ResultSetPresentationDescriptor descriptor : presentations) {
-            if (!descriptor.requiresExplicitActivation() && descriptor.supportedBy(resultSet, context)) {
+            if (descriptor.supportedBy(resultSet, context)) {
                 result.add(descriptor);
             }
         }
