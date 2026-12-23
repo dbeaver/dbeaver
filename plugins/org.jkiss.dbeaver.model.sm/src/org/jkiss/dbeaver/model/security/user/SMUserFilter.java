@@ -23,13 +23,6 @@ import org.jkiss.dbeaver.model.DBPPage;
 import java.util.Set;
 
 public class SMUserFilter {
-    public enum OrderField {
-        USER_ID,
-        AUTH_ROLE,
-        ENABLED,
-        LAST_LOGIN
-    }
-
     @Nullable
     private String userIdMask;
     @Nullable
@@ -38,7 +31,7 @@ public class SMUserFilter {
     private Set<String> authRoles;
     private boolean includeLinkedProviders;
     @Nullable
-    private OrderField orderField = OrderField.USER_ID;
+    private String orderField;
     @Nullable
     private Boolean ascending = true;
 
@@ -101,12 +94,13 @@ public class SMUserFilter {
         this.enabledState = enabledState;
     }
 
-    @NotNull
-    public OrderField getOrderField() {
-        return orderField == null ? OrderField.USER_ID : orderField;
+    /** User property to sort by, or null for the controller's default order. */
+    @Nullable
+    public String getOrderField() {
+        return orderField;
     }
 
-    public void setOrderField(@NotNull OrderField orderField) {
+    public void setOrderField(@Nullable String orderField) {
         this.orderField = orderField;
     }
 
