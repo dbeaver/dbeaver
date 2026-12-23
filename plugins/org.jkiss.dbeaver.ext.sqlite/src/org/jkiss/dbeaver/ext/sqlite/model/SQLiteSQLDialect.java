@@ -23,6 +23,13 @@ import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
+import org.jkiss.dbeaver.model.sql.parser.SQLParserActionKind;
+import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.SQLTokenEntry;
+import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateFactory;
+import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateNode;
+import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateSet;
+import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicatesCondition;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.utils.CommonUtils;
 
@@ -54,8 +61,37 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
         return super.escapeScriptValue(attribute, value, strValue);
     }
 
-    public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {
+    @Override
+    public void initDriverSettings(
+        @NotNull JDBCSession session,
+        @NotNull JDBCDataSource dataSource,
+        @NotNull JDBCDatabaseMetaData metaData
+    ) {
         super.initDriverSettings(session, dataSource, metaData);
+        cachedDialectSkipTokenPredicates = makeDialectSkipTokenPredicates(dataSource);
+    }
+
+    @NotNull
+    @Override
+    protected TokenPredicateSet makeDialectSkipTokenPredicatesImpl(
+        @NotNull JDBCDataSource dataSource,
+        @NotNull TokenPredicateFactory tt
+    ) {
+        // A trigger body is the only BEGIN ... END block in SQLite, elsewhere BEGIN starts a transaction.
+        // So the block opens at BEGIN only in CREATE TRIGGER. Each statement of the body ends with a semicolon,
+        // so the END after a semicolon closes the body, while the END of a CASE expression never follows one.
+        // The semicolon is matched by its text alone, because the editor may stop treating it as a delimiter
+        // after these predicates are built.
+        TokenPredicateNode createTrigger = tt.sequence(
+            "CREATE",
+            tt.optional(tt.alternative("TEMP", "TEMPORARY")),
+            "TRIGGER"
+        );
+        TokenPredicateNode semicolon = new SQLTokenEntry(SQLConstants.DEFAULT_STATEMENT_DELIMITER, null, false);
+        return TokenPredicateSet.of(
+            new TokenPredicatesCondition(SQLParserActionKind.BEGIN_BLOCK, createTrigger, tt.sequence(SQLConstants.BLOCK_BEGIN)),
+            new TokenPredicatesCondition(SQLParserActionKind.END_BLOCK, createTrigger, tt.sequence(semicolon, SQLConstants.BLOCK_END))
+        );
     }
 
     @Override
