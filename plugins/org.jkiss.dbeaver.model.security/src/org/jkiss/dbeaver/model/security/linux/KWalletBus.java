@@ -25,6 +25,7 @@ import com.sun.jna.ptr.PointerByReference;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.ProviderException;
@@ -101,7 +102,7 @@ final class KWalletBus implements KWallet.Access, AutoCloseable {
         if (handle < 0) {
             handle = call("open", "sxs", KWalletBus::integer, wallet, 0L, APP);
             if (handle < 0) {
-                throw new ProviderException("KWallet access denied");
+                throw new DBKeychainException("KWallet access denied");
             }
         }
         if (!call("hasEntry", "isss", KWalletBus::bool, handle, folder, entry, APP)) {

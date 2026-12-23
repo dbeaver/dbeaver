@@ -429,7 +429,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     }
 
     private void logIn() {
-        runOperation(DDTrackingUIMessages.sync_preference_page_login_failed, tokens::signIn);
+        runOperation(DDTrackingUIMessages.sync_preference_page_login_failed, DBDamTokenUIManager.getInstance()::signIn);
     }
 
     private void logOut() {
@@ -516,6 +516,9 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                         return;
                     }
                     boolean ready = status == DDUIUtils.ConnectionStatus.CONNECTED;
+                    if (ready) {
+                        damIdText.setText(session.getClientDamId());
+                    }
                     boolean wasRejected = damRegistrationWarning.getVisible();
                     boolean rejected = showDamRegistrationWarning(session.getMonitor().getRegistrationRejection());
                     final boolean reloadDam = ready && !rejected && (!damReady || wasRejected);
