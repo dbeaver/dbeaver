@@ -784,7 +784,17 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
             getShell(), DDTrackingUIMessages.projects_edit, project, project.name(), project.description());
         if (editor.open() == Window.OK) {
             var details = editor.getDetails();
-            runOperation(monitor -> uiManager.updateProject(details.project(), details.name(), details.description(), monitor));
+            uiManager.updateProject(details.project(), details.name(), details.description(),
+                outcome -> UIUtils.asyncExec(() -> {
+                    if (viewer.getControl().isDisposed()) {
+                        return;
+                    }
+                    if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
+                        uiManager.refreshProjectVisibility();
+                    } else if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+                        showError(DDTrackingUIMessages.project_edit_failed, outcome.error());
+                    }
+                }));
         }
     }
 

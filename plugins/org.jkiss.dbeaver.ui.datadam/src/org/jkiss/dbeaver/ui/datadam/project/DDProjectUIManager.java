@@ -46,6 +46,9 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventListener;
 import org.jkiss.dbeaver.ui.datadam.project.job.*;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
@@ -57,6 +60,7 @@ import org.jkiss.dbeaver.ui.navigator.project.ProjectExplorerView;
 import org.jkiss.dbeaver.ui.navigator.project.ProjectNavigatorView;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 public class DDProjectUIManager {
     private static final int VIEW_LOAD_THREADS = 4;
@@ -66,6 +70,8 @@ public class DDProjectUIManager {
     private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @NotNull
     private final DDProjectManager projectManager = DDProjectManager.getInstance();
+    @NotNull
+    private final DDProjectEventService eventService = DDProjectEventService.getInstance();
     private final DDProjectEventListener eventListener = new DDProjectEventListener(this);
 
     private DDProjectUIManager() {
@@ -368,12 +374,11 @@ public class DDProjectUIManager {
         );
     }
 
-    @NotNull
-    public ProjectJobBatchResult<DDSharedProject> updateProject(
-        @NotNull DDSharedProject project, @NotNull String name, @Nullable String description, @NotNull DBRProgressMonitor monitor
+    public void updateProject(
+        @NotNull DDSharedProject project, @NotNull String name, @Nullable String description,
+        @NotNull Consumer<DDProjectEventResult<DDSharedProject>> onComplete
     ) {
-        DDProjectUpdateJob job = new DDProjectUpdateJob(project, name, description);
-        return runJobs(DDTrackingUIMessages.project_edit_job, List.of(job), List.of(project.name()), 0, monitor);
+        eventService.submit(new DDProjectEvent.UpdateMetadata(project, name, description), onComplete);
     }
 
     @NotNull
