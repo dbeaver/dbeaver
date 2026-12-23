@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.ui.datadam.project.DDProjectConflictResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectListing;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
 import org.jkiss.dbeaver.ui.datadam.project.event.actions.ProjectDeletedAction;
 
 import java.util.List;
@@ -137,16 +138,29 @@ public class DDProjectSyncAllHandler extends AbstractHandler {
                 return;
             }
             try {
-                ProjectStatus result = conflictResolver.resolve(project, monitor, shell);
-                if (result != null) {
-                    UIUtils.syncExec(() -> showConflictResult(project, result));
-                }
+                conflictResolver.resolve(project, monitor, shell, outcome -> {
+                    if (outcome != null) {
+                        UIUtils.asyncExec(() -> showResolutionOutcome(project, outcome));
+                    }
+                });
             } catch (DBException e) {
                 UIUtils.syncExec(() -> DDUIUtils.showNotification(project.getName(),
                     DDTrackingUIMessages.project_sync_resolve_failed, DBPMessageType.ERROR,
                     () -> DDUIUtils.showError(
                         DDTrackingUIMessages.project_sync_title, DDTrackingUIMessages.project_sync_resolve_failed, e)));
             }
+        }
+    }
+
+    private void showResolutionOutcome(@NotNull DBPProject project, @NotNull DDProjectEventResult<ProjectStatus> outcome) {
+        uiManager.refreshProjectVisibility();
+        if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+            DDUIUtils.showNotification(project.getName(), DDTrackingUIMessages.project_sync_resolve_failed,
+                DBPMessageType.ERROR, () -> DDUIUtils.showError(
+                    DDTrackingUIMessages.project_sync_title, DDTrackingUIMessages.project_sync_resolve_failed,
+                    outcome.error()));
+        } else if (outcome.status() == DDProjectEventResult.Status.SUCCESS && outcome.value() != null) {
+            showConflictResult(project, outcome.value());
         }
     }
 

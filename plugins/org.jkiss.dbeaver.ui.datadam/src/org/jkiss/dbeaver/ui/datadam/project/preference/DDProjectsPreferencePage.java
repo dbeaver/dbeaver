@@ -78,6 +78,7 @@ import org.jkiss.dbeaver.ui.datadam.project.DDProjectEditDialog;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectJobBatchResult;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectView;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
 import org.jkiss.dbeaver.ui.datadam.project.event.actions.ProjectDeletedAction;
 import org.jkiss.dbeaver.ui.dialogs.StandardErrorDialog;
 import org.jkiss.dbeaver.ui.preferences.AbstractPrefPage;
@@ -841,30 +842,37 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
         operationRunning = true;
         updateSelectionActions();
         Shell shell = getShell();
-        DBRRunnableWithResult<ProjectStatus> operation = new DBRRunnableWithResult<>() {
-            @Override
-            public void run(@NotNull DBRProgressMonitor monitor) throws InvocationTargetException {
+        try {
+            UIUtils.runInProgressDialog(monitor -> {
                 try {
-                    result = conflictResolver.resolve(project, monitor, shell);
+                    conflictResolver.resolve(project, monitor, shell,
+                        outcome -> UIUtils.asyncExec(() -> finishConflictResolution(project, outcome)));
                 } catch (DBException e) {
                     throw new InvocationTargetException(e);
                 }
-            }
-        };
-        try {
-            UIUtils.runInProgressDialog(operation);
-            if (operation.getResult() == ProjectStatus.CONFLICT) {
+            });
+        } catch (InvocationTargetException e) {
+            showError(DDTrackingUIMessages.project_sync_resolve_failed, e.getTargetException());
+            finishConflictResolution(project, null);
+        }
+    }
+
+    private void finishConflictResolution(
+        @NotNull DBPProject project, @Nullable DDProjectEventResult<ProjectStatus> outcome
+    ) {
+        if (outcome != null && !viewer.getControl().isDisposed()) {
+            if (outcome.status() == DDProjectEventResult.Status.FAILED) {
+                showError(DDTrackingUIMessages.project_sync_resolve_failed, outcome.error());
+            } else if (outcome.status() == DDProjectEventResult.Status.SUCCESS
+                && outcome.value() == ProjectStatus.CONFLICT) {
                 MessageDialog.openWarning(getShell(), DDTrackingUIMessages.project_sync_title,
                     NLS.bind(DDTrackingUIMessages.projects_conflicts, project.getName()));
             }
-        } catch (InvocationTargetException e) {
-            showError(DDTrackingUIMessages.project_sync_resolve_failed, e.getTargetException());
-        } finally {
-            operationRunning = false;
-            if (!viewer.getControl().isDisposed()) {
-                uiManager.refreshProjectVisibility();
-                loadProjects();
-            }
+        }
+        operationRunning = false;
+        if (!viewer.getControl().isDisposed()) {
+            uiManager.refreshProjectVisibility();
+            loadProjects();
         }
     }
 
