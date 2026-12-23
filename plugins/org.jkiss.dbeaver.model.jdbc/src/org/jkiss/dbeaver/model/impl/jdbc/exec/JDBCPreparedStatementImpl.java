@@ -226,7 +226,7 @@ public class JDBCPreparedStatementImpl<STATEMENT extends PreparedStatement> exte
     {
         this.beforeExecute();
         try {
-            return createResultSetImpl(getOriginal().executeQuery());
+            return createResultSetImpl(JDBCQueryScope.call(getOriginal()::executeQuery));
         } catch (Throwable e) {
             throw super.handleExecuteError(e);
         } finally {
@@ -240,7 +240,7 @@ public class JDBCPreparedStatementImpl<STATEMENT extends PreparedStatement> exte
     {
         this.beforeExecute();
         try {
-            return getOriginal().executeUpdate();
+            return JDBCQueryScope.call(getOriginal()::executeUpdate);
         } catch (Throwable e) {
             throw super.handleExecuteError(e);
         } finally {
@@ -254,7 +254,7 @@ public class JDBCPreparedStatementImpl<STATEMENT extends PreparedStatement> exte
     {
         this.beforeExecute();
         try {
-            return getOriginal().execute();
+            return JDBCQueryScope.call(getOriginal()::execute);
         } catch (Throwable e) {
             throw super.handleExecuteError(e);
         } finally {
@@ -428,7 +428,7 @@ public class JDBCPreparedStatementImpl<STATEMENT extends PreparedStatement> exte
     public void setObject(int parameterIndex, Object x, int targetSqlType)
         throws SQLException
     {
-        getOriginal().setObject(parameterIndex, x, targetSqlType);
+        JDBCQueryScope.bind(() -> getOriginal().setObject(parameterIndex, x, targetSqlType));
 
         handleStatementBind(parameterIndex, x);
     }
@@ -437,7 +437,7 @@ public class JDBCPreparedStatementImpl<STATEMENT extends PreparedStatement> exte
     public void setObject(int parameterIndex, Object x)
         throws SQLException
     {
-        getOriginal().setObject(parameterIndex, x);
+        JDBCQueryScope.bind(() -> getOriginal().setObject(parameterIndex, x));
 
         handleStatementBind(parameterIndex, x);
     }
@@ -629,7 +629,7 @@ public class JDBCPreparedStatementImpl<STATEMENT extends PreparedStatement> exte
     public void setObject(int parameterIndex, Object x, int targetSqlType, int scaleOrLength)
         throws SQLException
     {
-        getOriginal().setObject(parameterIndex, x, targetSqlType, scaleOrLength);
+        JDBCQueryScope.bind(() -> getOriginal().setObject(parameterIndex, x, targetSqlType, scaleOrLength));
 
         handleStatementBind(parameterIndex, x);
     }
@@ -674,7 +674,7 @@ public class JDBCPreparedStatementImpl<STATEMENT extends PreparedStatement> exte
     public void setBinaryStream(int parameterIndex, InputStream x)
         throws SQLException
     {
-        getOriginal().setBinaryStream(parameterIndex, x);
+        JDBCQueryScope.bind(() -> getOriginal().setBinaryStream(parameterIndex, x));
 
         handleStatementBind(parameterIndex, x);
     }

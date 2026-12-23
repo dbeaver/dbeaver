@@ -1,0 +1,3 @@
+Premain-Class: org.jkiss.dbeaver.jdbc.guard.JdbcAgent
+Can-Retransform-Classes: true
+Boot-Class-Path: jdbc-guard.jar

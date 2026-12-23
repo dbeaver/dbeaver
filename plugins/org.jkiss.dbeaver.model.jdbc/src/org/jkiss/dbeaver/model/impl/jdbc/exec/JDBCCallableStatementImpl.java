@@ -337,7 +337,7 @@ public class JDBCCallableStatementImpl extends JDBCPreparedStatementImpl<Callabl
     @Nullable
     @Override
     public JDBCResultSet getResultSet() throws SQLException {
-        final JDBCResultSet resultSet = makeResultSet(getOriginal().getResultSet());
+        final JDBCResultSet resultSet = makeResultSet(JDBCQueryScope.call(getOriginal()::getResultSet));
         return resultSet != null ? resultSet : procResults;
     }
 
@@ -709,7 +709,7 @@ public class JDBCCallableStatementImpl extends JDBCPreparedStatementImpl<Callabl
     public void setObject(String parameterName, Object x, int targetSqlType, int scale)
         throws SQLException
     {
-        getOriginal().setObject(parameterName, x, targetSqlType, scale);
+        JDBCQueryScope.bind(() -> getOriginal().setObject(parameterName, x, targetSqlType, scale));
         handleStatementBind(parameterName, x);
     }
 
@@ -717,7 +717,7 @@ public class JDBCCallableStatementImpl extends JDBCPreparedStatementImpl<Callabl
     public void setObject(String parameterName, Object x, int targetSqlType)
         throws SQLException
     {
-        getOriginal().setObject(parameterName, x, targetSqlType);
+        JDBCQueryScope.bind(() -> getOriginal().setObject(parameterName, x, targetSqlType));
         handleStatementBind(parameterName, x);
     }
 
@@ -725,7 +725,7 @@ public class JDBCCallableStatementImpl extends JDBCPreparedStatementImpl<Callabl
     public void setObject(String parameterName, Object x)
         throws SQLException
     {
-        getOriginal().setObject(parameterName, x);
+        JDBCQueryScope.bind(() -> getOriginal().setObject(parameterName, x));
         handleStatementBind(parameterName, x);
     }
 
@@ -1130,7 +1130,7 @@ public class JDBCCallableStatementImpl extends JDBCPreparedStatementImpl<Callabl
     public void setBinaryStream(String parameterName, InputStream x)
         throws SQLException
     {
-        getOriginal().setBinaryStream(parameterName, x);
+        JDBCQueryScope.bind(() -> getOriginal().setBinaryStream(parameterName, x));
         handleStatementBind(parameterName, x);
     }
 
