@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.datadam.project.handler;
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.osgi.util.NLS;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -32,23 +33,36 @@ import org.jkiss.dbeaver.ui.navigator.NavigatorUtils;
 /** Navigator selection and notifications shared by DataDam project commands. */
 abstract class DDProjectHandler extends AbstractHandler {
     @NotNull
-    protected final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
+    protected final DDProjectUIManager uiManager;
+
+    protected DDProjectHandler() {
+        this(DDProjectUIManager.getInstance());
+    }
+
+    protected DDProjectHandler(@NotNull DDProjectUIManager uiManager) {
+        this.uiManager = uiManager;
+    }
 
     @Nullable
     @Override
-    public Object execute(@NotNull ExecutionEvent event) {
-        if (!uiManager.isProjectSyncReady()) {
-            return null;
-        }
+    public final Object execute(@NotNull ExecutionEvent event) {
         DBPProject project = NavigatorUtils.getSelectedProject(
             HandlerUtil.getCurrentSelection(event), HandlerUtil.getActivePart(event));
         if (project != null) {
-            handle(event, project);
+            handleProject(project, HandlerUtil.getActiveShell(event));
         }
         return null;
     }
 
-    protected abstract void handle(@NotNull ExecutionEvent event, @NotNull DBPProject project);
+    /** Invoked on the UI thread, either by a navigator command or after a server notification. */
+    public final void handleProject(@NotNull DBPProject project, @NotNull Shell shell) {
+        if (!uiManager.isProjectSyncReady()) {
+            return;
+        }
+        doHandleProject(project, shell);
+    }
+
+    protected abstract void doHandleProject(@NotNull DBPProject project, @NotNull Shell shell);
 
     protected void showMessage(@NotNull DBPProject project, @NotNull String message) {
         DDUIUtils.showNotification(projectTitle(project), message, DBPMessageType.INFORMATION, null);

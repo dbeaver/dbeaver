@@ -16,10 +16,8 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.handler;
 
-import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.ui.handlers.HandlerUtil;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -31,8 +29,7 @@ import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
 public class DDProjectShareHandler extends DDProjectHandler {
     @Override
-    protected void handle(@NotNull ExecutionEvent event, @NotNull DBPProject project) {
-        Shell shell = HandlerUtil.getActiveShell(event);
+    protected void doHandleProject(@NotNull DBPProject project, @NotNull Shell shell) {
         DDProjectEditDialog<DBPProject> dialog = new DDProjectEditDialog<>(
             shell, DDTrackingUIMessages.projects_connect,
             project, project.getName(), project.getDescription());

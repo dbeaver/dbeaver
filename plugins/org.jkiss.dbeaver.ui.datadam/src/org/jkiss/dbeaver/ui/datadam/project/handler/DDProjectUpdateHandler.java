@@ -16,10 +16,8 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.handler;
 
-import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.ui.handlers.HandlerUtil;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -31,7 +29,8 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectConflictResolver;
-import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteHandler;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteResolver;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
@@ -40,10 +39,17 @@ import java.lang.reflect.InvocationTargetException;
 
 public class DDProjectUpdateHandler extends DDProjectHandler {
     private final DDProjectConflictResolver conflictResolver = new DDProjectConflictResolver(uiManager);
+    private final DDProjectMissingRemoteResolver missingRemoteResolver = new DDProjectMissingRemoteResolver();
+
+    public DDProjectUpdateHandler() {
+    }
+
+    public DDProjectUpdateHandler(@NotNull DDProjectUIManager uiManager) {
+        super(uiManager);
+    }
 
     @Override
-    protected void handle(@NotNull ExecutionEvent event, @NotNull DBPProject project) {
-        Shell shell = HandlerUtil.getActiveShell(event);
+    protected void doHandleProject(@NotNull DBPProject project, @NotNull Shell shell) {
         DDProjectEventService.getInstance().submit(new DDProjectEvent.Synchronize(project),
             outcome -> UIUtils.asyncExec(() -> {
                 if (!shell.isDisposed()) {
@@ -66,7 +72,7 @@ public class DDProjectUpdateHandler extends DDProjectHandler {
         switch (outcome.value().status()) {
             case UP_TO_DATE -> showMessage(project, DDTrackingUIMessages.project_sync_update_success);
             case CONFLICT -> resolveConflict(shell, project);
-            case MISSING_ON_SERVER -> DDProjectMissingRemoteHandler.resolve(shell, project,
+            case MISSING_ON_SERVER -> missingRemoteResolver.resolve(project, shell,
                 uiManager::refreshProjectVisibility);
             default ->
                 showError(project, DDTrackingUIMessages.project_sync_update_failed,

@@ -17,10 +17,6 @@
 package org.jkiss.dbeaver.ui.datadam.project;
 
 import com.dbeaver.datadam.share.api.model.DDSharedProject;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.OperationCanceledException;
-import org.eclipse.core.runtime.Status;
-import org.eclipse.core.runtime.jobs.JobGroup;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
@@ -32,16 +28,16 @@ import org.jkiss.dbeaver.model.app.DBPProjectManager;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
+import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventsServiceDesktop;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager.LocalProjectInfo;
 import org.jkiss.dbeaver.model.datadam.sync.project.ProjectStatus;
 import org.jkiss.dbeaver.model.navigator.DBNEmptyNode;
 import org.jkiss.dbeaver.model.navigator.DBNNode;
-import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIExecutionQueue;
-import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
+import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventListener;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.navigator.DDProjectSyncPropertyTester;
 import org.jkiss.dbeaver.ui.navigator.database.DatabaseNavigatorContent;
@@ -53,15 +49,16 @@ import org.jkiss.dbeaver.ui.navigator.project.ProjectNavigatorView;
 import java.util.*;
 
 public class DDProjectUIManager {
-    private static final int VIEW_LOAD_THREADS = 4;
     @Nullable
     private static DDProjectUIManager instance;
 
     private final DBDamKeyBundleService keys = DBDamKeyBundleService.getInstance();
     @NotNull
     private final DDProjectManager projectManager = DDProjectManager.getInstance();
+    private final DDProjectEventListener eventListener = new DDProjectEventListener(this);
 
     private DDProjectUIManager() {
+        DDSharedProjectEventsServiceDesktop.getInstance().subscribe(eventListener);
         DBDamSettingsStore.getInstance().addListener(settings -> DDProjectSyncPropertyTester.firePropertyChange());
         keys.addListener(status -> {
             if (!DDProjectKeyUIManager.getInstance().isCleanupInProgress()) {
@@ -147,50 +144,28 @@ public class DDProjectUIManager {
         @NotNull DBRProgressMonitor monitor, @NotNull List<ProjectListing> listings
     ) throws DBException {
         DDProjectManager manager = getProjectManager();
-        List<ProjectViewJob> jobs = new ArrayList<>();
+        List<DDProjectView> views = new ArrayList<>();
         for (ProjectListing listing : listings) {
             if (monitor.isCanceled()) {
                 return List.of();
             }
             LocalProjectInfo local = listing.localProject();
             if (local != null && local.remoteProjectId() != null) {
-                jobs.add(new ProjectViewJob(manager, local, listing.remoteProject()));
-            }
-        }
-        if (monitor.isCanceled()) {
-            return List.of();
-        }
-        if (!jobs.isEmpty()) {
-            JobGroup group = createJobGroup(DDTrackingUIMessages.project_sync_import_list_job,
-                Math.min(VIEW_LOAD_THREADS, jobs.size()), jobs.size());
-            for (ProjectViewJob job : jobs) {
-                job.setJobGroup(group);
-                job.setSystem(true);
-                job.schedule();
-            }
-            if (joinJobs(group, monitor)) {
-                return List.of();
-            }
-        }
-        List<DDProjectView> views = new ArrayList<>();
-        for (ProjectViewJob job : jobs) {
-            if (monitor.isCanceled()) {
-                return List.of();
-            }
-            IStatus status = job.getResult();
-            if (status == null || status.matches(IStatus.CANCEL)) {
-                return List.of();
-            }
-            if (status.getSeverity() == IStatus.ERROR) {
-                throw new DBException(status.getMessage(), status.getException());
-            }
-            views.add(job.view);
-        }
-        for (ProjectListing listing : listings) {
-            if (monitor.isCanceled()) {
-                return List.of();
-            }
-            if (listing.localProject() == null && listing.remoteProject() != null) {
+                DBPProject project = local.project();
+                DDSharedProject remote = listing.remoteProject();
+                try {
+                    ProjectStatus status = remote == null ? ProjectStatus.MISSING_ON_SERVER : manager.calculateSyncStatus(project);
+                    if (monitor.isCanceled()) {
+                        return List.of();
+                    }
+                    views.add(new DDProjectView(
+                        project.getName(), remote == null ? project.getDescription() : remote.description(), project, remote,
+                        local.lastSyncedRevision(), local.lastSyncTime(), status
+                    ));
+                } catch (DBException e) {
+                    throw new DBException("Could not load DataDam project '" + project.getName() + "'", e);
+                }
+            } else if (local == null && listing.remoteProject() != null) {
                 DDSharedProject remote = listing.remoteProject();
                 views.add(new DDProjectView(
                     remote.name(), remote.description(), null, remote, null, null, ProjectStatus.NOT_ON_DEVICE
@@ -241,47 +216,6 @@ public class DDProjectUIManager {
     ) {
     }
 
-    private class ProjectViewJob extends AbstractJob {
-        @NotNull
-        private final DDProjectManager manager;
-        @NotNull
-        private final LocalProjectInfo local;
-        @Nullable
-        private final DDSharedProject remote;
-        private DDProjectView view;
-
-        private ProjectViewJob(
-            @NotNull DDProjectManager manager, @NotNull LocalProjectInfo local, @Nullable DDSharedProject remote
-        ) {
-            super(local.project().getName());
-            this.manager = manager;
-            this.local = local;
-            this.remote = remote;
-        }
-
-        @NotNull
-        @Override
-        protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-            if (monitor.isCanceled()) {
-                return Status.CANCEL_STATUS;
-            }
-            DBPProject project = local.project();
-            try {
-                ProjectStatus status = remote == null ? ProjectStatus.MISSING_ON_SERVER : manager.calculateSyncStatus(project);
-                if (monitor.isCanceled()) {
-                    return Status.CANCEL_STATUS;
-                }
-                view = new DDProjectView(
-                    project.getName(), remote == null ? project.getDescription() : remote.description(), project, remote,
-                    local.lastSyncedRevision(), local.lastSyncTime(), status
-                );
-                return Status.OK_STATUS;
-            } catch (DBException e) {
-                return Status.error("Could not load DataDam project '" + project.getName() + "'", e);
-            }
-        }
-    }
-
     @NotNull
     public List<LocalProjectInfo> getLocalProjects() throws DBException {
         return getProjectManager().getLocalProjects();
@@ -295,46 +229,5 @@ public class DDProjectUIManager {
     @NotNull
     public ProjectStatus calculateStatus(@NotNull DBPProject project) throws DBException {
         return getProjectManager().calculateSyncStatus(project);
-    }
-
-    @NotNull
-    private JobGroup createJobGroup(@NotNull String title, int maxThreads, int jobCount) {
-        return new JobGroup(title, maxThreads, jobCount) {
-            @Override
-            protected boolean shouldCancel(@NotNull IStatus result, int failedJobs, int canceledJobs) {
-                return canceledJobs > 0;
-            }
-        };
-    }
-
-    private boolean joinJobs(@NotNull JobGroup group, @NotNull DBRProgressMonitor monitor) {
-        try {
-            group.join(0, monitor.getNestedMonitor());
-            return monitor.isCanceled();
-        } catch (OperationCanceledException e) {
-            cancelAndJoin(group);
-            return true;
-        } catch (InterruptedException e) {
-            cancelAndJoin(group);
-            Thread.currentThread().interrupt();
-            return true;
-        }
-    }
-
-    private void cancelAndJoin(@NotNull JobGroup group) {
-        group.cancel();
-        // Backend operations finish their current transfer before the caller refreshes the table.
-        boolean interrupted = false;
-        while (true) {
-            try {
-                group.join(0, null);
-                break;
-            } catch (InterruptedException e) {
-                interrupted = true;
-            }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

@@ -75,7 +75,7 @@ import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectConflictResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectEditDialog;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
-import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteHandler;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectView;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventBatchResult;
@@ -100,6 +100,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
 
     private final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
     private final DDProjectConflictResolver conflictResolver = new DDProjectConflictResolver(uiManager);
+    private final DDProjectMissingRemoteResolver missingRemoteResolver = new DDProjectMissingRemoteResolver();
     private final DBDamKeyBundleService keyBundles = DBDamKeyBundleService.getInstance();
     private final DBDamSettingsStore settingsStore = DBDamSettingsStore.getInstance();
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -832,7 +833,7 @@ public class DDProjectsPreferencePage extends AbstractPrefPage implements IWorkb
                     if (outcome.status() == DDProjectEventResult.Status.SUCCESS
                         && outcome.value() instanceof SyncResult sync
                         && sync.status() == ProjectStatus.MISSING_ON_SERVER) {
-                        DDProjectMissingRemoteHandler.resolve(getShell(), sync.project(), this::refreshAfterOperation);
+                        missingRemoteResolver.resolve(sync.project(), getShell(), this::refreshAfterOperation);
                     }
                 }
             }));

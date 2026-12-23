@@ -55,7 +55,15 @@ import java.util.List;
 import java.util.function.Function;
 
 public class DDProjectImportHandler extends AbstractHandler {
-    private final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
+    private final DDProjectUIManager uiManager;
+
+    public DDProjectImportHandler() {
+        this(DDProjectUIManager.getInstance());
+    }
+
+    public DDProjectImportHandler(@NotNull DDProjectUIManager uiManager) {
+        this.uiManager = uiManager;
+    }
 
     @Nullable
     @Override
@@ -80,9 +88,7 @@ public class DDProjectImportHandler extends AbstractHandler {
                     if (selected == null || monitor.isCanceled()) {
                         return Status.CANCEL_STATUS;
                     }
-                    DDProjectEventService.getInstance().submit(
-                        selected.stream().map(DDProjectEvent.Import::new).toList(),
-                        result -> UIUtils.asyncExec(() -> showImportResult(shell, result)));
+                    importProjects(selected, shell);
                     return Status.OK_STATUS;
                 } catch (DBException e) {
                     UIUtils.asyncExec(() -> showError(DDTrackingUIMessages.project_sync_import_list_failed, e));
@@ -93,6 +99,15 @@ public class DDProjectImportHandler extends AbstractHandler {
         job.setUser(true);
         job.schedule();
         return null;
+    }
+
+    public void importRemoteProject(@NotNull DDSharedProject remote, @NotNull Shell shell) {
+        importProjects(List.of(remote), shell);
+    }
+
+    private void importProjects(@NotNull List<DDSharedProject> projects, @NotNull Shell shell) {
+        DDProjectEventService.getInstance().submit(projects.stream().map(DDProjectEvent.Import::new).toList(),
+            result -> UIUtils.asyncExec(() -> showImportResult(shell, result)));
     }
 
     @Nullable

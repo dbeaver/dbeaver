@@ -36,7 +36,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectConflictResolver;
-import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteHandler;
+import org.jkiss.dbeaver.ui.datadam.project.DDProjectMissingRemoteResolver;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager;
 import org.jkiss.dbeaver.ui.datadam.project.DDProjectUIManager.ProjectListing;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
@@ -50,6 +50,7 @@ import java.util.List;
 public class DDProjectSyncAllHandler extends AbstractHandler {
     private final DDProjectUIManager uiManager = DDProjectUIManager.getInstance();
     private final DDProjectConflictResolver conflictResolver = new DDProjectConflictResolver(uiManager);
+    private final DDProjectMissingRemoteResolver missingRemoteResolver = new DDProjectMissingRemoteResolver();
 
     @Nullable
     @Override
@@ -112,7 +113,7 @@ public class DDProjectSyncAllHandler extends AbstractHandler {
             if (sync.status() == ProjectStatus.CONFLICT) {
                 resolveConflict(shell, sync.project());
             } else if (sync.status() == ProjectStatus.MISSING_ON_SERVER) {
-                DDProjectMissingRemoteHandler.resolve(shell, sync.project(), uiManager::refreshProjectVisibility);
+                missingRemoteResolver.resolve(sync.project(), shell, uiManager::refreshProjectVisibility);
             }
         }
     }

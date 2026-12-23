@@ -31,6 +31,10 @@ import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 public class DDProjectRenameService implements UIServiceProjectRename {
     @Override
     public void afterRename(@NotNull DBPProject project) throws DBException {
+        synchronizeNames(project);
+    }
+
+    public void synchronizeNames(@NotNull DBPProject project) {
         DDProjectEventService.getInstance().submit(new DDProjectEvent.SynchronizeNames(project), outcome -> UIUtils.asyncExec(() -> {
             if (outcome.status() == DDProjectEventResult.Status.SUCCESS) {
                 DDProjectUIManager.getInstance().refreshProjectVisibility();

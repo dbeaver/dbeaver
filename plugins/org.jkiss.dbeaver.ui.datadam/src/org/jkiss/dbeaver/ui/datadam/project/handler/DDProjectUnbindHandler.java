@@ -16,10 +16,8 @@
  */
 package org.jkiss.dbeaver.ui.datadam.project.handler;
 
-import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.ui.handlers.HandlerUtil;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.ui.UIUtils;
@@ -30,8 +28,7 @@ import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
 public class DDProjectUnbindHandler extends DDProjectHandler {
     @Override
-    protected void handle(@NotNull ExecutionEvent event, @NotNull DBPProject project) {
-        Shell shell = HandlerUtil.getActiveShell(event);
+    protected void doHandleProject(@NotNull DBPProject project, @NotNull Shell shell) {
         if (!UIUtils.confirmAction(
             shell,
             DDTrackingUIMessages.project_sync_unbind_confirm_title,

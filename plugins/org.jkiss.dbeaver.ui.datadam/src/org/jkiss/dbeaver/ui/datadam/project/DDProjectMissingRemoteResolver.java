@@ -28,11 +28,14 @@ import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEvent;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventResult;
 import org.jkiss.dbeaver.ui.datadam.project.event.DDProjectEventService;
 
-public final class DDProjectMissingRemoteHandler {
-    private DDProjectMissingRemoteHandler() {
+/** Resolves a missing server project by asking what to do with its local copy. */
+public final class DDProjectMissingRemoteResolver {
+    private final DDProjectEventService eventService = DDProjectEventService.getInstance();
+
+    public DDProjectMissingRemoteResolver() {
     }
 
-    public static void resolve(@NotNull Shell shell, @NotNull DBPProject project, @NotNull Runnable onComplete) {
+    public void resolve(@NotNull DBPProject project, @NotNull Shell shell, @NotNull Runnable onComplete) {
         if (shell.isDisposed()) {
             return;
         }
@@ -58,8 +61,8 @@ public final class DDProjectMissingRemoteHandler {
         submit(event, shell, onComplete);
     }
 
-    private static <R> void submit(@NotNull DDProjectEvent<R> event, @NotNull Shell shell, @NotNull Runnable onComplete) {
-        DDProjectEventService.getInstance().submit(event, result -> UIUtils.asyncExec(() -> {
+    private <R> void submit(@NotNull DDProjectEvent<R> event, @NotNull Shell shell, @NotNull Runnable onComplete) {
+        eventService.submit(event, result -> UIUtils.asyncExec(() -> {
             if (shell.isDisposed()) {
                 return;
             }
