@@ -59,13 +59,16 @@ class DBDamTokenManagerTest {
         var failure = new DBException("Could not save token", denied);
         Mockito.doThrow(failure).doThrow(failure).doNothing().when(store).save(Mockito.any());
         var manager = new DBDamTokenManager(store, validator, login);
+        var listener = Mockito.mock(DBDamAccessListener.class);
+        manager.addAccessListener(listener);
         var recovery = Mockito.mock(DBDamTokenManager.KeyringRecovery.class);
         Mockito.when(recovery.retry(denied)).thenReturn(retry);
 
-        Assertions.assertEquals(retry, manager.signIn(monitor, recovery));
+        manager.signIn(monitor, recovery);
 
         Mockito.verify(login).login(Mockito.any(), Mockito.isNull(), Mockito.any(), Mockito.eq(monitor), Mockito.any());
         Mockito.verify(recovery, Mockito.times(retry ? 2 : 1)).retry(denied);
+        Mockito.verify(listener, Mockito.times(retry ? 1 : 0)).signedIn();
         Mockito.verify(store, Mockito.times(retry ? 3 : 1)).save(Mockito.any());
         Mockito.verify(store, Mockito.never()).clear();
         Assertions.assertEquals(retry ? DBDamTokenManager.Status.SIGNED_IN : DBDamTokenManager.Status.UNLOADED, manager.getStatus());

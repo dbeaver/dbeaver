@@ -220,24 +220,26 @@ public class DBDamTokenManager {
         boolean retry(@NotNull DBKeychainException failure) throws DBException;
     }
 
-    private boolean signIn(
+    private void signIn(
         @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery
     ) throws DBException, InterruptedException {
         notifyListeners(DBDamAccessListener::accessChanging);
+        boolean signedIn = false;
         try {
             DBDamUserToken saved = requestToken(accountUrl, storageUrl, monitor);
             // Retry only persistence. Never hold the token manager lock while prompting the user.
             while (true) {
                 try {
                     saveToken(saved);
-                    return true;
+                    signedIn = true;
+                    return;
                 } catch (DBException e) {
                     var failure = CommonUtils.getCauseOfType(e, DBKeychainException.class);
                     if (failure == null || recovery == null) {
                         throw e;
                     }
                     if (monitor.isCanceled() || !recovery.retry(failure) || monitor.isCanceled()) {
-                        return false;
+                        return;
                     }
                     if (validator.isExpired(saved)) {
                         throw new DBException("DataDam desktop token has expired");
@@ -245,7 +247,11 @@ public class DBDamTokenManager {
                 }
             }
         } finally {
-            notifyAccessChanged();
+            if (signedIn && getStatus() == Status.SIGNED_IN) {
+                notifyListeners(DBDamAccessListener::signedIn);
+            } else {
+                notifyAccessChanged();
+            }
         }
     }
 
@@ -253,9 +259,8 @@ public class DBDamTokenManager {
         signIn(monitor, null);
     }
 
-    public boolean signIn(@NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery)
-        throws DBException, InterruptedException {
-        return signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor, recovery);
+    public void signIn(@NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery) throws DBException, InterruptedException {
+        signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor, recovery);
     }
 
     @NotNull

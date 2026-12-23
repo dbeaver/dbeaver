@@ -72,7 +72,6 @@ public class DDTrackingUIMessages extends NLS {
     public static String keyring_missing;
     public static String keyring_denied;
     public static String keyring_reset;
-    public static String dam_reconnected;
     public static String sync_preference_page_logout_failed;
     public static String sync_preference_page_cannot_forget_keys;
 

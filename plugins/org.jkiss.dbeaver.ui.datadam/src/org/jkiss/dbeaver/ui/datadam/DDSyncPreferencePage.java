@@ -516,6 +516,9 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                         return;
                     }
                     boolean ready = status == DDUIUtils.ConnectionStatus.CONNECTED;
+                    if (ready) {
+                        damIdText.setText(session.getClientDamId());
+                    }
                     boolean wasRejected = damRegistrationWarning.getVisible();
                     boolean rejected = showDamRegistrationWarning(session.getMonitor().getRegistrationRejection());
                     final boolean reloadDam = ready && !rejected && (!damReady || wasRejected);
