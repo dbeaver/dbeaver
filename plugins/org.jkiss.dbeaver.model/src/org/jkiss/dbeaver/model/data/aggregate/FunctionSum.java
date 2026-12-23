@@ -26,6 +26,8 @@ import java.math.BigDecimal;
  */
 public class FunctionSum extends FunctionNumeric {
 
+    private static final int MAX_SCALE_DIFFERENCE = 10_000;
+
     private Number result;
 
     @Override
@@ -68,8 +70,15 @@ public class FunctionSum extends FunctionNumeric {
         );
 
         // Avoid excessive memory allocation when aligning extreme decimal scales.
-        // Fall back to double arithmetic when exact addition is impractical.
-        if (scaleDifference > 10_000) {
+        if (scaleDifference > MAX_SCALE_DIFFERENCE) {
+            if (current.signum() == 0) {
+                return decimal;
+            }
+            if (decimal.signum() == 0) {
+                return current;
+            }
+
+            // Fall back to double arithmetic when exact addition is impractical.
             return current.doubleValue() + decimal.doubleValue();
         }
 

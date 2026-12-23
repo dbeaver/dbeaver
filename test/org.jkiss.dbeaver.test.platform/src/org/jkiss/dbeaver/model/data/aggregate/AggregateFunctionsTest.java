@@ -446,4 +446,60 @@ public class AggregateFunctionsTest extends DBeaverUnitTest {
             average.getResult(3)
         );
     }
+
+    @Test
+    public void testSumPreservesCancellationWithZero() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("1e10001", false));
+        Assertions.assertTrue(sum.accumulate("0.0", false));
+        Assertions.assertTrue(sum.accumulate("-1e10001", false));
+        Assertions.assertTrue(sum.accumulate("1", false));
+
+        Assertions.assertEquals(
+            0,
+            ((BigDecimal) sum.getResult(4)).compareTo(BigDecimal.ONE)
+        );
+    }
+
+    @Test
+    public void testAveragePreservesCancellationWithZero() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate("1e10001", false));
+        Assertions.assertTrue(average.accumulate("0.0", false));
+        Assertions.assertTrue(average.accumulate("-1e10001", false));
+        Assertions.assertTrue(average.accumulate("1", false));
+
+        Assertions.assertEquals(
+            0,
+            ((BigDecimal) average.getResult(4))
+                .compareTo(new BigDecimal("0.25"))
+        );
+    }
+
+    @Test
+    public void testSumPreservesExtremeDecimalAfterZero() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("0.0", false));
+        Assertions.assertTrue(sum.accumulate("1e10001", false));
+
+        Assertions.assertEquals(
+            new BigDecimal("1e10001"),
+            sum.getResult(2)
+        );
+    }
+
+    @Test
+    public void testSumPreservesSingleExtremeDecimal() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate("1e1000000000", false));
+
+        Assertions.assertEquals(
+            new BigDecimal("1e1000000000"),
+            sum.getResult(1)
+        );
+    }
 }
