@@ -27,6 +27,7 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 class DBStructUtilsTest extends DBeaverUnitTest {
     public interface ScriptTable extends DBSEntity, DBPScriptObject {
@@ -44,7 +45,7 @@ class DBStructUtilsTest extends DBeaverUnitTest {
                 sql.toString().lines().filter(line -> !line.isBlank()).toList()
             );
         }
-        Assertions.assertTrue(DBStructUtils.includeDDLDependency(options, "A"));
+        Assertions.assertFalse(options.containsKey(DBPScriptObject.OPTION_DDL_EMITTED_DEPENDENCIES));
     }
 
     @Test
@@ -60,7 +61,9 @@ class DBStructUtilsTest extends DBeaverUnitTest {
         ScriptTable table = Mockito.mock(ScriptTable.class);
         Mockito.when(table.getObjectDefinitionText(Mockito.any(), Mockito.anyMap())).thenAnswer(invocation -> {
             Map<String, Object> options = invocation.getArgument(1);
-            return DBStructUtils.includeDDLDependency(options, dependency) ? dependency + ";\n" + name : name;
+            @SuppressWarnings("unchecked")
+            Set<String> emitted = (Set<String>) options.get(DBPScriptObject.OPTION_DDL_EMITTED_DEPENDENCIES);
+            return emitted == null || emitted.add(dependency) ? dependency + ";\n" + name : name;
         });
         return table;
     }

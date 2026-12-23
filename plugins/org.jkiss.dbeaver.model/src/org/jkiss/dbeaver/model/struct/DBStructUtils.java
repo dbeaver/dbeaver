@@ -55,11 +55,6 @@ import java.util.stream.Stream;
 public final class DBStructUtils {
 
     private static final Log log = Log.getLog(DBStructUtils.class);
-    private static final String DDL_DEPENDENCIES = "ddl.emittedDependencies";
-
-    private static final class DDLDependencies {
-        private final Set<Object> emitted = new HashSet<>();
-    }
 
     private static final String INT_DATA_TYPE = "int";
     private static final String INTEGER_DATA_TYPE = "integer";
@@ -229,7 +224,7 @@ public final class DBStructUtils {
         if (includedTables.size() > 1 && CommonUtils.getOption(options, DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS)) {
             // Share dependencies across tables and FK passes, never across separate generations.
             options = new HashMap<>(options);
-            options.put(DDL_DEPENDENCIES, new DDLDependencies());
+            options.put(DBPScriptObject.OPTION_DDL_EMITTED_DEPENDENCIES, new HashSet<>());
         }
 
         // Good tables: generate full DDL
@@ -289,14 +284,6 @@ public final class DBStructUtils {
             addDDLLine(sql, tableDDL);
         }
         monitor.done();
-    }
-
-    /**
-     * Returns true for the first occurrence of a dependency in this script, or for a standalone definition.
-     * The key must identify the data source, object type and qualified name.
-     */
-    public static boolean includeDDLDependency(@NotNull Map<String, Object> options, @NotNull Object key) {
-        return !(options.get(DDL_DEPENDENCIES) instanceof DDLDependencies dependencies) || dependencies.emitted.add(key);
     }
 
     private static String getObjectNameComment(@NotNull DBSObject object, @NotNull String comment) {
