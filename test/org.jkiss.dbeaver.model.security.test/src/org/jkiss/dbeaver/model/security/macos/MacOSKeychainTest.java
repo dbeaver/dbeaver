@@ -16,15 +16,98 @@
  */
 package org.jkiss.dbeaver.model.security.macos;
 
+import org.eclipse.equinox.internal.security.storage.PasswordProviderModuleExt;
+import org.eclipse.equinox.internal.security.storage.PasswordProviderSelector;
+import org.eclipse.equinox.internal.security.storage.SecurePreferencesContainer;
+import org.eclipse.equinox.internal.security.storage.SecurePreferencesRoot;
+import org.eclipse.equinox.security.storage.provider.IProviderHints;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
+import org.jkiss.dbeaver.model.security.DBSecurityProviders;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Map;
 
 class MacOSKeychainTest extends DBeaverUnitTest {
+    @Test
+    void equinoxRetriesAfterDeniedReadWithoutReplacingExistingCredentials(@NotNull @TempDir Path directory) throws Exception {
+        String id = DBSecurityProviders.MACOS_KEYCHAIN;
+        var module = new PasswordProviderModuleExt(new MacOSPasswordProvider(), id.toLowerCase(Locale.ROOT), null);
+        var selector = Mockito.mock(PasswordProviderSelector.class);
+        Mockito.when(selector.findStorageModule(id)).thenReturn(module);
+        Mockito.when(selector.findStorageModule(id.toLowerCase(Locale.ROOT))).thenReturn(module);
+        try (
+            var keychain = Mockito.mockStatic(MacOSKeychain.class, Mockito.withSettings().mockMaker("mock-maker-inline"));
+            var providers = Mockito.mockStatic(PasswordProviderSelector.class, Mockito.withSettings().mockMaker("mock-maker-inline"))
+        ) {
+            providers.when(PasswordProviderSelector::getInstance).thenReturn(selector);
+            keychain.when(MacOSKeychain::getPassword).thenReturn(new byte[] {65, 66, 67});
+            keychain.when(MacOSKeychain::getExistingPassword)
+                .thenThrow(new DBKeychainException("denied"))
+                .thenReturn(new byte[] {65, 66, 67});
+            var file = directory.resolve("secure_storage");
+            var location = file.toUri().toURL();
+            Map<Object, Object> options = Map.of(IProviderHints.REQUIRED_MODULE_ID, id, IProviderHints.PROMPT_USER, false);
+            var original = new SecurePreferencesContainer(new SecurePreferencesRoot(location), options).getPreferences();
+            original.put("existing", "original", true);
+            original.flush();
+            byte[] before = Files.readAllBytes(file);
+
+            var reopened = new SecurePreferencesContainer(new SecurePreferencesRoot(location), options).getPreferences();
+            var failure = Assertions.assertThrows(DBKeychainException.class, () -> reopened.put("token", "new", true));
+            Assertions.assertNull(failure.getReset());
+            Assertions.assertArrayEquals(before, Files.readAllBytes(file));
+            reopened.put("token", "new", true);
+            reopened.flush();
+            Assertions.assertTrue(reopened.isEncrypted("token"));
+            Assertions.assertEquals("original", reopened.get("existing", null));
+            keychain.verify(MacOSKeychain::getExistingPassword, Mockito.times(2));
+            keychain.verify(() -> MacOSKeychain.addPassword(Mockito.any()), Mockito.never());
+        }
+    }
+
+    @Test
+    void deniedOrCanceledAccessNeverOffersReset() {
+        for (int status : new int[] {
+            MacOSKeychain.ERR_SEC_AUTH_FAILED, MacOSKeychain.ERR_SEC_USER_CANCELED, MacOSKeychain.ERR_SEC_ITEM_NOT_FOUND,
+            MacOSKeychain.ERR_SEC_INTERACTION_NOT_ALLOWED, MacOSKeychain.ERR_SEC_INTERACTION_REQUIRED
+        }) {
+            var error = Assertions.assertThrows(DBKeychainException.class, () -> MacOSKeychain.checkReadStatus(status));
+            Assertions.assertNull(error.getReset());
+        }
+    }
+
+    @Test
+    void missingEntitlementOrVisibleAttributesDoNotProveKeyIsMissing() {
+        for (int status : new int[] {MacOSKeychain.ERR_SEC_SUCCESS, MacOSKeychain.ERR_SEC_MISSING_ENTITLEMENT}) {
+            var error = Assertions.assertThrows(DBKeychainException.class, () -> MacOSKeychain.requireMissing(status));
+            Assertions.assertNull(error.getReset());
+        }
+        MacOSKeychain.requireMissing(MacOSKeychain.ERR_SEC_ITEM_NOT_FOUND);
+    }
+
+    @Test
+    void retryAfterDenialReadsExistingItemAgainAndMigratesIt() {
+        FakeKeychain keychain = new FakeKeychain();
+        keychain.legacyPassword = new byte[] {1, 2, 3};
+        keychain.legacyReadStatus = MacOSKeychain.ERR_SEC_USER_CANCELED;
+        Assertions.assertThrows(DBKeychainException.class, () -> MacOSKeychain.getPassword(keychain));
+        Assertions.assertEquals(0, keychain.migrationAttempts);
+        keychain.legacyReadStatus = MacOSKeychain.ERR_SEC_SUCCESS;
+        Assertions.assertArrayEquals(keychain.legacyPassword, MacOSKeychain.getPassword(keychain));
+        Assertions.assertEquals(2, keychain.legacyReads);
+        Assertions.assertEquals(0, keychain.legacyWrites);
+        Assertions.assertEquals(1, keychain.migrationAttempts);
+    }
 
     @Test
     void readsProvisionedPasswordWithoutAccessingLoginKeychain() {
@@ -245,6 +328,7 @@ class MacOSKeychainTest extends DBeaverUnitTest {
         @Nullable
         private byte[] lastRead;
         private int legacyReads;
+        private int legacyReadStatus = MacOSKeychain.ERR_SEC_SUCCESS;
         private int legacyWrites;
         private int migrationAttempts;
         private boolean dataProtectionAvailable = true;
@@ -259,6 +343,7 @@ class MacOSKeychainTest extends DBeaverUnitTest {
             }
             if (!dataProtection) {
                 legacyReads++;
+                MacOSKeychain.checkReadStatus(legacyReadStatus);
             }
             byte[] password = dataProtection ? provisionedPassword : legacyPassword;
             lastRead = password == null ? null : password.clone();

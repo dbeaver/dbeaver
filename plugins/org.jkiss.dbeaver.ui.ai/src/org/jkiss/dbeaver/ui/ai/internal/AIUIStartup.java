@@ -17,13 +17,14 @@
 package org.jkiss.dbeaver.ui.ai.internal;
 
 import org.eclipse.ui.IStartup;
-import org.jkiss.dbeaver.ui.UIUtils;
-import org.jkiss.dbeaver.ui.ai.AIPropertyTester;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.ai.AIWorkbenchInitializer;
 
 public class AIUIStartup implements IStartup {
     @Override
     public void earlyStartup() {
-        // The activity test does not activate this bundle during workbench initialization.
-        UIUtils.asyncExec(() -> AIPropertyTester.firePropertyChange(AIPropertyTester.PROP_IS_DISABLED));
+        if (!DBWorkbench.getPlatform().getApplication().isStandalone()) {
+            AIWorkbenchInitializer.initializeAISettings();
+        }
     }
 }

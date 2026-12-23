@@ -28,9 +28,12 @@ import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.RunnableWithResult;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
+
+import java.io.IOException;
 
 /**
  * Interactive access check performed before a user-requested network operation.
@@ -47,6 +50,49 @@ public class DBDamTokenUIManager {
     @NotNull
     public static DBDamTokenUIManager getInstance() {
         return INSTANCE;
+    }
+
+    public void signIn(@NotNull DBRProgressMonitor monitor) throws DBException, InterruptedException {
+        tokens.signIn(monitor, failure -> {
+            DBKeychainException.Reset reset = failure.getReset();
+            KeyringChoice choice = promptKeyringRecovery(reset != null);
+            if (monitor.isCanceled() || choice == KeyringChoice.CANCEL) {
+                return false;
+            }
+            if (choice == KeyringChoice.RESET && reset != null) {
+                try {
+                    reset.backupAndReset();
+                } catch (IOException | RuntimeException ex) {
+                    throw new DBException("Could not reset secure storage", ex);
+                }
+            }
+            return true;
+        });
+    }
+
+    private enum KeyringChoice { RETRY, RESET, CANCEL }
+
+    @NotNull
+    private KeyringChoice promptKeyringRecovery(boolean missing) {
+        KeyringChoice choice = UIUtils.syncExec(new RunnableWithResult<KeyringChoice>() {
+            @NotNull
+            @Override
+            public KeyringChoice runWithResult() {
+                String[] buttons = missing
+                    ? new String[] {IDialogConstants.RETRY_LABEL, DDTrackingUIMessages.keyring_reset, IDialogConstants.CANCEL_LABEL}
+                    : new String[] {IDialogConstants.RETRY_LABEL, IDialogConstants.CANCEL_LABEL};
+                MessageDialog dialog = new MessageDialog(
+                    UIUtils.getActiveWorkbenchShell(), DDTrackingUIMessages.sync_preference_page_login_failed, null,
+                    missing ? DDTrackingUIMessages.keyring_missing : DDTrackingUIMessages.keyring_denied,
+                    MessageDialog.WARNING, buttons, buttons.length - 1);
+                return switch (dialog.open()) {
+                    case 0 -> KeyringChoice.RETRY;
+                    case 1 -> missing ? KeyringChoice.RESET : KeyringChoice.CANCEL;
+                    default -> KeyringChoice.CANCEL;
+                };
+            }
+        });
+        return choice == null ? KeyringChoice.CANCEL : choice;
     }
 
     public boolean ensureTokenReady(@NotNull DBRProgressMonitor monitor) throws DBException {
@@ -79,7 +125,7 @@ public class DBDamTokenUIManager {
             }
 
             try {
-                tokens.signIn(monitor);
+                signIn(monitor);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;

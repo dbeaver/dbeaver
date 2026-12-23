@@ -21,6 +21,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
+import org.jkiss.dbeaver.ext.generic.model.GenericUniqueKey;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -94,6 +95,19 @@ public class FireBirdTableColumn extends GenericTableColumn implements DBPNamedO
     @Override
     public GenericTableBase getTable() {
         return super.getTable();
+    }
+
+    @Override
+    @Property(viewable = false, order = 80)
+    public boolean isInUniqueKey() {
+        // The Firebird constraint cache also includes CHECK dependencies.
+        var keys = getTable().getContainer().getConstraintKeysCache().getCachedObjects(getTable());
+        for (GenericUniqueKey key : CommonUtils.safeCollection(keys)) {
+            if (key.getConstraintType().isUnique() && key.hasColumn(this)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @NotNull
