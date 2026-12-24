@@ -71,6 +71,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         "1.0", "DBeaver: workstation", DDProtocolVersion.BASELINE);
     private static final DDRemoteDamMessage MESSAGE = message("topic", "value");
     private static final DDRemoteDamSecret DAM_SECRET = new DDRemoteDamSecret("A".repeat(42) + "E");
+    private static final DBDamChannel.RegistrationProvider REGISTRATION =
+        (hello, token, registerNew) -> new DDRemoteDamRegistrationRequest.Hello(hello, DAM_SECRET);
 
     @Test
     void retriesEveryFiveSecondsWithoutRepeatingFailureEventsAndResetsAfterRecovery() throws Exception {
@@ -86,7 +88,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             }
         };
         Job.getJobManager().addJobChangeListener(jobs);
-        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients)) {
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients)) {
             channel.observeState(events);
             channel.start();
             var first = clients.next();
@@ -120,7 +122,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void heartbeatsKeepQuietConnectionAliveButSilentTransportFailureIsDetected() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients,
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients,
             Duration.ofMillis(400), Duration.ofMillis(10))) {
             channel.observeState(events);
             channel.start();
@@ -482,18 +484,18 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         AtomicReference<Thread> lookupThread = new AtomicReference<>();
         AtomicReference<String> lookupId = new AtomicReference<>();
         AtomicBoolean storageAvailable = new AtomicBoolean();
-        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> {
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", (hello, token, registerNew) -> {
             lookupThread.set(Thread.currentThread());
-            lookupId.set(clientDamId);
+            lookupId.set(hello.clientDamId());
             if (!storageAvailable.get()) {
                 throw new DBException(DAM_SECRET.value());
             }
-            return DAM_SECRET;
+            return new DDRemoteDamRegistrationRequest.Hello(hello, DAM_SECRET);
         }, clients, Duration.ofSeconds(90), Duration.ofMillis(10))) {
             channel.observeState(status -> states.add(status.state()));
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, take(states));
 
-            channel.start();
+            channel.startAfterSignIn();
 
             Assertions.assertEquals(DDRemoteDamChannelState.CONNECTING, take(states));
             Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, take(states));
@@ -515,7 +517,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void sendsHelloBeforeMessagesAndWaitsForReady() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients,
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients,
             () -> "zh-TW", Duration.ofSeconds(90), Duration.ofMillis(10))) {
             channel.observeState(events);
             fails(channel.send(MESSAGE));
@@ -682,6 +684,64 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             Assertions.assertEquals(DDConnectionMessages.dam_registration_rejected, channel.getMonitor().getRegistrationRejection());
             Assertions.assertEquals(DDConnectionMessages.dam_registration_rejected, channel.getMonitor().snapshot().error());
             clients.expectNoAttempt();
+        }
+    }
+
+    @Test
+    void registersOnceAfterInteractiveSignInRejectionAndResumesWithNewCredentials() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        var newHello = new DDRemoteDamHandshakeRequest(
+            HELLO.appDeploymentId(), HELLO.appInstanceId(), HELLO.workspaceId(), "new-client",
+            HELLO.product(), HELLO.version(), HELLO.suggestedName(), HELLO.protocolVersion());
+        var newSecret = new DDRemoteDamSecret("B".repeat(42) + "E");
+        var created = new AtomicInteger();
+        DBDamChannel.RegistrationProvider provider = (hello, token, registerNew) -> {
+            if (registerNew) {
+                created.incrementAndGet();
+            }
+            return created.get() == 0 ? new DDRemoteDamRegistrationRequest.Hello(hello, DAM_SECRET)
+                : new DDRemoteDamRegistrationRequest.Hello(newHello, newSecret);
+        };
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", provider, clients,
+            Duration.ofSeconds(90), Duration.ofMillis(10))) {
+            channel.observeState(events);
+            channel.startAfterSignIn();
+            Peer first = clients.next();
+            first.open();
+            expectHello(first.nextSent());
+            first.listener.onClose(first.socket, DDRemoteDamProtocol.DAM_REGISTRATION_REJECTED, "");
+            Peer second = clients.next();
+            second.open();
+            Assertions.assertEquals(new DDRemoteDamRegistrationRequest.Hello(newHello, newSecret),
+                DDRemoteDamProtocol.decodeRegistrationRequest(second.nextSent().text));
+            second.ready("second");
+            take(events.connected);
+            Assertions.assertEquals("new-client", channel.getClientDamId());
+            Assertions.assertNull(channel.getMonitor().getRegistrationRejection());
+            second.listener.onError(second.socket, new IOException("Connection lost"));
+            take(events.disconnected);
+            Peer resume = clients.next();
+            resume.open();
+            Assertions.assertEquals(new DDRemoteDamRegistrationRequest.Resume("second", newSecret),
+                DDRemoteDamProtocol.decodeRegistrationRequest(resume.nextSent().text));
+            Assertions.assertEquals(1, created.get());
+        }
+    }
+
+    @Test
+    void repeatedRegistrationRejectionAfterSignInStopsAfterOneNewDam() throws Exception {
+        Clients clients = new Clients();
+        try (var channel = channel(clients, resource -> "token")) {
+            channel.startAfterSignIn();
+            for (int i = 0; i < 2; i++) {
+                Peer peer = clients.next();
+                peer.open();
+                expectHello(peer.nextSent());
+                peer.listener.onClose(peer.socket, DDRemoteDamProtocol.DAM_REGISTRATION_REJECTED, "");
+            }
+            clients.expectNoAttempt();
+            Assertions.assertEquals(DDConnectionMessages.dam_registration_rejected, channel.getMonitor().getRegistrationRejection());
         }
     }
 
@@ -857,6 +917,85 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @Test
+    void deletedUserStopsRetriesAndIgnoresLateClosure() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        var tokens = tokenProvider();
+        try (var channel = channel(clients, tokens)) {
+            channel.observeState(events);
+            channel.start();
+            Peer first = ready(clients, events, "first");
+            channel.pause();
+            channel.start();
+            final Peer current = ready(clients, events, "second");
+            first.listener.onClose(first.socket, 1008, "User deleted");
+            Mockito.verify(tokens, Mockito.never()).signOutDeletedUser(Mockito.any());
+            Assertions.assertTrue(channel.getStatus().isReady());
+
+            current.listener.onClose(current.socket, 1008, "User deleted");
+            Mockito.verify(tokens).signOutDeletedUser(Mockito.any());
+            Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            clients.expectNoAttempt();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Dam deleted", "Authentication expired", "Heartbeat timed out"})
+    void otherPolicyViolationsKeepRecovering(@NotNull String reason) throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        var tokens = tokenProvider();
+        try (var channel = channel(clients, tokens)) {
+            channel.observeState(events);
+            channel.start();
+            Peer first = ready(clients, events, "first");
+            first.listener.onClose(first.socket, 1008, reason);
+            resumed(clients, events, "first");
+            Mockito.verify(tokens, Mockito.never()).signOutDeletedUser(Mockito.any());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void retriesUnauthorizedHandshakeOnlyOnceWithRenewedCredentials(boolean accepted) throws Exception {
+        var tokens = tokenProvider();
+        Mockito.when(tokens.refreshRejectedToken(ENDPOINT, "token")).thenReturn("renewed");
+        Clients clients = new Clients();
+        try (var channel = channel(clients, tokens)) {
+            channel.start();
+            clients.next().rejectUnauthorized();
+            if (accepted) {
+                Events events = new Events();
+                channel.observeState(events);
+                Peer retry = ready(clients, events, "renewed");
+                Assertions.assertEquals("Bearer renewed", retry.headers.get("Authorization"));
+            } else {
+                Peer retry = clients.next();
+                retry.rejectUnauthorized();
+                Mockito.verify(retry.client, Mockito.timeout(3_000)).close();
+                Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            }
+            Mockito.verify(tokens).refreshRejectedToken(ENDPOINT, "token");
+            Mockito.verify(tokens, Mockito.never()).refreshRejectedToken(ENDPOINT, "renewed");
+        }
+    }
+
+    @Test
+    void transientRefreshFailureResumesConnectionRecovery() throws Exception {
+        var tokens = tokenProvider();
+        Mockito.when(tokens.refreshRejectedToken(ENDPOINT, "token")).thenThrow(new DBException("Offline"));
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, tokens)) {
+            channel.observeState(events);
+            channel.start();
+            clients.next().rejectUnauthorized();
+            ready(clients, events, "recovered");
+            Mockito.verify(tokens, Mockito.times(2)).getAccessToken(ENDPOINT);
+        }
+    }
+
+    @Test
     void networkHandshakeFailureRetriesWithoutDisconnectEvent() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
@@ -873,7 +1012,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void pauseCancelsDelayedRetryAndStartResumesImmediately() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", clientDamId -> DAM_SECRET, clients)) {
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients)) {
             channel.observeState(events);
             channel.start();
             Peer failed = clients.next();
@@ -898,7 +1037,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         try (var channel = channel(clients, resource -> "token")) {
             channel.observeState(events);
             channel.observeState(status -> observedReason.set(channel.getMonitor().getRegistrationRejection()));
-            channel.start();
+            channel.startAfterSignIn();
             Peer peer = clients.next();
             peer.open();
             peer.nextSent();
@@ -1265,11 +1404,18 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @NotNull
+    private static DBDamChannel.TokenProvider tokenProvider() throws DBException {
+        var tokens = Mockito.mock(DBDamChannel.TokenProvider.class);
+        Mockito.when(tokens.getAccessToken(ENDPOINT)).thenReturn("token");
+        return tokens;
+    }
+
+    @NotNull
     private static DBDamChannel channel(
         @NotNull Clients clients,
         @NotNull DBDamChannel.TokenProvider tokens
     ) throws DBException {
-        return new DBDamChannel(ENDPOINT, HELLO, tokens, clientDamId -> DAM_SECRET, clients,
+        return new DBDamChannel(ENDPOINT, HELLO, tokens, REGISTRATION, clients,
             Duration.ofSeconds(90), Duration.ofMillis(10));
     }
 
@@ -1438,6 +1584,12 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         private void open() {
             listener.onOpen(socket);
             handshake.complete(socket);
+        }
+
+        private void rejectUnauthorized() {
+            HttpResponse<?> response = Mockito.mock(HttpResponse.class);
+            Mockito.when(response.statusCode()).thenReturn(401);
+            handshake.completeExceptionally(new WebSocketHandshakeException(response));
         }
 
         private void ready(@NotNull String damSessionId) {

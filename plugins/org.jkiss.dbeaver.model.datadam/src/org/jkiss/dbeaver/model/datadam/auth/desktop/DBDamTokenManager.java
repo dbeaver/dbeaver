@@ -28,19 +28,23 @@ import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoClient;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoLogin;
+import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
+import org.jkiss.utils.CommonUtils;
 
 import java.net.URI;
 import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
  * Internal owner of desktop tokens. Valid-token reads are not synchronized; expired-token refreshes are.
  * Reading status never starts a browser flow.
  */
-public class DBDamTokenManager {
+public class DBDamTokenManager implements DBDamChannel.TokenProvider {
     public enum Status { UNLOADED, SIGNED_OUT, SIGNED_IN, INVALID_TOKEN }
 
     private static final Log log = Log.getLog(DBDamTokenManager.class);
@@ -139,15 +143,28 @@ public class DBDamTokenManager {
         load(URI.create(DDEndpoints.getStorageBaseUrl()));
     }
 
+    @Override
+    @Nullable
+    public String getAccessToken(@NotNull URI resource) throws DBException {
+        return getStatus() == Status.SIGNED_IN ? getAccessTokenForResource(resource) : null;
+    }
+
     @NotNull
     public String getAccessTokenForResource(@NotNull URI resource) throws DBException {
+        return getAccessTokenForResource(resource, null);
+    }
+
+    @NotNull
+    private String getAccessTokenForResource(@NotNull URI resource, @Nullable String rejectedToken) throws DBException {
         Status previous = getStatus();
         try {
             DBDamUserToken current = requireSignedInToken();
             if (!validator.matchesResource(current, resource)) {
                 throw new DBException("DataDam token is not valid for this endpoint. Relogin to DataDam");
             }
-            if (validator.isExpired(current)) {
+            if (current.accessToken().equals(rejectedToken)) {
+                current = refresh(current);
+            } else if (validator.isExpired(current)) {
                 current = refreshIfExpired();
             }
             return current.accessToken();
@@ -157,6 +174,15 @@ public class DBDamTokenManager {
                 notifyAccessChanged();
             }
         }
+    }
+
+    @Override
+    @Nullable
+    public synchronized String refreshRejectedToken(@NotNull URI resource, @NotNull String rejectedToken) throws DBException {
+        if (token == null || (token.refreshToken() == null && token.accessToken().equals(rejectedToken))) {
+            return null;
+        }
+        return getAccessTokenForResource(resource, rejectedToken);
     }
 
     @NotNull
@@ -210,26 +236,65 @@ public class DBDamTokenManager {
 
     public void signIn(@NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor)
     throws DBException, InterruptedException {
+        signIn(accountUrl, storageUrl, monitor, null);
+    }
+
+    @FunctionalInterface
+    public interface KeyringRecovery {
+        boolean retry(@NotNull DBKeychainException failure) throws DBException;
+    }
+
+    private void signIn(
+        @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery
+    ) throws DBException, InterruptedException {
         notifyListeners(DBDamAccessListener::accessChanging);
+        boolean signedIn = false;
         try {
-            signIn(accountUrl, storageUrl, monitor, DBDamSsoLogin::openBrowser);
+            DBDamUserToken saved = requestToken(accountUrl, storageUrl, monitor);
+            // Retry only persistence. Never hold the token manager lock while prompting the user.
+            while (true) {
+                try {
+                    saveToken(saved);
+                    signedIn = true;
+                    return;
+                } catch (DBException e) {
+                    var failure = CommonUtils.getCauseOfType(e, DBKeychainException.class);
+                    if (failure == null || recovery == null) {
+                        throw e;
+                    }
+                    if (monitor.isCanceled() || !recovery.retry(failure) || monitor.isCanceled()) {
+                        return;
+                    }
+                    if (validator.isExpired(saved)) {
+                        throw new DBException("DataDam desktop token has expired");
+                    }
+                }
+            }
         } finally {
-            notifyAccessChanged();
+            if (signedIn && getStatus() == Status.SIGNED_IN) {
+                notifyListeners(DBDamAccessListener::signedIn);
+            } else {
+                notifyAccessChanged();
+            }
         }
     }
 
     public void signIn(@NotNull DBRProgressMonitor monitor) throws DBException, InterruptedException {
-        signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor);
+        signIn(monitor, null);
     }
 
-    private void signIn(
-        @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor,
-        @NotNull DBDamSsoLogin.BrowserOpener browser
+    public void signIn(@NotNull DBRProgressMonitor monitor, @Nullable KeyringRecovery recovery) throws DBException, InterruptedException {
+        signIn(URI.create(DDEndpoints.getAccountBaseUrl()), URI.create(DDEndpoints.getStorageBaseUrl()), monitor, recovery);
+    }
+
+    @NotNull
+    private DBDamUserToken requestToken(
+        @NotNull URI accountUrl, @NotNull URI storageUrl, @NotNull DBRProgressMonitor monitor
     ) throws DBException, InterruptedException {
         log.debug("Signing in to DataDam desktop access");
         var result = login.login(URI.create(DDEndpoints.getSsoBaseUrl()), null,
             Set.of(DDSsoConstants.SCOPE_ACCOUNT_FULL_ACCESS, DDSsoConstants.SCOPE_DBEAVER_STORAGE_FULL_ACCESS,
-                DDSsoConstants.SCOPE_MCP_CONNECT), monitor, browser);
+                DDSsoConstants.SCOPE_MCP_CONNECT), monitor, DBDamSsoLogin::openBrowser);
         DBDamUserToken saved = new DBDamUserToken(
             result.accessToken(), validator.getIssuer(result.accessToken()), Set.of(accountUrl.toString(), storageUrl.toString()),
             DDSsoScopes.parse(result.scope()), result.refreshToken()
@@ -243,7 +308,7 @@ public class DBDamTokenManager {
         if (saved.refreshToken() == null) {
             log.debug("DataDam desktop sign-in returned no refresh token; access cannot be refreshed after expiry");
         }
-        saveToken(saved);
+        return saved;
     }
 
     private synchronized void saveToken(@NotNull DBDamUserToken saved) throws DBException {
@@ -254,17 +319,34 @@ public class DBDamTokenManager {
     }
 
     public synchronized void signOut() throws DBException {
-        notifyListeners(DBDamAccessListener::accessChanging);
+        clearCredentials(true);
+    }
+
+    /** Check the originating connection under the same lock that protects credential replacement. */
+    @Override
+    public synchronized boolean signOutDeletedUser(@NotNull BooleanSupplier isCurrent) throws DBException {
+        if (token == null || !isCurrent.getAsBoolean()) {
+            return false;
+        }
+        clearCredentials(false);
+        return true;
+    }
+
+    private void clearCredentials(boolean revokeToken) throws DBException {
         log.debug("Signing out of DataDam desktop access");
-        DBDamUserToken previous = token;
+        final DBDamUserToken previous = token;
+        // Closing RPC wakes all pending project requests. They must already see the signed-out state.
+        status = Status.SIGNED_OUT;
+        token = null;
+        notifyListeners(DBDamAccessListener::accessChanging);
         try {
-            token = null;
-            status = Status.SIGNED_OUT;
             store.clear();
             log.debug("Cleared DataDam desktop token");
         } finally {
             notifyAccessChanged();
-            revoke(previous);
+            if (revokeToken) {
+                revoke(previous);
+            }
         }
     }
 
