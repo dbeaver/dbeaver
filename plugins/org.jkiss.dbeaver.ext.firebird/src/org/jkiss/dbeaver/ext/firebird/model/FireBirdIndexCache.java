@@ -136,7 +136,6 @@ public class FireBirdIndexCache
         @Nullable FireBirdTable forParent
     ) throws DBException {
         if (forParent != null) {
-            // Loading columns inside fetchObjectRow can close the active Jaybird index result set.
             owner.getTableCache().loadChildren(monitor, owner, forParent);
         }
         super.loadObjects(monitor, owner, forParent);
