@@ -289,7 +289,6 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                         ProposalsJobResultStatus jobResultStatus = evaluateJobResult(request, origin, currentOffset);
                         switch (jobResultStatus) {
                             case VALID: // do nothing, all proposals are ok
-                            case PARTIALLY_VALID: // do nothing, proposals will be filtered with validation when supported
                                 break;
                             case INVALID: // job restart required
                                 completionJobs.set(i, completionJobSuppliers.get(i).get());
@@ -312,7 +311,6 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
 
     private enum ProposalsJobResultStatus {
         VALID,
-        PARTIALLY_VALID,
         INVALID,
         ABORT
     }
@@ -335,24 +333,15 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
             }
         } else if (jobProposalsOrigin < currentCursorPosition) {
             // There were extra insertions at the moment when the job didn't handle them on the fly.
-            String unconsideredInput;
             try {
-                unconsideredInput = request.getDocument().get(jobProposalsOrigin, currentCursorPosition - jobProposalsOrigin);
+                request.getDocument().get(jobProposalsOrigin, currentCursorPosition - jobProposalsOrigin);
             } catch (BadLocationException e) {
                 log.debug("Failed to check SQL completion proposal applicability", e);
                 return ProposalsJobResultStatus.ABORT;
             }
-
-            SQLWordPartDetector detector = request.getWordDetector();
-            for (int i = 0; i < unconsideredInput.length(); i++) {
-                char ch = unconsideredInput.charAt(i);
-                // isWordPart also accepts structure separators and quotes, which change the completion context.
-                if (ch == detector.getStructSeparator() || !detector.isPlainWordPart(ch)) {
-                    return ProposalsJobResultStatus.INVALID;
-                }
-            }
-            // Additional identifier characters can be handled by proposal validation.
-            return ProposalsJobResultStatus.PARTIALLY_VALID;
+            // Proposal visibility can depend on the typed prefix (for example, table partitions are hidden
+            // only while a regular table matches), so recompute the proposals at the updated cursor position.
+            return ProposalsJobResultStatus.INVALID;
         } else {
             return ProposalsJobResultStatus.VALID;
         }
