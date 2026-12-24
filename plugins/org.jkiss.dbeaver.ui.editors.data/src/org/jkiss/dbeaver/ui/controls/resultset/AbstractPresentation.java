@@ -82,7 +82,6 @@ public abstract class AbstractPresentation implements IResultSetPresentation, IS
         this.controller = controller;
     }
 
-    /** Restore the cursor context when focus moves between presentations of the same result. */
     protected void onPresentationFocus() {
     }
 

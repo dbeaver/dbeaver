@@ -33,10 +33,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
 
-/**
- * Keep all presentation controls under the same parent. A nested split can then be
- * rearranged without reparenting a native browser or recreating an inline editor.
- */
 final class PresentationSplitLayout extends Layout {
     private static final int SASH_WIDTH = 5;
     private static final int MIN_SIZE = 48;

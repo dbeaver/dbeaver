@@ -411,7 +411,6 @@ public class SpreadsheetPresentation extends AbstractPresentation
             controller.updatePanelsContent(false);
 
             if (recordMode) {
-                // Record navigation changes the rows displayed in every visible presentation.
                 controller.redrawData(true, false);
             }
         } finally {

@@ -24,10 +24,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Predicate;
 
-/**
- * A presentation or a split of other presentations. Weights are relative to siblings,
- * so removing a pane does not change the proportions of the remaining panes.
- */
 public record ResultSetPresentationLayout(
     @Nullable String id,
     boolean horizontal,
@@ -81,7 +77,6 @@ public record ResultSetPresentationLayout(
         if (contains(presentationId)) {
             return this;
         }
-        // Split the whole result, never just the focused pane.
         var pane = new ResultSetPresentationLayout(presentationId);
         if (id != null || horizontal != edge.isHorizontal()) {
             var block = withWeight(1);
@@ -104,8 +99,6 @@ public record ResultSetPresentationLayout(
             if (retained == null) {
                 continue;
             }
-            // Closing a perpendicular split can leave two rows or columns on the same axis.
-            // Join them so a pane can move past the old boundary without changing its share of space.
             if (retained.id == null && retained.horizontal == horizontal) {
                 double total = retained.totalWeight();
                 for (var part : retained.children) {
