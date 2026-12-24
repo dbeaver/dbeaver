@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.ai.*;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.ListConnectionsFunction;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
@@ -55,15 +56,23 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService {
     private final DDMcpConnectionCatalog connections = DDMcpConnectionCatalog.getInstance();
     private final DDMcpAiFunctionCatalog catalog = DDMcpAiFunctionCatalog.getInstance();
 
+    static void checkAiEnabled() throws DDMcpFunctionException {
+        if (!AIUtils.isAiEnabled()) {
+            throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED, "MCP is disabled");
+        }
+    }
+
     @NotNull
     @Override
     public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
+        checkAiEnabled();
         return catalog.getFunctions();
     }
 
     @NotNull
     @Override
     public DDMcpFunctionResult callFunction(@NotNull DDMcpFunctionCall call) throws DDMcpFunctionException {
+        checkAiEnabled();
         log.debug("Calling DataDam MCP function " + call.functionId());
         AIFunctionDescriptor aiFunction = catalog.getFunction(call.functionId());
         if (aiFunction == null) {

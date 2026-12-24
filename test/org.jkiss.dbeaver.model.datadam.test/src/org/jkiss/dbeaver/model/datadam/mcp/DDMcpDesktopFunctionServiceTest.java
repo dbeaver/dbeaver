@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.ai.AIFunctionDescriptor;
 import org.jkiss.dbeaver.model.ai.AIFunctionPurpose;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.ai.AIFunctionType;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.junit.jupiter.api.Assertions;
@@ -37,6 +38,31 @@ import java.sql.SQLException;
 import java.util.Map;
 
 class DDMcpDesktopFunctionServiceTest {
+    @Test
+    void disablingAiBlocksAnExistingServiceUntilReenabled() throws Exception {
+        try (var ai = Mockito.mockStatic(AIUtils.class);
+             var catalogs = Mockito.mockStatic(DDMcpAiFunctionCatalog.class);
+             var connections = Mockito.mockStatic(DDMcpConnectionCatalog.class)) {
+            var catalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
+            catalogs.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(catalog);
+            ai.when(AIUtils::isAiEnabled).thenReturn(true);
+            var service = new DDMcpDesktopFunctionService();
+            service.getFunctions();
+
+            ai.when(AIUtils::isAiEnabled).thenReturn(false);
+            var denied = Assertions.assertThrows(DDMcpFunctionException.class, service::getFunctions);
+            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, denied.getCode());
+            var call = new DDMcpFunctionCall("listProjects", Map.of());
+            var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(call));
+            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, error.getCode());
+            Mockito.verify(catalog, Mockito.never()).getFunction(Mockito.anyString());
+
+            ai.when(AIUtils::isAiEnabled).thenReturn(true);
+            service.getFunctions();
+            Mockito.verify(catalog, Mockito.times(2)).getFunctions();
+        }
+    }
+
     @Test
     void callsDamFunctionsWithoutAConnectionAndPreservesMcpErrors() throws Exception {
         var descriptor = Mockito.mock(AIFunctionDescriptor.class);

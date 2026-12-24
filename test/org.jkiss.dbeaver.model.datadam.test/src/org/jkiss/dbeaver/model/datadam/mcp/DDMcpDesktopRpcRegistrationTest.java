@@ -26,6 +26,7 @@ import com.dbeaver.datadam.mcp.api.service.desktop.DDMcpFunctionService;
 import com.dbeaver.messaging.requestreply.MessagingSubscription;
 import com.dbeaver.messaging.rpc.MessagingRpcEndpoint;
 import org.jkiss.dbeaver.model.ai.AIBaseFeatures;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.runtime.features.DBRFeatureRegistry;
 import org.junit.jupiter.api.Assertions;
@@ -47,7 +48,9 @@ class DDMcpDesktopRpcRegistrationTest {
         var descriptors = List.of(new DDMcpFunctionDescriptor("tool", "Tool", null, List.of()));
         try (var statistics = Mockito.mockStatic(DBRFeatureRegistry.class);
             var functions = Mockito.mockConstruction(DDMcpDesktopFunctionService.class);
+            var ai = Mockito.mockStatic(AIUtils.class);
             var catalogs = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
+            ai.when(AIUtils::isAiEnabled).thenReturn(true);
             var functionCatalog = Mockito.mock(DDMcpAiFunctionCatalog.class);
             catalogs.when(DDMcpAiFunctionCatalog::getInstance).thenReturn(functionCatalog);
             Mockito.when(functionCatalog.getFunctions()).thenReturn(descriptors);
@@ -68,6 +71,10 @@ class DDMcpDesktopRpcRegistrationTest {
             Mockito.verify(first).register(Mockito.eq(DDMcpFunctionService.SERVICE_ID), Mockito.eq(DDMcpFunctionService.class),
                 catalog.capture(), Mockito.any());
             Assertions.assertEquals(descriptors, catalog.getValue().getFunctions());
+            ai.when(AIUtils::isAiEnabled).thenReturn(false);
+            var denied = Assertions.assertThrows(DDMcpFunctionException.class, catalog.getValue()::getFunctions);
+            Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, denied.getCode());
+            ai.when(AIUtils::isAiEnabled).thenReturn(true);
             var refused = Assertions.assertThrows(DDMcpFunctionException.class,
                 () -> catalog.getValue().callFunction(new DDMcpFunctionCall("tool", Map.of())));
             Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, refused.getCode());

@@ -126,6 +126,7 @@ public class DDMcpDesktopRpcRegistration implements DBDamRpcRegistration {
         @Override
         @NotNull
         public List<DDMcpFunctionDescriptor> getFunctions() throws DDMcpFunctionException {
+            DDMcpDesktopFunctionService.checkAiEnabled();
             return DDMcpAiFunctionCatalog.getInstance().getFunctions();
         }
 

@@ -22,6 +22,9 @@ import org.eclipse.jface.viewers.TreeViewer;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsEventListener;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamAccessListener;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
@@ -44,7 +47,7 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
     @Override
     public boolean isVisible() {
         DDRemoteDamSettings settings = DBDamSettingsStore.getInstance().getSettings();
-        return DDProductConfig.isIntegrationEnabled()
+        return DDProductConfig.isIntegrationEnabled() && AIUtils.isAiEnabled()
             && DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN
             && settings != null && settings.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false);
     }
@@ -70,7 +73,11 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
                 listener.run();
             }
         };
-        visibilityListeners.put(listener, new VisibilityListeners(settingsListener, accessListener, preferenceListener));
+        AISettingsEventListener aiListener = registry -> listener.run();
+        visibilityListeners.put(listener, new VisibilityListeners(
+            settingsListener, accessListener, preferenceListener, aiListener
+        ));
+        AISettingsManager.getInstance().addChangedListener(aiListener);
         DBDamSettingsStore.getInstance().addListener(settingsListener);
         DBDamTokenManager.getInstance().addAccessListener(accessListener);
         DBWorkbench.getPlatform().getPreferenceStore().addPropertyChangeListener(preferenceListener);
@@ -80,6 +87,7 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
     public synchronized void removeVisibilityListener(@NotNull Runnable listener) {
         VisibilityListeners listeners = visibilityListeners.remove(listener);
         if (listeners != null) {
+            AISettingsManager.getInstance().removeChangedListener(listeners.ai());
             DBDamSettingsStore.getInstance().removeListener(listeners.settings());
             DBDamTokenManager.getInstance().removeAccessListener(listeners.access());
             DBWorkbench.getPlatform().getPreferenceStore().removePropertyChangeListener(listeners.preferences());
@@ -107,7 +115,8 @@ public class DDMcpConnectionsContribution implements McpConnectionsPageContribut
     private record VisibilityListeners(
         @NotNull DBDamSettingsStore.Listener settings,
         @NotNull DBDamAccessListener access,
-        @NotNull DBPPreferenceListener preferences
+        @NotNull DBPPreferenceListener preferences,
+        @NotNull AISettingsEventListener ai
     ) {
     }
 }

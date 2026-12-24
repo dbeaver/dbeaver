@@ -32,6 +32,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.AIContextSettingsDataSource;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
@@ -122,7 +123,7 @@ public class DDMcpConnectionConfigurator implements IObjectPropertyConfigurator<
         }
         globallyDisabled = status != null && !status.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false);
         updatePreferencesVisibility();
-        UIUtils.setControlVisible(parent, DDProductConfig.isIntegrationEnabled());
+        UIUtils.setControlVisible(parent, DDProductConfig.isIntegrationEnabled() && AIUtils.isAiEnabled());
         page.updateMcpSettingsLayout();
     }
 
