@@ -57,7 +57,6 @@ import org.jkiss.utils.CommonUtils;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.reflect.InvocationTargetException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -216,8 +215,6 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             boolean selectiveExportFromUI = useFetchedRows != null;
             boolean newConnection = !selectiveExportFromUI && settings.isOpenNewConnections()
                 && !dataSource.getContainer().getDriver().isEmbedded();
-            boolean forceDataReadTransactions = !selectiveExportFromUI &&
-                Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
             final boolean extractInSegments = useFetchedRows == null &&
                 settings.getExtractType() == DatabaseProducerSettings.ExtractType.SEGMENTS;
             final boolean prepareColumnMetadata = !selectiveExportFromUI && settings.getFetchSize() > 0
@@ -256,11 +253,9 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 }
 
                 boolean countRows = settings.isQueryRowCount() && dataContainer.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT);
-                boolean manageTransaction = newConnection || forceDataReadTransactions || (countRows && !selectiveExportFromUI);
                 try (
                     DBCSession session = context.openSession(monitor, DBCExecutionPurpose.UTIL, contextTask);
-                    ExportTransaction transaction = manageTransaction
-                        ? ExportTransaction.open(session, isolated != null, forceDataReadTransactions) : null
+                    var transaction = selectiveExportFromUI ? null : ExportTransaction.open(session, isolated != null, countRows)
                 ) {
                     TransferExecutionSource transferSource = new TransferExecutionSource(dataContainer, context, consumer);
                     long totalRows = 0;
@@ -337,110 +332,6 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 }
             }
         });
-    }
-
-    // Only keep a manager for full rollback if the export owns the transaction.
-    // A shared transaction without a savepoint cannot recover a failed row count.
-    private record ExportTransaction(
-        @NotNull DBCSession session,
-        @Nullable DBCTransactionManager owner,
-        boolean restoreAutoCommit,
-        @Nullable DBCTransactionStateProvider.Savepoint savepoint
-    ) implements AutoCloseable {
-        @Nullable
-        static ExportTransaction open(
-            @NotNull DBCSession session,
-            boolean isolated,
-            boolean requiresTransaction
-        ) throws DBCException {
-            DBCTransactionManager manager = DBUtils.getTransactionManager(session.getExecutionContext());
-            if (manager == null || !manager.isSupportsTransactions()) {
-                return null;
-            }
-            boolean autoCommit = manager.isAutoCommit();
-            if (!isolated) {
-                if (autoCommit && !requiresTransaction) {
-                    return null;
-                }
-                if (manager instanceof DBCTransactionStateProvider provider) {
-                    // An explicit BEGIN can leave the JDBC auto-commit flag set.
-                    var state = provider.getTransactionState();
-                    if (state == DBCTransactionStateProvider.State.FAILED) {
-                        throw new DBCException("Cannot export from an aborted transaction");
-                    }
-                    if (state == DBCTransactionStateProvider.State.UNKNOWN) {
-                        return new ExportTransaction(session, null, false, null);
-                    }
-                    if (state == DBCTransactionStateProvider.State.OPEN || !autoCommit) {
-                        return new ExportTransaction(session, null, false, provider.createSavepoint());
-                    }
-                } else if (!autoCommit) {
-                    return new ExportTransaction(session, null, false, createSavepoint(session, manager));
-                }
-            }
-            // A private connection or a transaction started here for reading LOBs belongs to the export.
-            if (autoCommit) {
-                manager.setAutoCommit(session.getProgressMonitor(), false);
-            }
-            return new ExportTransaction(session, manager, autoCommit, null);
-        }
-
-        @Nullable
-        private static DBCTransactionStateProvider.Savepoint createSavepoint(
-            @NotNull DBCSession session,
-            @NotNull DBCTransactionManager manager
-        ) throws DBCException {
-            if (!manager.supportsSavepoints()) {
-                return null;
-            }
-            DBRProgressMonitor monitor = session.getProgressMonitor();
-            DBCSavepoint point = manager.setSavepoint(monitor, "Data transfer start");
-            if (point == null) {
-                return null;
-            }
-            return new DBCTransactionStateProvider.Savepoint() {
-                @Override
-                public void rollback() throws DBCException {
-                    manager.rollback(session, point);
-                }
-
-                @Override
-                public void close() throws DBCException {
-                    try {
-                        manager.releaseSavepoint(monitor, point);
-                    } catch (DBCException e) {
-                        // Some drivers support rollback to a savepoint but cannot explicitly release it.
-                        if (!(e instanceof DBCFeatureNotSupportedException)
-                            && CommonUtils.getCauseOfType(e, SQLFeatureNotSupportedException.class) == null) {
-                            throw e;
-                        }
-                        log.debug("Savepoint release is not supported", e);
-                    }
-                }
-            };
-        }
-
-        boolean rollback() throws DBCException {
-            if (savepoint != null) {
-                savepoint.rollback();
-            } else if (owner != null) {
-                owner.rollback(session, null);
-            } else {
-                return false;
-            }
-            return true;
-        }
-
-        @Override
-        public void close() throws DBCException {
-            try (savepoint) {
-                rollback();
-            }
-            // Switching back to auto-commit after a failed rollback could commit pending changes.
-            if (restoreAutoCommit && owner != null) {
-                owner.setAutoCommit(session.getProgressMonitor(), true);
-            }
-        }
     }
 
     @NotNull

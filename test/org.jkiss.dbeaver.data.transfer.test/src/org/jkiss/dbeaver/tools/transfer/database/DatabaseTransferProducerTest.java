@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.DBPContextProvider;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
 import org.jkiss.dbeaver.model.exec.DBCSavepoint;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.exec.DBCTransactionStateProvider;
@@ -189,14 +190,16 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
         Mockito.when(manager.setSavepoint(Mockito.same(monitor), Mockito.anyString())).thenReturn(point);
         Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
         Mockito.doThrow(new DBCException("Unsupported release", new SQLFeatureNotSupportedException()))
+            .doThrow(new DBCFeatureNotSupportedException())
             .doThrow(new DBCException("Release failed"))
             .when(manager).releaseSavepoint(monitor, point);
 
-        export();
+        Assertions.assertDoesNotThrow(this::export);
+        Assertions.assertDoesNotThrow(this::export);
         var error = Assertions.assertThrows(DBCException.class, this::export);
 
         Assertions.assertEquals("Release failed", error.getMessage());
-        Mockito.verify(manager, Mockito.times(2)).rollback(Mockito.any(), Mockito.same(point));
+        Mockito.verify(manager, Mockito.times(3)).rollback(Mockito.any(), Mockito.same(point));
         Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
     }
 
@@ -221,8 +224,9 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     void onlyIdleConnectionStartsAndCleansUpLobTransaction() throws DBException {
         var manager = useStatefulManager(DBCTransactionStateProvider.State.IDLE);
 
-        export();
+        Assertions.assertDoesNotThrow(this::export);
 
+        Mockito.verify(manager, Mockito.never()).createSavepoint();
         var order = Mockito.inOrder(manager);
         order.verify(manager).setAutoCommit(monitor, false);
         order.verify(manager).rollback(Mockito.any(), Mockito.isNull());
