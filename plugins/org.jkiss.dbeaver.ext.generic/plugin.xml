@@ -108,6 +108,13 @@
             icon="icons/gizmosql_icon.png"
             iconBig="icons/gizmosql_icon_big.png"/>
         <dataSourceType
+            id="hardcharger"
+            label="Hardcharger"
+            description="Hardcharger database"
+            dataSourceInformation="Distributed analytical database server based on DuckDB"
+            icon="icons/hardcharger_icon.png"
+            iconBig="icons/hardcharger_icon_big.png"/>
+        <dataSourceType
             id="cratedb"
             label="CrateDB"
             description="CrateDB database"
@@ -1403,6 +1410,26 @@
                     <property name="catalog" value=""/>
                 </driver>
 
+                <!-- Hardcharger -->
+                <driver
+                    id="hardcharger"
+                    dataSourceType="hardcharger"
+                    label="Hardcharger"
+                    class="com.gizmodata.hardcharger.jdbc.HardchargerDriver"
+                    sampleURL="jdbc:hardcharger://{host}[:{port}][/{database}]"
+                    defaultPort="31337"
+                    description="%driver.hardcharger.description"
+                    supportedConfigurationTypes="MANUAL,URL"
+                    webURL="https://github.com/gizmodata/hardcharger-jdbc"
+                    allowsEmptyPassword="false"
+                    categories="sql,analytic">
+                    <file type="jar" path="maven:/com.gizmodata:hardcharger-jdbc:RELEASE"/>
+                    <file type="license" path="licenses/external/asl-2.0.txt"/>
+                    <property name="useEncryption" value="true"/>
+                    <property name="disableCertificateVerification" value="false"/>
+                    <property name="tlsRootCerts" value=""/>
+                </driver>
+
                 <!-- FoundationDB
                 <driver
                         id="foundationdb"
@@ -1932,6 +1959,7 @@
     <extension point="org.jkiss.dbeaver.generic.meta">
         <meta id="apache_arrow_flight_sql" class="org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel"/>
         <meta id="gizmosql" class="org.jkiss.dbeaver.ext.generic.model.meta.gizmosql.GizmoSQLMetaModel" driverClass="org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver"/>
+        <meta id="hardcharger" class="org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerMetaModel" driverClass="com.gizmodata.hardcharger.jdbc.HardchargerDriver"/>
         <meta id="openedge" class="org.jkiss.dbeaver.ext.generic.model.meta.openedge.OpenEdgeMetaModel" driverClass="com.ddtek.jdbc.openedge.OpenEdgeDriver"/>
         <meta id="kyuubi" class="org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel" driverClass="org.apache.kyuubi.jdbc.KyuubiHiveDriver">
             <object type="procedure">
