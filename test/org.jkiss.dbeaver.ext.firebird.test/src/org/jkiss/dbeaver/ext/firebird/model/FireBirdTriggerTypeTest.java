@@ -21,7 +21,6 @@ import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -46,13 +45,13 @@ public class FireBirdTriggerTypeTest extends DBeaverUnitTest {
             "select /* comment */ first 1 distinct id from t", null, "select distinct id from t"
         );
         FireBirdView view = new FireBirdView(schema, "V", "VIEW", row);
-        Assertions.assertFalse(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertFalse(view.isInsertSupported());
         schema.getTableCache().cacheObject(view);
         Mockito.when(row.getString("INSERT_SOURCE")).thenReturn("V", "");
         FireBirdView nested = new FireBirdView(schema, "NESTED", "VIEW", row);
         FireBirdView triggered = new FireBirdView(schema, "TRIGGERED", "VIEW", row);
-        Assertions.assertFalse(nested.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
-        Assertions.assertTrue(triggered.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertFalse(nested.isInsertSupported());
+        Assertions.assertTrue(triggered.isInsertSupported());
     }
 
     @Test

@@ -32,7 +32,7 @@ public class HANAView extends GenericView {
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         return true;
     }
 

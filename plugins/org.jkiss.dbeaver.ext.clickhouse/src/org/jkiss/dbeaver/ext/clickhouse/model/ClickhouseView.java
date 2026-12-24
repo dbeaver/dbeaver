@@ -35,7 +35,7 @@ public class ClickhouseView extends GenericView
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         // MaterializedView can forward inserts to its target table.
         return !"View".equalsIgnoreCase(getTableType());
     }

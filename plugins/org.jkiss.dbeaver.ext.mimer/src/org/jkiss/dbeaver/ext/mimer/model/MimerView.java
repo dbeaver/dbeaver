@@ -57,7 +57,7 @@ public class MimerView extends GenericView {
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         return true;
     }
 

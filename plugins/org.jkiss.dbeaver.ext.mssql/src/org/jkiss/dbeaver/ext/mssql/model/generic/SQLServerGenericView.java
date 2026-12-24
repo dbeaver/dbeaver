@@ -30,7 +30,7 @@ public class SQLServerGenericView extends GenericView {
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         return true;
     }
 }

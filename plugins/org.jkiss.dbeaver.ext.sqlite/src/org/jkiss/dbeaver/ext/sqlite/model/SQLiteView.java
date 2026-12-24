@@ -52,7 +52,7 @@ public class SQLiteView extends GenericView implements DBPNamedObject2 {
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         return insertable;
     }
 

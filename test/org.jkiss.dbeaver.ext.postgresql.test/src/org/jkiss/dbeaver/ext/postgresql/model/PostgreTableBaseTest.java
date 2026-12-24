@@ -335,9 +335,9 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
     @Test
     public void insertSupportDependsOnRelationType() {
         Assertions.assertTrue(testTableRegular.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
-        Assertions.assertTrue(testView.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
-        Assertions.assertFalse(new PostgreMaterializedView(testSchema).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
-        Assertions.assertFalse(new RedshiftView(testSchema).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(testView.isInsertSupported());
+        Assertions.assertFalse(new PostgreMaterializedView(testSchema).isInsertSupported());
+        Assertions.assertFalse(new RedshiftView(testSchema).isInsertSupported());
     }
 
     @Test

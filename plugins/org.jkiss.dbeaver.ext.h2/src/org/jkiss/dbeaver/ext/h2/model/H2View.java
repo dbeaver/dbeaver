@@ -34,7 +34,7 @@ public class H2View extends GenericView {
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         return true;
     }
 }

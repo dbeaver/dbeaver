@@ -25,7 +25,6 @@ import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObjectType;
-import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -53,10 +52,9 @@ public class PostgreMaterializedView extends PostgreViewBase
         this.tablespaceId = JDBCUtils.safeGetLong(dbResult, "reltablespace");
     }
 
-    @NotNull
     @Override
-    public String[] getSupportedFeatures() {
-        return ArrayUtils.remove(String.class, super.getSupportedFeatures(), FEATURE_DATA_INSERT);
+    public boolean isInsertSupported() {
+        return false;
     }
 
     public boolean isWithData() {

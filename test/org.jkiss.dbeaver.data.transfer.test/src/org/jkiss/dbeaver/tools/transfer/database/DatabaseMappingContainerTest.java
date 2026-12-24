@@ -93,9 +93,11 @@ public class DatabaseMappingContainerTest extends DBeaverUnitTest {
         DBSDataManipulator view = Mockito.mock(
             DBSDataManipulator.class, Mockito.withSettings().extraInterfaces(DBSTable.class, DBSView.class)
         );
+        Mockito.when(((DBSView) view).isInsertSupported()).thenReturn(true);
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(view));
         Mockito.when(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(true);
         Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(view));
-        Mockito.when(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT)).thenReturn(false);
+        Mockito.when(((DBSView) view).isInsertSupported()).thenReturn(false);
         Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(view));
 
         DBSObjectContainer targetContainer = Mockito.mock(DBSObjectContainer.class);

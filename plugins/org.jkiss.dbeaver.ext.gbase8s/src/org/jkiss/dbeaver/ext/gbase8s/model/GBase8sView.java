@@ -34,7 +34,7 @@ public class GBase8sView extends GenericView {
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         return true;
     }
 }

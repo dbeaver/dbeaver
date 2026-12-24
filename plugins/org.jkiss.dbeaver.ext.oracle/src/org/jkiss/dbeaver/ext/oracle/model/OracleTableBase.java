@@ -39,7 +39,6 @@ import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKey;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
-import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -83,7 +82,7 @@ public abstract class OracleTableBase extends JDBCTable<OracleDataSource, Oracle
 
     protected abstract String getTableTypeName();
 
-    private boolean insertSupported = true;
+    final boolean insertSupported;
     protected boolean valid;
     private Date created;
     private Date lastDDLTime;
@@ -92,6 +91,7 @@ public abstract class OracleTableBase extends JDBCTable<OracleDataSource, Oracle
     protected OracleTableBase(OracleSchema schema, String name, boolean persisted)
     {
         super(schema, name, persisted);
+        insertSupported = true;
     }
 
     protected OracleTableBase(OracleSchema oracleSchema, ResultSet dbResult)
@@ -108,15 +108,9 @@ public abstract class OracleTableBase extends JDBCTable<OracleDataSource, Oracle
     protected OracleTableBase(@NotNull OracleSchema oracleSchema, @NotNull String name) {
         // Table partition
         super(oracleSchema, true);
+        insertSupported = true;
         setName(name);
         this.valid = true;
-    }
-
-    @NotNull
-    @Override
-    public String[] getSupportedFeatures() {
-        String[] features = super.getSupportedFeatures();
-        return insertSupported ? features : ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT);
     }
 
     @Override

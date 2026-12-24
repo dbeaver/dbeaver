@@ -38,13 +38,14 @@ public class GenericTableFilterFallbackTest {
         GenericSchema schema = new GenericSchema(source, null, "S");
 
         GenericView generic = new GenericView(schema, "V", "VIEW", row);
-        Assertions.assertFalse(generic.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertFalse(generic.isInsertSupported());
+        Assertions.assertTrue(generic.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
         Assertions.assertTrue(generic.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_UPDATE));
         Assertions.assertTrue(generic.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_DELETE));
         H2MetaModel h2 = new H2MetaModel();
         Mockito.when(source.getMetaModel()).thenReturn(h2);
         GenericView view = (GenericView) h2.createTableOrViewImpl(schema, "V", "VIEW", row);
-        Assertions.assertTrue(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(view.isInsertSupported());
         Mockito.verify(row, Mockito.never()).getMetaData();
         Mockito.verify(row, Mockito.never()).getOriginal();
         Mockito.verify(row, Mockito.never()).getString("IS_INSERTABLE");

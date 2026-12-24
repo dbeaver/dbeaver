@@ -34,7 +34,7 @@ public class DB2ZOSView extends GenericView {
     }
 
     @Override
-    protected boolean isInsertSupported() {
+    public boolean isInsertSupported() {
         return true;
     }
 }
