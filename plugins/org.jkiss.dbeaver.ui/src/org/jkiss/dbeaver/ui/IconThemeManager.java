@@ -48,10 +48,14 @@ import org.eclipse.ui.menus.CommandContributionItem;
 import org.eclipse.ui.themes.IThemeManager;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.controls.VerticalButton;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.osgi.service.event.EventHandler;
 
+import java.io.IOException;
 import java.net.URL;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -65,8 +69,9 @@ import java.util.function.Function;
  * Bridges theme registry changes to images already assigned to SWT and Eclipse model widgets.
  */
 public final class IconThemeManager {
+    private static final String MENU_BAR_SHOW_LISTENER = IconThemeManager.class.getName() + ".menuBarShowListener";
     private static final String E4_MODEL_ELEMENT = "modelElement";
-    private static final List<String> ICON_COLOR_IDS = List.of(
+    static final List<String> ICON_COLOR_IDS = List.of(
         BaseThemeSettings.ICON_DEFAULT,
         BaseThemeSettings.ICON_SECONDARY,
         BaseThemeSettings.ICON_ACCENT,
@@ -127,7 +132,15 @@ public final class IconThemeManager {
         // Eclipse renderers can assign new images after the theme notification (or when a menu opens).
         Listener showListener = event -> {
             if (event.widget instanceof Menu menu) {
-                refreshMenu(menu);
+                // Cocoa opens a native tracking loop. Apply the fill to lazy contributions before Show returns.
+                if (RuntimeUtils.isMacOS() && isMenuBar(menu)) {
+                    if (menu.getData(MENU_BAR_SHOW_LISTENER) == null) {
+                        menu.addListener(SWT.Show, e -> refreshMenu(menu));
+                        menu.setData(MENU_BAR_SHOW_LISTENER, Boolean.TRUE);
+                    }
+                } else {
+                    refreshMenu(menu);
+                }
                 // Menu contributions can be populated by Show listeners after this display filter.
                 display.asyncExec(() -> refreshMenu(menu));
             } else if (event.widget instanceof Control control) {
@@ -529,17 +542,78 @@ public final class IconThemeManager {
         if (menu == null || menu.isDisposed()) {
             return;
         }
+        Map<String, String> menuPalette = getMenuBarPalette(menu);
         for (MenuItem item : menu.getItems()) {
-            refreshMenuItemIcon(item);
+            refreshMenuItemIcon(item, menuPalette);
             refreshMenu(item.getMenu());
         }
     }
 
     public static void refreshMenuItemIcon(@NotNull MenuItem item) {
+        refreshMenuItemIcon(item, getMenuBarPalette(item.getParent()));
+    }
+
+    private static void refreshMenuItemIcon(@NotNull MenuItem item, @Nullable Map<String, String> menuPalette) {
         Image original = item.getImage();
         Image image = refreshedModelImage(item, original);
+        if (menuPalette != null && image != null && trackedImages.get(image) instanceof DBIcon icon) {
+            image = menuBarImage(icon, menuPalette, image);
+        }
         if (image != original) {
             item.setImage(image);
         }
+    }
+
+    /**
+     * Returns the icon palette of the system appearance for the macOS menu bar, which Cocoa always
+     * draws in the system appearance, or {@code null} if the workbench palette matches it.
+     */
+    @Nullable
+    private static Map<String, String> getMenuBarPalette(@NotNull Menu menu) {
+        if (!RuntimeUtils.isMacOS() || !isMenuBar(menu)) {
+            return null;
+        }
+        boolean systemDark = Display.isSystemDarkTheme();
+        if (systemDark == UIStyles.isDarkTheme()) {
+            return null;
+        }
+        Map<String, RGB> variant = UIStyles.getStylesheetIconColors(systemDark);
+        if (variant.isEmpty()) {
+            return null;
+        }
+        var registry = UIUtils.getColorRegistry();
+        return readPalette(id -> variant.containsKey(id) ? variant.get(id) : registry.getRGB(id));
+    }
+
+    private static boolean isMenuBar(@NotNull Menu menu) {
+        while (menu.getParentMenu() != null) {
+            menu = menu.getParentMenu();
+        }
+        return (menu.getStyle() & SWT.BAR) != 0;
+    }
+
+    @NotNull
+    private static Image menuBarImage(
+        @NotNull DBIcon icon,
+        @NotNull Map<String, String> menuPalette,
+        @NotNull Image fallback
+    ) {
+        var registry = JFaceResources.getImageRegistry();
+        String key = IconThemeManager.class.getName() + ".menuBar:" + icon.getLocation() + menuPalette;
+        Image image = registry.get(key);
+        if (image != null) {
+            return image;
+        }
+        try {
+            image = SVGUtils.createThemedDescriptor(icon.getLocation(), () -> menuPalette).createImage(false);
+            if (image != null) {
+                registry.put(key, image);
+                trackImage(image, icon);
+                return image;
+            }
+        } catch (IOException e) {
+            Log.getLog(IconThemeManager.class).debug("Cannot load menu bar icon " + icon.getLocation(), e);
+        }
+        return fallback;
     }
 }
