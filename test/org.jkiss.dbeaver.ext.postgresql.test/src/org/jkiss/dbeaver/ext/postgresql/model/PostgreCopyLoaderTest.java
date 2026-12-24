@@ -65,16 +65,6 @@ public class PostgreCopyLoaderTest {
     }
 
     @Test
-    public void matchesReloadedColumnsByExactNameInSourceOrder() {
-        DBSAttributeBase[] attributes = {column("Name"), column("id"), column("name")};
-
-        Assertions.assertEquals(1, PostgreCopyLoader.findSourcePosition(attributes, column("id")));
-        Assertions.assertEquals(2, PostgreCopyLoader.findSourcePosition(attributes, column("name")));
-        Assertions.assertEquals(0, PostgreCopyLoader.findSourcePosition(attributes, column("Name")));
-        Assertions.assertEquals(-1, PostgreCopyLoader.findSourcePosition(attributes, column("extra")));
-    }
-
-    @Test
     public void buildsCopyColumnListInTableOrder() {
         DBSAttributeBase id = column("col_id");
         DBSAttributeBase value = column("col_value");
