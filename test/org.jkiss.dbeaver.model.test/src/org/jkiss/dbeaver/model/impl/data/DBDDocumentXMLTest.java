@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.utils.xml.XMLException;
 import org.jkiss.utils.xml.XMLUtils;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,8 +39,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 class DBDDocumentXMLTest {
     private final VoidProgressMonitor monitor = new VoidProgressMonitor();
     private DBDDocumentXML document;
@@ -53,17 +52,17 @@ class DBDDocumentXMLTest {
     void updatesAndSerializesNamespacedXml() throws Exception {
         String xml = "<d:doc xmlns:d='urn:doc' d:name='π &amp; Ω'><d:item>текст</d:item><![CDATA[a & b]]></d:doc>";
         document.updateDocument(monitor, new StringReader(xml));
-        assertTrue(document.isModified());
+        Assertions.assertTrue(document.isModified());
         Element root = (Element) document.getRootNode();
-        assertEquals("urn:doc", root.getNamespaceURI());
-        assertEquals("doc", root.getLocalName());
-        assertEquals("π & Ω", root.getAttributeNS("urn:doc", "name"));
-        assertEquals("текстa & b", root.getTextContent());
+        Assertions.assertEquals("urn:doc", root.getNamespaceURI());
+        Assertions.assertEquals("doc", root.getLocalName());
+        Assertions.assertEquals("π & Ω", root.getAttributeNS("urn:doc", "name"));
+        Assertions.assertEquals("текстa & b", root.getTextContent());
 
         StringWriter output = new StringWriter();
         document.serializeDocument(monitor, output);
         document.updateDocument(monitor, new StringReader(output.toString()));
-        assertTrue(root.isEqualNode((Element) document.getRootNode()));
+        Assertions.assertTrue(root.isEqualNode((Element) document.getRootNode()));
     }
 
     @ParameterizedTest
@@ -96,10 +95,10 @@ class DBDDocumentXMLTest {
         try {
             String xml = template.replace("URL", "http://127.0.0.1:" + server.getAddress().getPort() + "/resource");
             byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);
-            assertThrows(XMLException.class, () -> XMLUtils.parseDocument(new ByteArrayInputStream(bytes)));
-            assertEquals(0, requests.get(), "Opening XML");
+            Assertions.assertThrows(XMLException.class, () -> XMLUtils.parseDocument(new ByteArrayInputStream(bytes)));
+            Assertions.assertEquals(0, requests.get(), "Opening XML");
             assertRejected(xml);
-            assertEquals(0, requests.get(), "Updating XML");
+            Assertions.assertEquals(0, requests.get(), "Updating XML");
         } finally {
             server.stop(0);
         }
@@ -113,13 +112,13 @@ class DBDDocumentXMLTest {
         assertRejected(xml);
         StringWriter output = new StringWriter();
         document.serializeDocument(monitor, output);
-        assertFalse(output.toString().contains(marker));
+        Assertions.assertFalse(output.toString().contains(marker));
     }
 
     private void assertRejected(@NotNull String xml) {
         Object original = document.getRawValue();
-        assertThrows(DBException.class, () -> document.updateDocument(monitor, new StringReader(xml)));
-        assertSame(original, document.getRawValue());
-        assertFalse(document.isModified());
+        Assertions.assertThrows(DBException.class, () -> document.updateDocument(monitor, new StringReader(xml)));
+        Assertions.assertSame(original, document.getRawValue());
+        Assertions.assertFalse(document.isModified());
     }
 }
