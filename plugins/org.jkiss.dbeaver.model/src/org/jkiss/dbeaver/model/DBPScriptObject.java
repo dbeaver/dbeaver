@@ -66,8 +66,6 @@ public interface DBPScriptObject extends DBPObject {
     String OPTION_DDL_SEPARATE_FOREIGN_KEYS_STATEMENTS = "ddl.separateForeignKeys"; //$NON-NLS-1$
     String OPTION_DDL_SEPARATE_CONSTRAINT_INDEXES = "ddl.separateConstraintIndexes"; //$NON-NLS-1$
 
-    /** Set of provider-specific dependency keys shared by tables within a single full DDL script. */
-    String OPTION_DDL_EMITTED_DEPENDENCIES = "ddl.emittedDependencies"; //$NON-NLS-1$
     String OPTION_INCLUDE_NESTED_OBJECTS = "ddl.includeNestedObjects"; //$NON-NLS-1$
     String OPTION_INCLUDE_COMMENTS = "ddl.includeComments"; //$NON-NLS-1$
     String OPTION_INCLUDE_PERMISSIONS = "ddl.includePermissions"; //$NON-NLS-1$

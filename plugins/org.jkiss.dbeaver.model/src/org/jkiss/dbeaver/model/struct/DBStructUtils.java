@@ -221,12 +221,6 @@ public final class DBStructUtils {
         }
         DBStructUtils.sortTableList(monitor, includedTables, goodTableList, cycleTableList, viewList);
 
-        if (includedTables.size() > 1 && CommonUtils.getOption(options, DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS)) {
-            // Share dependencies across tables and FK passes, never across separate generations.
-            options = new HashMap<>(options);
-            options.put(DBPScriptObject.OPTION_DDL_EMITTED_DEPENDENCIES, new HashSet<>());
-        }
-
         // Good tables: generate full DDL
         for (T table : goodTableList) {
             sql.append(getObjectNameComment(table, ModelMessages.struct_utils_object_ddl_definition));

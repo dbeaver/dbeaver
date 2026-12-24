@@ -250,14 +250,12 @@ class SQLGeneratorDialog extends ViewSQLDialog {
             }
         }
         if (supportFullDDL) {
-            Button useShowFullDdl = UIUtils.createCheckbox(
-                settings, SQLEditorMessages.sql_generator_dialog_button_show_full_DDL, sqlGenerator.isShowFullDdl()
-            );
+            Button useShowFullDdl = UIUtils.createCheckbox(settings, SQLEditorMessages.sql_generator_dialog_button_show_full_DDL, sqlGenerator.isShowFullDdl());
             useShowFullDdl.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                sqlGenerator.setShowFullDdl(useShowFullDdl.getSelection());
-                getDialogBoundsSettings().put(DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS, useShowFullDdl.getSelection());
-                startGenerateJob();
-            }));
+                    sqlGenerator.setShowFullDdl(useShowFullDdl.getSelection());
+                    getDialogBoundsSettings().put(DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS, useShowFullDdl.getSelection());
+                    startGenerateJob();
+                }));
         }
         if (supportSeparateFKStatements) {
             Button useSeparateFkStatements = UIUtils.createCheckbox(settings, SQLEditorMessages.sql_generator_dialog_button_separate_fk_constraints_definition, sqlGenerator.isUseSeparateForeignKeys());
