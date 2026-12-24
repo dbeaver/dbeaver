@@ -502,4 +502,56 @@ public class AggregateFunctionsTest extends DBeaverUnitTest {
             sum.getResult(1)
         );
     }
+
+    @Test
+    public void testSumPreservesFloatPrecision() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate(1e9f, false));
+        Assertions.assertTrue(sum.accumulate(-Math.nextUp(1e9f), false));
+
+        Assertions.assertEquals(
+            new BigDecimal("-64"),
+            sum.getResult(2)
+        );
+    }
+
+    @Test
+    public void testAveragePreservesFloatPrecision() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate(1e9f, false));
+        Assertions.assertTrue(average.accumulate(-Math.nextUp(1e9f), false));
+
+        Assertions.assertEquals(
+            new BigDecimal("-32"),
+            average.getResult(2)
+        );
+    }
+
+    @Test
+    public void testSumPreservesDoublePrecision() {
+        FunctionSum sum = new FunctionSum();
+
+        Assertions.assertTrue(sum.accumulate(1e18, false));
+        Assertions.assertTrue(sum.accumulate(-Math.nextUp(1e18), false));
+
+        Assertions.assertEquals(
+            new BigDecimal("-128"),
+            sum.getResult(2)
+        );
+    }
+
+    @Test
+    public void testAveragePreservesDoublePrecision() {
+        FunctionAvg average = new FunctionAvg();
+
+        Assertions.assertTrue(average.accumulate(1e18, false));
+        Assertions.assertTrue(average.accumulate(-Math.nextUp(1e18), false));
+
+        Assertions.assertEquals(
+            new BigDecimal("-64"),
+            average.getResult(2)
+        );
+    }
 }

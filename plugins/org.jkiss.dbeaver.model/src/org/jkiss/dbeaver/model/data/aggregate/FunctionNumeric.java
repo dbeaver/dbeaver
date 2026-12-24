@@ -81,6 +81,17 @@ public abstract class FunctionNumeric implements IAggregateFunction {
             return BigDecimal.valueOf(((Number) value).longValue());
         }
 
+        if (value instanceof Float || value instanceof Double) {
+            double numericValue = ((Number) value).doubleValue();
+
+            if (!Double.isFinite(numericValue)) {
+                return numericValue;
+            }
+
+            // Preserve the exact stored floating-point value.
+            return new BigDecimal(numericValue);
+        }
+
         String strValue = value.toString();
 
         if (strValue == null) {
