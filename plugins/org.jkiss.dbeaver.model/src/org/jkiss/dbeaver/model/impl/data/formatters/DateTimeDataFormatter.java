@@ -139,8 +139,6 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                 }
             }
         }
-        // java.time reads the text first and takes its year as an ISO year. Only text it cannot read, such as a date
-        // without time, goes to dateFormat, which uses the calendar of the locale (Buddhist for th_TH)
         try {
             if (hasZone) {
                 return parseTemporal(value, OffsetDateTime::from);
