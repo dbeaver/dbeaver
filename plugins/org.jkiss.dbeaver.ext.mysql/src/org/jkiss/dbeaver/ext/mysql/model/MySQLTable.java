@@ -781,8 +781,63 @@ public class MySQLTable extends MySQLTableBase
         additionalInfo.description = description;
     }
 
+    /**
+     * Makes column histograms to be read again on the next access.
+     */
+    public void resetColumnHistograms() {
+        for (MySQLTableColumn column : CommonUtils.safeCollection(getCachedAttributes())) {
+            column.resetHistogram();
+        }
+    }
+
+    /**
+     * Reads column histograms (MySQL 8+) and calculates their statistics for all table columns.
+     */
+    void loadColumnHistograms(@NotNull DBRProgressMonitor monitor) {
+        try {
+            List<MySQLTableColumn> columns = getAttributes(monitor);
+            if (getDataSource().supportsColumnStatistics()) {
+                Map<String, MySQLColumnHistogram> histograms = new HashMap<>();
+                try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load column histograms")) {
+                    try (JDBCPreparedStatement dbStat = session.prepareStatement(
+                        "SELECT " + MySQLConstants.COL_COLUMN_NAME + "," + MySQLConstants.COL_HISTOGRAM +
+                            " FROM " + MySQLConstants.META_TABLE_COLUMN_STATISTICS +
+                            " WHERE " + MySQLConstants.COL_SCHEMA_NAME + "=? AND " + MySQLConstants.COL_TABLE_NAME + "=?")
+                    ) {
+                        dbStat.setString(1, getContainer().getName());
+                        dbStat.setString(2, getName());
+                        try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                            while (dbResult.next()) {
+                                String columnName = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_COLUMN_NAME);
+                                String histogramJson = JDBCUtils.safeGetString(dbResult, MySQLConstants.COL_HISTOGRAM);
+                                if (columnName == null || CommonUtils.isEmpty(histogramJson)) {
+                                    continue;
+                                }
+                                try {
+                                    histograms.put(columnName.toLowerCase(Locale.ROOT), MySQLColumnHistogram.parse(histogramJson));
+                                } catch (Exception e) {
+                                    log.debug("Error parsing histogram of column '" + columnName + "'", e);
+                                }
+                            }
+                        }
+                    }
+                }
+                for (MySQLTableColumn column : columns) {
+                    column.setHistogram(histograms.get(column.getName().toLowerCase(Locale.ROOT)));
+                }
+            } else {
+                for (MySQLTableColumn column : columns) {
+                    column.setHistogram(null);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Error reading column histograms of table '" + getName() + "'", e);
+        }
+    }
+
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+        resetColumnHistograms();
         getContainer().uniqueKeyCache.clearObjectCache(this);
         if (getDataSource().supportsCheckConstraints()) {
             getContainer().checkConstraintCache.clearObjectCache(this);

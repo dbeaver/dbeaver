@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,5 +26,7 @@ public class MySQLTasks {
     public static final String TASK_TABLE_ANALYZE = "mysqlToolAnalyzeTable";
     public static final String TASK_TABLE_OPTIMIZE = "mysqlToolOptimizeTable";
     public static final String TASK_TABLE_TRUNCATE = "mysqlToolTruncateTable";
+    public static final String TASK_COLUMN_HISTOGRAM_UPDATE = "mysqlToolUpdateHistogram";
+    public static final String TASK_COLUMN_HISTOGRAM_DROP = "mysqlToolDropHistogram";
 
 }

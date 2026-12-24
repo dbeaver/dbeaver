@@ -180,6 +180,20 @@
                 singleton="false">
                 <task id="mysqlToolTruncateTable"/>
             </tool>
+            <tool
+                description="%tools.updateHistogram.description"
+                id="org.jkiss.dbeaver.ext.mysql.tools.MySQLToolUpdateHistogram"
+                label="%tools.updateHistogram.label"
+                singleton="false">
+                <task id="mysqlToolUpdateHistogram"/>
+            </tool>
+            <tool
+                description="%tools.dropHistogram.description"
+                id="org.jkiss.dbeaver.ext.mysql.tools.MySQLToolDropHistogram"
+                label="%tools.dropHistogram.label"
+                singleton="false">
+                <task id="mysqlToolDropHistogram"/>
+            </tool>
         </tools>
     </extension>
 
