@@ -216,7 +216,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             boolean selectiveExportFromUI = useFetchedRows != null;
             boolean newConnection = !selectiveExportFromUI && settings.isOpenNewConnections() &&
                 !dataSource.getContainer().getDriver().isEmbedded();
-            boolean sharedReadTransaction = !selectiveExportFromUI && !newConnection &&
+            final boolean sharedReadTransaction = !selectiveExportFromUI && !newConnection &&
                 Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
             final boolean extractInSegments = useFetchedRows == null &&
                 settings.getExtractType() == DatabaseProducerSettings.ExtractType.SEGMENTS;
