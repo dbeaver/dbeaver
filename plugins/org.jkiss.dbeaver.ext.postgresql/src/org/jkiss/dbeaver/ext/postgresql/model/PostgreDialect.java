@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.ext.postgresql.internal.PostgreSQLMessages;
 import org.jkiss.dbeaver.ext.postgresql.model.data.PostgreBinaryFormatter;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.cockroach.PostgreServerCockroachDB;
 import org.jkiss.dbeaver.ext.postgresql.sql.PostgreEscapeStringRule;
+import org.jkiss.dbeaver.ext.postgresql.sql.PostgreMetaCommandRule;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.data.DBDBinaryFormatter;
 import org.jkiss.dbeaver.model.exec.DBCLogicalOperator;
@@ -37,6 +38,7 @@ import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.*;
 import org.jkiss.dbeaver.model.sql.parser.rules.SQLDollarQuoteRule;
+import org.jkiss.dbeaver.model.sql.parser.tokens.SQLControlToken;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureParameter;
@@ -1194,6 +1196,14 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
             return new TPRule[] {
                 new SQLDollarQuoteRule(position == RulePosition.PARTITION, true, ddTagIsString, ddPlainIsString),
                 new PostgreEscapeStringRule()
+            };
+        }
+        if (position == RulePosition.CONTROL) {
+            // psql meta-commands which DBeaver runs itself
+            SQLControlToken connectToken = new SQLControlToken(PostgreConstants.SQL_COMMAND_CONNECT);
+            return new TPRule[] {
+                new PostgreMetaCommandRule(PostgreConstants.PSQL_META_COMMAND_CONNECT, connectToken),
+                new PostgreMetaCommandRule(PostgreConstants.PSQL_META_COMMAND_CONNECT_SHORT, connectToken)
             };
         }
         return new TPRule[0];

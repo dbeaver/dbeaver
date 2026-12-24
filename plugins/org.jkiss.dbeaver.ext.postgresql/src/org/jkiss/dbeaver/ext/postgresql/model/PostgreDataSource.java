@@ -799,6 +799,43 @@ public class PostgreDataSource extends JDBCDataSource implements DBSInstanceCont
         return databaseCache.getCachedObjects();
     }
 
+    /**
+     * True if the connection works with all server databases, false if only with the one from the connection settings
+     */
+    public boolean isShowAllDatabases() {
+        return isReadDatabaseList(getContainer().getActualConnectionConfiguration());
+    }
+
+    /**
+     * Finds a database by name. When all databases are shown, a database missing from the cache
+     * (e.g. created after the database list was read) is read from the server and added to the cache.
+     */
+    @Nullable
+    public PostgreDatabase findDatabase(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
+        PostgreDatabase database = getDatabase(name);
+        if (database != null || !isShowAllDatabases()) {
+            return database;
+        }
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read PostgreSQL database")) {
+            try (JDBCPreparedStatement dbStat = session.prepareStatement(
+                "SELECT db.oid,db.* FROM pg_catalog.pg_database db WHERE db.datname=? AND db.datallowconn"
+            )) {
+                dbStat.setString(1, name);
+                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    if (!dbResult.next()) {
+                        return null;
+                    }
+                    database = createDatabaseImpl(monitor, dbResult);
+                }
+            }
+        } catch (SQLException e) {
+            throw new DBDatabaseException("Error reading database '" + name + "'", e, this);
+        }
+        databaseCache.cacheObject(database);
+        DBUtils.fireObjectAdd(database, Collections.emptyMap());
+        return database;
+    }
+
     void setActiveDatabase(PostgreDatabase newDatabase, DBCExecutionContext context) {
         final PostgreDatabase oldDatabase = getDefaultInstance();
         if (oldDatabase == newDatabase) {
