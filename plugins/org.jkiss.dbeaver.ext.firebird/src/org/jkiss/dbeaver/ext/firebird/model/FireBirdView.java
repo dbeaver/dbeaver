@@ -16,6 +16,11 @@
  */
 package org.jkiss.dbeaver.ext.firebird.model;
 
+import net.sf.jsqlparser.parser.CCJSqlParser;
+import net.sf.jsqlparser.parser.CCJSqlParserConstants;
+import net.sf.jsqlparser.parser.ParseException;
+import net.sf.jsqlparser.parser.Token;
+import net.sf.jsqlparser.parser.TokenMgrException;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -23,6 +28,7 @@ import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableColumn;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
+import org.jkiss.dbeaver.ext.generic.model.TableCache;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
@@ -35,14 +41,55 @@ import java.util.*;
 
 public class FireBirdView extends GenericView implements FireBirdTableBase, DBSObjectWithScript, DBSView {
 
+    // Null for read-only views, empty for an INSERT trigger, otherwise the single source relation.
+    @Nullable
+    private final String insertSource;
     private String ownerName;
     private Map<String, FireBirdColumnDomain> columnDomains;
 
     public FireBirdView(GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         super(container, tableName, tableType, dbResult);
 
+        String source = dbResult == null ? "" : JDBCUtils.safeGetStringTrimmed(dbResult, "INSERT_SOURCE");
+        insertSource = source != null && !source.isEmpty() && isDistinct(JDBCUtils.safeGetString(dbResult, "VIEW_HEADER"))
+            ? null : source;
         if (dbResult != null) {
             ownerName = JDBCUtils.safeGetStringTrimmed(dbResult, "RDB$OWNER_NAME");
+        }
+    }
+
+    @Override
+    public boolean isInsertSupported() {
+        TableCache cache = getContainer().getTableCache();
+        String source = insertSource;
+        int remaining = cache.getCacheSize();
+        while (source != null && !source.isEmpty() && cache.getCachedObject(source) instanceof FireBirdView parent) {
+            if (--remaining < 0) {
+                return false; // Cyclic view reference
+            }
+            source = parent.insertSource;
+        }
+        return source != null;
+    }
+
+    private static boolean isDistinct(@Nullable String header) {
+        if (header == null) {
+            return false;
+        }
+        try {
+            CCJSqlParser lexer = new CCJSqlParser(header);
+            // Firebird allows FIRST and SKIP between SELECT and DISTINCT.
+            if (lexer.getNextToken().kind != CCJSqlParserConstants.K_SELECT) {
+                return false;
+            }
+            Token token = lexer.getNextToken();
+            while (token.kind == CCJSqlParserConstants.K_FIRST || token.kind == CCJSqlParserConstants.K_SKIP) {
+                lexer.PrimaryExpression();
+                token = lexer.getNextToken();
+            }
+            return token.kind == CCJSqlParserConstants.K_DISTINCT;
+        } catch (ParseException | TokenMgrException e) {
+            return false;
         }
     }
 

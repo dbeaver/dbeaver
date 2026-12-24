@@ -1,7 +1,7 @@
 /*
  * DBeaver - Universal Database Manager
  * Copyright (C) 2013-2016 Denis Forveille (titou10.titou10@gmail.com)
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,36 +42,15 @@ public final class DB2ViewCache extends JDBCStructLookupCache<DB2Schema, DB2View
 
     private static final String SQL_COLS_TAB = "SELECT * FROM SYSCAT.COLUMNS WHERE TABSCHEMA=? AND TABNAME = ? ORDER BY COLNO WITH UR";
     private static final String SQL_COLS_ALL = "SELECT * FROM SYSCAT.COLUMNS WHERE TABSCHEMA=? ORDER BY TABNAME, COLNO WITH UR";
-    private static final String SQL_VIEW;
-    private static final String SQL_VIEW_ALL;
-
-    static {
-
-        StringBuilder sb = new StringBuilder(256);
-        sb.append("SELECT *");
-        sb.append(" FROM SYSCAT.TABLES T");
-        sb.append("    , SYSCAT.VIEWS V");
-        sb.append(" WHERE V.VIEWSCHEMA = ?");
-        sb.append("   AND T.TABSCHEMA = V.VIEWSCHEMA");
-        sb.append("   AND T.TABNAME = V.VIEWNAME");
-        sb.append("   AND T.TYPE IN ").append(DB2TableType.getInClause(DB2ObjectType.VIEW));
-        sb.append(" ORDER BY T.TABNAME");
-        sb.append(" WITH UR");
-        SQL_VIEW_ALL = sb.toString();
-
-        sb.setLength(0);
-
-        sb.append("SELECT *");
-        sb.append(" FROM SYSCAT.TABLES T");
-        sb.append("    , SYSCAT.VIEWS V");
-        sb.append(" WHERE V.VIEWSCHEMA = ?");
-        sb.append("   AND V.VIEWNAME = ?");
-        sb.append("   AND T.TABSCHEMA = V.VIEWSCHEMA");
-        sb.append("   AND T.TABNAME = V.VIEWNAME");
-        sb.append("   AND T.TYPE IN ").append(DB2TableType.getInClause(DB2ObjectType.VIEW));
-        sb.append(" WITH UR");
-        SQL_VIEW = sb.toString();
-    }
+    private static final String SQL_VIEW = """
+        SELECT T.*, V.*, CASE WHEN V.READONLY = 'Y' AND NOT EXISTS (
+            SELECT 1 FROM SYSCAT.TRIGGERS TR
+            WHERE TR.TABSCHEMA = V.VIEWSCHEMA AND TR.TABNAME = V.VIEWNAME
+              AND TR.TRIGTIME = 'I' AND TR.VALID = 'Y' AND %s
+        ) THEN 'N' ELSE 'Y' END AS IS_INSERTABLE
+        FROM SYSCAT.TABLES T JOIN SYSCAT.VIEWS V ON T.TABSCHEMA = V.VIEWSCHEMA AND T.TABNAME = V.VIEWNAME
+        WHERE V.VIEWSCHEMA = ? AND T.TYPE IN %s
+        """;
 
     public DB2ViewCache()
     {
@@ -83,13 +62,17 @@ public final class DB2ViewCache extends JDBCStructLookupCache<DB2Schema, DB2View
     public JDBCStatement prepareLookupStatement(@NotNull JDBCSession session, @NotNull DB2Schema db2Schema,
         @Nullable DB2View db2View, @Nullable String db2ViewName) throws SQLException
     {
+        String sql = SQL_VIEW.formatted(
+            db2Schema.getDataSource().isAtLeastV10_1() ? "TR.EVENTINSERT = 'Y'" : "TR.TRIGEVENT = 'I'",
+            DB2TableType.getInClause(DB2ObjectType.VIEW)
+        );
         if (db2View != null || db2ViewName != null) {
-            final JDBCPreparedStatement dbStat = session.prepareStatement(SQL_VIEW);
+            final JDBCPreparedStatement dbStat = session.prepareStatement(sql + " AND V.VIEWNAME = ? WITH UR");
             dbStat.setString(1, db2Schema.getName());
             dbStat.setString(2, db2View != null ? db2View.getName() : db2ViewName);
             return dbStat;
         } else {
-            final JDBCPreparedStatement dbStat = session.prepareStatement(SQL_VIEW_ALL);
+            final JDBCPreparedStatement dbStat = session.prepareStatement(sql + " ORDER BY T.TABNAME WITH UR");
             dbStat.setString(1, db2Schema.getName());
             return dbStat;
         }

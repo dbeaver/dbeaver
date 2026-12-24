@@ -264,6 +264,13 @@ public class OracleTable extends OracleTablePhysical implements DBPScriptObject,
         return "TABLE";
     }
 
+    @NotNull
+    @Override
+    public String[] getSupportedFeatures() {
+        String[] features = super.getSupportedFeatures();
+        return insertSupported ? features : ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT);
+    }
+
     @Override
     public boolean isView()
     {

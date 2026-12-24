@@ -65,6 +65,20 @@ public class SQLiteMetaModelTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void onlyInsertEventsMakeViewsWritable() {
+        String update = "CREATE TRIGGER [INSERT] /* INSERT */ INSTEAD OF UPDATE ON v BEGIN INSERT INTO t VALUES (1); END";
+        String delete = "CREATE TRIGGER d INSTEAD OF DELETE ON v BEGIN SELECT 'INSTEAD OF INSERT'; END";
+        String insert = "CREATE TRIGGER i instead /* event */ of\ninsert on v BEGIN SELECT 1; END";
+        SQLiteSQLDialect dialect = new SQLiteSQLDialect();
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(dialect, "main", ""));
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(dialect, "main", update + "\0" + delete));
+        Assertions.assertTrue(SQLiteView.hasInsertTrigger(dialect, "main", update + "\0" + insert));
+        String qualified = insert.replace("on v", "on [main].v");
+        Assertions.assertFalse(SQLiteView.hasInsertTrigger(dialect, "temp", qualified));
+        Assertions.assertTrue(SQLiteView.hasInsertTrigger(dialect, "main", qualified));
+    }
+
+    @Test
     public void tableListQueryUsesMainSchemaPragmaToAvoidTempTableShadowing() throws SQLException {
         SQLiteDataSource dataSource = Mockito.mock(SQLiteDataSource.class);
         JDBCSession session = Mockito.mock(JDBCSession.class);

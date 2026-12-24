@@ -22,10 +22,13 @@ import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
+import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +69,20 @@ public class OracleTableFilterTest extends DBeaverUnitTest {
         statement = Mockito.mock(JDBCPreparedStatement.class);
         Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
         Mockito.when(session.prepareStatement(Mockito.anyString())).thenReturn(statement);
+    }
+
+    @Test
+    public void materializedViewAndStorageTableHaveSeparateInsertSupport() throws Exception {
+        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(row.getString("IS_INSERTABLE")).thenReturn("NO");
+        DBSView readOnly = new OracleMaterializedView(schema, row);
+        OracleTable storage = new OracleTable(monitor, schema, row);
+        Mockito.when(row.getString("IS_INSERTABLE")).thenReturn("YES");
+        DBSView writable = new OracleMaterializedView(schema, row);
+
+        Assertions.assertFalse(readOnly.isInsertSupported());
+        Assertions.assertFalse(storage.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(writable.isInsertSupported());
     }
 
     @Test

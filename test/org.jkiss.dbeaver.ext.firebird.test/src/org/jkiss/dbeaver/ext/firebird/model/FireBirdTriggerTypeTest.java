@@ -17,7 +17,9 @@
 package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
+import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -31,6 +33,26 @@ public class FireBirdTriggerTypeTest extends DBeaverUnitTest {
 
     private static final String[] PHASES = {"BEFORE", "AFTER"};
     private static final String[] ACTIONS = {null, "INSERT", "UPDATE", "DELETE"};
+
+    @Test
+    public void insertTriggerOverridesDistinctViewRestriction() throws Exception {
+        FireBirdDataSource source = Mockito.mock(FireBirdDataSource.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(source.getMetaModel()).thenReturn(new FireBirdMetaModel());
+        GenericSchema schema = new GenericSchema(source, null, "S");
+        JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(row.getString("INSERT_SOURCE")).thenReturn("T");
+        Mockito.when(row.getString("VIEW_HEADER")).thenReturn(
+            "select /* comment */ first 1 distinct id from t", null, "select distinct id from t"
+        );
+        FireBirdView view = new FireBirdView(schema, "V", "VIEW", row);
+        Assertions.assertFalse(view.isInsertSupported());
+        schema.getTableCache().cacheObject(view);
+        Mockito.when(row.getString("INSERT_SOURCE")).thenReturn("V", "");
+        FireBirdView nested = new FireBirdView(schema, "NESTED", "VIEW", row);
+        FireBirdView triggered = new FireBirdView(schema, "TRIGGERED", "VIEW", row);
+        Assertions.assertFalse(nested.isInsertSupported());
+        Assertions.assertTrue(triggered.isInsertSupported());
+    }
 
     @Test
     public void resolvesUpdateOrInsertTrigger() {
