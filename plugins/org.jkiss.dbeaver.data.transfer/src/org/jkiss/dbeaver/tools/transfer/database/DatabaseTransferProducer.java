@@ -61,6 +61,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Data container transfer producer
@@ -69,6 +71,7 @@ import java.util.Map;
 public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseProducerSettings>, IDataTransferNodePrimary {
 
     private static final Log log = Log.getLog(DatabaseTransferProducer.class);
+    private static final String READ_LOCK_ATTRIBUTE = DatabaseTransferProducer.class.getName() + ".readLock";
 
     private final DBCStatistics producerStatistics = new DBCStatistics();
 
@@ -188,8 +191,6 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
         @Nullable DBTTask task,
         long maxRows
     ) throws DBException {
-        String contextTask = DTMessages.data_transfer_wizard_job_task_export;
-
         DBSDataContainer databaseObject = getDatabaseObject();
         if (databaseObject == null) {
             throw new DBException("No input database object found");
@@ -212,10 +213,11 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 }
             }
 
-            boolean newConnection = settings.isOpenNewConnections() && !dataSource.getContainer().getDriver().isEmbedded();
-            final boolean forceDataReadTransactions
-                = Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
             boolean selectiveExportFromUI = useFetchedRows != null;
+            boolean newConnection = !selectiveExportFromUI && settings.isOpenNewConnections() &&
+                !dataSource.getContainer().getDriver().isEmbedded();
+            boolean sharedReadTransaction = !selectiveExportFromUI && !newConnection &&
+                Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
             final boolean extractInSegments = useFetchedRows == null &&
                 settings.getExtractType() == DatabaseProducerSettings.ExtractType.SEGMENTS;
             final boolean prepareColumnMetadata = !selectiveExportFromUI && settings.getFetchSize() > 0
@@ -242,21 +244,22 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             if (context == null) {
                 throw new DBCException("Can't retrieve execution context from data container " + dataContainer);
             }
-            if (!selectiveExportFromUI && newConnection) {
+            if (newConnection) {
                 context = DBUtils.getObjectOwnerInstance(getDatabaseObject())
                     .openIsolatedContext(monitor, "Data transfer producer", context);
                 DBExecUtils.setExecutionContextDefaults(monitor, dataSource, context, defaultCatalog, null, defaultSchema);
             }
-            if (task != null) {
-                DBTaskUtils.initFromContext(monitor, task, context);
-            }
-
-            try (DBCSession session = context.openSession(monitor, DBCExecutionPurpose.UTIL, contextTask)) {
+            // A rollback on a shared connection closes cursors still being fetched by other producers.
+            try (
+                DBCExecutionContext isolatedContext = newConnection ? context : null;
+                DBPCloseableObject ignored = sharedReadTransaction ? lockReadTransaction(monitor, context) : null;
+                DBCSession session = openTransferSession(monitor, context, task)
+            ) {
                 Boolean oldAutoCommit = null;
                 DBCSavepoint savepoint = null;
                 try {
                     TransferExecutionSource transferSource = new TransferExecutionSource(dataContainer, context, consumer);
-                    if (!selectiveExportFromUI && (newConnection || forceDataReadTransactions)) {
+                    if (newConnection || sharedReadTransaction) {
                         // Turn off auto-commit in source DB
                         // Auto-commit has to be turned off because some drivers allows to read LOBs and
                         // other complex structures only in transactional mode
@@ -348,7 +351,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                     }
 
                 } finally {
-                    if (!selectiveExportFromUI && (newConnection || forceDataReadTransactions)) {
+                    if (newConnection || sharedReadTransaction) {
                         DBCTransactionManager txnManager = DBUtils.getTransactionManager(context);
                         if (txnManager != null && txnManager.isSupportsTransactions()) {
                             if (!txnManager.isAutoCommit()) {
@@ -362,12 +365,46 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                             }
                         }
                     }
-                    if (!selectiveExportFromUI && newConnection) {
-                        context.close();
-                    }
                 }
             }
         });
+    }
+
+    @NotNull
+    private static DBPCloseableObject lockReadTransaction(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBCExecutionContext context
+    ) throws DBInterruptedException {
+        ReentrantLock lock;
+        synchronized (context) {
+            lock = context.getContextAttribute(READ_LOCK_ATTRIBUTE);
+            if (lock == null) {
+                lock = new ReentrantLock(true);
+                context.setContextAttribute(READ_LOCK_ATTRIBUTE, lock);
+            }
+        }
+        try {
+            while (!lock.tryLock(100, TimeUnit.MILLISECONDS)) {
+                checkCanceled(monitor);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DBInterruptedException("Data transfer was canceled", e);
+        }
+        return lock::unlock;
+    }
+
+    @NotNull
+    private static DBCSession openTransferSession(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBCExecutionContext context,
+        @Nullable DBTTask task
+    ) throws DBException {
+        checkCanceled(monitor);
+        if (task != null) {
+            DBTaskUtils.initFromContext(monitor, task, context);
+        }
+        return context.openSession(monitor, DBCExecutionPurpose.UTIL, DTMessages.data_transfer_wizard_job_task_export);
     }
 
     @NotNull
