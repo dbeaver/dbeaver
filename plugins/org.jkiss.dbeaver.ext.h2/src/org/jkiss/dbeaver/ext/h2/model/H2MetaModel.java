@@ -81,7 +81,7 @@ public class H2MetaModel extends GenericMetaModel {
         @Nullable JDBCResultSet dbResult
     ) {
         if (tableType != null && isView(tableType)) {
-            return new H2View(container, tableName, tableType, dbResult);
+            return new GenericView(container, tableName, tableType, dbResult);
         }
         return new H2Table(container, tableName, tableType, dbResult);
     }

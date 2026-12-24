@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2025 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,6 @@
 package org.jkiss.dbeaver.ext.denodo.model;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
@@ -47,17 +46,8 @@ public class DenodoMetaModel extends GenericMetaModel
     private static final String vqlDescriptionParameter =
             " ('includeDependencies' = 'no', 'dropElements' = 'no')";
 
-    @NotNull
-    @Override
-    public GenericTableBase createTableOrViewImpl(
-        @NotNull GenericStructContainer container,
-        @Nullable String tableName,
-        @Nullable String tableType,
-        @Nullable JDBCResultSet dbResult
-    ) {
-        return tableType != null && isView(tableType)
-            ? new DenodoView(container, tableName, tableType, dbResult)
-            : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
+    public DenodoMetaModel() {
+        super();
     }
 
     @NotNull

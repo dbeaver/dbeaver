@@ -56,11 +56,6 @@ public class MimerView extends GenericView {
         super(container, tableName, tableType, dbResult);
     }
 
-    @Override
-    public boolean isInsertSupported() {
-        return true;
-    }
-
     @NotNull
     @Association
     public Collection<MimerObjectPrivilege> getPrivileges(@NotNull DBRProgressMonitor monitor) throws DBException {

@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2026 DBeaver Corp and others
+ * Copyright (C) 2010-2025 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,12 +17,10 @@
 package org.jkiss.dbeaver.ext.db2.zos.model;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
-import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
@@ -44,17 +42,8 @@ public class DB2ZOSMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(DB2ZOSMetaModel.class);
 
-    @NotNull
-    @Override
-    public GenericTableBase createTableOrViewImpl(
-        @NotNull GenericStructContainer container,
-        @Nullable String tableName,
-        @Nullable String tableType,
-        @Nullable JDBCResultSet dbResult
-    ) {
-        return tableType != null && isView(tableType)
-            ? new DB2ZOSView(container, tableName, tableType, dbResult)
-            : super.createTableOrViewImpl(container, tableName, tableType, dbResult);
+    public DB2ZOSMetaModel() {
+        super();
     }
 
     @NotNull

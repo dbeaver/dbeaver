@@ -47,11 +47,6 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
     }
 
     @Override
-    public boolean isInsertSupported() {
-        return false;
-    }
-
-    @Override
     public boolean isView()
     {
         return true;

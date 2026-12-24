@@ -26,7 +26,7 @@ public interface DBSView extends DBSEntity, DBPQualifiedObject {
 
     /**
      * Whether to allow this view as an INSERT target when suggesting import destinations.
-     * Use only cached metadata because the check can run on the UI thread.
+     * Allow INSERT when support is unknown. Use only cached metadata because the check can run on the UI thread.
      */
     default boolean isInsertSupported() {
         return true;

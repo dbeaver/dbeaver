@@ -66,7 +66,7 @@ public class TeradataMetaModel extends GenericMetaModel implements DBDValueHandl
     @Override
     public GenericTableBase createTableOrViewImpl(@NotNull GenericStructContainer container, @Nullable String tableName, @Nullable String tableType, @Nullable JDBCResultSet dbResult) {
         if (tableType != null && isView(tableType)) {
-            return new TeradataView(container, tableName, tableType, dbResult);
+            return new GenericView(container, tableName, tableType, dbResult);
         } else {
             return new TeradataTable(container, tableName, tableType, dbResult);
         }
