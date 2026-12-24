@@ -61,6 +61,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -71,7 +72,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseProducerSettings>, IDataTransferNodePrimary {
 
     private static final Log log = Log.getLog(DatabaseTransferProducer.class);
-    private static final String READ_LOCK_ATTRIBUTE = DatabaseTransferProducer.class.getName() + ".readLock";
+    private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private final DBCStatistics producerStatistics = new DBCStatistics();
 
@@ -216,8 +217,8 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             boolean selectiveExportFromUI = useFetchedRows != null;
             boolean newConnection = !selectiveExportFromUI && settings.isOpenNewConnections() &&
                 !dataSource.getContainer().getDriver().isEmbedded();
-            final boolean sharedReadTransaction = !selectiveExportFromUI && !newConnection &&
-                Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
+            final boolean readTransaction = !selectiveExportFromUI && (newConnection ||
+                Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS)));
             final boolean extractInSegments = useFetchedRows == null &&
                 settings.getExtractType() == DatabaseProducerSettings.ExtractType.SEGMENTS;
             final boolean prepareColumnMetadata = !selectiveExportFromUI && settings.getFetchSize() > 0
@@ -252,14 +253,14 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             // A rollback on a shared connection closes cursors still being fetched by other producers.
             try (
                 DBCExecutionContext isolatedContext = newConnection ? context : null;
-                DBPCloseableObject ignored = sharedReadTransaction ? lockReadTransaction(monitor, context) : null;
+                DBPCloseableObject ignored = readTransaction && !newConnection ? lockReadTransaction(monitor, context) : null;
                 DBCSession session = openTransferSession(monitor, context, task)
             ) {
                 Boolean oldAutoCommit = null;
                 DBCSavepoint savepoint = null;
                 try {
                     TransferExecutionSource transferSource = new TransferExecutionSource(dataContainer, context, consumer);
-                    if (newConnection || sharedReadTransaction) {
+                    if (readTransaction) {
                         // Turn off auto-commit in source DB
                         // Auto-commit has to be turned off because some drivers allows to read LOBs and
                         // other complex structures only in transactional mode
@@ -351,7 +352,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                     }
 
                 } finally {
-                    if (newConnection || sharedReadTransaction) {
+                    if (readTransaction) {
                         DBCTransactionManager txnManager = DBUtils.getTransactionManager(context);
                         if (txnManager != null && txnManager.isSupportsTransactions()) {
                             if (!txnManager.isAutoCommit()) {
@@ -375,14 +376,7 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBCExecutionContext context
     ) throws DBInterruptedException {
-        ReentrantLock lock;
-        synchronized (context) {
-            lock = context.getContextAttribute(READ_LOCK_ATTRIBUTE);
-            if (lock == null) {
-                lock = new ReentrantLock(true);
-                context.setContextAttribute(READ_LOCK_ATTRIBUTE, lock);
-            }
-        }
+        var lock = READ_LOCKS.computeIfAbsent(context, key -> new ReentrantLock(true));
         try {
             while (!lock.tryLock(100, TimeUnit.MILLISECONDS)) {
                 checkCanceled(monitor);

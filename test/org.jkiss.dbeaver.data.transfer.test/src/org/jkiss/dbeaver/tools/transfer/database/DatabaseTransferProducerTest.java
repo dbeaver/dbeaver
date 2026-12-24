@@ -118,77 +118,52 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     void waitsForRollbackOnTheSameContext() throws Exception {
         var context = transactionalContext();
         var transactions = (DBCTransactionManager) context;
-        var rollingBack = new CountDownLatch(1);
-        var finishRollback = new CountDownLatch(1);
-        Mockito.doAnswer(invocation -> {
-            rollingBack.countDown();
-            Assertions.assertTrue(finishRollback.await(2, TimeUnit.SECONDS));
-            return null;
-        }).doNothing().when(transactions).rollback(Mockito.any(), Mockito.isNull());
-
         var second = otherSource(context);
-        var requestedContext = new CountDownLatch(1);
-        Mockito.when(second.getExecutionContext()).thenAnswer(invocation -> {
-            requestedContext.countDown();
-            return context;
-        });
-        try (var executor = Executors.newFixedThreadPool(2)) {
-            var first = executor.submit(() -> {
-                export();
-                return null;
-            });
-            Assertions.assertTrue(rollingBack.await(2, TimeUnit.SECONDS));
+        var rollingBack = new CountDownLatch(1);
+        try (var executor = Executors.newSingleThreadExecutor()) {
             var next = executor.submit(() -> {
+                Assertions.assertTrue(rollingBack.await(2, TimeUnit.SECONDS));
                 export(second, new VoidProgressMonitor());
                 return null;
             });
-            try {
-                Assertions.assertTrue(requestedContext.await(1, TimeUnit.SECONDS));
+            Mockito.doAnswer(invocation -> {
+                rollingBack.countDown();
+                Mockito.verify(second, Mockito.timeout(1000)).getExecutionContext();
                 Assertions.assertThrows(TimeoutException.class, () -> next.get(200, TimeUnit.MILLISECONDS));
-                finishRollback.countDown();
+                return null;
+            }).doNothing().when(transactions).rollback(Mockito.any(), Mockito.isNull());
+
+            try {
+                export();
                 next.get(1, TimeUnit.SECONDS);
             } finally {
-                finishRollback.countDown();
                 next.cancel(true);
             }
-            first.get(1, TimeUnit.SECONDS);
         }
         Mockito.verify(transactions, Mockito.times(2)).rollback(Mockito.any(), Mockito.isNull());
     }
 
     @Test
-    void cancelsWaitingTransferWithoutTouchingTheSharedTransaction() throws Exception {
+    void cancelsWaitingTransferWithoutTouchingTheSharedTransaction() throws DBException {
         var context = transactionalContext();
         var second = otherSource(context);
         var waiting = Mockito.mock(DBRProgressMonitor.class);
-        var reading = new CountDownLatch(1);
-        var finishRead = new CountDownLatch(1);
+        Mockito.when(waiting.isCanceled()).thenReturn(false, false, true);
         Mockito.when(results.readData(
             Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
             Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()
         )).thenAnswer(invocation -> {
-            reading.countDown();
-            Assertions.assertTrue(finishRead.await(2, TimeUnit.SECONDS));
+            Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+                try (var independent = dataSource.openIsolatedContext(monitor, "Other connection", null)) {
+                    export(otherSource(independent), new VoidProgressMonitor());
+                }
+                Assertions.assertThrows(DBInterruptedException.class, () -> export(second, waiting));
+            });
             return null;
         });
-        try (var executor = Executors.newSingleThreadExecutor();
-             var independent = dataSource.openIsolatedContext(monitor, "Other connection", null)) {
-            var first = executor.submit(() -> {
-                export();
-                return null;
-            });
-            try {
-                Assertions.assertTrue(reading.await(1, TimeUnit.SECONDS));
-                export(otherSource(independent), new VoidProgressMonitor());
-                Mockito.when(waiting.isCanceled()).thenReturn(false, true);
-                Assertions.assertThrows(DBInterruptedException.class, () -> export(second, waiting));
-                Mockito.verify((DBCTransactionManager) context, Mockito.never())
-                    .setAutoCommit(Mockito.same(waiting), Mockito.anyBoolean());
-            } finally {
-                finishRead.countDown();
-            }
-            first.get(1, TimeUnit.SECONDS);
-        }
+
+        export();
+        Mockito.verify((DBCTransactionManager) context, Mockito.never()).setAutoCommit(Mockito.same(waiting), Mockito.anyBoolean());
     }
 
     @Test
