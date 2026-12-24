@@ -40,8 +40,8 @@
         <dataSourceType
             id="warehousepg"
             label="WarehousePG"
-            description="WarehousePG database"
-            dataSourceInformation="High-performance analytical database platform"
+            description="%datasource.warehousepg.type.description"
+            dataSourceInformation="%datasource.warehousepg.type.information"
             icon="icons/warehousepg_icon.svg"
             iconBig="icons/warehousepg_icon_big.svg"
             logoImage="icons/warehousepg_logo.svg"/>
