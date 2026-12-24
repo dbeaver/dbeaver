@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,7 @@
 package org.jkiss.dbeaver.ui.controls.resultset;
 
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPImage;
@@ -44,6 +45,7 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
 
     private final String id;
     private final String label;
+    private final String toolbarLabel;
     private final String description;
     private final ObjectType implClass;
     private final DBPImage icon;
@@ -57,11 +59,13 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
     private final boolean supportsEdit;
     private final boolean supportsHints;
 
-    protected ResultSetPresentationDescriptor(IConfigurationElement config) {
+    protected ResultSetPresentationDescriptor(@NotNull IConfigurationElement config) {
         super(config);
 
         this.id = config.getAttribute("id");
         this.label = config.getAttribute("label");
+        String shortLabel = config.getAttribute("toolbarLabel");
+        this.toolbarLabel = CommonUtils.isEmptyTrimmed(shortLabel) ? label : shortLabel;
         this.description = config.getAttribute("description");
         this.implClass = new ObjectType(config.getAttribute("class"));
         this.icon = iconToImage(config.getAttribute("icon"));
@@ -98,6 +102,11 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
 
     public String getLabel() {
         return label;
+    }
+
+    @NotNull
+    public String getToolbarLabel() {
+        return toolbarLabel;
     }
 
     public String getDescription() {

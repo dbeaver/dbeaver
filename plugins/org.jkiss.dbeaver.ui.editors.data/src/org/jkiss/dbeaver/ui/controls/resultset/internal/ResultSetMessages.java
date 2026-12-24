@@ -21,6 +21,18 @@ import org.eclipse.osgi.util.NLS;
 public class ResultSetMessages extends NLS {
     public static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages"; //$NON-NLS-1$
 
+    public static String presentation_toolbar_appearance;
+    public static String presentation_toolbar_icons_only;
+    public static String presentation_toolbar_horizontal_labels;
+    public static String presentation_toolbar_vertical_labels;
+    public static String presentation_toolbar_show_icons;
+    public static String presentation_toolbar_defaults;
+    public static String presentation_toolbar_preferences;
+    public static String presentation_toolbar_left;
+    public static String presentation_toolbar_labels;
+    public static String presentation_toolbar_horizontal;
+    public static String presentation_toolbar_vertical;
+    public static String presentation_toolbar_record;
     public static String presentation_layout_hint;
     public static String presentation_open_above;
     public static String presentation_open_below;
