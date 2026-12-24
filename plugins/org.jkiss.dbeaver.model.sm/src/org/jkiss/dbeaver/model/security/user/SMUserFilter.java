@@ -23,6 +23,14 @@ import org.jkiss.dbeaver.model.DBPPage;
 import java.util.Set;
 
 public class SMUserFilter {
+    public enum SortField {
+        USER_ID,
+        ENABLED,
+        LAST_LOGIN
+    }
+
+    @Nullable
+    private SortOrder<SortField> sort;
     @Nullable
     private String userIdMask;
     @Nullable
@@ -71,6 +79,15 @@ public class SMUserFilter {
 
     public void setIncludeLinkedProviders(boolean includeLinkedProviders) {
         this.includeLinkedProviders = includeLinkedProviders;
+    }
+
+    @Nullable
+    public SortOrder<SortField> getSort() {
+        return sort;
+    }
+
+    public void setSort(@Nullable SortOrder<SortField> sort) {
+        this.sort = sort;
     }
 
     @NotNull
