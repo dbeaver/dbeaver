@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKey;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -111,9 +112,11 @@ public abstract class OracleTableBase extends JDBCTable<OracleDataSource, Oracle
         this.valid = true;
     }
 
+    @NotNull
     @Override
-    protected boolean isInsertSupported() {
-        return insertSupported;
+    public String[] getSupportedFeatures() {
+        String[] features = super.getSupportedFeatures();
+        return insertSupported ? features : ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT);
     }
 
     @Override

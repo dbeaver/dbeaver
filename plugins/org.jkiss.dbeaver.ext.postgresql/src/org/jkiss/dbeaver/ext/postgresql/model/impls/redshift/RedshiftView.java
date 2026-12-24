@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -56,9 +57,10 @@ public class RedshiftView extends PostgreView
         super(catalog, dbResult);
     }
 
+    @NotNull
     @Override
-    protected boolean isInsertSupported() {
-        return false;
+    public String[] getSupportedFeatures() {
+        return ArrayUtils.remove(String.class, super.getSupportedFeatures(), FEATURE_DATA_INSERT);
     }
 
     @Override

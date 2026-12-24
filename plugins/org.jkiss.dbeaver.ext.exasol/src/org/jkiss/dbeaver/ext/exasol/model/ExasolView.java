@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.struct.DBSEntityAssociation;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
+import org.jkiss.utils.ArrayUtils;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -127,9 +128,10 @@ public class ExasolView extends ExasolTableBase implements ExasolSourceObject, D
         
     }
 
+    @NotNull
     @Override
-    protected boolean isInsertSupported() {
-        return false;
+    public String[] getSupportedFeatures() {
+        return ArrayUtils.remove(String.class, super.getSupportedFeatures(), FEATURE_DATA_INSERT);
     }
 
     @Override

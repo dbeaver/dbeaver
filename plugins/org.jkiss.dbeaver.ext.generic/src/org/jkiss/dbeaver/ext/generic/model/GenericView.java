@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectWithScript;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
+import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Map;
@@ -46,7 +47,14 @@ public class GenericView extends GenericTableBase implements DBSObjectWithScript
         super(container, tableName, tableType, dbResult);
     }
 
+    @NotNull
     @Override
+    public String[] getSupportedFeatures() {
+        String[] features = super.getSupportedFeatures();
+        return isInsertSupported() ? features : ArrayUtils.remove(String.class, features, FEATURE_DATA_INSERT);
+    }
+
+    /** Use cached metadata only. Feature checks also run on the UI thread. */
     protected boolean isInsertSupported() {
         return false;
     }

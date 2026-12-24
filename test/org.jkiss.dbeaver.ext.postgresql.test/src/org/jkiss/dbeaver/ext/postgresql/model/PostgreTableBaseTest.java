@@ -21,6 +21,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.PostgreTestUtils;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.redshift.RedshiftView;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPScriptObject;
@@ -28,6 +29,7 @@ import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.edit.TestCommandContext;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
+import org.jkiss.dbeaver.model.struct.DBSDataManipulator;
 import org.jkiss.dbeaver.runtime.properties.PropertySourceEditable;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -329,6 +331,14 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
     }
 
     // Other tests
+
+    @Test
+    public void insertSupportDependsOnRelationType() {
+        Assertions.assertTrue(testTableRegular.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertTrue(testView.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertFalse(new PostgreMaterializedView(testSchema).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+        Assertions.assertFalse(new RedshiftView(testSchema).isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
+    }
 
     @Test
     public void generateChangeOwnerQuery_whenProvidedView_thenShouldGenerateQuerySuccessfully() {
