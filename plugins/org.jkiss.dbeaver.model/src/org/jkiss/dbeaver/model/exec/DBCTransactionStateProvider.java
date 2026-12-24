@@ -37,6 +37,9 @@ public interface DBCTransactionStateProvider {
     @Nullable
     Savepoint createSavepoint() throws DBCException;
 
+    /**
+     * Protects the surrounding transaction until the caller releases the savepoint with {@link #close()}.
+     */
     interface Savepoint extends AutoCloseable {
         void rollback() throws DBCException;
 

@@ -39,11 +39,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.sql.SQLFeatureNotSupportedException;
+
 class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
     public interface QueryResults extends DBSDataContainer, DBPAdaptable, DBPContextProvider {
     }
 
+    /** A transaction manager that can also report transactions started through SQL. */
     public interface StatefulManager extends DBCTransactionManager, DBCTransactionStateProvider {
     }
 
@@ -134,7 +137,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     @Test
     void manualTransactionWithoutSavepointsIsNeverRolledBack() throws DBException {
         var manager = Mockito.mock(DBCTransactionManager.class);
-        var context = useTransaction(manager);
+        final var context = useTransaction(manager);
         Mockito.when(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS)).thenReturn(true);
 
         export();
@@ -174,6 +177,26 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
             Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
         order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
         order.verify(manager).releaseSavepoint(monitor, point);
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+    }
+
+    @Test
+    void onlyUnsupportedSavepointReleaseIsIgnored() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        useTransaction(manager);
+        var point = Mockito.mock(DBCSavepoint.class);
+        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
+        Mockito.when(manager.setSavepoint(Mockito.same(monitor), Mockito.anyString())).thenReturn(point);
+        Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
+        Mockito.doThrow(new DBCException("Unsupported release", new SQLFeatureNotSupportedException()))
+            .doThrow(new DBCException("Release failed"))
+            .when(manager).releaseSavepoint(monitor, point);
+
+        export();
+        var error = Assertions.assertThrows(DBCException.class, this::export);
+
+        Assertions.assertEquals("Release failed", error.getMessage());
+        Mockito.verify(manager, Mockito.times(2)).rollback(Mockito.any(), Mockito.same(point));
         Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
     }
 

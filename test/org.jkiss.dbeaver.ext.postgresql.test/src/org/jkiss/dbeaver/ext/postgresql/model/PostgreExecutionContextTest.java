@@ -37,6 +37,7 @@ import java.sql.Connection;
 import java.util.List;
 
 public class PostgreExecutionContextTest extends DBeaverUnitTest {
+    /** Exposes the pgJDBC state accessor without a compile-time dependency on the driver. */
     public interface PostgreConnection extends Connection {
         @NotNull
         TransactionState getTransactionState();

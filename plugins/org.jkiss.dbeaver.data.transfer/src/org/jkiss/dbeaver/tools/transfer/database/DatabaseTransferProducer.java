@@ -57,6 +57,7 @@ import org.jkiss.utils.CommonUtils;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.reflect.InvocationTargetException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -405,7 +406,16 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
 
                 @Override
                 public void close() throws DBCException {
-                    manager.releaseSavepoint(monitor, point);
+                    try {
+                        manager.releaseSavepoint(monitor, point);
+                    } catch (DBCException e) {
+                        // Some drivers support rollback to a savepoint but cannot explicitly release it.
+                        if (!(e instanceof DBCFeatureNotSupportedException)
+                            && CommonUtils.getCauseOfType(e, SQLFeatureNotSupportedException.class) == null) {
+                            throw e;
+                        }
+                        log.debug("Savepoint release is not supported", e);
+                    }
                 }
             };
         }
