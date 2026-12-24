@@ -39,13 +39,9 @@ public class DuckDBDataSourceProvider extends GenericDataSourceProvider<DuckDBDa
         @Nullable DBPDataSourceContainer dataSourceContainer,
         @NotNull DBPConnectionConfiguration connectionInfo
     ) throws DBException {
-        if (DuckDBConstants.DRIVER_MOTHER_DUCK_ID.equals(driver.getId())) {
-            // The driver lists its settings by opening a real connection, which for MotherDuck means logging in
-            // without the token. Read the same DuckDB settings from an in-memory database instead.
-            DBPConnectionConfiguration localInfo = new DBPConnectionConfiguration();
-            localInfo.setUrl(DuckDBConstants.IN_MEMORY_URL);
-            return super.getConnectionProperties(monitor, driver, null, localInfo);
-        }
-        return super.getConnectionProperties(monitor, driver, dataSourceContainer, connectionInfo);
+        // DuckDB opens a connection to list settings. Keep it independent of the target URL and credentials.
+        DBPConnectionConfiguration localInfo = new DBPConnectionConfiguration();
+        localInfo.setUrl(DuckDBConstants.IN_MEMORY_URL);
+        return super.getConnectionProperties(monitor, driver, null, localInfo);
     }
 }
