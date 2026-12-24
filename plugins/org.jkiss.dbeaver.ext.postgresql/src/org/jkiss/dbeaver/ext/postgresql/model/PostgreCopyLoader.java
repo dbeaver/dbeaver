@@ -136,7 +136,7 @@ public class PostgreCopyLoader implements DBSDataBulkLoader, DBSDataBulkLoader.B
             for (int i = 0; i < tableAttrs.size(); i++) {
                 PostgreTableColumn attr = tableAttrs.get(i);
                 DBDValueHandler valueHandler = DBUtils.findValueHandler(session, attr);
-                int srcPos = ArrayUtils.indexOf(attributes, attr);
+                int srcPos = findSourcePosition(attributes, attr);
                 if (srcPos >= 0 && attr.getGeneratedValue() != null) {
                     // Generated columns are computed by PostgreSQL and cannot be referenced in COPY.
                     srcPos = -1;
@@ -151,6 +151,11 @@ public class PostgreCopyLoader implements DBSDataBulkLoader, DBSDataBulkLoader.B
             throw new DBCException("Can't instantiate CopyManager", e);
         }
         return this;
+    }
+
+    static int findSourcePosition(@NotNull DBSAttributeBase[] attributes, @NotNull DBSAttributeBase column) {
+        // Creating another table can refresh the schema and replace the mapped column instances.
+        return ArrayUtils.indexOf(attributes, attribute -> column.getName().equals(attribute.getName()));
     }
 
     @Override
