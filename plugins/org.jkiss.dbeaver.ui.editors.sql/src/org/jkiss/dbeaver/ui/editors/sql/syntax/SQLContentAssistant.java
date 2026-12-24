@@ -18,20 +18,32 @@ package org.jkiss.dbeaver.ui.editors.sql.syntax;
 
 import org.eclipse.jface.text.DocumentEvent;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IDocumentExtension4;
 import org.eclipse.jface.text.IDocumentListener;
 import org.eclipse.jface.text.ITextSelection;
 import org.eclipse.jface.text.ITextViewer;
 import org.eclipse.jface.text.ITextViewerExtension;
 import org.eclipse.jface.text.contentassist.ContentAssistEvent;
 import org.eclipse.jface.text.contentassist.ContentAssistant;
+import org.eclipse.jface.text.contentassist.ICompletionProposal;
+import org.eclipse.jface.text.contentassist.ICompletionProposalExtension2;
 import org.eclipse.jface.viewers.ISelectionChangedListener;
 import org.eclipse.jface.viewers.ISelectionProvider;
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.VerifyKeyListener;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionHelper;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionProposalBase;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionRequest;
+import org.jkiss.dbeaver.model.sql.semantics.completion.SQLQueryCompletionProposal;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils.ProposalActivationKey;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorBase;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorUtils;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants;
+
+import java.util.Collection;
+import java.util.List;
 
 /**
  * SQL Completion proposal
@@ -47,6 +59,13 @@ public class SQLContentAssistant extends ContentAssistant {
     private int completionRegionStart = -1;
     private int completionRegionEnd = -1;
     private ITextViewer installedTextViewer;
+    private List<ICompletionProposalExtension2> regularTableProposals = List.of();
+    @Nullable
+    private SQLCompletionRequest partitionFilteredRequest;
+    @Nullable
+    private Boolean refreshSimpleMode;
+    @Nullable
+    private DocumentEvent pendingPartitionRefresh;
 
     private final VerifyKeyListener proposalActivationKeyListener;
 
@@ -67,7 +86,24 @@ public class SQLContentAssistant extends ContentAssistant {
 
         @Override
         public void documentChanged(DocumentEvent event) {
-            // do nothing
+            SQLCompletionRequest request = partitionFilteredRequest;
+            ITextViewer viewer = installedTextViewer;
+            String text = event.getText();
+            if (request == null || viewer == null || !isProposalPopupActive() || text == null || text.isEmpty()
+                || text.chars().anyMatch(c -> c == request.getWordDetector().getStructSeparator()
+                    || !request.getWordDetector().isPlainWordPart((char) c))
+            ) {
+                return;
+            }
+            int offset = event.getOffset() + text.length();
+            if (regularTableProposals.stream().anyMatch(proposal -> proposal.validate(event.getDocument(), offset, event))) {
+                return;
+            }
+            var display = viewer.getTextWidget().getDisplay();
+            pendingPartitionRefresh = event;
+            // JFace queues its own validation of the old list from a document listener.
+            // Let that finish (and possibly start a new session) before refreshing the popup.
+            display.asyncExec(() -> display.asyncExec(() -> refreshPartitionProposals(viewer, event, offset, request.isSimpleMode())));
         }
     };
     private final ISelectionChangedListener completionSelectionListener = event -> {
@@ -84,6 +120,9 @@ public class SQLContentAssistant extends ContentAssistant {
         super(); // Sync. Maybe we should make it async
         this.editor = editor;
         this.proposalActivationKeyListener = event -> {
+            if (event.keyCode == SWT.ESC) {
+                pendingPartitionRefresh = null;
+            }
             if (!isProposalPopupActive()) {
                 return;
             }
@@ -117,6 +156,7 @@ public class SQLContentAssistant extends ContentAssistant {
     }
 
     public void assistSessionStarted(@NotNull ContentAssistEvent event) {
+        pendingPartitionRefresh = null;
         promoteProposalActivationKeyListener();
         if (this.sorter != null) {
             this.sorter.refreshSettings();
@@ -128,12 +168,19 @@ public class SQLContentAssistant extends ContentAssistant {
         if (installedTextViewer instanceof ITextViewerExtension textViewerExtension) {
             textViewerExtension.removeVerifyKeyListener(proposalActivationKeyListener);
         }
+        clearCompletionRegion();
+        pendingPartitionRefresh = null;
         installedTextViewer = null;
         super.uninstall();
     }
 
-    public void setCompletionRegionOffset(int offset) {
+    public void setCompletionRegionOffset(
+        int offset,
+        @NotNull SQLCompletionRequest request,
+        @NotNull Collection<ICompletionProposal> proposalsAfterPartitionFiltering
+    ) {
         clearCompletionRegion();
+        pendingPartitionRefresh = null;
         IDocument document = this.editor.getDocument();
         if (document == null) {
             return;
@@ -142,6 +189,16 @@ public class SQLContentAssistant extends ContentAssistant {
         this.completionDocument = document;
         this.completionRegionStart = offset;
         this.completionRegionEnd = offset;
+        if (!proposalsAfterPartitionFiltering.isEmpty()) {
+            this.partitionFilteredRequest = request;
+            this.regularTableProposals = proposalsAfterPartitionFiltering.stream()
+                .filter(p -> p instanceof SQLQueryCompletionProposal semantic
+                    ? SQLCompletionHelper.isNonPartitionTableOrView(semantic.getObject())
+                    : p instanceof SQLCompletionProposalBase legacy && SQLCompletionHelper.isNonPartitionTableOrView(legacy.getObject()))
+                .filter(ICompletionProposalExtension2.class::isInstance)
+                .map(ICompletionProposalExtension2.class::cast)
+                .toList();
+        }
         this.completionDocument.addDocumentListener(this.completionDocumentListener);
         if (this.editor.getTextViewer() != null) {
             this.completionSelectionProvider = this.editor.getTextViewer().getSelectionProvider();
@@ -162,6 +219,43 @@ public class SQLContentAssistant extends ContentAssistant {
         }
         this.completionRegionStart = -1;
         this.completionRegionEnd = -1;
+        this.partitionFilteredRequest = null;
+        this.regularTableProposals = List.of();
+    }
+
+    boolean getCompletionSimpleMode(boolean simpleMode) {
+        return refreshSimpleMode == null ? simpleMode : refreshSimpleMode;
+    }
+
+    boolean isRefreshingProposals() {
+        return refreshSimpleMode != null;
+    }
+
+    private void refreshPartitionProposals(
+        @NotNull ITextViewer viewer,
+        @NotNull DocumentEvent event,
+        int offset,
+        boolean simpleMode
+    ) {
+        if (pendingPartitionRefresh != event) {
+            return;
+        }
+        pendingPartitionRefresh = null;
+        if (installedTextViewer != viewer || viewer.getDocument() != event.getDocument()
+            || viewer.getTextWidget().isDisposed() || !viewer.getTextWidget().isFocusControl()
+            || viewer.getSelectedRange().x != offset || viewer.getSelectedRange().y != 0
+            || (event.getDocument() instanceof IDocumentExtension4 document
+                && document.getModificationStamp() != event.getModificationStamp())
+        ) {
+            return;
+        }
+        hide();
+        refreshSimpleMode = simpleMode;
+        try {
+            showPossibleCompletions();
+        } finally {
+            refreshSimpleMode = null;
+        }
     }
 
     public void setSorter(SQLCompletionSorterUI sorter) {

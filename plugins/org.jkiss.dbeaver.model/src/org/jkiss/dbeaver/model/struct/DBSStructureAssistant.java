@@ -83,7 +83,8 @@ public interface DBSStructureAssistant<CONTEXT extends DBCExecutionContext> {
         private boolean searchInDefinitions;
         private boolean globalSearch;
         private boolean isLikeCondition;
-        private boolean sortNonPartitionsFirst;
+        @Nullable
+        private TableCompletion tableCompletion;
 
         public ObjectsSearchParams(@NotNull DBSObjectType[] objectTypes, @NotNull String mask) {
             this.objectTypes = objectTypes;
@@ -161,15 +162,20 @@ public interface DBSStructureAssistant<CONTEXT extends DBCExecutionContext> {
             isLikeCondition = likeCondition;
         }
 
-        /**
-         * Orders regular tables and views before table partitions, so partitions do not fill a limited result set.
-         */
-        public boolean isSortNonPartitionsFirst() {
-            return sortNonPartitionsFirst;
+        @Nullable
+        public TableCompletion getTableCompletion() {
+            return tableCompletion;
         }
 
-        public void setSortNonPartitionsFirst(boolean sortNonPartitionsFirst) {
-            this.sortNonPartitionsFirst = sortNonPartitionsFirst;
+        public void setTableCompletion(@NotNull TableCompletion tableCompletion) {
+            this.tableCompletion = tableCompletion;
         }
+    }
+
+    /**
+     * The literal identifier typed in the editor, before adding search wildcards.
+     * Assistants that support table completion can prioritize visible regular tables over partitions.
+     */
+    record TableCompletion(@NotNull String identifier, boolean searchInsideNames) {
     }
 }

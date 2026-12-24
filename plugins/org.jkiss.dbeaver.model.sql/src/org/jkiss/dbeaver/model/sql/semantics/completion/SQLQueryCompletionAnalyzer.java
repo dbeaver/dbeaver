@@ -58,6 +58,7 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
         Collections.emptyList()
     ));
     private SQLQueryCompletionProposalContext proposalContext;
+    private boolean tablePartitionsHidden;
 
     public SQLQueryCompletionAnalyzer(
         @NotNull Function<DBRProgressMonitor, SQLQueryCompletionContext> completionContextSupplier,
@@ -71,6 +72,7 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
 
     @Override
     public void run(@NotNull DBRProgressMonitor monitor) throws InvocationTargetException, InterruptedException {
+        this.tablePartitionsHidden = false;
         SQLQueryCompletionContext completionContext = this.completionContextSupplier.apply(monitor);
         //        while (completionContext.getRequestOffset() != this.completionRequestPostion.getOffset()) {
         //            // Context preparation was initiated after the parsing when the user stopped typing,
@@ -123,7 +125,9 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
         SQLQueryCompletionTextProvider textProvider = new SQLQueryCompletionTextProvider(this.request, completionContext, monitor);
         boolean hasNonPartitionTableOrView = completionSets.stream()
             .flatMap(set -> set.getItems().stream())
+            .filter(SQLQueryCompletionItem.SQLTableNameCompletionItem.class::isInstance)
             .map(SQLQueryCompletionItem::getObject)
+            .filter(object -> !SQLQueryConnectionDummyContext.isDummyObject(object))
             .anyMatch(SQLCompletionHelper::isNonPartitionTableOrView);
 
         List<SQLQueryCompletionProposal> proposals = new LinkedList<>();
@@ -135,6 +139,7 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
             for (SQLQueryCompletionItem item : completionSet.getItems()) {
                 DBSObject object = SQLQueryConnectionDummyContext.isDummyObject(item.getObject()) ? null : item.getObject();
                 if (hasNonPartitionTableOrView && isUnreferencedPartition(item, object)) {
+                    this.tablePartitionsHidden = true;
                     continue;
                 }
                 String text = item.apply(textProvider);
@@ -227,6 +232,10 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
 
     public Integer getActualContextOffset() {
         return this.result.get().getFirst();
+    }
+
+    public boolean hasHiddenTablePartitions() {
+        return this.tablePartitionsHidden;
     }
 
     @NotNull

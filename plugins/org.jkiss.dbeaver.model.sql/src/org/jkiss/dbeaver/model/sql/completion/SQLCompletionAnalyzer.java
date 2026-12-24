@@ -57,7 +57,6 @@ import org.jkiss.utils.CommonUtils;
 import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 import java.util.Map.Entry;
-import java.util.stream.Collectors;
 
 /**
  * Completion analyzer
@@ -79,6 +78,7 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
     private final List<SQLCompletionProposalBase> proposals = new ArrayList<>();
     private boolean searchFinished = false;
     private boolean checkNavigatorNodes = true;
+    private boolean partitionFallbackPossible;
 
     public SQLCompletionAnalyzer(SQLCompletionRequest request) {
         this.request = request;
@@ -103,29 +103,27 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         }
     }
 
-    /**
-     * Returns the completion proposals.
-     * <p>
-     * Table partitions are hidden when at least one regular table or view is proposed. The decision is made here,
-     * after the navigator filters were applied, so partitions are still offered as a fallback
-     * when the matching regular table is not visible.
-     */
+    @NotNull
     public List<SQLCompletionProposalBase> getProposals() {
-        if (proposals.stream().noneMatch(p -> SQLCompletionHelper.isNonPartitionTableOrView(p.getObject()))) {
-            return proposals;
-        }
-        return proposals.stream()
-            .filter(p -> !SQLCompletionHelper.isTablePartition(p.getObject()))
-            .collect(Collectors.toCollection(ArrayList::new));
+        return proposals;
+    }
+
+    public boolean hasPartitionFallback() {
+        return partitionFallbackPossible;
     }
 
     public boolean isSearchFinished() {
         return searchFinished;
     }
 
-    public void runAnalyzer(DBRProgressMonitor monitor) throws DBException {
+    public void runAnalyzer(@NotNull DBRProgressMonitor monitor) throws DBException {
         this.monitor = monitor;
+        partitionFallbackPossible = false;
         runAnalyzer();
+        // The navigator filters must run first: a hidden regular table cannot suppress partitions.
+        if (proposals.stream().anyMatch(p -> SQLCompletionHelper.isNonPartitionTableOrView(p.getObject()))) {
+            partitionFallbackPossible |= proposals.removeIf(p -> SQLCompletionHelper.isTablePartition(p.getObject()));
+        }
     }
 
     private void runAnalyzer() throws DBException {
@@ -1181,16 +1179,25 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         String objectName,
         @NotNull Map<String, Object> params) throws DBException
     {
+        String identifier = getAssistantIdentifier(objectName, rootSC);
+        boolean searchInsideNames = request.getContext().isSearchInsideNames();
+        String mask = (searchInsideNames && !identifier.isEmpty() ? MATCH_ANY_PATTERN : "") + identifier + MATCH_ANY_PATTERN;
         DBSStructureAssistant.ObjectsSearchParams assistantParams = new DBSStructureAssistant.ObjectsSearchParams(
-                objectTypes == null ? assistant.getAutoCompleteObjectTypes() : objectTypes,
-                makeObjectNameMask(objectName, rootSC)
+            objectTypes == null ? assistant.getAutoCompleteObjectTypes() : objectTypes,
+            mask
         );
         assistantParams.setParentObject(rootSC);
         assistantParams.setCaseSensitive(request.getWordDetector().isQuoted(objectName));
         assistantParams.setGlobalSearch(request.getContext().isSearchGlobally());
         assistantParams.setMaxResults(MAX_STRUCT_PROPOSALS);
-        assistantParams.setSortNonPartitionsFirst(true);
+        if (objectTypes == null) {
+            assistantParams.setTableCompletion(new DBSStructureAssistant.TableCompletion(identifier, searchInsideNames));
+        }
         Collection<DBSObjectReference> references = assistant.findObjectsByMask(monitor, request.getContext().getExecutionContext(), assistantParams);
+        // A full result can contain only regular tables because the assistant ranked them ahead of partitions.
+        if (objectTypes == null && references.size() >= MAX_STRUCT_PROPOSALS) {
+            partitionFallbackPossible |= references.stream().anyMatch(reference -> Boolean.FALSE.equals(reference.isTablePartition()));
+        }
         for (DBSObjectReference reference : references) {
             proposals.add(
                 makeProposalsFromObject(
@@ -1201,7 +1208,8 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         }
     }
 
-    private String makeObjectNameMask(String objectName, @Nullable DBSObjectContainer rootSC) {
+    @NotNull
+    private String getAssistantIdentifier(@NotNull String objectName, @Nullable DBSObjectContainer rootSC) {
         SQLWordPartDetector wordDetector = request.getWordDetector();
         if (wordDetector.containsSeparator(objectName)) {
             String[] strings = wordDetector.splitIdentifier(objectName);
@@ -1219,25 +1227,28 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         } else {
             objectName = wordDetector.removeQuotes(objectName);
         }
-        if (request.getContext().isSearchInsideNames()) {
-            if (CommonUtils.isEmpty(objectName)) {
-                return MATCH_ANY_PATTERN;
-            }
-            return MATCH_ANY_PATTERN + objectName + MATCH_ANY_PATTERN;
-        } else {
-            return objectName + MATCH_ANY_PATTERN;
-        }
+        return objectName;
     }
 
-    private SQLCompletionProposalBase makeProposalsFromObject(DBSObject object, boolean useShortName, Map<String, Object> params) {
-        DBNNode node;
-        if (request.getContext().getDataSource().getContainer().isExtraMetadataReadEnabled()) {
-            node = DBNUtils.getNodeByObject(monitor, object, false);
-        } else {
-            node = DBNUtils.getNodeByObject(object);
-        }
-        if (checkNavigatorNodes && node == null && (object instanceof DBSEntity || object instanceof DBSObjectContainer)) {
-            return null;
+    @Nullable
+    private SQLCompletionProposalBase makeProposalsFromObject(
+        @NotNull DBSObject object,
+        boolean useShortName,
+        @NotNull Map<String, Object> params
+    ) {
+        DBNNode node = null;
+        // A schema-level partition is addressable by name even when the navigator nests it under its parent table.
+        boolean schemaPartition = object instanceof DBSTable table && table.isPartition()
+            && object.getParentObject() instanceof DBSSchema;
+        if (!schemaPartition) {
+            if (request.getContext().getDataSource().getContainer().isExtraMetadataReadEnabled()) {
+                node = DBNUtils.getNodeByObject(monitor, object, false);
+            } else {
+                node = DBNUtils.getNodeByObject(object);
+            }
+            if (checkNavigatorNodes && node == null && (object instanceof DBSEntity || object instanceof DBSObjectContainer)) {
+                return null;
+            }
         }
 
         DBPImage objectIcon = node == null ? null : node.getNodeIconDefault();

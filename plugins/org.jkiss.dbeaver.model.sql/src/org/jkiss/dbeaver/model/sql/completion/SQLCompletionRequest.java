@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,6 +42,7 @@ public class SQLCompletionRequest {
     private String wordPart;
     private QueryType queryType;
     private String contentType;
+    private boolean autoInsertAllowed = true;
 
     public SQLCompletionRequest(SQLCompletionContext context, IDocument document, int documentOffset, SQLScriptElement activeQuery, boolean simpleMode) {
         this.context = context;
@@ -105,6 +106,14 @@ public class SQLCompletionRequest {
 
     public String getContentType() {
         return contentType;
+    }
+
+    public boolean isAutoInsertAllowed() {
+        return autoInsertAllowed;
+    }
+
+    public void setAutoInsertAllowed(boolean autoInsertAllowed) {
+        this.autoInsertAllowed = autoInsertAllowed;
     }
 
 }

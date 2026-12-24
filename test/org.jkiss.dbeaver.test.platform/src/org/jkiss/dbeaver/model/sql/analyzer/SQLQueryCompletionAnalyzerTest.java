@@ -37,6 +37,7 @@ import org.jkiss.dbeaver.model.sql.semantics.completion.SQLQueryWordEntry;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSNamespace;
+import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -484,6 +485,23 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
             .prepare();
         Set<String> partitionProposals = partitionsOnlyRequest.requestNewStrings("SELECT * FROM partitioned_table_p|");
         Assertions.assertTrue(partitionProposals.stream().anyMatch(s -> s.startsWith("partitioned_table_p1")));
+    }
+
+    @Test
+    public void testTablePartitionFallbackWhenParentIsFilteredOut() throws DBException {
+        DBSObjectFilter filter = new DBSObjectFilter();
+        filter.addExclude("events");
+        RequestResult request = RequestBuilder
+            .tables(s -> {
+                s.table("events", empty());
+                s.partitionTable("events_p1", empty());
+            })
+            .navigatorFilter(filter)
+            .prepare();
+
+        Set<String> proposals = request.requestNewStrings("SELECT * FROM events|");
+        Assertions.assertTrue(proposals.stream().anyMatch(p -> p.startsWith("events_p1 ")), proposals::toString);
+        Assertions.assertFalse(proposals.stream().anyMatch(p -> p.startsWith("events ")), proposals::toString);
     }
 
     @Test

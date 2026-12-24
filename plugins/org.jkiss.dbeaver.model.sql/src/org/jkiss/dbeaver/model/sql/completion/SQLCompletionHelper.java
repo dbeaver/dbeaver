@@ -24,6 +24,8 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
 import org.jkiss.dbeaver.model.sql.SQLHelpProvider;
 import org.jkiss.dbeaver.model.sql.SQLHelpTopic;
+import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.jkiss.dbeaver.model.struct.DBSObjectReference;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTablePartition;
@@ -39,6 +41,16 @@ public class SQLCompletionHelper {
     private static final Log log = Log.getLog(SQLCompletionHelper.class);
 
     public static final int ADDITIONAL_INFO_WAIT_TIMEOUT = 3000;
+
+    public static boolean matchesNavigatorFilter(
+        @NotNull DBPDataSourceContainer container,
+        @NotNull Class<?> objectType,
+        @Nullable DBSObject parent,
+        @NotNull String name
+    ) {
+        DBSObjectFilter filter = container.getObjectFilter(objectType, parent, true);
+        return filter == null || !filter.isEnabled() || filter.matches(name);
+    }
 
     /**
      * Checks whether the given object is a table partition.

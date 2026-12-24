@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.model.impl.struct.AbstractObjectReference;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.messages.ModelMessages;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionHelper;
 import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.utils.CommonUtils;
 
@@ -306,7 +307,12 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
         @NotNull Collection<? super DBSObjectReference> objects
     ) throws SQLException, DBException {
         DBRProgressMonitor monitor = session.getProgressMonitor();
+        TableCompletion completion = params.getTableCompletion();
         boolean supportsPartitions = supportsPartitionColumn(database.getDataSource());
+        String orderBy = completion == null ? "pc.relname" : "pc.relname, pc.oid";
+        if (completion != null && supportsPartitions) {
+            orderBy = "pc.relispartition, " + orderBy;
+        }
 
         PostgreQueryBuilder queryParams = new PostgreQueryBuilder(
             "pc.oid,pc.relname,pc.relnamespace,pc.relkind" + (supportsPartitions ? ",pc.relispartition" : ""),
@@ -314,8 +320,7 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
             "pc.relname",
             schemas,
             "pc.relnamespace",
-            // Regular tables and views first when requested, so partitions do not fill a limited result set
-            supportsPartitions && params.isSortNonPartitionsFirst() ? "pc.relispartition, pc.relname" : "pc.relname"
+            orderBy
         );
         queryParams.setWhereClause("pc.relkind in('r','v','m','f','p')"); // r = ordinary table, v = view, m = materialized view, f = foreign table, p = partitioned table
         queryParams.setCaseSensitive(params.isCaseSensitive());
@@ -325,51 +330,107 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
         if (params.isSearchInDefinitions()) {
             queryParams.setDefinitionClause("pc.relkind = 'v' AND pg_get_viewdef(pc.\"oid\")");
         }
-        queryParams.setMaxResults(params.getMaxResults() - objects.size());
+        int pageSize = params.getMaxResults() - objects.size();
+        queryParams.setMaxResults(pageSize);
         String sql = queryParams.build();
+        String mask = completion == null ? params.getMask() : makeTableCompletionMask(completion);
 
-        // Load tables
-        try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
-            fillParams(dbStat, params, schemas, params.isSearchInDefinitions());
-            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                while (!monitor.isCanceled() && dbResult.next()) {
-                    final long schemaId = JDBCUtils.safeGetLong(dbResult, "relnamespace");
-                    final long tableId = JDBCUtils.safeGetLong(dbResult, "oid");
-                    final String tableName = JDBCUtils.safeGetString(dbResult, "relname");
-                    final PostgreClass.RelKind tableType = PostgreClass.RelKind.valueOf(JDBCUtils.safeGetString(dbResult, "relkind"));
-                    final boolean tablePartition = supportsPartitions
-                        && JDBCUtils.safeGetBoolean(dbResult, "relispartition");
-                    final PostgreSchema tableSchema = database.getSchema(session.getProgressMonitor(), schemaId);
-                    if (tableSchema == null) {
-                        log.debug("Can't resolve table '" + tableName + "' - owner schema " + schemaId + " not found");
-                        continue;
+        int offset = 0;
+        do {
+            int rowsRead = 0;
+            String pageSql = offset == 0 ? sql : sql + " OFFSET " + offset;
+            try (JDBCPreparedStatement dbStat = session.prepareStatement(pageSql)) {
+                fillParams(dbStat, params, mask, schemas, params.isSearchInDefinitions());
+                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    while (!monitor.isCanceled()
+                        && (completion == null || objects.size() < params.getMaxResults())
+                        && dbResult.next()
+                    ) {
+                        rowsRead++;
+                        long schemaId = JDBCUtils.safeGetLong(dbResult, "relnamespace");
+                        String tableName = JDBCUtils.safeGetString(dbResult, "relname");
+                        PostgreSchema tableSchema = database.getSchema(monitor, schemaId);
+                        if (tableSchema == null) {
+                            log.debug("Can't resolve table '" + tableName + "' - owner schema " + schemaId + " not found");
+                            continue;
+                        }
+                        PostgreClass.RelKind tableType = PostgreClass.RelKind.valueOf(JDBCUtils.safeGetString(dbResult, "relkind"));
+                        Boolean partition = supportsPartitions ? JDBCUtils.safeGetBoolean(dbResult, "relispartition") : null;
+                        Class<? extends PostgreTableBase> tableClass = completion == null
+                            ? (tableType == PostgreClass.RelKind.r ? PostgreTable.class :
+                                tableType == PostgreClass.RelKind.v ? PostgreView.class : PostgreMaterializedView.class)
+                            : getCompletionTableClass(tableType, Boolean.TRUE.equals(partition));
+                        if (completion == null || SQLCompletionHelper.matchesNavigatorFilter(
+                            database.getDataSource().getContainer(), tableClass, tableSchema, tableName
+                        )) {
+                            long tableId = JDBCUtils.safeGetLong(dbResult, "oid");
+                            objects.add(makeTableReference(tableSchema, tableName, tableId, tableClass, partition));
+                        }
                     }
-                    objects.add(new AbstractObjectReference<>(tableName, tableSchema, null,
-                        tableType == PostgreClass.RelKind.r ? PostgreTable.class :
-                            (tableType == PostgreClass.RelKind.v ? PostgreView.class : PostgreMaterializedView.class),
-                        RelationalObjectType.TYPE_TABLE) {
-                        @NotNull
-                        @Override
-                        public Boolean isTablePartition() {
-                            return tablePartition;
-                        }
-
-                        @NotNull
-                        @Override
-                        public DBSObject resolveObject(@NotNull DBRProgressMonitor monitor) throws DBException {
-                            PostgreTableBase table = tableSchema.getTable(monitor, tableId);
-                            if (table == null) {
-                                throw new DBException("Table '" + tableName + "' not found in schema '" + tableSchema.getName() + "'");
-                            }
-                            if (table instanceof PostgreTablePartition partition) {
-                                partition.resolveParentTable(monitor);
-                            }
-                            return table;
-                        }
-                    });
                 }
             }
+            if (completion == null || pageSize <= 0 || rowsRead < pageSize) {
+                break;
+            }
+            // Only visible completions consume the limit. Read another page if filters removed candidates.
+            offset += rowsRead;
+        } while (!monitor.isCanceled() && objects.size() < params.getMaxResults());
+    }
+
+    @NotNull
+    private static String makeTableCompletionMask(@NotNull TableCompletion completion) {
+        String identifier = completion.identifier().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return (completion.searchInsideNames() && !identifier.isEmpty() ? "%" : "") + identifier + "%";
+    }
+
+    @NotNull
+    private static Class<? extends PostgreTableBase> getCompletionTableClass(
+        @NotNull PostgreClass.RelKind kind,
+        boolean partition
+    ) {
+        if (kind == PostgreClass.RelKind.r && partition) {
+            return PostgreTablePartition.class;
         }
+        if (kind == PostgreClass.RelKind.v) {
+            return PostgreView.class;
+        }
+        if (kind == PostgreClass.RelKind.m) {
+            return PostgreMaterializedView.class;
+        }
+        if (kind == PostgreClass.RelKind.f) {
+            return PostgreTableForeign.class;
+        }
+        return PostgreTableRegular.class;
+    }
+
+    @NotNull
+    private static DBSObjectReference makeTableReference(
+        @NotNull PostgreSchema schema,
+        @NotNull String name,
+        long id,
+        @NotNull Class<? extends PostgreTableBase> tableClass,
+        @Nullable Boolean partition
+    ) {
+        return new AbstractObjectReference<>(name, schema, null, tableClass, RelationalObjectType.TYPE_TABLE) {
+            @Nullable
+            @Override
+            public Boolean isTablePartition() {
+                return partition;
+            }
+
+            @NotNull
+            @Override
+            public DBSObject resolveObject(@NotNull DBRProgressMonitor monitor) throws DBException {
+                PostgreTableBase table = schema.getTable(monitor, id);
+                if (table == null) {
+                    throw new DBException("Table '" + name + "' not found in schema '" + schema.getName() + "'");
+                }
+                if (table instanceof PostgreTablePartition tablePartition) {
+                    tablePartition.resolveParentTable(monitor);
+                }
+                return table;
+            }
+        };
     }
 
     private static void findProceduresByMask(
@@ -557,14 +618,24 @@ public class PostgreStructureAssistant implements DBSStructureAssistant<PostgreE
         @Nullable List<? extends PostgreSchema> schema,
         boolean fillSearchInDefinitions
     ) throws SQLException {
-        statement.setString(1, params.getMask());
+        fillParams(statement, params, params.getMask(), schema, fillSearchInDefinitions);
+    }
+
+    private static void fillParams(
+        @NotNull JDBCPreparedStatement statement,
+        @NotNull ObjectsSearchParams params,
+        @NotNull String mask,
+        @Nullable List<? extends PostgreSchema> schema,
+        boolean fillSearchInDefinitions
+    ) throws SQLException {
+        statement.setString(1, mask);
         int idx = 2;
         if (params.isSearchInComments()) {
-            statement.setString(idx, params.getMask());
+            statement.setString(idx, mask);
             idx++;
         }
         if (fillSearchInDefinitions) {
-            statement.setString(idx, params.getMask());
+            statement.setString(idx, mask);
             idx++;
         }
         if (!CommonUtils.isEmpty(schema)) {

@@ -132,7 +132,7 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
             document,
             documentOffset,
             editor.extractQueryAtPos(documentOffset),
-            simpleMode
+            contentAssistant.getCompletionSimpleMode(simpleMode)
         );
         SQLWordPartDetector wordDetector = request.getWordDetector();
 
@@ -152,7 +152,7 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
 
         request.setContentType(contentType);
 
-        List<?> proposals;
+        CompletionResult result;
         try {
             switch (contentType) {
                 case IDocument.DEFAULT_CONTENT_TYPE:
@@ -188,31 +188,41 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                     List<Supplier<ProposalsComputationJobHolder>> completionJobSuppliers = new ArrayList<>();
 
                     if (useNewCompletionEngine) {
-                        // new analyzer is reusable
-                        SQLEditorQueryCompletionAnalyzer newAnalyzer = new SQLEditorQueryCompletionAnalyzer(
-                            monitor -> this.editor.obtainCompletionContext(monitor, completionRequestPosition),
-                            request,
-                            () -> completionRequestPosition.getOffset()
-                        );
-                        completionJobSuppliers.add(() -> new ProposalsComputationJobHolder(new NewProposalSearchJob(newAnalyzer)) {
-                            @Override
-                            public List<?> getProposals() {
-                                return newAnalyzer.getResult();
-                            }
+                        completionJobSuppliers.add(() -> {
+                            SQLEditorQueryCompletionAnalyzer analyzer = new SQLEditorQueryCompletionAnalyzer(
+                                monitor -> this.editor.obtainCompletionContext(monitor, completionRequestPosition),
+                                request,
+                                completionRequestPosition::getOffset
+                            );
+                            return new ProposalsComputationJobHolder(new NewProposalSearchJob(analyzer), getDocumentStamp(document)) {
+                                @Override
+                                public List<?> getProposals() {
+                                    return analyzer.getResult();
+                                }
 
-                            @Override
-                            public Integer getProposalsOriginOffset() {
-                                return newAnalyzer.getActualContextOffset();
-                            }
+                                @Override
+                                public Integer getProposalsOriginOffset() {
+                                    return analyzer.getActualContextOffset();
+                                }
+
+                                @Override
+                                public boolean hasPartitionFallback() {
+                                    return analyzer.hasHiddenTablePartitions();
+                                }
+                            };
                         });
                     }
 
                     if (request.getWordPart() != null && mode.useOldAnalyzer || !useNewCompletionEngine) {
                         if (dataSource != null) {
                             completionJobSuppliers.add(() -> {
-                                // old analyzer is not reusable, but it doesn't matter because see the next comment below
-                                SQLCompletionAnalyzer analyzer = new SQLCompletionAnalyzer(request);
-                                return new ProposalsComputationJobHolder(new ProposalSearchJob(analyzer)) {
+                                int offset = completionRequestPosition.getOffset();
+                                SQLCompletionRequest legacyRequest = new SQLCompletionRequest(
+                                    request.getContext(), document, offset, editor.extractQueryAtPos(offset), request.isSimpleMode()
+                                );
+                                legacyRequest.setContentType(contentType);
+                                SQLCompletionAnalyzer analyzer = new SQLCompletionAnalyzer(legacyRequest);
+                                return new ProposalsComputationJobHolder(new ProposalSearchJob(analyzer), getDocumentStamp(document)) {
                                     @Override
                                     public List<?> getProposals() {
                                         return analyzer.getProposals();
@@ -220,52 +230,49 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
 
                                     @Override
                                     public Integer getProposalsOriginOffset() {
-                                        // Actual origin for old analyzer's proposals is always request.getDocumentOffset(),
-                                        // which may be out of sync with cursor position at the time of analysis being accomplished.
-                                        // This is wrong, but old implementation ignores this fact,
-                                        // so for now we explicitly pretend that it is always in sync with current cursor position.
-                                        // Possible solution: support request object recreation when job restart needed.
-                                        return null;
+                                        return offset;
+                                    }
+
+                                    @Override
+                                    public boolean hasPartitionFallback() {
+                                        return analyzer.hasPartitionFallback();
+                                    }
+
+                                    @Override
+                                    public boolean shouldCheckOffset() {
+                                        return hasPartitionFallback();
                                     }
                                 };
                             });
                         }
                     }
 
-                    proposals = this.computeProposalsWithJobs(request, completionRequestPosition, completionJobSuppliers);
+                    result = this.computeProposalsWithJobs(request, completionRequestPosition, completionJobSuppliers);
                     break;
                 default:
-                    proposals = Collections.emptyList();
+                    result = CompletionResult.EMPTY;
                     break;
             }
 
-            int actualCompletionOffset = completionRequestPosition.getOffset();
-            LinkedHashSet<ICompletionProposal> result = new LinkedHashSet<>(proposals.size());
-            if (actualCompletionOffset != request.getDocumentOffset()) {
-                for (Object cp : proposals) {
-                    if (cp instanceof ICompletionProposal proposal && ((cp instanceof ICompletionProposalExtension2 exp && exp.validate(
-                        request.getDocument(),
-                        completionRequestPosition.getOffset(),
-                        null
-                    )) || !(cp instanceof ICompletionProposalExtension2))) {
-                        result.add(proposal);
-                    }
-                }
-            } else {
-                for (Object cp : proposals) {
-                    if (cp instanceof ICompletionProposal proposal) {
-                        result.add(proposal);
+            if (result.partitionFallback() || contentAssistant.isRefreshingProposals()) {
+                request.setAutoInsertAllowed(false);
+                for (ICompletionProposal proposal : result.proposals()) {
+                    if (proposal instanceof SQLCompletionProposalBase legacyProposal) {
+                        legacyProposal.getRequest().setAutoInsertAllowed(false);
                     }
                 }
             }
-            this.contentAssistant.setCompletionRegionOffset(actualCompletionOffset);
-            return ArrayUtils.toArray(ICompletionProposal.class, result);
+            this.contentAssistant.setCompletionRegionOffset(
+                completionRequestPosition.getOffset(), request, result.partitionFallback() ? result.proposals() : Collections.emptySet()
+            );
+            return ArrayUtils.toArray(ICompletionProposal.class, result.proposals());
         } finally {
             document.removePosition(completionRequestPosition);
         }
     }
 
-    private List<?> computeProposalsWithJobs(
+    @NotNull
+    private CompletionResult computeProposalsWithJobs(
         @NotNull SQLCompletionRequest request,
         @NotNull Position completionRequestPosition,
         @NotNull List<Supplier<ProposalsComputationJobHolder>> completionJobSuppliers
@@ -279,14 +286,26 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
             hasRunningJobs = false;
             // if any job was cancelled while running in background, break the whole proposals computation logic
             if (completionJobs.stream().anyMatch(j -> j.job.isCanceled())) {
-                return Collections.emptyList();
+                return CompletionResult.EMPTY;
             } else {
                 // all the jobs succeed, validate if the result is applicable
                 int currentOffset = completionRequestPosition.getOffset();
+                long documentStamp = getDocumentStamp(request.getDocument());
                 for (int i = 0; i < completionJobs.size(); i++) {
-                    Integer origin = completionJobs.get(i).getProposalsOriginOffset();
-                    if (origin != null) {
-                        ProposalsJobResultStatus jobResultStatus = evaluateJobResult(request, origin, currentOffset);
+                    ProposalsComputationJobHolder holder = completionJobs.get(i);
+                    if (holder.hasFailed()) {
+                        continue;
+                    }
+                    Integer origin = holder.getProposalsOriginOffset();
+                    if (origin != null && holder.shouldCheckOffset()) {
+                        ProposalsJobResultStatus jobResultStatus = evaluateJobResult(
+                            request, origin, currentOffset, holder.hasPartitionFallback()
+                        );
+                        if (jobResultStatus == ProposalsJobResultStatus.VALID && holder.hasPartitionFallback()
+                            && holder.documentStamp != documentStamp
+                        ) {
+                            jobResultStatus = ProposalsJobResultStatus.INVALID;
+                        }
                         switch (jobResultStatus) {
                             case VALID: // do nothing, all proposals are ok
                                 break;
@@ -296,13 +315,40 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                                 break;
                             case ABORT:
                             default:
-                                return Collections.emptyList();
+                                return CompletionResult.EMPTY;
                         }
                     }
                 }
             }
         }
-        return completionJobs.stream().flatMap(j -> j.getProposals().stream()).toList();
+        int currentOffset = completionRequestPosition.getOffset();
+        boolean partitionFallback = false;
+        Set<ICompletionProposal> proposals = new LinkedHashSet<>();
+        for (ProposalsComputationJobHolder holder : completionJobs) {
+            if (holder.hasFailed()) {
+                continue;
+            }
+            partitionFallback |= holder.hasPartitionFallback();
+            Integer origin = holder.getProposalsOriginOffset();
+            for (Object item : holder.getProposals()) {
+                if (item instanceof ICompletionProposal proposal
+                    && (Objects.equals(origin, currentOffset)
+                        || !(proposal instanceof ICompletionProposalExtension2 extension)
+                        || extension.validate(request.getDocument(), currentOffset, null))
+                ) {
+                    proposals.add(proposal);
+                }
+            }
+        }
+        return new CompletionResult(proposals, partitionFallback);
+    }
+
+    private record CompletionResult(@NotNull Set<ICompletionProposal> proposals, boolean partitionFallback) {
+        private static final CompletionResult EMPTY = new CompletionResult(Collections.emptySet(), false);
+    }
+
+    private static long getDocumentStamp(@NotNull IDocument document) {
+        return document instanceof IDocumentExtension4 extension ? extension.getModificationStamp() : IDocumentExtension4.UNKNOWN_MODIFICATION_STAMP;
     }
 
     protected void waitForJob(@NotNull AbstractJob job) {
@@ -315,7 +361,13 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
         ABORT
     }
 
-    private static ProposalsJobResultStatus evaluateJobResult(SQLCompletionRequest request, int jobProposalsOrigin, int currentCursorPosition) {
+    @NotNull
+    private static ProposalsJobResultStatus evaluateJobResult(
+        @NotNull SQLCompletionRequest request,
+        int jobProposalsOrigin,
+        int currentCursorPosition,
+        boolean partitionFallback
+    ) {
         // Proposals were successfully prepared by the job,
         // but they still might be a bit out-of-sync with the cursor position.
         if (jobProposalsOrigin > currentCursorPosition) {
@@ -333,15 +385,19 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
             }
         } else if (jobProposalsOrigin < currentCursorPosition) {
             // There were extra insertions at the moment when the job didn't handle them on the fly.
+            String unconsideredInput;
             try {
-                request.getDocument().get(jobProposalsOrigin, currentCursorPosition - jobProposalsOrigin);
+                unconsideredInput = request.getDocument().get(jobProposalsOrigin, currentCursorPosition - jobProposalsOrigin);
             } catch (BadLocationException e) {
                 log.debug("Failed to check SQL completion proposal applicability", e);
                 return ProposalsJobResultStatus.ABORT;
             }
-            // Proposal visibility can depend on the typed prefix (for example, table partitions are hidden
-            // only while a regular table matches), so recompute the proposals at the updated cursor position.
-            return ProposalsJobResultStatus.INVALID;
+            SQLWordPartDetector detector = request.getWordDetector();
+            // Validation can narrow a list, but it cannot restore the partitions removed for the old prefix.
+            return partitionFallback || unconsideredInput.chars().anyMatch(c ->
+                c == detector.getStructSeparator() || !detector.isPlainWordPart((char) c))
+                ? ProposalsJobResultStatus.INVALID
+                : ProposalsJobResultStatus.VALID;
         } else {
             return ProposalsJobResultStatus.VALID;
         }
@@ -561,14 +617,27 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
 
     private abstract static class ProposalsComputationJobHolder {
         public final AbstractJob job;
+        public final long documentStamp;
 
-        public ProposalsComputationJobHolder(AbstractJob job) {
+        public ProposalsComputationJobHolder(@NotNull AbstractJob job, long documentStamp) {
             this.job = job;
+            this.documentStamp = documentStamp;
             this.job.schedule();
         }
 
         public abstract List<?> getProposals();
 
         public abstract Integer getProposalsOriginOffset();
+
+        public abstract boolean hasPartitionFallback();
+
+        public boolean hasFailed() {
+            IStatus result = job.getResult();
+            return result != null && !result.isOK();
+        }
+
+        public boolean shouldCheckOffset() {
+            return true;
+        }
     }
 }

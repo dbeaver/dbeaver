@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLSearchUtils;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionHelper;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionRequest;
 import org.jkiss.dbeaver.model.sql.semantics.*;
 import org.jkiss.dbeaver.model.sql.semantics.context.*;
@@ -503,6 +504,11 @@ public abstract class SQLQueryCompletionContext {
                             int score = childName.matches(filterOrNull, this.searchInsideWords);
                             if (score > 0) {
                                 if (child instanceof DBSEntity o && (child instanceof DBSTable || child instanceof DBSView)) {
+                                    if (!SQLCompletionHelper.matchesNavigatorFilter(
+                                        o.getDataSource().getContainer(), o.getClass(), o.getParentObject(), o.getName()
+                                    )) {
+                                        continue;
+                                    }
                                     accumulator.addLast(SQLQueryCompletionItem.forRealTable(
                                         score, childName, contextObjext, o,
                                         knownSources.getReferencedTables().contains(o),
