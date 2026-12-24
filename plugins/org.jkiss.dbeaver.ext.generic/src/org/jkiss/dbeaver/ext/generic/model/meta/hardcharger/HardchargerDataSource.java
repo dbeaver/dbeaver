@@ -20,11 +20,14 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformProviderExt;
 import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+
+import java.util.Locale;
 
 /** Uses SQL limits for Hardcharger's forward-only result streams, including in the SQL editor. */
 public class HardchargerDataSource extends GenericDataSource implements DBCQueryTransformProviderExt {
@@ -35,6 +38,16 @@ public class HardchargerDataSource extends GenericDataSource implements DBCQuery
         @NotNull HardchargerMetaModel metaModel
     ) throws DBException {
         super(monitor, container, metaModel, new GenericSQLDialect());
+    }
+
+    @NotNull
+    @Override
+    public DBPDataKind resolveDataKind(@NotNull String typeName, int valueType) {
+        // The driver reads and binds these types as text. BIT is a bit string, not a number.
+        return switch (typeName.toUpperCase(Locale.ENGLISH)) {
+            case "BIT", "INTERVAL", "UUID" -> DBPDataKind.STRING;
+            default -> super.resolveDataKind(typeName, valueType);
+        };
     }
 
     @Override

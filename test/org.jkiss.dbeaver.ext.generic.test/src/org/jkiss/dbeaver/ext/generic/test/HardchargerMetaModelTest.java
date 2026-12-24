@@ -23,7 +23,13 @@ import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
+import org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerDataSource;
 import org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerMetaModel;
+import org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerValueHandlerProvider;
+import org.jkiss.dbeaver.model.DBPDataKind;
+import org.jkiss.dbeaver.model.data.DBDDataFormatterProfile;
+import org.jkiss.dbeaver.model.data.DBDFormatSettings;
+import org.jkiss.dbeaver.model.data.DBDValueHandler;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
@@ -34,11 +40,15 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
+import org.jkiss.dbeaver.model.impl.jdbc.data.handlers.JDBCStringValueHandler;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -154,4 +165,31 @@ class HardchargerMetaModelTest {
             transformer.transformQueryString(new SQLQuery(null, "UPDATE sample SET id = 1")));
     }
 
+    @Test
+    void typesWithoutStandardHandlersAreEditedAsText() {
+        HardchargerDataSource dataSource = mock(HardchargerDataSource.class, CALLS_REAL_METHODS);
+        for (String typeName : new String[] {"BIT", "INTERVAL", "UUID"}) {
+            DBPDataKind dataKind = dataSource.resolveDataKind(typeName, Types.OTHER);
+            assertEquals(DBPDataKind.STRING, dataKind);
+            DBSTypedObject type = mock(DBSTypedObject.class);
+            when(type.getTypeID()).thenReturn(Types.OTHER);
+            when(type.getDataKind()).thenReturn(dataKind);
+            assertSame(
+                JDBCStringValueHandler.INSTANCE,
+                new HardchargerValueHandlerProvider().getValueHandler(dataSource, mock(DBDFormatSettings.class), type));
+        }
+    }
+
+    @Test
+    void decimalEditsKeepAllDigits() throws Exception {
+        DBSTypedObject type = mock(DBSTypedObject.class);
+        when(type.getTypeID()).thenReturn(Types.DECIMAL);
+        when(type.getScale()).thenReturn(10);
+        DBDFormatSettings settings = mock(DBDFormatSettings.class);
+        when(settings.getDataFormatterProfile()).thenReturn(mock(DBDDataFormatterProfile.class));
+        DBDValueHandler handler = new HardchargerValueHandlerProvider()
+            .getValueHandler(mock(HardchargerDataSource.class), settings, type);
+        String value = "1234567890123456789.0123456789";
+        assertEquals(new BigDecimal(value), handler.getValueFromObject(mock(JDBCSession.class), type, value, false, false));
+    }
 }
