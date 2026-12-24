@@ -174,12 +174,13 @@ class ResultSetDataReceiver implements DBDDataReceiver, DBDDataReceiverInteracti
         // Push data into viewer
         DBRProgressMonitor monitor = session.getProgressMonitor();
         monitor.beginTask("Populate data", 1);
+        boolean resetOldRows = nextSegmentRead && getDataContainer(resultSet).getDataSource().getContainer()
+            .getPreferenceStore().getBoolean(ModelPreferences.RESULT_SET_REREAD_ON_SCROLLING);
         if (!nextSegmentRead) {
             monitor.subTask("Set data");
             resultSetViewer.setData(monitor, tmpRows, focusRow);
         } else {
             monitor.subTask("Append data");
-            boolean resetOldRows = getDataContainer(resultSet).getDataSource().getContainer().getPreferenceStore().getBoolean(ModelPreferences.RESULT_SET_REREAD_ON_SCROLLING);
             resultSetViewer.appendData(monitor, tmpRows, resetOldRows);
         }
         // Check for more data
@@ -195,7 +196,7 @@ class ResultSetDataReceiver implements DBDDataReceiver, DBDDataReceiverInteracti
             if (!nextSegmentRead) {
                 boolean metadataChanged = resultSetViewer.getModel().isMetadataChanged();
                 resultSetViewer.updatePresentation(resultSet, metadataChanged);
-                resultSetViewer.getActivePresentation().refreshData(true, false, !metadataChanged);
+                resultSetViewer.refreshLoadedPresentations(metadataChanged, tmpRows.size());
                 resultSetViewer.updateStatusMessage();
 
                 if (resultSetViewer.getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_SET_AUTOMATIC_ROW_COUNT)){
@@ -203,7 +204,7 @@ class ResultSetDataReceiver implements DBDDataReceiver, DBDDataReceiverInteracti
                 }
 
             } else {
-                resultSetViewer.getActivePresentation().refreshData(false, true, true);
+                resultSetViewer.refreshPresentations(false, !resetOldRows, true);
             }
         });
     }
