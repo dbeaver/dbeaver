@@ -26,12 +26,14 @@ import org.jkiss.dbeaver.ext.firebird.model.FireBirdProcedureParameter;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTrigger;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTriggerType;
 import org.jkiss.dbeaver.ext.generic.model.*;
+import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
+import org.jkiss.dbeaver.model.net.DBWUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
@@ -41,6 +43,8 @@ import org.jkiss.utils.CommonUtils;
 import org.osgi.framework.Version;
 
 import java.lang.reflect.InvocationTargetException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.*;
@@ -53,6 +57,54 @@ import java.util.regex.Pattern;
 public class FireBirdUtils {
 
     private static final Log log = Log.getLog(FireBirdUtils.class);
+    private static final String EMBEDDED_DRIVER_ID = "jaybird_embedded";
+    private static final Pattern REMOTE_URL =
+        Pattern.compile("jdbc:firebirdsql://(?<host>\\[[^\\]]+\\]|[^\\s:/?\\[\\]@]+)(?::(?<port>[0-9]+))?/(?<file>[^?]+)(?:\\?.*)?");
+
+    @Nullable
+    public static DBWUtils.ConnectivityParameters parseRemoteUrl(@Nullable String url) {
+        if (url == null) {
+            return null;
+        }
+        Matcher matcher = REMOTE_URL.matcher(url);
+        if (!matcher.matches()) {
+            return null;
+        }
+        // Consume only the URL's separator slash; a second slash is part of an absolute database path.
+        return new DBWUtils.ConnectivityParameters(matcher.group("host"), matcher.group("port"), matcher.group("file"), null, null);
+    }
+
+    public static boolean isEmbeddedConnection(@NotNull String driverId, @Nullable String jdbcUrl) {
+        return EMBEDDED_DRIVER_ID.equals(driverId) ||
+            jdbcUrl != null && jdbcUrl.startsWith("jdbc:firebirdsql:embedded:");
+    }
+
+    @NotNull
+    public static Properties getUrlAuthenticationProperties(@Nullable String jdbcUrl) throws DBException {
+        Properties authentication = new Properties();
+        int queryStart = jdbcUrl == null ? -1 : jdbcUrl.indexOf('?');
+        if (queryStart < 0) {
+            return authentication;
+        }
+        try {
+            // Jaybird accepts both ampersands and semicolons as property separators.
+            for (String parameter : jdbcUrl.substring(queryStart + 1).split("[&;]")) {
+                int equals = parameter.indexOf('=');
+                String name = URLDecoder.decode(equals < 0 ? parameter : parameter.substring(0, equals), StandardCharsets.UTF_8);
+                if ("user_name".equals(name)) {
+                    name = DBConstants.PROP_USER;
+                }
+                if (DBConstants.PROP_USER.equals(name) || DBConstants.PROP_PASSWORD.equals(name)) {
+                    String value = equals < 0 ? "" : URLDecoder.decode(parameter.substring(equals + 1), StandardCharsets.UTF_8);
+                    authentication.setProperty(name, value);
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            // Do not surface the URL or decoding exception: either can contain credentials.
+            throw new DBException("Invalid encoding in Firebird URL authentication properties");
+        }
+        return authentication;
+    }
 
     public static String getProcedureSource(DBRProgressMonitor monitor, GenericProcedure procedure)
         throws DBException
