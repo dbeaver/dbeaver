@@ -34,6 +34,10 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.runtime.ui.UIServiceConnectionInit;
 import org.jkiss.dbeaver.utils.GeneralUtils;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -94,7 +98,7 @@ public class H2DataSource extends GenericDataSource {
         @NotNull Properties connectProps
     ) throws DBCException {
         if (url != null && isEmbedded(url) && !url.startsWith(H2_URL_PREFIX + "mem:")) {
-            validateDatabaseFile(url);
+            validateDatabaseFile(monitor, url);
         }
         Predicate<String> confirmation = script -> {
             if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
@@ -114,28 +118,22 @@ public class H2DataSource extends GenericDataSource {
         return url.startsWith(H2_URL_PREFIX) && !url.startsWith(H2_URL_PREFIX_TCP) && !url.startsWith(H2_URL_PREFIX_SSL);
     }
 
-    private void validateDatabaseFile(@NotNull String url) throws DBCException {
-        var application = DBWorkbench.getPlatform().getApplication();
-        if (application.isMultiuser()) {
-            var driver = getContainer().getDriver();
-            if (!driver.isEmbedded() || !application.isDriverExplicitlyEnabled(driver.getFullId())) {
-                throw new DBCException("Opening H2 database files requires an explicitly enabled embedded driver");
+    private void validateDatabaseFile(@NotNull DBRProgressMonitor monitor, @NotNull String url) throws DBCException {
+        if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
+            // The server checks driver permissions in beforeConnect. A server driver cannot authorize a local file.
+            if (!getContainer().getDriver().isEmbedded()) {
+                throw new DBCException("Opening H2 database files requires an embedded driver");
             }
             return;
-        }
-        if (getContainer().isTemporary()) {
-            Object path = getContainer().getActualConnectionConfiguration()
-                .getRuntimeAttribute(DBPConnectionConfiguration.ATTRIBUTE_TEMPORARY_DATABASE_PATH);
-            if (path instanceof Path file && file.isAbsolute() &&
-                url.indexOf(';') < 0 && url.equals(H2_URL_PREFIX + "file:" + file)
-            ) {
-                return;
-            }
         }
         // A reconnect can reuse the data source after closing all its contexts.
         if (url.equals(approvedDatabaseUrl) && hasDefaultInstance() &&
             Arrays.stream(getDefaultInstance().getAllContexts()).anyMatch(JDBCExecutionContext::isConnected)
         ) {
+            return;
+        }
+        if (getContainer().isTemporary() && isNewTemporaryDatabase(monitor, url)) {
+            approvedDatabaseUrl = url;
             return;
         }
         int separator = url.indexOf(';');
@@ -145,6 +143,26 @@ public class H2DataSource extends GenericDataSource {
             throw new DBCException("Opening the H2 database file was not approved. Connection cancelled");
         }
         approvedDatabaseUrl = url;
+    }
+
+    private static boolean isNewTemporaryDatabase(@NotNull DBRProgressMonitor monitor, @NotNull String url) {
+        // Test connections are temporary too. Only a new database in this session's temp folder can skip the prompt.
+        String prefix = H2_URL_PREFIX + "file:";
+        if (!url.startsWith(prefix) || url.indexOf(';') >= 0) {
+            return false;
+        }
+        try {
+            // H2 treats backslashes as path separators on all platforms.
+            Path file = Path.of(url.substring(prefix.length()).replace('\\', '/'));
+            Path session = DBWorkbench.getPlatform().getTempFolder(monitor, "");
+            Path parent = file.getParent();
+            return parent != null && parent.startsWith(session) && file.equals(file.normalize()) &&
+                parent.toRealPath().startsWith(session.toRealPath()) &&
+                Files.notExists(Path.of(file + H2_DB_FILE_EXTENSION), LinkOption.NOFOLLOW_LINKS) &&
+                Files.notExists(Path.of(file + ".h2.db"), LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | InvalidPathException e) {
+            return false;
+        }
     }
 
     private void validateBootstrapQueries(@Nullable String url, @NotNull List<String> queries) throws DBCException {

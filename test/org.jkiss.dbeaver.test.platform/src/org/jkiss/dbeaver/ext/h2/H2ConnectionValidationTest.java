@@ -37,9 +37,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.Mockito;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Properties;
@@ -92,20 +95,46 @@ public class H2ConnectionValidationTest {
     }
 
     @Test
-    public void temporaryConnectionsOnlyTrustTheApplicationCreatedDatabase() throws DBCException {
-        Path path = Path.of("changes").toAbsolutePath();
+    public void createsTemporaryDatabaseInSessionFolder(@NotNull @TempDir Path session) throws IOException, DBCException {
+        Path path = Files.createDirectory(session.resolve("scratch")).resolve("changes");
         String url = "jdbc:h2:file:" + path;
+        Mockito.when(platform.getTempFolder(monitor, "")).thenReturn(session);
         Mockito.when(container.isTemporary()).thenReturn(true);
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        Files.createFile(Path.of(path + H2DataSource.H2_DB_FILE_EXTENSION));
+        JDBCExecutionContext context = addConnectedContext();
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        Mockito.verifyNoInteractions(services, confirmation);
+
+        Mockito.when(context.isConnected()).thenReturn(false);
         Assertions.assertThrows(DBCException.class, () ->
             dataSource.validateConnectionParameters(monitor, url, new Properties()));
+    }
 
-        configuration.setRuntimeAttribute(DBPConnectionConfiguration.ATTRIBUTE_TEMPORARY_DATABASE_PATH, path);
-        dataSource.validateConnectionParameters(monitor, url, new Properties());
-        Assertions.assertThrows(DBCException.class, () ->
-            dataSource.validateConnectionParameters(monitor, url + "-other", new Properties()));
+    @Test
+    public void temporaryFlagDoesNotApproveOtherFiles(@NotNull @TempDir Path root) throws IOException {
+        Path session = Files.createDirectory(root.resolve("session"));
+        Mockito.when(platform.getTempFolder(monitor, "")).thenReturn(session);
+        Mockito.when(container.isTemporary()).thenReturn(true);
+        Files.createFile(session.resolve("legacy.h2.db"));
+        for (String path : List.of("other", "session/../other", "session/legacy", "session/data;MODE=PostgreSQL")) {
+            Assertions.assertThrows(DBCException.class, () ->
+                dataSource.validateConnectionParameters(monitor, "jdbc:h2:file:" + root.resolve(path), new Properties()));
+        }
         Mockito.when(container.isTemporary()).thenReturn(false);
         Assertions.assertThrows(DBCException.class, () ->
-            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:file:" + session.resolve("data"), new Properties()));
+    }
+
+    @Test
+    public void temporaryDatabaseStillChecksInitializationSql(@NotNull @TempDir Path session) throws IOException {
+        Mockito.when(platform.getTempFolder(monitor, "")).thenReturn(session);
+        Mockito.when(container.isTemporary()).thenReturn(true);
+        String url = "jdbc:h2:file:" + session.resolve("changes");
+        Properties properties = new Properties();
+        properties.setProperty("INIT", "CALL 1");
+        Assertions.assertThrows(DBCException.class, () -> dataSource.validateConnectionParameters(monitor, url, properties));
+        Mockito.verify(confirmation).confirmInitScript(container, url, "CALL 1");
     }
 
     @Test
@@ -157,24 +186,15 @@ public class H2ConnectionValidationTest {
     }
 
     @Test
-    public void rechecksExplicitDriverApprovalForEveryMultiuserConnection() throws DBCException {
-        String url = "jdbc:h2:./data";
-        useServerDriver("h2:h2_embedded_v3", true);
-        Mockito.when(platform.getApplication().isDriverExplicitlyEnabled("h2:h2_embedded_v3")).thenReturn(false, true, false);
-
-        Assertions.assertThrows(DBCException.class, () ->
-            dataSource.validateConnectionParameters(monitor, url, new Properties()));
-        dataSource.validateConnectionParameters(monitor, url, new Properties());
-        addConnectedContext();
-        Assertions.assertThrows(DBCException.class, () ->
-            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+    public void multiuserEmbeddedDriverUsesServerPermissionsWithoutPrompting() throws DBCException {
+        useServerDriver(true);
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data", new Properties());
         Mockito.verifyNoInteractions(services, confirmation);
     }
 
     @Test
     public void enablingServerDriverDoesNotAuthorizeFileAccess() {
-        useServerDriver("h2:h2_server", false);
-        Mockito.when(platform.getApplication().isDriverExplicitlyEnabled("h2:h2_server")).thenReturn(true);
+        useServerDriver(false);
         Assertions.assertThrows(DBCException.class, () ->
             dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data", new Properties()));
         Mockito.verifyNoInteractions(services, confirmation);
@@ -182,8 +202,7 @@ public class H2ConnectionValidationTest {
 
     @Test
     public void enablingEmbeddedDriverDoesNotAuthorizeInitializationSql() {
-        useServerDriver("h2:h2_embedded_v3", true);
-        Mockito.when(platform.getApplication().isDriverExplicitlyEnabled("h2:h2_embedded_v3")).thenReturn(true);
+        useServerDriver(true);
         Assertions.assertThrows(DBCException.class, () ->
             dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data;INIT=CALL 1", new Properties()));
         configuration.getBootstrap().getInitQueries().add("CALL 2");
@@ -192,11 +211,10 @@ public class H2ConnectionValidationTest {
         Mockito.verifyNoInteractions(services, confirmation);
     }
 
-    private void useServerDriver(@NotNull String fullId, boolean embedded) {
+    private void useServerDriver(boolean embedded) {
         DBPDriver driver = Mockito.mock(DBPDriver.class);
         Mockito.when(container.getDriver()).thenReturn(driver);
         Mockito.when(driver.isEmbedded()).thenReturn(embedded);
-        Mockito.when(driver.getFullId()).thenReturn(fullId);
         Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
     }
 

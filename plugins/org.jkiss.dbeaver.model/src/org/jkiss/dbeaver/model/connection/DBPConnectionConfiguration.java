@@ -40,8 +40,6 @@ import java.util.*;
  */
 public class DBPConnectionConfiguration implements DBPObject {
     public static final String ATTRIBUTE_TEST_CONNECTION_SOURCE = "test-connection-source";
-    /** Runtime-only absolute Path for a database created in a fresh application-owned temporary directory. */
-    public static final String ATTRIBUTE_TEMPORARY_DATABASE_PATH = "temporary-database-path";
     // Variables
     public static final String VARIABLE_HOST = "host";
     public static final String VARIABLE_HOST_TUNNEL = "host.tunnel";
