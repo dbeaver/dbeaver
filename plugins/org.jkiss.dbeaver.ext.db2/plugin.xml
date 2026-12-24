@@ -184,6 +184,13 @@
                           <folder type="org.jkiss.dbeaver.ext.db2.model.DB2DataType" label="%tree.udts.node.name" icon="icons/udt.svg" description="User Defined Types">
                              <items label="%tree.udt.node.name" path="UDT" property="UDTs" icon="#data_type" />
                           </folder>
+                          <folder type="org.jkiss.dbeaver.ext.db2.model.DB2Variable"
+                                  label="%tree.variables.node.name"
+                                  icon="#data_types"
+                                  description="Global Variables"
+                                  visibleIf="connected &amp;&amp; dataSource.atLeastV9_5">
+                             <items label="%tree.variable.node.name" path="variable" property="variables" icon="icons/variable.svg"/>
+                          </folder>
                        </folder>
                     </items>
                 </folder>
@@ -215,13 +222,6 @@
                         description="Global metadata objects">
                     <folder type="org.jkiss.dbeaver.ext.db2.model.DB2DataType" label="%tree.types.node.name" icon="#data_types" description="Types">
                         <items label="%tree.data_type.node.name" path="type" property="dataTypes" icon="#data_type"/>
-                    </folder>
-                    <folder type="org.jkiss.dbeaver.ext.db2.model.DB2Variable" 
-                            label="%tree.variables.node.name" 
-                            icon="#data_types" 
-                            description="Global Variables"
-                            visibleIf="connected &amp;&amp; dataSource.atLeastV9_5">
-                        <items label="%tree.variable.node.name" path="variable" property="variables" icon="icons/variable.svg"/>
                     </folder>
                     <folder type="org.jkiss.dbeaver.ext.db2.info.DB2XMLString" 
                             label="%tree.xmlstrings.node.name" 

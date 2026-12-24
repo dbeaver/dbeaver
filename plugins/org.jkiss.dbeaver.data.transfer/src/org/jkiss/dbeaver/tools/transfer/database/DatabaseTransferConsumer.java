@@ -96,6 +96,8 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
     // Used only for non-explicit import
     // In this case consumer will be replaced with explicit consumers during configuration
     private DBSObjectContainer targetObjectContainer;
+    @Nullable
+    private String targetTableName;
     // Used in deserialized or directly instantiated consumers
     private DBSDataManipulator localTargetObject;
 
@@ -134,10 +136,21 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
         this.localTargetObject = targetObject;
     }
 
-    public DatabaseTransferConsumer(DBSObjectContainer targetObjectContainer) {
-        this.targetObjectContainer = targetObjectContainer;
+    public DatabaseTransferConsumer(@NotNull DBSObjectContainer targetObjectContainer) {
+        this(targetObjectContainer, null);
     }
 
+    public DatabaseTransferConsumer(@NotNull DBSObjectContainer targetObjectContainer, @Nullable String targetTableName) {
+        this.targetObjectContainer = targetObjectContainer;
+        this.targetTableName = targetTableName;
+    }
+
+    @Nullable
+    public String getTargetTableName() {
+        return targetTableName;
+    }
+
+    @Nullable
     public DBSObjectContainer getTargetObjectContainer() {
         return targetObjectContainer;
     }
@@ -885,7 +898,8 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
                 log.error("Error refreshing database model", e);
             }
             DBSDataManipulator targetObject = getTargetObject();
-            if (targetObject != null) {
+            // An empty transfer may end before the target exists in the database.
+            if (targetObject != null && (!useDirectTarget || rowsExported > 0 || targetObject.isPersisted())) {
                 // Refresh node first (this will refresh table data as well)
                 try {
                     DBNModel navigatorModel = DBNUtils.getNavigatorModel(targetObject);

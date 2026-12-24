@@ -67,6 +67,15 @@ public class DBNPath extends DBNPathBase implements DBNStreamData {
 
     @NotNull
     @Override
+    public String getNodeId() {
+        if (supportsExactPathUris()) {
+            return getPath().toUri().toASCIIString();
+        }
+        return super.getNodeId();
+    }
+
+    @NotNull
+    @Override
     public String getNodeType() {
         return DBFUtils.DBVFS_NODE_TYPE + (isDirectory() ? ".folder" : ".file");
     }

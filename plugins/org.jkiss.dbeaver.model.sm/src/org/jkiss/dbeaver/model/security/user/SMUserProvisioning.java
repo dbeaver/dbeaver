@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.security.user;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 
+import java.util.List;
 import java.util.Map;
 
 public class SMUserProvisioning {
@@ -31,7 +32,20 @@ public class SMUserProvisioning {
     @Nullable
     private final String authRole;
 
+    @NotNull
+    private final List<String> teamIds;
+
     public SMUserProvisioning(@NotNull String userId, @NotNull Map<String, String> metaParameters, @Nullable String authRole) {
+        this(userId, metaParameters, authRole, List.of());
+    }
+
+    public SMUserProvisioning(
+        @NotNull String userId,
+        @NotNull Map<String, String> metaParameters,
+        @Nullable String authRole,
+        @NotNull List<String> teamIds
+    ) {
+        this.teamIds = List.copyOf(teamIds);
         this.userId = userId;
         this.metaParameters = metaParameters;
         this.authRole = authRole;
@@ -50,6 +64,11 @@ public class SMUserProvisioning {
     @Nullable
     public String getAuthRole() {
         return authRole;
+    }
+
+    @NotNull
+    public List<String> getTeamIds() {
+        return teamIds;
     }
 
     public static SMUserProvisioningBuilder builder() {

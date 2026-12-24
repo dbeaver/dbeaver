@@ -1,7 +1,7 @@
 /*
  * DBeaver - Universal Database Manager
  * Copyright (C) 2013-2015 Denis Forveille (titou10.titou10@gmail.com)
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,9 +17,12 @@
  */
 package org.jkiss.dbeaver.ext.db2.manager;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.ext.db2.model.DB2DataSource;
 import org.jkiss.dbeaver.ext.db2.model.DB2Variable;
+import org.jkiss.dbeaver.ext.db2.model.module.DB2Module;
+import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
 
 /**
@@ -27,21 +30,29 @@ import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
  * 
  * @author Denis Forveille
  */
-public class DB2VariableManager extends DB2AbstractDropOnlyManager<DB2Variable, DB2DataSource> {
+public class DB2VariableManager extends DB2AbstractDropOnlyManager<DB2Variable, DBSObject> {
 
-    private static final String SQL_DROP = "DROP VARIABLE %s RESTRICT";
+    private static final String SQL_DROP_SCHEMA_VARIABLE = "DROP VARIABLE %s RESTRICT";
+    private static final String SQL_DROP_MODULE_VARIABLE = "ALTER MODULE %s DROP VARIABLE %s";
 
+    @NotNull
     @Override
-    public String buildDropStatement(DB2Variable db2Variable)
-    {
-        String name = db2Variable.getName();
-        return String.format(SQL_DROP, name);
+    public String buildDropStatement(@NotNull DB2Variable db2Variable) {
+        String schemaName = DBUtils.getQuotedIdentifier(db2Variable.getSchema());
+        String variableName = DBUtils.getQuotedIdentifier(db2Variable);
+        DB2Module module = db2Variable.getModule();
+        if (module == null) {
+            return String.format(SQL_DROP_SCHEMA_VARIABLE, schemaName + "." + variableName);
+        } else {
+            String moduleName = schemaName + "." + DBUtils.getQuotedIdentifier(module);
+            return String.format(SQL_DROP_MODULE_VARIABLE, moduleName, variableName);
+        }
     }
 
     @Nullable
     @Override
-    public DBSObjectCache<DB2DataSource, DB2Variable> getObjectsCache(DB2Variable db2Variable)
-    {
-        return db2Variable.getDataSource().getVariableCache();
+    public DBSObjectCache<? extends DBSObject, DB2Variable> getObjectsCache(@NotNull DB2Variable db2Variable) {
+        DB2Module module = db2Variable.getModule();
+        return module == null ? db2Variable.getSchema().getVariableCache() : module.getVariableCache();
     }
 }
