@@ -915,6 +915,85 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @Test
+    void deletedUserStopsRetriesAndIgnoresLateClosure() throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        var tokens = tokenProvider();
+        try (var channel = channel(clients, tokens)) {
+            channel.observeState(events);
+            channel.start();
+            Peer first = ready(clients, events, "first");
+            channel.pause();
+            channel.start();
+            final Peer current = ready(clients, events, "second");
+            first.listener.onClose(first.socket, 1008, "User deleted");
+            Mockito.verify(tokens, Mockito.never()).signOutDeletedUser(Mockito.any());
+            Assertions.assertTrue(channel.getStatus().isReady());
+
+            current.listener.onClose(current.socket, 1008, "User deleted");
+            Mockito.verify(tokens).signOutDeletedUser(Mockito.any());
+            Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            clients.expectNoAttempt();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Dam deleted", "Authentication expired", "Heartbeat timed out"})
+    void otherPolicyViolationsKeepRecovering(@NotNull String reason) throws Exception {
+        Clients clients = new Clients();
+        Events events = new Events();
+        var tokens = tokenProvider();
+        try (var channel = channel(clients, tokens)) {
+            channel.observeState(events);
+            channel.start();
+            Peer first = ready(clients, events, "first");
+            first.listener.onClose(first.socket, 1008, reason);
+            resumed(clients, events, "first");
+            Mockito.verify(tokens, Mockito.never()).signOutDeletedUser(Mockito.any());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void retriesUnauthorizedHandshakeOnlyOnceWithRenewedCredentials(boolean accepted) throws Exception {
+        var tokens = tokenProvider();
+        Mockito.when(tokens.refreshRejectedToken(ENDPOINT, "token")).thenReturn("renewed");
+        Clients clients = new Clients();
+        try (var channel = channel(clients, tokens)) {
+            channel.start();
+            clients.next().rejectUnauthorized();
+            if (accepted) {
+                Events events = new Events();
+                channel.observeState(events);
+                Peer retry = ready(clients, events, "renewed");
+                Assertions.assertEquals("Bearer renewed", retry.headers.get("Authorization"));
+            } else {
+                Peer retry = clients.next();
+                retry.rejectUnauthorized();
+                Mockito.verify(retry.client, Mockito.timeout(3_000)).close();
+                Assertions.assertEquals(DDRemoteDamChannelState.DISCONNECTED, channel.getStatus().state());
+            }
+            Mockito.verify(tokens).refreshRejectedToken(ENDPOINT, "token");
+            Mockito.verify(tokens, Mockito.never()).refreshRejectedToken(ENDPOINT, "renewed");
+        }
+    }
+
+    @Test
+    void transientRefreshFailureResumesConnectionRecovery() throws Exception {
+        var tokens = tokenProvider();
+        Mockito.when(tokens.refreshRejectedToken(ENDPOINT, "token")).thenThrow(new DBException("Offline"));
+        Clients clients = new Clients();
+        Events events = new Events();
+        try (var channel = channel(clients, tokens)) {
+            channel.observeState(events);
+            channel.start();
+            clients.next().rejectUnauthorized();
+            ready(clients, events, "recovered");
+            Mockito.verify(tokens, Mockito.times(2)).getAccessToken(ENDPOINT);
+        }
+    }
+
+    @Test
     void networkHandshakeFailureRetriesWithoutDisconnectEvent() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
@@ -1323,6 +1402,13 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     }
 
     @NotNull
+    private static DBDamChannel.TokenProvider tokenProvider() throws DBException {
+        var tokens = Mockito.mock(DBDamChannel.TokenProvider.class);
+        Mockito.when(tokens.getAccessToken(ENDPOINT)).thenReturn("token");
+        return tokens;
+    }
+
+    @NotNull
     private static DBDamChannel channel(
         @NotNull Clients clients,
         @NotNull DBDamChannel.TokenProvider tokens
@@ -1496,6 +1582,12 @@ public class DBDamChannelTest extends DBeaverUnitTest {
         private void open() {
             listener.onOpen(socket);
             handshake.complete(socket);
+        }
+
+        private void rejectUnauthorized() {
+            HttpResponse<?> response = Mockito.mock(HttpResponse.class);
+            Mockito.when(response.statusCode()).thenReturn(401);
+            handshake.completeExceptionally(new WebSocketHandshakeException(response));
         }
 
         private void ready(@NotNull String damSessionId) {

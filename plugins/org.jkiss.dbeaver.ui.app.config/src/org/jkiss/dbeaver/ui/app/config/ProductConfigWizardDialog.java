@@ -146,7 +146,7 @@ public final class ProductConfigWizardDialog extends ActiveWizardDialog {
             centerPoint.x - (initialSize.x / 2),
             Math.clamp(
                 centerPoint.y - (initialSize.y * 2L / 3),
-                monitorBounds.y, monitorBounds.y + monitorBounds.height - initialSize.y
+                monitorBounds.y, monitorBounds.y + Math.max(0, monitorBounds.height - initialSize.y)
             )
         );
     }
