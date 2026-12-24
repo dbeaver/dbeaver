@@ -23,7 +23,10 @@ import org.jkiss.dbeaver.ext.h2.model.H2DataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -34,9 +37,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.Mockito;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
@@ -72,6 +79,168 @@ public class H2ConnectionValidationTest {
     public void connectsWithoutInitWithoutRequestingApproval() throws DBCException {
         dataSource.validateConnectionParameters(monitor, "jdbc:h2:mem:test;MODE=PostgreSQL", new Properties());
 
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    @Test
+    public void rejectsDatabaseFileWithoutExplicitApproval() {
+        String url = "jdbc:h2:file:/project/data;MODE=PostgreSQL";
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+        Mockito.verify(confirmation).confirmDatabaseFile(container, "file:/project/data");
+
+        Mockito.when(services.getService(UIServiceConnectionInit.class)).thenReturn(null);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+    }
+
+    @Test
+    public void createsTemporaryDatabaseInSessionFolder(@NotNull @TempDir Path session) throws IOException, DBCException {
+        Path path = Files.createDirectory(session.resolve("scratch")).resolve("changes");
+        String url = "jdbc:h2:file:" + path;
+        Mockito.when(platform.getTempFolder(monitor, "")).thenReturn(session);
+        Mockito.when(container.isTemporary()).thenReturn(true);
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        Files.createFile(Path.of(path + H2DataSource.H2_DB_FILE_EXTENSION));
+        JDBCExecutionContext context = addConnectedContext();
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        Mockito.verifyNoInteractions(services, confirmation);
+
+        Mockito.when(context.isConnected()).thenReturn(false);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+    }
+
+    @Test
+    public void temporaryFlagDoesNotApproveOtherFiles(@NotNull @TempDir Path root) throws IOException {
+        Path session = Files.createDirectory(root.resolve("session"));
+        Mockito.when(platform.getTempFolder(monitor, "")).thenReturn(session);
+        Mockito.when(container.isTemporary()).thenReturn(true);
+        Files.createFile(session.resolve("legacy.h2.db"));
+        for (String path : List.of("other", "session/../other", "session/legacy", "session/data;MODE=PostgreSQL")) {
+            Assertions.assertThrows(DBCException.class, () ->
+                dataSource.validateConnectionParameters(monitor, "jdbc:h2:file:" + root.resolve(path), new Properties()));
+        }
+        Mockito.when(container.isTemporary()).thenReturn(false);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:file:" + session.resolve("data"), new Properties()));
+    }
+
+    @Test
+    public void temporaryDatabaseStillChecksInitializationSql(@NotNull @TempDir Path session) throws IOException {
+        Mockito.when(platform.getTempFolder(monitor, "")).thenReturn(session);
+        Mockito.when(container.isTemporary()).thenReturn(true);
+        String url = "jdbc:h2:file:" + session.resolve("changes");
+        Properties properties = new Properties();
+        properties.setProperty("INIT", "CALL 1");
+        Assertions.assertThrows(DBCException.class, () -> dataSource.validateConnectionParameters(monitor, url, properties));
+        Mockito.verify(confirmation).confirmInitScript(container, url, "CALL 1");
+    }
+
+    @Test
+    public void headlessScriptApprovalDoesNotAuthorizeDatabaseFiles() {
+        Mockito.when(platform.getApplication().isHeadlessMode()).thenReturn(true);
+        UIServiceConnectionInit scriptsOnly = (source, url, script) -> true;
+        Mockito.when(services.getService(UIServiceConnectionInit.class)).thenReturn(scriptsOnly);
+
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:file:/project/data", new Properties()));
+    }
+
+    @Test
+    public void asksAgainWhenReopeningTheSameDatabase() throws DBCException {
+        String url = "jdbc:h2:file:/project/data";
+        Mockito.when(confirmation.confirmDatabaseFile(container, "file:/project/data")).thenReturn(true, false);
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+
+        TestDataSource reopened = Mockito.mock(TestDataSource.class, Mockito.CALLS_REAL_METHODS);
+        Mockito.doReturn(container).when(reopened).getContainer();
+        Assertions.assertThrows(DBCException.class, () ->
+            reopened.validateConnectionParameters(monitor, url, new Properties()));
+        Mockito.verify(confirmation, Mockito.times(2)).confirmDatabaseFile(container, "file:/project/data");
+    }
+
+    @Test
+    public void asksAgainAfterAllContextsDisconnectDuringReconnect() throws DBCException {
+        String url = "jdbc:h2:file:/project/data";
+        Mockito.when(confirmation.confirmDatabaseFile(container, "file:/project/data")).thenReturn(true, false);
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        JDBCExecutionContext context = addConnectedContext();
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+
+        Mockito.when(context.isConnected()).thenReturn(false);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, url, new Properties()));
+        Mockito.verify(confirmation, Mockito.times(2)).confirmDatabaseFile(container, "file:/project/data");
+    }
+
+    @NotNull
+    private JDBCExecutionContext addConnectedContext() {
+        JDBCRemoteInstance instance = Mockito.mock(JDBCRemoteInstance.class);
+        JDBCExecutionContext context = Mockito.mock(JDBCExecutionContext.class);
+        Mockito.doReturn(true).when(dataSource).hasDefaultInstance();
+        Mockito.doReturn(instance).when(dataSource).getDefaultInstance();
+        Mockito.when(instance.getAllContexts()).thenReturn(new JDBCExecutionContext[] {context});
+        Mockito.when(context.isConnected()).thenReturn(true);
+        return context;
+    }
+
+    @Test
+    public void multiuserEmbeddedDriverUsesServerPermissionsWithoutPrompting() throws DBCException {
+        useServerDriver(true);
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data", new Properties());
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    @Test
+    public void enablingServerDriverDoesNotAuthorizeFileAccess() {
+        useServerDriver(false);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data", new Properties()));
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    @Test
+    public void enablingEmbeddedDriverDoesNotAuthorizeInitializationSql() {
+        useServerDriver(true);
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data;INIT=CALL 1", new Properties()));
+        configuration.getBootstrap().getInitQueries().add("CALL 2");
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:./data", new Properties()));
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    private void useServerDriver(boolean embedded) {
+        DBPDriver driver = Mockito.mock(DBPDriver.class);
+        Mockito.when(container.getDriver()).thenReturn(driver);
+        Mockito.when(driver.isEmbedded()).thenReturn(embedded);
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+    }
+
+    @Test
+    public void approvesOnlyTheCurrentDatabaseAndStillChecksInit() throws DBCException {
+        Mockito.when(confirmation.confirmDatabaseFile(container, "~/data")).thenReturn(true);
+        String url = "jdbc:h2:~/data";
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        addConnectedContext();
+        dataSource.validateConnectionParameters(monitor, url, new Properties());
+        Mockito.verify(confirmation).confirmDatabaseFile(container, "~/data");
+
+        Properties properties = new Properties();
+        properties.setProperty("INIT", "CALL 1");
+        Assertions.assertThrows(DBCException.class, () -> dataSource.validateConnectionParameters(monitor, url, properties));
+        Mockito.verify(confirmation).confirmInitScript(container, url, "CALL 1");
+
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:/project/other", new Properties()));
+        Mockito.verify(confirmation).confirmDatabaseFile(container, "/project/other");
+    }
+
+    @Test
+    public void skipsFileConfirmationForRemoteDatabases() throws DBCException {
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:tcp://localhost/test", new Properties());
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:ssl://localhost/test", new Properties());
         Mockito.verifyNoInteractions(services, confirmation);
     }
 

@@ -22,8 +22,12 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 
 import java.util.List;
 
-/** Approval for connection initialization SQL and native extensions. */
+/** Approval for potentially unsafe operations during connection initialization. */
 public interface UIServiceConnectionInit {
+    default boolean confirmDatabaseFile(@NotNull DBPDataSourceContainer container, @NotNull String database) {
+        return false;
+    }
+
     default boolean confirmNativeExtensions(
         @NotNull DBPDataSourceContainer container,
         @Nullable String url,
