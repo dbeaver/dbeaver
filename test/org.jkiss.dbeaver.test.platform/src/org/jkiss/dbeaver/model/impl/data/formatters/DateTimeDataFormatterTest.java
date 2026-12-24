@@ -108,7 +108,8 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
 
     @Test
     public void pastedIsoYearsStayIsoInThaiLocale() throws ParseException {
-        // Without a timezone the locale's own calendar is Buddhist, but pasted text has ISO years
+        // Text with date and time is read by java.time first, so its year is an ISO year,
+        // although the calendar of this locale is Buddhist
         Locale thai = Locale.of("th", "TH");
         DateTimeDataFormatter seconds = formatter("yyyy-MM-dd HH:mm:ss", null, thai);
         DateTimeDataFormatter fraction = formatter("yyyy-MM-dd HH:mm:ss[.fff]", null, thai);
@@ -126,6 +127,8 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
 
     @Test
     public void thaiNamesRoundTripWithIsoYears() throws ParseException {
+        // java.time values, and all values when a timezone is set, are printed with ISO years.
+        // A java.util.Date without a timezone is printed with a Buddhist year and is not covered here
         Locale thai = Locale.of("th", "TH");
         String text = "16 ธันวาคม 2022 09:09:09";
         DateTimeDataFormatter withoutZone = formatter("dd MMMM yyyy HH:mm:ss", null, thai);
