@@ -475,6 +475,7 @@ public abstract class SQLQueryCompletionContext {
                             knownSources,
                             List.of(container),
                             o -> expectedTypes.stream().anyMatch(c -> c.isAssignableFrom(o.getClass())),
+                            true,
                             prefixInfo,
                             filterOrNull,
                             items
@@ -491,6 +492,7 @@ public abstract class SQLQueryCompletionContext {
                 @NotNull SQLQuerySourcesInfoCollection knownSources,
                 @NotNull Collection<DBSObjectContainer> containers,
                 @Nullable Predicate<DBSObject> filter,
+                boolean applyNavigatorFilter,
                 @Nullable SQLQueryCompletionItem.ContextObjectInfo contextObjext,
                 @Nullable SQLQueryWordEntry filterOrNull,
                 @NotNull LinkedList<SQLQueryCompletionItem> accumulator
@@ -504,7 +506,7 @@ public abstract class SQLQueryCompletionContext {
                             int score = childName.matches(filterOrNull, this.searchInsideWords);
                             if (score > 0) {
                                 if (child instanceof DBSEntity o && (child instanceof DBSTable || child instanceof DBSView)) {
-                                    if (!SQLCompletionHelper.matchesNavigatorFilter(
+                                    if (applyNavigatorFilter && !SQLCompletionHelper.matchesNavigatorFilter(
                                         o.getDataSource().getContainer(), o.getClass(), o.getParentObject(), o.getName()
                                     )) {
                                         continue;
@@ -672,6 +674,7 @@ public abstract class SQLQueryCompletionContext {
                             knownSources,
                             List.of(container),
                             makeObjectForValueRefFilterPredicate(expectedTypes, knownTables),
+                            false, // The query already references these sources.
                             prefixInfo,
                             filterOrNull,
                             items
@@ -1282,6 +1285,7 @@ public abstract class SQLQueryCompletionContext {
                     this.collectImmediateChildren(
                         monitor, knownSources, objectContainers,
                         o -> o instanceof DBSSequence,
+                        false,
                         null, filterOrNull, sequenceItems
                     );
                 } catch (DBException ex) {
@@ -1379,6 +1383,7 @@ public abstract class SQLQueryCompletionContext {
                             knownSources,
                             contexts,
                             o -> objectTypes.stream().anyMatch(t -> t.getTypeClass().isAssignableFrom(o.getClass())) && objs.add(o),
+                            true,
                             contextObjext,
                             filterOrNull,
                             completions
@@ -1527,6 +1532,7 @@ public abstract class SQLQueryCompletionContext {
                         knownSources,
                         contexts,
                         o -> o instanceof DBSProcedureContainer,
+                        true,
                         contextObjext,
                         filterOrNull,
                         accumulator
@@ -1580,6 +1586,7 @@ public abstract class SQLQueryCompletionContext {
                 this.collectImmediateChildren(
                     monitor, knownSources, containers,
                     o -> o instanceof DBSTable || o instanceof DBSView,
+                    true,
                     contextObjext, filterOrNull, accumulator
                 );
             }

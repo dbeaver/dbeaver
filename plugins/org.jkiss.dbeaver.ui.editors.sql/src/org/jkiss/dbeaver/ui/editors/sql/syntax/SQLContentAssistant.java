@@ -63,9 +63,21 @@ public class SQLContentAssistant extends ContentAssistant {
     @Nullable
     private SQLCompletionRequest partitionFilteredRequest;
     @Nullable
-    private Boolean refreshSimpleMode;
+    private CompletionOrigin partitionRefreshOrigin;
     @Nullable
-    private DocumentEvent pendingPartitionRefresh;
+    private PartitionRefresh pendingPartitionRefresh;
+
+    private record CompletionOrigin(int offset, boolean simpleMode) {
+    }
+
+    private record PartitionRefresh(@NotNull DocumentEvent event, int offset, @NotNull CompletionOrigin origin) {
+        private boolean matches(@NotNull ITextViewer viewer) {
+            return viewer.getDocument() == event.getDocument()
+                && viewer.getSelectedRange().x == offset && viewer.getSelectedRange().y == 0
+                && (!(event.getDocument() instanceof IDocumentExtension4 document)
+                    || document.getModificationStamp() == event.getModificationStamp());
+        }
+    }
 
     private final VerifyKeyListener proposalActivationKeyListener;
 
@@ -100,10 +112,11 @@ public class SQLContentAssistant extends ContentAssistant {
                 return;
             }
             var display = viewer.getTextWidget().getDisplay();
-            pendingPartitionRefresh = event;
+            PartitionRefresh refresh = new PartitionRefresh(event, offset, new CompletionOrigin(completionRegionStart, request.isSimpleMode()));
+            pendingPartitionRefresh = refresh;
             // JFace queues its own validation of the old list from a document listener.
             // Let that finish (and possibly start a new session) before refreshing the popup.
-            display.asyncExec(() -> display.asyncExec(() -> refreshPartitionProposals(viewer, event, offset, request.isSimpleMode())));
+            display.asyncExec(() -> display.asyncExec(() -> refreshPartitionProposals(viewer, refresh)));
         }
     };
     private final ISelectionChangedListener completionSelectionListener = event -> {
@@ -156,6 +169,12 @@ public class SQLContentAssistant extends ContentAssistant {
     }
 
     public void assistSessionStarted(@NotNull ContentAssistEvent event) {
+        // JFace can reopen the popup on its own when filtering removes every proposal.
+        if (event.isAutoActivated && pendingPartitionRefresh != null && installedTextViewer != null
+            && pendingPartitionRefresh.matches(installedTextViewer)
+        ) {
+            partitionRefreshOrigin = pendingPartitionRefresh.origin();
+        }
         pendingPartitionRefresh = null;
         promoteProposalActivationKeyListener();
         if (this.sorter != null) {
@@ -179,6 +198,7 @@ public class SQLContentAssistant extends ContentAssistant {
         @NotNull SQLCompletionRequest request,
         @NotNull Collection<ICompletionProposal> proposalsAfterPartitionFiltering
     ) {
+        CompletionOrigin refreshOrigin = partitionRefreshOrigin;
         clearCompletionRegion();
         pendingPartitionRefresh = null;
         IDocument document = this.editor.getDocument();
@@ -187,7 +207,8 @@ public class SQLContentAssistant extends ContentAssistant {
         }
 
         this.completionDocument = document;
-        this.completionRegionStart = offset;
+        this.partitionRefreshOrigin = refreshOrigin;
+        this.completionRegionStart = refreshOrigin == null ? offset : refreshOrigin.offset();
         this.completionRegionEnd = offset;
         if (!proposalsAfterPartitionFiltering.isEmpty()) {
             this.partitionFilteredRequest = request;
@@ -221,40 +242,39 @@ public class SQLContentAssistant extends ContentAssistant {
         this.completionRegionEnd = -1;
         this.partitionFilteredRequest = null;
         this.regularTableProposals = List.of();
+        this.partitionRefreshOrigin = null;
     }
 
     boolean getCompletionSimpleMode(boolean simpleMode) {
-        return refreshSimpleMode == null ? simpleMode : refreshSimpleMode;
+        return partitionRefreshOrigin == null ? simpleMode : partitionRefreshOrigin.simpleMode();
     }
 
     boolean isRefreshingProposals() {
-        return refreshSimpleMode != null;
+        return partitionRefreshOrigin != null;
     }
 
     private void refreshPartitionProposals(
         @NotNull ITextViewer viewer,
-        @NotNull DocumentEvent event,
-        int offset,
-        boolean simpleMode
+        @NotNull PartitionRefresh refresh
     ) {
-        if (pendingPartitionRefresh != event) {
+        if (pendingPartitionRefresh != refresh) {
             return;
         }
         pendingPartitionRefresh = null;
-        if (installedTextViewer != viewer || viewer.getDocument() != event.getDocument()
+        if (installedTextViewer != viewer
             || viewer.getTextWidget().isDisposed() || !viewer.getTextWidget().isFocusControl()
-            || viewer.getSelectedRange().x != offset || viewer.getSelectedRange().y != 0
-            || (event.getDocument() instanceof IDocumentExtension4 document
-                && document.getModificationStamp() != event.getModificationStamp())
+            || !refresh.matches(viewer)
         ) {
             return;
         }
         hide();
-        refreshSimpleMode = simpleMode;
+        partitionRefreshOrigin = refresh.origin();
         try {
             showPossibleCompletions();
         } finally {
-            refreshSimpleMode = null;
+            if (!isProposalPopupActive()) {
+                partitionRefreshOrigin = null;
+            }
         }
     }
 

@@ -505,6 +505,22 @@ public class SQLQueryCompletionAnalyzerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void testFilteredPartitionStaysVisibleAsQualifiedSource() throws DBException {
+        DBSObjectFilter filter = new DBSObjectFilter();
+        filter.addExclude("eventsleaf");
+        RequestResult request = RequestBuilder
+            .schemas(d -> d.schema("reporting", s -> s.partitionTable("eventsleaf", t -> t.attribute("id"))))
+            .navigatorFilter(filter)
+            .prepare();
+
+        Set<String> qualifiers = request.requestNewStrings("SELECT reporting.events|.id FROM reporting.eventsleaf");
+        Assertions.assertTrue(qualifiers.stream().anyMatch(p -> p.endsWith("eventsleaf")), qualifiers::toString);
+
+        Set<String> tables = request.requestNewStrings("SELECT * FROM reporting.events|");
+        Assertions.assertTrue(tables.stream().noneMatch(p -> p.contains("eventsleaf")), tables::toString);
+    }
+
+    @Test
     public void testUsedTablePartitionStaysVisible() throws DBException {
         final RequestResult request = RequestBuilder
             .tables(s -> {

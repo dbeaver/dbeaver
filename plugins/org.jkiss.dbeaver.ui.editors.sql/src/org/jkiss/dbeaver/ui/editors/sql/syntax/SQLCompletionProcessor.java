@@ -28,6 +28,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPNamedObject;
 import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
@@ -37,6 +38,7 @@ import org.jkiss.dbeaver.model.runtime.DBRRunnableParametrized;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionActivityTracker;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionAnalyzer;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionHelper;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionProposalBase;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionRequest;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserPartitions;
@@ -340,7 +342,32 @@ public class SQLCompletionProcessor implements IContentAssistProcessor {
                 }
             }
         }
+        if (completionJobs.size() > 1 && proposals.stream().anyMatch(p ->
+            SQLCompletionHelper.isNonPartitionTableOrView(getTableReferenceObject(p))
+        )) {
+            // Either engine can find a regular table that the other engine did not see.
+            partitionFallback |= proposals.removeIf(p -> p instanceof SQLQueryCompletionProposal semantic
+                ? semantic.isUnreferencedPartition()
+                : SQLCompletionHelper.isTablePartition(getTableReferenceObject(p)));
+        }
         return new CompletionResult(proposals, partitionFallback);
+    }
+
+    @Nullable
+    private static DBPNamedObject getTableReferenceObject(@NotNull ICompletionProposal proposal) {
+        if (proposal instanceof SQLQueryCompletionProposal semantic) {
+            return switch (semantic.getItemKind()) {
+                case NEW_TABLE_NAME, USED_TABLE_NAME, RELATED_TABLE_NAME -> semantic.getObject();
+                default -> null;
+            };
+        }
+        if (proposal instanceof SQLCompletionProposalBase legacy) {
+            SQLCompletionRequest.QueryType queryType = legacy.getRequest().getQueryType();
+            if (queryType == SQLCompletionRequest.QueryType.TABLE || queryType == SQLCompletionRequest.QueryType.JOIN) {
+                return legacy.getObject();
+            }
+        }
+        return null;
     }
 
     private record CompletionResult(@NotNull Set<ICompletionProposal> proposals, boolean partitionFallback) {

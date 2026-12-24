@@ -56,6 +56,7 @@ public class SQLQueryCompletionProposal extends CompletionProposalBase {
     protected final SQLQueryWordEntry filterString;
 
     protected int proposalScore;
+    private boolean unreferencedPartition;
 
     protected boolean cachedProposalInfoComputed = false;
     protected Object cachedProposalInfo = null;
@@ -97,6 +98,14 @@ public class SQLQueryCompletionProposal extends CompletionProposalBase {
     @Nullable
     public DBSObject getObject() {
         return this.object;
+    }
+
+    public boolean isUnreferencedPartition() {
+        return this.unreferencedPartition;
+    }
+
+    void setUnreferencedPartition(boolean unreferencedPartition) {
+        this.unreferencedPartition = unreferencedPartition;
     }
 
     @Override

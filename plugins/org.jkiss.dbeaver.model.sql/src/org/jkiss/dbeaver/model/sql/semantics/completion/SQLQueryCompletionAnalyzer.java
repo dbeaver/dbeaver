@@ -138,7 +138,8 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
         for (SQLQueryCompletionSet completionSet : completionSets) {
             for (SQLQueryCompletionItem item : completionSet.getItems()) {
                 DBSObject object = SQLQueryConnectionDummyContext.isDummyObject(item.getObject()) ? null : item.getObject();
-                if (hasNonPartitionTableOrView && isUnreferencedPartition(item, object)) {
+                boolean unreferencedPartition = isUnreferencedPartition(item, object);
+                if (hasNonPartitionTableOrView && unreferencedPartition) {
                     this.tablePartitionsHidden = true;
                     continue;
                 }
@@ -147,7 +148,7 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
                     String decoration = item.apply(SQLQueryCompletionExtraTextProvider.INSTANCE);
                     String description = item.apply(SQLQueryCompletionDescriptionProvider.INSTANCE);
                     String replacementString = this.prepareReplacementString(item, text, completionContext);
-                    proposals.add(this.createProposal(
+                    SQLQueryCompletionProposal proposal = this.createProposal(
                         item.getKind(),
                         object,
                         this.prepareProposalImage(item),
@@ -159,7 +160,9 @@ public class SQLQueryCompletionAnalyzer implements DBRRunnableParametrized<DBRPr
                         completionSet.getReplacementLength(),
                         item.getFilterInfo(),
                         item.getScore()
-                    ));
+                    );
+                    proposal.setUnreferencedPartition(unreferencedPartition);
+                    proposals.add(proposal);
                 }
             }
         }
