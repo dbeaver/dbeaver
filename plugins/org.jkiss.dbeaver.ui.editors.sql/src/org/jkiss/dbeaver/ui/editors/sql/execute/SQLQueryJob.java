@@ -492,7 +492,9 @@ public class SQLQueryJob extends DataSourceJob {
             // Validate all transactional queries
             if (!SQLSemanticProcessor.isSelectQuery(session.getDataSource().getSQLDialect(), sqlQuery.getText())) {
 
-                int confirmResult = confirmQueryExecution(sqlQuery, queries.size() > 1);
+                int confirmResult = confirmQueryExecution(
+                    getDataSourceContainer().getConnectionConfiguration().getConnectionType(), sqlQuery, queries.size() > 1
+                );
                 switch (confirmResult) {
                     case IDialogConstants.NO_ID:
                         return true;
@@ -633,7 +635,9 @@ public class SQLQueryJob extends DataSourceJob {
             }
         }
         catch (Throwable ex) {
-            if (DBExecUtils.isExecutionCanceled(dataSource, ex) || monitor.isCanceled()) {
+            // Statement timeouts raise the same SQL state as a user cancel (e.g. 57014 in PostgreSQL),
+            // so only a canceled monitor means that the user stopped the query
+            if (monitor.isCanceled()) {
                 executionCanceled = true;
             } else if (!(ex instanceof DBException)) {
                 log.error("Unexpected error while processing SQL", ex);
@@ -1166,8 +1170,11 @@ public class SQLQueryJob extends DataSourceJob {
         closeStatement();
     }
 
-    private int confirmQueryExecution(@NotNull final SQLQuery query, final boolean scriptMode) {
-        final DBPConnectionType connectionType = getDataSourceContainer().getConnectionConfiguration().getConnectionType();
+    public static int confirmQueryExecution(
+        @NotNull DBPConnectionType connectionType,
+        @NotNull SQLQuery query,
+        boolean scriptMode
+    ) {
         return new UITask<Integer>() {
             @Override
             protected Integer runTask() {

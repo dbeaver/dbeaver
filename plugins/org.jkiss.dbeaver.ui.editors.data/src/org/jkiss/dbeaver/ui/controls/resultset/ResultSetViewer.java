@@ -2838,12 +2838,16 @@ public class ResultSetViewer extends Viewer
      * Sets new metadata of result set
      * @param resultSet  resultset
      * @param attributes attributes metadata
+     * @param properties optional properties shared by all rows
      */
-    void setMetaData(@NotNull DBCResultSet resultSet, @NotNull DBDAttributeBinding[] attributes)
-    {
+    void setMetaData(
+        @NotNull DBCResultSet resultSet,
+        @NotNull DBDAttributeBinding[] attributes,
+        @Nullable DBCResultSetProperties properties
+    ) {
         fireResultSetRefresh();
         UIUtils.syncExec(undoRedoManager::clear);
-        model.setMetaData(resultSet, attributes);
+        model.setMetaData(resultSet, attributes, properties);
         activePresentation.clearMetaData();
     }
 

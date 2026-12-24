@@ -17,16 +17,59 @@
 package org.jkiss.dbeaver.model.datadam.auth;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 class DBDamSecretStoreTest {
+    private static final DDRemoteDamHandshakeRequest HELLO = new DDRemoteDamHandshakeRequest(
+        "deployment", "instance", "workspace", "original", "DBeaver", "1.0");
+
+    @NotNull
+    private static String token(@NotNull String user) {
+        String claims = "{\"iss\":\"https://sso.example.test\",\"source\":\"desktop\",\"sub\":\"" + user + "\"}";
+        return "e30." + Base64.getUrlEncoder().withoutPadding().encodeToString(claims.getBytes(StandardCharsets.UTF_8)) + ".AA";
+    }
+
+    @Test
+    void newDamSurvivesRestartWithoutChangingOtherUsersOrTheOriginalSecret() throws DBException {
+        var storage = Mockito.mock(DDSecretStorage.class);
+        var entries = new HashMap<String, String>();
+        Mockito.when(storage.getEncryptedSecretValue(Mockito.anyString(), Mockito.anyString()))
+            .thenAnswer(call -> entries.get(call.getArgument(0) + "." + call.getArgument(1)));
+        Mockito.doAnswer(call -> {
+            entries.put(call.getArgument(0) + "." + call.getArgument(1), call.getArgument(2));
+            return null;
+        }).when(storage).setEncryptedSecretValue(Mockito.anyString(), Mockito.anyString(), Mockito.anyString());
+        var store = new DBDamSecretStore(storage);
+        var original = store.getRegistration(HELLO, token("one"), false);
+        var registered = store.getRegistration(HELLO, token("one"), true);
+        Assertions.assertNotEquals(original.request().clientDamId(), registered.request().clientDamId());
+        Assertions.assertNotEquals(original.damSecret(), registered.damSecret());
+        Assertions.assertEquals(HELLO.workspaceId(), registered.request().workspaceId());
+        Assertions.assertEquals(HELLO.appDeploymentId(), registered.request().appDeploymentId());
+        var reopened = new DBDamSecretStore(storage);
+        Assertions.assertEquals(registered, reopened.getRegistration(HELLO, token("one"), false));
+        Assertions.assertEquals(original, reopened.getRegistration(HELLO, token("two"), false));
+        Assertions.assertEquals(3, entries.size());
+    }
+
+    @Test
+    void cannotSwitchRegistrationIfANewSecretCannotBeReadBack() throws DBException {
+        var storage = Mockito.mock(DDSecretStorage.class);
+        var store = new DBDamSecretStore(storage);
+        Assertions.assertThrows(DBException.class, () -> store.getRegistration(HELLO, token("one"), true));
+        Mockito.verify(storage, Mockito.never()).setEncryptedSecretValue(
+            Mockito.anyString(), Mockito.eq(HELLO.clientDamId()), Mockito.anyString());
+    }
+
     @Test
     void reusesTheStoredSecretOnlyForTheSameClientDamId() throws DBException {
         var storage = Mockito.mock(DDSecretStorage.class);

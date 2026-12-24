@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.format.SQLFormatUtils;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBStructUtils;
+import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.utils.CommonUtils;
 
@@ -80,14 +81,23 @@ public class SQLGeneratorDDL extends SQLGenerator<DBPScriptObject> {
         addOptions(options);
 
         String definitionText = CommonUtils.notEmpty(object.getObjectDefinitionText(monitor, options)).trim();
-        sql.append(definitionText);
         String delimiter = SQLConstants.DEFAULT_STATEMENT_DELIMITER;
+        SQLDialect sqlDialect = null;
         if (object instanceof DBSObject) {
-            SQLDialect sqlDialect = ((DBSObject) object).getDataSource().getSQLDialect();
+            sqlDialect = ((DBSObject) object).getDataSource().getSQLDialect();
             delimiter =  SQLUtils.getDefaultScriptDelimiter(sqlDialect);
         }
-        if (!definitionText.endsWith(delimiter)) {
-            sql.append(SQLConstants.DEFAULT_STATEMENT_DELIMITER);
+        // A routine body contains statement delimiters: redefine the delimiter (e.g. MySQL DELIMITER $$)
+        // so the generated script can be executed as is, like the script DBeaver generates on routine save
+        String wrappedText = object instanceof DBSProcedure && sqlDialect != null ?
+            SQLUtils.wrapWithDelimiterRedefinition(sqlDialect, definitionText, "\n") : null;
+        if (wrappedText != null) {
+            sql.append(wrappedText);
+        } else {
+            sql.append(definitionText);
+            if (!definitionText.endsWith(delimiter)) {
+                sql.append(SQLConstants.DEFAULT_STATEMENT_DELIMITER);
+            }
         }
         sql.append("\n");
         if (object instanceof DBPScriptObjectExt) {

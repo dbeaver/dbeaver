@@ -21,6 +21,8 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoClient;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoLogin;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -31,6 +33,63 @@ import java.net.http.HttpConnectTimeoutException;
 import java.util.Set;
 
 class DBDamTokenManagerTest {
+    private static final URI RESOURCE = URI.create("https://storage.example.test");
+
+    @NotNull
+    private DBDamTokenManager loadValidToken(@NotNull DBDamTokenStore store) throws DBException {
+        var saved = new DBDamUserToken("access", "https://sso.example.test",
+            Set.of(RESOURCE.toString()), Set.of("mcp:connect"), "refresh");
+        Mockito.when(store.hasSavedToken()).thenReturn(true);
+        Mockito.when(store.load()).thenReturn(saved);
+        var validator = Mockito.mock(DBDamTokenValidator.class);
+        Mockito.when(validator.matchesResource(saved, RESOURCE)).thenReturn(true);
+        Mockito.when(validator.matchesIssuer(saved)).thenReturn(true);
+        var manager = new DBDamTokenManager(store, validator, Mockito.mock(DBDamSsoLogin.class));
+        manager.load(RESOURCE);
+        return manager;
+    }
+
+    @Test
+    void retryAfterRepeatedDenialSavesTokenWithoutReopeningBrowser() throws Exception {
+        verifyKeyringRecovery(true);
+    }
+
+    @Test
+    void canceledKeyringPromptDoesNotSignInOrClearCredentials() throws Exception {
+        verifyKeyringRecovery(false);
+    }
+
+    private void verifyKeyringRecovery(boolean retry) throws Exception {
+        var login = Mockito.mock(DBDamSsoLogin.class);
+        var monitor = Mockito.mock(DBRProgressMonitor.class);
+        var response = Mockito.mock(DDSsoTokenResponse.class);
+        Mockito.when(response.accessToken()).thenReturn("access");
+        Mockito.when(response.scope()).thenReturn("mcp:connect");
+        Mockito.when(login.login(Mockito.any(), Mockito.isNull(), Mockito.any(), Mockito.eq(monitor), Mockito.any()))
+            .thenReturn(response);
+        var validator = Mockito.mock(DBDamTokenValidator.class);
+        Mockito.when(validator.getIssuer("access")).thenReturn("https://sso.example.test");
+        Mockito.when(validator.matchesIssuer(Mockito.any())).thenReturn(true);
+        var store = Mockito.mock(DBDamTokenStore.class);
+        var denied = new DBKeychainException("denied");
+        var failure = new DBException("Could not save token", denied);
+        Mockito.doThrow(failure).doThrow(failure).doNothing().when(store).save(Mockito.any());
+        var manager = new DBDamTokenManager(store, validator, login);
+        var listener = Mockito.mock(DBDamAccessListener.class);
+        manager.addAccessListener(listener);
+        var recovery = Mockito.mock(DBDamTokenManager.KeyringRecovery.class);
+        Mockito.when(recovery.retry(denied)).thenReturn(retry);
+
+        manager.signIn(monitor, recovery);
+
+        Mockito.verify(login).login(Mockito.any(), Mockito.isNull(), Mockito.any(), Mockito.eq(monitor), Mockito.any());
+        Mockito.verify(recovery, Mockito.times(retry ? 2 : 1)).retry(denied);
+        Mockito.verify(listener, Mockito.times(retry ? 1 : 0)).signedIn();
+        Mockito.verify(store, Mockito.times(retry ? 3 : 1)).save(Mockito.any());
+        Mockito.verify(store, Mockito.never()).clear();
+        Assertions.assertEquals(retry ? DBDamTokenManager.Status.SIGNED_IN : DBDamTokenManager.Status.UNLOADED, manager.getStatus());
+    }
+
     @Test
     void refreshFailureThrowsWithoutOverwritingSavedCredentials() throws Exception {
         verifyRefreshFailure(new DBException("Offline", new IOException("Connection failed")), false);
@@ -39,6 +98,46 @@ class DBDamTokenManagerTest {
     @Test
     void explicitInvalidGrantDeletesSavedCredentials() throws Exception {
         verifyRefreshFailure(new DBDamSsoClient.InvalidGrantException(), true);
+    }
+
+    @Test
+    void deletedUserClearsLocalCredentialsAndNotifiesListeners() throws Exception {
+        var store = Mockito.mock(DBDamTokenStore.class);
+        var manager = loadValidToken(store);
+        var listener = Mockito.mock(DBDamAccessListener.class);
+        manager.addAccessListener(listener);
+
+        Mockito.doAnswer(invocation -> {
+            Assertions.assertEquals(DBDamTokenManager.Status.SIGNED_OUT, manager.getStatus());
+            return null;
+        }).when(listener).accessChanging();
+        Assertions.assertFalse(manager.signOutDeletedUser(() -> false));
+        Assertions.assertEquals(DBDamTokenManager.Status.SIGNED_IN, manager.getStatus());
+        Assertions.assertTrue(manager.signOutDeletedUser(() -> true));
+        Assertions.assertFalse(manager.signOutDeletedUser(() -> true));
+
+        Assertions.assertEquals(DBDamTokenManager.Status.SIGNED_OUT, manager.getStatus());
+        Assertions.assertThrows(DBException.class, () -> manager.getAccessTokenForResource(RESOURCE));
+        var order = Mockito.inOrder(listener, store);
+        order.verify(listener).accessChanging();
+        order.verify(store).clear();
+        order.verify(listener).accessChanged(DBDamTokenManager.Status.SIGNED_OUT);
+    }
+
+    @Test
+    void handshakeRejectionChecksRefreshGrantEvenBeforeTokenExpiry() throws Exception {
+        var store = Mockito.mock(DBDamTokenStore.class);
+        var manager = loadValidToken(store);
+        var listener = Mockito.mock(DBDamAccessListener.class);
+        manager.addAccessListener(listener);
+        try (var clients = Mockito.mockConstruction(DBDamSsoClient.class, (client, context) ->
+            Mockito.when(client.refresh("refresh", "mcp:connect")).thenThrow(new DBDamSsoClient.InvalidGrantException()))) {
+            Assertions.assertEquals("access", manager.refreshRejectedToken(RESOURCE, "older"));
+            Assertions.assertTrue(clients.constructed().isEmpty());
+            Assertions.assertThrows(DBException.class, () -> manager.refreshRejectedToken(RESOURCE, "access"));
+            Mockito.verify(store).clear();
+            Mockito.verify(listener).accessChanged(DBDamTokenManager.Status.INVALID_TOKEN);
+        }
     }
 
     @Test

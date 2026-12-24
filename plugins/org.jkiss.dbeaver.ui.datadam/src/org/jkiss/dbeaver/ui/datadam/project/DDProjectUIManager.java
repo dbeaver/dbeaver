@@ -33,6 +33,7 @@ import org.jkiss.dbeaver.model.app.DBPProjectManager;
 import org.jkiss.dbeaver.model.datadam.DDProductConfig;
 import org.jkiss.dbeaver.model.datadam.auth.DDKeyBundle;
 import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamKeyBundleService;
+import org.jkiss.dbeaver.model.datadam.auth.desktop.DBDamTokenManager;
 import org.jkiss.dbeaver.model.datadam.rpc.DBDamSettingsStore;
 import org.jkiss.dbeaver.model.datadam.rpc.DDSharedProjectEventsServiceDesktop;
 import org.jkiss.dbeaver.model.datadam.sync.project.DDProjectManager;
@@ -91,6 +92,7 @@ public class DDProjectUIManager {
 
     public boolean isProjectSyncReady() {
         return DDProductConfig.isIntegrationEnabled()
+            && DBDamTokenManager.getInstance().getStatus() == DBDamTokenManager.Status.SIGNED_IN
             && keys.getStatus() == DBDamKeyBundleService.Status.MATCHES_SESSION;
     }
 
@@ -276,13 +278,13 @@ public class DDProjectUIManager {
         @NotNull
         @Override
         protected IStatus run(@NotNull DBRProgressMonitor monitor) {
-            if (monitor.isCanceled()) {
+            if (monitor.isCanceled() || !isProjectSyncReady()) {
                 return Status.CANCEL_STATUS;
             }
             DBPProject project = local.project();
             try {
                 ProjectStatus status = remote == null ? ProjectStatus.MISSING_ON_SERVER : manager.calculateSyncStatus(project);
-                if (monitor.isCanceled()) {
+                if (monitor.isCanceled() || !isProjectSyncReady()) {
                     return Status.CANCEL_STATUS;
                 }
                 view = new DDProjectView(
@@ -291,6 +293,9 @@ public class DDProjectUIManager {
                 );
                 return Status.OK_STATUS;
             } catch (DBException e) {
+                if (!isProjectSyncReady()) {
+                    return Status.CANCEL_STATUS;
+                }
                 return Status.error("Could not load DataDam project '" + project.getName() + "'", e);
             }
         }
