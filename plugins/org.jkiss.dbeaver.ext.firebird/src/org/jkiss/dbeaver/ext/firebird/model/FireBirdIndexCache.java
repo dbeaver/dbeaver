@@ -135,6 +135,9 @@ public class FireBirdIndexCache
         @NotNull GenericStructContainer owner,
         @Nullable FireBirdTable forParent
     ) throws DBException {
+        if (forParent != null) {
+            owner.getTableCache().loadChildren(monitor, owner, forParent);
+        }
         super.loadObjects(monitor, owner, forParent);
         // A bulk query that finds no new rows leaves the global list incomplete.
         // Rebuild it from the per-table entries, including indexes loaded individually.
