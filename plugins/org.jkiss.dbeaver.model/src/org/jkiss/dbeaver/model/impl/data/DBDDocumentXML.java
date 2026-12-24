@@ -21,19 +21,22 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.data.DBDDocument;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.DBRRunnable;
 import org.jkiss.dbeaver.utils.MimeTypes;
 import org.jkiss.utils.xml.XMLUtils;
 import org.w3c.dom.Document;
+import org.xml.sax.InputSource;
 
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import javax.xml.parsers.SAXParserFactory;
 import javax.xml.transform.Result;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.dom.DOMResult;
 import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.sax.SAXSource;
 import javax.xml.transform.stream.StreamResult;
-import javax.xml.transform.stream.StreamSource;
 
 /**
  * XML document
@@ -90,18 +93,28 @@ public class DBDDocumentXML implements DBDDocument {
 
     @Override
     public void updateDocument(@NotNull DBRProgressMonitor monitor, @NotNull Reader reader) throws IOException, DBException {
+        updateDocument(reader, null);
+    }
+
+    void updateDocument(@NotNull Reader reader, @Nullable DBRRunnable saveContent) throws DBException {
+        Document parsed;
         try {
+            SAXParserFactory parserFactory = XMLUtils.newSecureSAXParserFactory();
+            parserFactory.setNamespaceAware(true);
+            SAXSource source = new SAXSource(parserFactory.newSAXParser().getXMLReader(), new InputSource(reader));
             Transformer transformer = XMLUtils.newSecureTransformerFactory().newTransformer();
             DOMResult output = new DOMResult();
-
-            transformer.transform(
-                new StreamSource(reader),
-                output);
-            document = (Document) output.getNode();
-            modified = true;
+            transformer.transform(source, output);
+            parsed = (Document) output.getNode();
         } catch (Exception e) {
             throw new DBException("Error transforming XML document", e);
         }
+        // Publish the new DOM only after the backing content has accepted the validated XML.
+        if (saveContent != null) {
+            saveContent.run();
+        }
+        document = parsed;
+        modified = true;
     }
 
     @Nullable

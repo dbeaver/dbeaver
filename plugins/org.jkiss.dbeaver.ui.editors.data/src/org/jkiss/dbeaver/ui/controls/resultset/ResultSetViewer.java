@@ -4848,7 +4848,15 @@ public class ResultSetViewer extends Viewer
         @NotNull ResultSetSaveSettings settings,
         @Nullable final DBDDataUpdateListener listener
     ) {
-        UIUtils.syncExec(() -> getActivePresentation().applyChanges());
+        Boolean applied = UITask.run(() -> {
+            IResultSetPresentation presentation = getActivePresentation();
+            presentation.applyChanges();
+            // A failed validation leaves the editor open with unapplied changes.
+            return !presentation.isDirty();
+        });
+        if (!Boolean.TRUE.equals(applied)) {
+            return false;
+        }
         try {
             final ResultSetPersister persister = createDataPersister(false);
             final DBDDataUpdateListener applyListener = success -> {
