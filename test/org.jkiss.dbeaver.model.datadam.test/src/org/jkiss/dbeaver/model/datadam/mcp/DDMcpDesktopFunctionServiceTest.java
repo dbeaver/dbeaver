@@ -62,6 +62,7 @@ import org.mockito.Mockito;
 
 import java.net.UnknownHostException;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -73,26 +74,30 @@ class DDMcpDesktopFunctionServiceTest {
         var type = DDMcpDatabaseAuthentication.Request.class;
         var id = UUID.randomUUID();
         var credentials = Map.of("userName", "user", "userPassword", "fixture-password");
-        Assertions.assertEquals(new Request("native", "query", id, credentials),
-            codec.decode(Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(), "credentials", credentials),
-                type));
-        Assertions.assertEquals(new Request("native", "query", id, Map.of()),
-            codec.decode(Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(), "credentials", Map.of()), type));
+        var frame = new HashMap<String, Object>();
+        frame.put("functionId", "query");
+        frame.put("requestId", id.toString());
+        frame.put("operation", "DESCRIBE");
+        frame.put("credentials", Map.of());
+        Assertions.assertEquals(Request.describe("query", id), codec.decode(frame, type));
+        frame.put("operation", "SUBMIT");
+        frame.put("authModel", "native");
+        frame.put("credentials", credentials);
+        Assertions.assertEquals(Request.submit("query", id, "native", credentials), codec.decode(frame, type));
         Assertions.assertThrows(JsonParseException.class, () -> codec.decode(null, type));
-        for (var payload : List.of(
-            Map.of("authModel", "native", "functionId", true, "requestId", id.toString(), "credentials", credentials),
-            Map.of("authModel", "native", "functionId", "query", "requestId", "1-1-1-1-1", "credentials", credentials),
-            Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(), "credentials", "fixture-password"),
-            Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(),
-                "credentials", Map.of("userName", 123, "userPassword", "fixture-password")),
-            Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(),
-                "credentials", Map.of("userName", "user", "userPassword", false)))) {
+        for (var invalid : List.of(
+            Map.entry("functionId", true),
+            Map.entry("requestId", "1-1-1-1-1"),
+            Map.entry("credentials", "fixture-password"),
+            Map.entry("credentials", Map.of("userName", 123, "userPassword", "fixture-password")),
+            Map.entry("credentials", Map.of("userName", "user", "userPassword", false)))) {
+            var payload = new HashMap<>(frame);
+            payload.put(invalid.getKey(), invalid.getValue());
             var error = Assertions.assertThrows(JsonParseException.class, () -> codec.decode(payload, type));
             Assertions.assertFalse(error.toString().contains("fixture-password"));
         }
-        var incomplete = Map.of("authModel", "native", "functionId", "query", "requestId", id.toString(),
-            "credentials", Map.of("userPassword", "fixture-password"));
-        var error = Assertions.assertThrows(IllegalArgumentException.class, () -> codec.decode(incomplete, type));
+        frame.put("credentials", Map.of("userPassword", "fixture-password"));
+        var error = Assertions.assertThrows(IllegalArgumentException.class, () -> codec.decode(frame, type));
         Assertions.assertFalse(error.toString().contains("fixture-password"));
     }
 
@@ -216,11 +221,11 @@ class DDMcpDesktopFunctionServiceTest {
                 Assertions.assertNotNull(challenge);
                 Assertions.assertEquals(Boolean.TRUE, challenge.authenticatedResume());
                 var requestId = challenge.databaseAuthenticationRequestId();
-                var lookup = new Request("native", "db_executeDQL", requestId, Map.of());
+                var lookup = Request.describe("db_executeDQL", requestId);
                 var pending = service.authenticateDatabase(lookup);
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("saved-user"), pending.authentication());
                 Mockito.verify(source, Mockito.never()).createIsolatedCopy();
-                var request = new Request("native", "db_executeDQL", requestId,
+                var request = Request.submit("db_executeDQL", requestId, "native",
                     Map.of("userName", "db-user", "userPassword", "db-password"));
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(request).status());
                 Assertions.assertNull(configuration.getUserPassword());

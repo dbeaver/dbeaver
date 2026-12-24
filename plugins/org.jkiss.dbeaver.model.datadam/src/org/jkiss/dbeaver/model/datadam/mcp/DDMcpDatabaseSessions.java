@@ -165,11 +165,14 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             if (session.attempts >= MAX_ATTEMPTS) {
                 return expired();
             }
-            var credentials = request.credentials();
-            if (credentials.isEmpty()) {
+            if (request.operation() == DDMcpDatabaseAuthentication.Operation.DESCRIBE) {
                 return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.PENDING, source.getName(),
                     DDMcpDatabaseAuthentication.Authentication.nativeForm(suggestedUsername(source)));
             }
+            if (!AuthModelDatabaseNative.ID.equals(request.authModel())) {
+                return expired();
+            }
+            var credentials = request.credentials();
             // The driver may have been removed while the browser form was open.
             if (!isDriverInstalled(source)) {
                 remove(session);

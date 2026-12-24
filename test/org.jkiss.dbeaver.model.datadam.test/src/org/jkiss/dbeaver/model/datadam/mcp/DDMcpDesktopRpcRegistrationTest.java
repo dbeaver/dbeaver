@@ -76,7 +76,7 @@ class DDMcpDesktopRpcRegistrationTest {
             var resumed = new DDMcpFunctionCall("tool", Map.of(), null, "client", UUID.randomUUID());
             var refusedResume = catalog.getValue().callAuthenticatedFunction(resumed);
             Assertions.assertEquals("MCP is disabled", refusedResume.accessDeniedMessage());
-            var authRequest = new Request("native", "tool", UUID.randomUUID(),
+            var authRequest = Request.submit("tool", UUID.randomUUID(), "native",
                 Map.of("userName", "user", "userPassword", "fixture-password"));
             var refusedLogin = Assertions.assertThrows(DDMcpFunctionException.class,
                 () -> catalog.getValue().authenticateDatabase(authRequest));
