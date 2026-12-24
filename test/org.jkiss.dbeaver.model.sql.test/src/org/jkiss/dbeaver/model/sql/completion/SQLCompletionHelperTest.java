@@ -137,6 +137,23 @@ public class SQLCompletionHelperTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void tableWithPartitionFlagIsClassifiedAsPartition() {
+        DBSTable table = mock(DBSTable.class);
+        when(table.isPartition()).thenReturn(true);
+
+        Assertions.assertTrue(SQLCompletionHelper.isTablePartition(table));
+        Assertions.assertFalse(SQLCompletionHelper.isNonPartitionTableOrView(table));
+    }
+
+    @Test
+    public void regularTableIsClassifiedAsNonPartition() {
+        DBSTable table = mock(DBSTable.class);
+
+        Assertions.assertFalse(SQLCompletionHelper.isTablePartition(table));
+        Assertions.assertTrue(SQLCompletionHelper.isNonPartitionTableOrView(table));
+    }
+
+    @Test
     public void referenceToNonTableIsNotTableOrView() throws DBException {
         DBSObjectReference reference = mock(DBSObjectReference.class);
         when(reference.isTablePartition()).thenReturn(false);

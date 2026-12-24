@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.postgresql.model;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.sql.completion.SQLCompletionHelper;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -85,6 +86,18 @@ public class PostgreTablePartitionTest extends DBeaverUnitTest {
         Assertions.assertSame(partition, subPartition.getPartitionParent());
         Assertions.assertSame(parentTable, partition.getParentTable());
         assertPathEndsWith(DBUtils.getObjectPath(subPartition, true), testSchema, parentTable, partition, subPartition);
+    }
+
+    @Test
+    public void intermediatePartitionRelationIsClassifiedAsPartition() throws Exception {
+        ResultSet row = Mockito.mock(ResultSet.class);
+        Mockito.when(row.getString("relname")).thenReturn("measurements_2026");
+        Mockito.when(row.getBoolean("relispartition")).thenReturn(true);
+        PostgreTableRegular intermediatePartition = new PostgreTableRegular(testSchema, row);
+
+        Assertions.assertTrue(intermediatePartition.isPartition());
+        Assertions.assertTrue(SQLCompletionHelper.isTablePartition(intermediatePartition));
+        Assertions.assertFalse(SQLCompletionHelper.isNonPartitionTableOrView(intermediatePartition));
     }
 
     private PostgreTablePartition createSchemaPartition(String name) {

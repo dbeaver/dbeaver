@@ -50,7 +50,8 @@ public class SQLCompletionHelper {
         if (object instanceof DBSObjectReference reference) {
             return Boolean.TRUE.equals(isTablePartitionReference(reference));
         }
-        return object instanceof DBSTablePartition;
+        return object instanceof DBSTablePartition
+            || (object instanceof DBSTable table && table.isPartition());
     }
 
     /**
@@ -64,7 +65,7 @@ public class SQLCompletionHelper {
             return Boolean.FALSE.equals(isTablePartitionReference(reference))
                 && isTableOrViewClass(reference.getObjectClass());
         }
-        return (object instanceof DBSTable || object instanceof DBSView) && !(object instanceof DBSTablePartition);
+        return (object instanceof DBSTable || object instanceof DBSView) && !isTablePartition(object);
     }
 
     private static boolean isTableOrViewClass(@Nullable Class<?> objectClass) {
