@@ -223,7 +223,7 @@ class DDMcpDesktopFunctionServiceTest {
                 var requestId = challenge.databaseAuthenticationRequestId();
                 var lookup = Request.describe("db_executeDQL", requestId);
                 var pending = service.authenticateDatabase(lookup);
-                Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("saved-user"), pending.authentication());
+                Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("saved-user", true), pending.authentication());
                 Mockito.verify(source, Mockito.never()).createIsolatedCopy();
                 var request = Request.submit("db_executeDQL", requestId, "native",
                     Map.of("userName", "db-user", "userPassword", "db-password"));

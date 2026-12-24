@@ -89,34 +89,41 @@ class DDMcpDatabaseSessionsTest {
         Mockito.when(isolated.isTemporary()).thenReturn(true);
         Mockito.when(isolated.getId()).thenReturn("source");
         Mockito.when(source.createIsolatedCopy()).thenReturn(failed, failed, isolated);
-        Mockito.when(isolated.connectWithCredentials(Mockito.any(), Mockito.any())).thenAnswer(invocation -> {
-            DBPAuthInfo submitted = invocation.getArgument(1);
-            Assertions.assertEquals("test-user", submitted.getUserName());
-            Assertions.assertEquals("${literal-password}", submitted.getUserPassword());
-            return true;
-        });
         var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
         var project = Mockito.mock(DBPProject.class);
         Mockito.when(catalog.getAllowedConnection("project", "source")).thenReturn(
             new DDMcpConnectionCatalog.AvailableConnection(project, source, true));
 
         var browserSignIns = new DDMcpDatabaseSessions.BrowserSignIns();
-        try (var sessions = new DDMcpDatabaseSessions(browserSignIns)) {
+        var now = new AtomicLong();
+        try (var sessions = new DDMcpDatabaseSessions(browserSignIns, now::get)) {
             var requestId = sessions.request("client-a", "query", "project", source);
             Assertions.assertNotNull(requestId);
             Assertions.assertEquals(requestId, sessions.request("client-a", "metadata", "project", source));
+            Mockito.when(isolated.connectWithCredentials(Mockito.any(), Mockito.any())).thenAnswer(invocation -> {
+                DBPAuthInfo submitted = invocation.getArgument(1);
+                Assertions.assertEquals("test-user", submitted.getUserName());
+                Assertions.assertEquals("${literal-password}", submitted.getUserPassword());
+                now.set(TimeUnit.SECONDS.toNanos(250));
+                Assertions.assertEquals(requestId, sessions.request("client-a", "metadata", "project", source));
+                return true;
+            });
             var nativeCredentials = Map.of("userName", "test-user", "userPassword", "${literal-password}");
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(
                 Request.submit("other-tool", requestId, "native", nativeCredentials), catalog).status());
             var lookup = Request.describe("query", requestId);
             var pending = sessions.authenticate(lookup, catalog);
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.PENDING, pending.status());
-            Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm(null), pending.authentication());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm(null, true), pending.authentication());
+            var empty = Request.submit("query", requestId, "native", Map.of("userName", "test-user", "userPassword", ""));
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(empty, catalog).status());
+            Mockito.verify(source, Mockito.never()).createIsolatedCopy();
+            Mockito.when(driver.isAllowsEmptyPassword()).thenReturn(true);
             Mockito.when(driver.getDefaultUser()).thenReturn("driver-user");
-            Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("driver-user"),
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("driver-user", false),
                 sessions.authenticate(lookup, catalog).authentication());
             var credentials = Request.submit("query", requestId, pending.authentication().modelId(), nativeCredentials);
-            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(empty, catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
             Assertions.assertFalse(sessions.wasAuthorizedInBrowser("project", "source"));
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, sessions.authenticate(credentials, catalog).status());

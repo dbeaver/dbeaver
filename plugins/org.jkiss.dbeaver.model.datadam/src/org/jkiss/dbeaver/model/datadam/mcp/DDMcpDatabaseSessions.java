@@ -98,7 +98,8 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 continue;
             }
             // A retry needs enough time to open the browser and enter credentials.
-            if (session.connection == null && session.deadline - nanoTime.getAsLong() < MIN_REQUEST_REMAINING.toNanos()) {
+            if (session.connection == null && !session.connecting
+                && session.deadline - nanoTime.getAsLong() < MIN_REQUEST_REMAINING.toNanos()) {
                 forget(session);
                 break;
             }
@@ -165,9 +166,10 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             if (session.attempts >= MAX_ATTEMPTS) {
                 return expired();
             }
+            boolean passwordRequired = !source.getDriver().isAllowsEmptyPassword();
             if (request.operation() == DDMcpDatabaseAuthentication.Operation.DESCRIBE) {
                 return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.PENDING, source.getName(),
-                    DDMcpDatabaseAuthentication.Authentication.nativeForm(suggestedUsername(source)));
+                    DDMcpDatabaseAuthentication.Authentication.nativeForm(suggestedUsername(source), passwordRequired));
             }
             if (!AuthModelDatabaseNative.ID.equals(request.authModel())) {
                 return expired();
@@ -178,26 +180,39 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 remove(session);
                 return expired();
             }
-            session.attempts++;
-            var isolated = open(source, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME),
-                credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_PASSWORD));
-            if (isolated == null) {
-                if (session.attempts >= MAX_ATTEMPTS) {
-                    remove(session);
-                }
+            var password = credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_PASSWORD);
+            if (passwordRequired && password.isEmpty()) {
                 return response(DDMcpDatabaseAuthentication.Status.FAILED, source);
             }
             synchronized (this) {
-                if (!closed && sessions.get(session.id) == session && !session.hasExpired()) {
-                    browserSignIns.authorize(session);
-                    session.connection = isolated;
-                    session.deadline = nanoTime.getAsLong() + CONNECTION_TIMEOUT.toNanos();
-                    scheduleExpiry(session, CONNECTION_TIMEOUT);
-                    return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
+                if (sessions.get(session.id) != session || session.hasExpired()) {
+                    return expired();
                 }
+                session.connecting = true;
             }
-            closeConnection(isolated);
-            return expired();
+            try {
+                session.attempts++;
+                var isolated = open(source, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME), password);
+                if (isolated == null) {
+                    if (session.attempts >= MAX_ATTEMPTS) {
+                        remove(session);
+                    }
+                    return response(DDMcpDatabaseAuthentication.Status.FAILED, source);
+                }
+                synchronized (this) {
+                    if (!closed && sessions.get(session.id) == session && !session.hasExpired()) {
+                        browserSignIns.authorize(session);
+                        session.connection = isolated;
+                        session.deadline = nanoTime.getAsLong() + CONNECTION_TIMEOUT.toNanos();
+                        scheduleExpiry(session, CONNECTION_TIMEOUT);
+                        return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
+                    }
+                }
+                closeConnection(isolated);
+                return expired();
+            } finally {
+                session.connecting = false;
+            }
         }
     }
 
@@ -372,6 +387,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         private final boolean accessCheckRequired;
         private final List<DBPDataSourcePermission> restrictions;
         private volatile long deadline = nanoTime.getAsLong() + REQUEST_TIMEOUT.toNanos();
+        private volatile boolean connecting;
         private int attempts;
         @Nullable
         private volatile DBPDataSourceContainer connection;
