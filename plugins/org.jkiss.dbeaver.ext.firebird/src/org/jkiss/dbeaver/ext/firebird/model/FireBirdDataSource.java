@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.firebird.model.plan.FireBirdPlanAnalyser;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
+import org.jkiss.dbeaver.ext.generic.model.GenericTableIndex;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -76,6 +77,7 @@ public class FireBirdDataSource extends GenericDataSource
     }
 
     private Map<String, IntKeyMap<MetaFieldInfo>> metaFields = new HashMap<>();
+    private FireBirdIndexCache indexCache;
     private final FireBirdUserCache userCache = new FireBirdUserCache();
     private final FireBirdPackageCache packageCache = new FireBirdPackageCache();
     private final FireBirdRoleCache roleCache = new FireBirdRoleCache();
@@ -152,6 +154,7 @@ public class FireBirdDataSource extends GenericDataSource
 
         // Init
         super.initialize(monitor);
+        indexCache = new FireBirdIndexCache(getTableCache());
     }
 
     @Nullable
@@ -240,6 +243,35 @@ public class FireBirdDataSource extends GenericDataSource
     @Override
     public List<FireBirdTable> getTables(@NotNull DBRProgressMonitor monitor) throws DBException {
         return (List<FireBirdTable>) super.getTables(monitor);
+    }
+
+    @NotNull
+    public FireBirdIndexCache getFireBirdIndexCache() {
+        return indexCache;
+    }
+
+    @NotNull
+    @Override
+    public List<GenericTableIndex> getIndexes(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getFireBirdIndexCache().getAllObjects(monitor, this);
+    }
+
+    @Override
+    public void cacheStructure(@NotNull DBRProgressMonitor monitor, int scope) throws DBException {
+        if ((scope & STRUCT_ASSOCIATIONS) != 0 && !monitor.isCanceled() && !monitor.isForceCacheUsage()) {
+            // GenericObjectContainer preloads indexes before foreign keys. Reuse the Firebird
+            // objects so it does not issue a second, incomplete getIndexInfo() query.
+            try {
+                List<GenericTableIndex> indexes = getIndexes(monitor);
+                if (!monitor.isCanceled()) {
+                    getIndexCache().setCache(new ArrayList<>(indexes));
+                }
+            } catch (DBException e) {
+                // Keep the other associations available if bulk index loading fails.
+                log.debug("Error caching Firebird indexes", e);
+            }
+        }
+        super.cacheStructure(monitor, scope);
     }
 
     @Nullable

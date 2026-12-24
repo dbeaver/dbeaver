@@ -25,6 +25,7 @@ import com.sun.jna.ptr.PointerByReference;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 
 import java.security.MessageDigest;
 import java.security.ProviderException;
@@ -198,7 +199,7 @@ final class LinuxKeyring {
             Native.SERVICE_UNLOCK.invokeInt(new Object[] { service, list, null, unlocked, error });
             check(error, "unlock collection");
             if (unlocked.getValue() == null) {
-                throw new ProviderException("Linux keyring collection is still locked");
+                throw new DBKeychainException("Linux keyring collection is still locked");
             }
         } finally {
             // The returned GList owns references to its unlocked GObjects.

@@ -17,6 +17,8 @@
 package org.jkiss.dbeaver.ui;
 
 import org.eclipse.core.runtime.preferences.InstanceScope;
+import org.eclipse.e4.ui.css.swt.engine.CSSSWTEngineImpl;
+import org.eclipse.e4.ui.css.swt.helpers.CSSSWTColorHelper;
 import org.eclipse.e4.ui.css.swt.internal.theme.Theme;
 import org.eclipse.e4.ui.css.swt.internal.theme.ThemeEngine;
 import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
@@ -26,17 +28,20 @@ import org.eclipse.jface.action.ToolBarManager;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.ToolBar;
 import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.editors.text.EditorsUI;
 import org.eclipse.ui.internal.IWorkbenchThemeConstants;
+import org.eclipse.ui.internal.WorkbenchPlugin;
 import org.eclipse.ui.preferences.ScopedPreferenceStore;
 import org.eclipse.ui.texteditor.AbstractTextEditor;
 import org.eclipse.ui.themes.ITheme;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 import org.osgi.framework.Bundle;
@@ -44,7 +49,10 @@ import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.ServiceReference;
 
+import java.io.IOException;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * UI Utils
@@ -95,6 +103,49 @@ public class UIStyles {
         String curThemeId = theme.getId();
         return THEME_DARK_ID.equals(curThemeId) ||
             (THEME_HIGH_CONTRAST_ID.equals(curThemeId) && UIUtils.isDark(getDefaultTextBackground().getRGB()));
+    }
+
+    /**
+     * Returns the icon colors of the light or dark DBeaver stylesheet, by color definition id.
+     * User overrides are not included.
+     */
+    @NotNull
+    static Map<String, RGB> getStylesheetIconColors(boolean dark) {
+        return dark ? IconColors.DARK : IconColors.LIGHT;
+    }
+
+    // Loaded on first use only: needed when Cocoa shows the menu bar in the other appearance.
+    private static final class IconColors {
+        private static final Map<String, RGB> LIGHT = readColors("/css/e4-dbeaver-widgets.css");
+        private static final Map<String, RGB> DARK = readColors("/css/e4-dark-dbeaver-widgets.css");
+
+        @NotNull
+        private static Map<String, RGB> readColors(@NotNull String path) {
+            var stylesheet = UIStyles.class.getResource(path);
+            if (stylesheet == null) {
+                return Map.of();
+            }
+            var registry = WorkbenchPlugin.getDefault().getThemeRegistry();
+            var engine = new CSSSWTEngineImpl(Display.getCurrent());
+            try (var stream = stylesheet.openStream()) {
+                engine.parseStyleSheet(stream, stylesheet.toExternalForm());
+                Map<String, RGB> colors = new HashMap<>();
+                for (String colorId : IconThemeManager.ICON_COLOR_IDS) {
+                    var definition = registry.findColor(colorId);
+                    var style = definition == null ? null : engine.computeStyle(engine.getElement(definition), null);
+                    var color = style == null ? null : CSSSWTColorHelper.getRGBA(style.getPropertyCSSValue("color"));
+                    if (color != null) {
+                        colors.put(colorId, color.rgb);
+                    }
+                }
+                return Map.copyOf(colors);
+            } catch (IOException e) {
+                Log.getLog(UIStyles.class).debug("Cannot read icon colors from " + path, e);
+                return Map.of();
+            } finally {
+                engine.dispose();
+            }
+        }
     }
 
     public static boolean isHighContrastTheme() {

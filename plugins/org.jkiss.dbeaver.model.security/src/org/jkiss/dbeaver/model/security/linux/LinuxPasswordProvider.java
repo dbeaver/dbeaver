@@ -21,8 +21,10 @@ import org.eclipse.equinox.internal.security.storage.provider.IValidatingPasswor
 import org.eclipse.equinox.security.storage.provider.IPreferencesContainer;
 import org.eclipse.equinox.security.storage.provider.PasswordProvider;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
+import org.jkiss.dbeaver.model.security.DBSecurityProviders;
 
-import java.security.ProviderException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
@@ -67,7 +69,11 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
                 }
             } else if (password == null) {
                 // Returning null can permit a clear-text write in a headless Equinox session.
-                throw new ProviderException("Linux keyring encryption password is missing");
+                throw DBKeychainException.missingPassword(
+                    "Linux keyring encryption password is missing", container, () -> lookupPassword(nativeWallet, kde),
+                    DBSecurityProviders.LINUX_KEYRING, DBSecurityProviders.LEGACY_LINUX_INTEGRATION,
+                    DBSecurityProviders.LEGACY_LINUX_KEYRING
+                );
             }
         }
         char[] characters = new char[password.length];
@@ -80,6 +86,12 @@ public class LinuxPasswordProvider extends PasswordProvider implements IValidati
             Arrays.fill(characters, '\0');
             Arrays.fill(password, (byte) 0);
         }
+    }
+
+    @Nullable
+    private static byte[] lookupPassword(boolean nativeWallet, boolean kde) {
+        byte[] password = nativeWallet ? KWallet.getPassword() : LinuxKeyring.getPassword();
+        return password == null && !nativeWallet && kde ? KWallet.recoverPassword() : password;
     }
 
     @NotNull

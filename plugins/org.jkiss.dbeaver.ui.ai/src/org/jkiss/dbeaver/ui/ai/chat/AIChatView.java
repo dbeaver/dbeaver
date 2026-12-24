@@ -93,10 +93,13 @@ public class AIChatView extends ViewPart {
         AIUIFeatures.AI_CHAT.use(AIUIFeatures.buildFeatureParameters(container));
 
         aiSettingsEventListener = registry -> {
-            if (!AIUtils.isAiEnabled()) {
-                // What are we doing here?
-                hide();
-            }
+            UIUtils.asyncExec(() -> {
+                AISettingsManager.Availability availability = registry.getAvailability();
+                if (availability == null || !availability.aiEnabled()) {
+                    // What are we doing here?
+                    hide();
+                }
+            });
         };
         AISettingsManager.getInstance().addChangedListener(aiSettingsEventListener);
     }
