@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.connection.DBPDriverLoader;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -36,8 +37,33 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 class DDMcpDatabaseSessionsTest {
+    @Test
+    void replacesOnlyThePendingRequestAboutToExpire() throws Exception {
+        var source = Mockito.mock(DBPDataSourceContainer.class);
+        Mockito.when(source.getId()).thenReturn("source");
+        var config = nativeConfiguration();
+        Mockito.when(source.getConnectionConfiguration()).thenReturn(config);
+        var now = new AtomicLong();
+        try (var sessions = new DDMcpDatabaseSessions(new DDMcpDatabaseSessions.BrowserSignIns(), now::get)) {
+            var first = sessions.request("client", "query", "project", source);
+            Assertions.assertNotNull(first);
+            now.set(TimeUnit.SECONDS.toNanos(240));
+            Assertions.assertEquals(first, sessions.request("client", "query", "project", source));
+            now.set(TimeUnit.SECONDS.toNanos(292));
+            var fresh = sessions.request("client", "query", "project", source);
+            Assertions.assertNotNull(fresh);
+            Assertions.assertNotEquals(first, fresh);
+            now.set(TimeUnit.SECONDS.toNanos(304));
+            Assertions.assertEquals(fresh, sessions.request("client", "query", "project", source));
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(
+                new Request("native", "query", first, Map.of()), Mockito.mock(DDMcpConnectionCatalog.class)).status());
+        }
+    }
+
     @Test
     void usesAnUnregisteredConnectionOnlyForTheClientThatRequestedAuthentication() throws Exception {
         var source = Mockito.mock(DBPDataSourceContainer.class);
@@ -54,6 +80,9 @@ class DDMcpDatabaseSessionsTest {
         var authModel = original.getAuthModelDescriptor();
         Mockito.when(provider.detectConnectionAuthModel(driver, original)).thenReturn(authModel);
         Mockito.when(source.getDriver()).thenReturn(driver);
+        var loader = Mockito.mock(DBPDriverLoader.class);
+        Mockito.when(driver.getDriverLoader(source)).thenReturn(loader);
+        Mockito.when(loader.isDriverInstalled()).thenReturn(true);
         Mockito.when(source.getConnectionConfiguration()).thenReturn(original);
         Mockito.when(failed.isTemporary()).thenReturn(true);
         Mockito.when(failed.getId()).thenReturn("source");
@@ -115,6 +144,13 @@ class DDMcpDatabaseSessionsTest {
             Mockito.verify(registry, Mockito.never()).createDataSource(source);
             Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
             Mockito.verify(registry, Mockito.never()).updateDataSource(Mockito.any());
+            var removed = sessions.request("removed", "query", "project", source);
+            Assertions.assertNotNull(removed);
+            Mockito.when(loader.needsExternalDependencies()).thenReturn(true);
+            var submitted = new Request("native", "query", removed, nativeCredentials);
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(submitted, catalog).status());
+            Mockito.verify(source, Mockito.times(3)).createIsolatedCopy();
+
             Assertions.assertNotNull(sessions.request("abandoned", "query", "project", source));
             Assertions.assertTrue(sessions.requiresBrowserSignIn("abandoned", "project", "source"));
         }

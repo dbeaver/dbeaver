@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 final class DDMcpDatabaseSessions implements AutoCloseable {
     private static final Log log = Log.getLog(DDMcpDatabaseSessions.class);
@@ -49,17 +50,29 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     private static final int MAX_ATTEMPTS = 3;
     private static final int MAX_BROWSER_SIGN_INS = 4096;
     private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(5);
+    private static final Duration MIN_REQUEST_REMAINING = Duration.ofMinutes(1);
     private static final Duration CONNECTION_TIMEOUT = Duration.ofMinutes(15);
 
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final BrowserSignIns browserSignIns;
+    private final LongSupplier nanoTime;
     private final ScheduledThreadPoolExecutor cleanup =
         new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("DataDam MCP connection cleanup").factory());
     private boolean closed;
 
     DDMcpDatabaseSessions(@NotNull BrowserSignIns browserSignIns) {
+        this(browserSignIns, System::nanoTime);
+    }
+
+    DDMcpDatabaseSessions(@NotNull BrowserSignIns browserSignIns, @NotNull LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
         this.browserSignIns = browserSignIns;
         cleanup.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+    }
+
+    static boolean isDriverInstalled(@NotNull DBPDataSourceContainer source) {
+        var loader = source.getDriver().getDriverLoader(source);
+        return loader.isDriverInstalled() && !loader.needsExternalDependencies();
     }
 
     static boolean supportsAuthentication(@NotNull DBPDataSourceContainer source) {
@@ -81,7 +94,15 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             return null;
         }
         for (Session session : sessions.values()) {
-            if (session.matches(clientBinding, source) && !session.hasExpired()) {
+            if (!session.matches(clientBinding, source)) {
+                continue;
+            }
+            // A retry needs enough time to open the browser and enter credentials.
+            if (session.connection == null && session.deadline - nanoTime.getAsLong() < MIN_REQUEST_REMAINING.toNanos()) {
+                forget(session);
+                break;
+            }
+            if (!session.hasExpired()) {
                 session.functions.add(functionId);
                 return session.id;
             }
@@ -149,6 +170,11 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.PENDING, source.getName(),
                     DDMcpDatabaseAuthentication.Authentication.nativeForm(suggestedUsername(source)));
             }
+            // The driver may have been removed while the browser form was open.
+            if (!isDriverInstalled(source)) {
+                remove(session);
+                return expired();
+            }
             session.attempts++;
             var isolated = open(source, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME),
                 credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_PASSWORD));
@@ -162,7 +188,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 if (!closed && sessions.get(session.id) == session && !session.hasExpired()) {
                     browserSignIns.authorize(session);
                     session.connection = isolated;
-                    session.deadline = System.nanoTime() + CONNECTION_TIMEOUT.toNanos();
+                    session.deadline = nanoTime.getAsLong() + CONNECTION_TIMEOUT.toNanos();
                     scheduleExpiry(session, CONNECTION_TIMEOUT);
                     return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
                 }
@@ -209,7 +235,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         synchronized (this) {
             forget(session);
         }
-        session.deadline = System.nanoTime();
+        session.deadline = nanoTime.getAsLong();
         var connection = session.connection;
         session.connection = null;
         if (connection != null) {
@@ -333,7 +359,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     private record BrowserSignIn(@NotNull String clientBinding, @NotNull String projectId, @NotNull String sourceId) {
     }
 
-    static final class Session {
+    final class Session {
         private final UUID id;
         private final BrowserSignIn signIn;
         private final Set<String> functions = new HashSet<>();
@@ -342,7 +368,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         private final boolean readOnly;
         private final boolean accessCheckRequired;
         private final List<DBPDataSourcePermission> restrictions;
-        private volatile long deadline = System.nanoTime() + REQUEST_TIMEOUT.toNanos();
+        private volatile long deadline = nanoTime.getAsLong() + REQUEST_TIMEOUT.toNanos();
         private int attempts;
         @Nullable
         private volatile DBPDataSourceContainer connection;
@@ -366,7 +392,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         }
 
         private boolean hasExpired() {
-            return System.nanoTime() - deadline >= 0;
+            return nanoTime.getAsLong() - deadline >= 0;
         }
 
         private boolean hasCurrentConfiguration() {

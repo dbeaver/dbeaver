@@ -44,6 +44,7 @@ import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.connection.DBPDriverLoader;
 import org.jkiss.dbeaver.model.datadam.mcp.function.DDMcpAiFunctionCatalog;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
@@ -55,6 +56,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
@@ -130,8 +132,8 @@ class DDMcpDesktopFunctionServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void checksSavedCredentialsBeforeOpeningAnIsolatedConnection(boolean storageLocked) throws Exception {
+    @CsvSource({"false,false", "true,false", "true,true"})
+    void checksDriverAndCredentialsBeforeOpeningAnIsolatedConnection(boolean installed, boolean storageLocked) throws Exception {
         var connections = Mockito.mock(DDMcpConnectionCatalog.class);
         var source = Mockito.mock(DBPDataSourceContainer.class);
         var registry = Mockito.mock(DBPDataSourceRegistry.class);
@@ -149,6 +151,10 @@ class DDMcpDesktopFunctionServiceTest {
         Mockito.when(source.getId()).thenReturn("connection");
         Mockito.when(source.getRegistry()).thenReturn(registry);
         Mockito.when(source.getDriver()).thenReturn(driver);
+        var loader = Mockito.mock(DBPDriverLoader.class);
+        Mockito.when(driver.getDriverLoader(source)).thenReturn(loader);
+        Mockito.when(driver.getName()).thenReturn("PostgreSQL");
+        Mockito.when(loader.isDriverInstalled()).thenReturn(installed);
         Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
         Mockito.when(auth.getId()).thenReturn(AuthModelDatabaseNative.ID);
         Mockito.when(provider.detectConnectionAuthModel(driver, configuration)).thenReturn(auth);
@@ -189,6 +195,16 @@ class DDMcpDesktopFunctionServiceTest {
                 Assertions.assertEquals(caller, call.requestContext());
                 Assertions.assertEquals(arguments, call.arguments());
                 Assertions.assertEquals("client", call.clientBinding());
+                if (!installed) {
+                    var result = service.callFunction(call);
+                    Assertions.assertTrue(result.error());
+                    Assertions.assertTrue(result.value().toString().contains("PostgreSQL driver is not installed"));
+                    Assertions.assertNull(DDMcpDatabaseAuthentication.readChallenge(result));
+                    Mockito.verify(source, Mockito.never()).isCredentialsSaved();
+                    Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+                    Mockito.verify(source, Mockito.never()).createIsolatedCopy();
+                    return;
+                }
                 if (storageLocked) {
                     var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(call));
                     Assertions.assertEquals(DDMcpFunctionErrorCode.INTERNAL_ERROR, error.getCode());
@@ -316,6 +332,11 @@ class DDMcpDesktopFunctionServiceTest {
         var connection = Mockito.mock(DBPDataSourceContainer.class);
         Mockito.when(connections.getAllowedConnection("project", "connection")).thenReturn(
             new DDMcpConnectionCatalog.AvailableConnection(Mockito.mock(DBPProject.class), connection, true));
+        var driver = Mockito.mock(DBPDriver.class);
+        var loader = Mockito.mock(DBPDriverLoader.class);
+        Mockito.when(connection.getDriver()).thenReturn(driver);
+        Mockito.when(driver.getDriverLoader(connection)).thenReturn(loader);
+        Mockito.when(loader.isDriverInstalled()).thenReturn(true);
         Mockito.when(connection.connect(Mockito.any(), Mockito.eq(true), Mockito.eq(false)))
             .thenThrow(new DBException("Error initializing tunnel",
                 new DBException("Failed to open SSH tunnel", new UnknownHostException("db.example.invalid"))));

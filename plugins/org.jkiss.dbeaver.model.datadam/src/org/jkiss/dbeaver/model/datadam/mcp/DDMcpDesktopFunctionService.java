@@ -166,16 +166,25 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                     "Restore the protected Dam route and retry this database request");
             }
             boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
-            if (binding != null && databaseSessions.requiresBrowserSignIn(binding, projectId, datasourceId)) {
-                if (!canRequestAuthentication) {
-                    throw authenticatedSessionUnavailable();
-                }
+            boolean signInRequired = binding != null && databaseSessions.requiresBrowserSignIn(binding, projectId, datasourceId);
+            if (signInRequired && !canRequestAuthentication) {
+                throw authenticatedSessionUnavailable();
+            }
+            // A remote tool call cannot interact with the desktop driver download dialog.
+            boolean needsConnection = !source.isConnected() && !source.isConnecting();
+            if ((signInRequired || needsConnection) && !DDMcpDatabaseSessions.isDriverInstalled(source)) {
+                return new DDMcpFunctionResult(
+                    "The " + source.getDriver().getName() + " driver is not installed in DBeaver. "
+                        + "Open this connection in DBeaver, download the driver files, then retry the MCP tool.",
+                    true);
+            }
+            if (signInRequired) {
                 return authenticationRequired(binding, call.functionId(), projectId, source);
             }
             // Checking the saved credentials resolves the source's network secrets before it is copied.
             AIDatabaseContext context;
             try {
-                if (canRequestAuthentication && !source.isConnected() && !source.isConnecting() && !source.isCredentialsSaved()) {
+                if (canRequestAuthentication && needsConnection && !source.isCredentialsSaved()) {
                     return authenticationRequired(binding, call.functionId(), projectId, source);
                 }
                 context = createDatabaseContext(source, source, monitor);
