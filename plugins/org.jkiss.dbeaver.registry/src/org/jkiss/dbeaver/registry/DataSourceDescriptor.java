@@ -1328,6 +1328,10 @@ public class DataSourceDescriptor
             }
 
             processEvents(monitor, DBPConnectionEventType.AFTER_CONNECT);
+            // A synchronous post-connect command may outlive the explicit sign-in that opened this connection.
+            if (credentials != null && monitor.isCanceled()) {
+                throw new DBException("Connection has been canceled");
+            }
 
             return true;
         } catch (Throwable e) {

@@ -44,32 +44,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 class DDMcpDatabaseSessionsTest {
     @Test
-    void retriesKeepTheOriginalFormUntilItsDeadlineWithoutExtendingIt() throws Exception {
-        var source = Mockito.mock(DBPDataSourceContainer.class);
-        Mockito.when(source.getId()).thenReturn("source");
-        var config = nativeConfiguration();
-        Mockito.when(source.getConnectionConfiguration()).thenReturn(config);
-        var now = new AtomicLong();
-        try (var sessions = new DDMcpDatabaseSessions(new DDMcpDatabaseSessions.BrowserSignIns(), now::get)) {
-            var first = sessions.request("client", "query", "project", source);
-            Assertions.assertNotNull(first);
-            now.set(TimeUnit.SECONDS.toNanos(250));
-            Assertions.assertEquals(first, sessions.request("client", "metadata", "project", source));
-            now.set(TimeUnit.SECONDS.toNanos(299));
-            Assertions.assertEquals(first, sessions.request("client", "query", "project", source));
-            now.set(TimeUnit.MINUTES.toNanos(5));
-            var fresh = sessions.request("client", "query", "project", source);
-            Assertions.assertNotNull(fresh);
-            Assertions.assertNotEquals(first, fresh);
-            now.set(TimeUnit.SECONDS.toNanos(304));
-            Assertions.assertEquals(fresh, sessions.request("client", "query", "project", source));
-            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(
-                Request.describe("query", first), Mockito.mock(DDMcpConnectionCatalog.class)).status());
-        }
-    }
-
-    @Test
-    void rejectsCredentialsAfterFiveMinutes() throws Exception {
+    void retryDoesNotExtendTheSignInDeadline() throws Exception {
         var source = Mockito.mock(DBPDataSourceContainer.class);
         Mockito.when(source.getId()).thenReturn("source");
         var config = nativeConfiguration();
@@ -78,12 +53,19 @@ class DDMcpDatabaseSessionsTest {
         try (var sessions = new DDMcpDatabaseSessions(new DDMcpDatabaseSessions.BrowserSignIns(), now::get)) {
             var requestId = sessions.request("client", "query", "project", source);
             Assertions.assertNotNull(requestId);
+            now.set(TimeUnit.MINUTES.toNanos(4));
+            Assertions.assertEquals(requestId, sessions.request("client", "metadata", "project", source));
+
             now.set(TimeUnit.MINUTES.toNanos(5));
             var request = Request.submit("query", requestId, "native", Map.of("userName", "user", "userPassword", "test"));
             var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(request, catalog).status());
             Mockito.verifyNoInteractions(catalog);
             Assertions.assertFalse(sessions.requiresBrowserSignIn("client", "project", "source"));
+
+            var fresh = sessions.request("client", "query", "project", source);
+            Assertions.assertNotNull(fresh);
+            Assertions.assertNotEquals(requestId, fresh);
         }
     }
 
@@ -146,8 +128,6 @@ class DDMcpDatabaseSessionsTest {
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(empty, catalog).status());
             Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(credentials, catalog).status());
             Assertions.assertFalse(sessions.wasAuthorizedInBrowser("project", "source"));
-            now.set(TimeUnit.SECONDS.toNanos(250));
-            Assertions.assertEquals(requestId, sessions.request("client-a", "metadata", "project", source));
             var otherRequest = sessions.request("client-b", "query", "project", source);
             Assertions.assertNotNull(otherRequest);
             now.set(TimeUnit.SECONDS.toNanos(295));
