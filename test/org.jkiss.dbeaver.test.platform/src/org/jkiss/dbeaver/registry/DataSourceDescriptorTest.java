@@ -40,6 +40,16 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
     private static final String TEST_EXTENSION = "test.settings";
 
     @Test
+    public void testRemovingLastPersonalFilterSerializesEmptyArray() throws Exception {
+        DataSourceDescriptor dataSource = createDataSource(new DBPConnectionConfiguration());
+        DBSObjectFilter personal = new DBSObjectFilter("personal%", null);
+        personal.setUserFilter(true);
+        dataSource.setObjectFilter(DBSTable.class, null, personal);
+        dataSource.setObjectFilter(DBSTable.class, null, null);
+        Assertions.assertEquals("[]", new FilterSerializer<DataSourceDescriptor>().serializeCustomUserFilters(dataSource));
+    }
+
+    @Test
     public void testToggleSharedFilterWithPersonalFilterOnAnotherNode() {
         DataSourceDescriptor source = createDataSource(new DBPConnectionConfiguration());
         source.setObjectFilter(DBSTable.class, null, new DBSObjectFilter("shared%", null));
