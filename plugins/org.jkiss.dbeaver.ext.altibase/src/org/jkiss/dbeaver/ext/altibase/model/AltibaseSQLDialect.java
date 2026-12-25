@@ -348,6 +348,9 @@ public class AltibaseSQLDialect extends JDBCSQLDialect
     
     public AltibaseSQLDialect() {
         super("Altibase", "altibase");
+        // Keep account data and password history out of catalog queries.
+        systemCatalog = systemSchemas(AltibaseConstants.USER_SYSTEM_)
+            .and((schema, table) -> !"SYS_USERS_".equals(table) && !"SYS_PASSWORD_HISTORY_".equals(table));
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

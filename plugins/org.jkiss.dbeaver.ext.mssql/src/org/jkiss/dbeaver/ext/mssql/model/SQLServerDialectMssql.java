@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.mssql.model;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.mssql.SQLServerConstants;
 import org.jkiss.dbeaver.ext.mssql.SQLServerMessages;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
@@ -27,6 +28,7 @@ public class SQLServerDialectMssql extends SQLServerDialectBase {
 
     public SQLServerDialectMssql() {
         super("SQLServer", "sqlserver");
+        systemCatalog = systemSchemas(SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA, INFORMATION_SCHEMA_UPPER);
     }
 
     @NotNull

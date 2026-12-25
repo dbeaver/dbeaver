@@ -35,6 +35,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public class SQLiteSQLDialect extends GenericSQLDialect {
@@ -48,6 +49,7 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
 
     public SQLiteSQLDialect() {
         super("SQLite", "sqlite");
+        systemCatalog = (schema, table) -> table.toLowerCase(Locale.ROOT).startsWith("sqlite_");
         addKeywords(Set.of("STRICT"), DBPKeywordType.OTHER);
     }
 

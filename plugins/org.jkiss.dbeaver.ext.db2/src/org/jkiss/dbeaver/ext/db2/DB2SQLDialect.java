@@ -72,6 +72,9 @@ public class DB2SQLDialect extends JDBCSQLDialect implements TPRuleProvider {
 
     public DB2SQLDialect() {
         super("Db2 for LUW", "db2_luw");
+        systemCatalog = systemSchemas(
+            DB2Constants.SYSTEM_CATALOG_SCHEMA, DB2Constants.SYSTEM_DATATYPE_SCHEMA, "SYSIBMADM", "SYSSTAT"
+        );
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

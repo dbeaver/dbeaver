@@ -209,6 +209,7 @@ public class ClickhouseSQLDialect extends GenericSQLDialect {
 
     public ClickhouseSQLDialect() {
         super("Clickhouse SQL", "clickhouse");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER, INFORMATION_SCHEMA_LOWER, "system");
     }
 
     @Override

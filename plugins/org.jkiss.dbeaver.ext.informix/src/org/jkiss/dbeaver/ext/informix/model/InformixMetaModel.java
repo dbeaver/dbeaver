@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.ext.informix.InformixUtils;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
@@ -42,7 +43,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * InformixDataSource
@@ -50,6 +53,25 @@ import java.util.Map;
 public class InformixMetaModel extends GenericMetaModel
 {
     private static final Log log = Log.getLog(InformixMetaModel.class);
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "systables", "syscolumns", "sysviews", "systriggers", "systrigbody", "sysprocedures", "sysprocbody",
+        "sysconstraints", "syschecks", "sysindexes", "sysxtdtypes", "sysxtddesc"
+    );
+
+    public static boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return "informix".equals(namespace) && SYSTEM_RELATIONS.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    @NotNull
+    @Override
+    public GenericDataSource createDataSourceImpl(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSourceContainer container
+    ) throws DBException {
+        GenericSQLDialect dialect = GenericSQLDialect.withSystemCatalog(InformixMetaModel::isSystemCatalogRelation);
+        return new GenericDataSource(monitor, container, this, dialect);
+    }
 
     public InformixMetaModel() {
         super();

@@ -47,6 +47,7 @@ public class HSQLDialect extends GenericSQLDialect {
 
     public HSQLDialect() {
         super("HSQLDB", "hsqldb");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

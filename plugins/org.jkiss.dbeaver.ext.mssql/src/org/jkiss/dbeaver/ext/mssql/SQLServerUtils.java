@@ -71,6 +71,11 @@ public class SQLServerUtils {
         return driver.getSampleURL().contains(":sqlserver");
     }
 
+    public static boolean isSapIQ(@NotNull DBPDataSource dataSource) {
+        String productName = dataSource.getInfo().getDatabaseProductName();
+        return productName != null && (productName.contains("IQ SAP") || productName.contains("SAP IQ") || productName.contains("Sybase IQ"));
+    }
+
     public static boolean isDriverGeneric(DBPDriver driver) {
         return driver.getId().contains("generic");
     }
