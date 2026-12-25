@@ -30,6 +30,8 @@ import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.math.BigDecimal;
+import java.sql.Types;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -61,6 +63,26 @@ public class PostgreCopyLoaderTest {
             Arguments.of("a\nb", "\"a\nb\""),
             Arguments.of("a\rb", "\"a\rb\""),
             Arguments.of("a\r\nb", "\"a\r\nb\"")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("numericCells")
+    public void formatsNumericCellsForTargetColumn(@NotNull Number value, int targetType, @NotNull String expected) {
+        Assertions.assertEquals(expected, PostgreCopyLoader.convertNumberValueToCell(value, targetType));
+    }
+
+    @NotNull
+    private static Stream<Arguments> numericCells() {
+        return Stream.of(
+            Arguments.of(new BigDecimal("1.0"), Types.INTEGER, "1"),
+            Arguments.of(new BigDecimal("-12.00"), Types.SMALLINT, "-12"),
+            Arguments.of(new BigDecimal("1E+3"), Types.INTEGER, "1000"),
+            Arguments.of(new BigDecimal("9223372036854775807.0"), Types.BIGINT, "9223372036854775807"),
+            Arguments.of(new BigDecimal("1.5"), Types.INTEGER, "1.5"),
+            Arguments.of(new BigDecimal("9223372036854775808.0"), Types.BIGINT, "9223372036854775808.0"),
+            Arguments.of(new BigDecimal("1.0"), Types.NUMERIC, "1.0"),
+            Arguments.of(12L, Types.BIGINT, "12")
         );
     }
 
