@@ -106,10 +106,21 @@ public class TimeplusStreamDDLTest extends DBeaverUnitTest {
         nameColumn.setTypeName("string");
         nameColumn.setDescription("Column comment");
 
+        GenericTableColumn numericColumn = columnManager.createNewObject(
+            monitor,
+            commandContext,
+            stream,
+            null,
+            Collections.emptyMap()
+        );
+        numericColumn.setName("score");
+        numericColumn.setFullTypeName("nullable(int32)");
+
         String script = generateScript(commandContext);
         String expected = "CREATE STREAM NewTable (" + lineBreak
             + "\tevent_id int64," + lineBreak
-            + "\tevent_name string COMMENT 'Column comment'" + lineBreak
+            + "\tevent_name string COMMENT 'Column comment'," + lineBreak
+            + "\tscore nullable(int32)" + lineBreak
             + ") COMMENT 'Stream comment';" + lineBreak;
         Assertions.assertEquals(expected, script);
     }
