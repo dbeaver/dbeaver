@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,9 +21,11 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBARole;
 import org.jkiss.dbeaver.model.access.DBAUser;
+import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -31,6 +33,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -44,9 +47,11 @@ import java.util.regex.Matcher;
 /**
  * MySQLUser
  */
-public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSaveableObject, DBPQualifiedObject
+public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSaveableObject, DBPQualifiedObject, DBPStatefulObject
 {
     private static final Log log = Log.getLog(MySQLUser.class);
+
+    private static final DBSObjectState STATE_LOCKED = new DBSObjectState("Locked", DBIcon.OVER_LOCK); //$NON-NLS-1$
 
     private final MySQLDataSource dataSource;
     private String userName;
@@ -62,6 +67,8 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     private int maxUpdates;
     private int maxConnections;
     private int maxUserConnections;
+
+    private boolean locked;
 
     private List<MySQLGrant> grants;
     private boolean persisted;
@@ -83,6 +90,11 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
             this.maxUpdates = JDBCUtils.safeGetInt(resultSet, "max_updates");
             this.maxConnections = JDBCUtils.safeGetInt(resultSet, "max_connections");
             this.maxUserConnections = JDBCUtils.safeGetInt(resultSet, "max_user_connections");
+
+            if (!dataSource.isMariaDB()) {
+                // MariaDB keeps the lock flag in mysql.global_priv; MySQLDataSource reads it after loading the users
+                this.locked = isLockedFlag(JDBCUtils.safeGetString(resultSet, MySQLConstants.COL_ACCOUNT_LOCKED));
+            }
         } else {
             this.persisted = false;
             this.userName = "";
@@ -302,11 +314,86 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         this.maxUserConnections = maxUserConnections;
     }
 
+    @Property(viewable = true, order = 3)
+    public boolean isLocked() {
+        return locked;
+    }
+
+    public boolean canChangeLockState(boolean lock) {
+        return isPersisted() && isLocked() != lock && dataSource.supportsAccountLock() && !DBUtils.isReadOnly(this);
+    }
+
+    public void setLocked(boolean locked) {
+        this.locked = locked;
+    }
+
+    /**
+     * Statement that locks or unlocks this account (MySQL 5.7.6+, MariaDB 10.4.2+)
+     */
+    @NotNull
+    public String getAccountLockStatement(boolean lock) {
+        // Quoted identifiers work with and without NO_BACKSLASH_ESCAPES.
+        String account = quoteAccountPart(userName) + "@" + quoteAccountPart(host);
+        return "ALTER USER " + account + (lock ? " ACCOUNT LOCK" : " ACCOUNT UNLOCK");
+    }
+
+    @NotNull
+    private static String quoteAccountPart(@NotNull String part) {
+        return "`" + part.replace("`", "``") + "`";
+    }
+
+    @NotNull
     @Override
-    public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException
-    {
+    public DBSObjectState getObjectState() {
+        return locked ? STATE_LOCKED : DBSObjectState.NORMAL;
+    }
+
+    @Override
+    public void refreshObjectState(@NotNull DBRProgressMonitor monitor) throws DBCException {
+        if (!persisted || !dataSource.supportsAccountLock()) {
+            return;
+        }
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read account lock state")) {
+            try (JDBCPreparedStatement dbStat = session.prepareStatement(
+                dataSource.isMariaDB() ? MySQLConstants.QUERY_MARIADB_ACCOUNT_LOCKED : MySQLConstants.QUERY_MYSQL_ACCOUNT_LOCKED
+            )) {
+                dbStat.setString(1, userName);
+                dbStat.setString(2, host);
+                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    if (dbResult.next()) {
+                        locked = isLockedFlag(JDBCUtils.safeGetString(dbResult, 1));
+                    }
+                }
+            } catch (SQLException e) {
+                throw new DBCException(e, session.getExecutionContext());
+            }
+        }
+    }
+
+    /**
+     * Interprets the account lock flag: MySQL stores 'Y'/'N' in mysql.user.account_locked,
+     * MariaDB stores a JSON boolean in mysql.global_priv, which JSON_VALUE returns as 'true' or '1'.
+     */
+    public static boolean isLockedFlag(@Nullable String value) {
+        return value != null && (value.equalsIgnoreCase("Y") || value.equalsIgnoreCase("true") || value.equals("1"));
+    }
+
+    @NotNull
+    @Override
+    public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
         grants = null;
+        refreshLockState(monitor, locked);
         return this;
+    }
+
+    public void refreshLockState(@NotNull DBRProgressMonitor monitor, boolean fallback) {
+        // MariaDB may allow ALTER USER but deny access to mysql.global_priv.
+        locked = fallback;
+        try {
+            refreshObjectState(monitor);
+        } catch (DBCException e) {
+            log.debug("Can't read lock state of user " + getName(), e);
+        }
     }
 
     @NotNull

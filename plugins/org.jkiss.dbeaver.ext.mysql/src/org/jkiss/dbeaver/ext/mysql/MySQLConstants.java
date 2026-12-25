@@ -151,6 +151,15 @@ public class MySQLConstants {
     public static final String COL_CHARACTER_SET_CLIENT = "CHARACTER_SET_CLIENT";
     public static final String COL_SRS_ID = "SRS_ID";
 
+    public static final String COL_ACCOUNT_LOCKED = "account_locked";
+
+    // MySQL keeps the account lock flag ('Y'/'N') in mysql.user, MariaDB 10.4+ only in the mysql.global_priv JSON
+    public static final String QUERY_MYSQL_ACCOUNT_LOCKED = "SELECT account_locked FROM mysql.user WHERE User=? AND Host=?";
+    public static final String QUERY_MARIADB_ACCOUNT_LOCKED =
+        "SELECT JSON_VALUE(Priv, '$.account_locked') FROM mysql.global_priv WHERE User=? AND Host=?";
+    public static final String QUERY_MARIADB_ALL_ACCOUNTS_LOCKED =
+        "SELECT User, Host, JSON_VALUE(Priv, '$.account_locked') FROM mysql.global_priv";
+
     public static final String COL_TRIGGER_SCHEMA = "TRIGGER_SCHEMA";
     public static final String COL_TRIGGER_NAME = "TRIGGER_NAME";
     public static final String COL_TRIGGER_EVENT_MANIPULATION = "EVENT_MANIPULATION";
