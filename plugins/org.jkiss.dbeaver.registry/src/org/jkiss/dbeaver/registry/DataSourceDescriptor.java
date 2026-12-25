@@ -176,6 +176,8 @@ public class DataSourceDescriptor
     private volatile Date connectTime = null;
     private volatile boolean disposed = false;
     private volatile boolean connecting = false;
+    @Nullable
+    private volatile UUID connectionAuthId;
 
     private transient DBWNetworkHandler proxyHandler;
     private transient DBWTunnel tunnelHandler;
@@ -1069,26 +1071,54 @@ public class DataSourceDescriptor
         return lastConnectionError;
     }
 
-    public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
-        if (connecting) {
-            log.debug("Can't connect - connect/disconnect is in progress");
-            return false;
-        }
-        if (this.isConnected()) {
-            log.debug("Can't connect - already connected");
-            return false;
-        }
+    @Nullable
+    @Override
+    public UUID getConnectionAuthId() {
+        return connectionAuthId;
+    }
 
+    @Override
+    public boolean connectWithCredentials(
+        @NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials, @NotNull UUID authId
+    ) throws DBException {
+        if (isSharedCredentials()) {
+            throw new DBException("Explicit credentials are unavailable for shared authentication");
+        }
+        if (connectionInfo.getConfigurationType() != DBPDriverConfigurationType.MANUAL) {
+            throw new DBException("Explicit credentials require a host-based database connection");
+        }
+        if (CommonUtils.isEmpty(credentials.getUserPassword()) && !getDriver().isAllowsEmptyPassword()) {
+            throw new DBException("A password is required for this database connection");
+        }
+        return connect(monitor, true, credentials, authId);
+    }
+
+    @Override
+    public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
+        return connect(monitor, initialize, null, null);
+    }
+
+    private boolean connect(
+        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials, @Nullable UUID authId
+    ) throws DBException {
         boolean detachedProcess = DBWorkbench.getPlatform().getApplication().isDetachedProcess();
+        // A browser submission can race with a normal Desktop connect. Reserve only the state transition.
+        synchronized (this) {
+            if (connecting || dataSource != null) {
+                return false;
+            }
+            connecting = true;
+        }
         boolean succeeded = false;
-        connecting = true;
         try {
             getDriver().validateFilesPresence(monitor, this);
             if (monitor.isCanceled()) {
                 return false;
             }
 
-            this.dataSource = openConnectionDetached(monitor, detachedProcess);
+            if (credentials == null) {
+                this.dataSource = openConnectionDetached(monitor, detachedProcess);
+            }
             succeeded = this.dataSource != null;
             if (!succeeded) {
                 if (!detachedProcess) {
@@ -1097,8 +1127,14 @@ public class DataSourceDescriptor
 
                 try {
                     // Open local connection
-                    succeeded = connect0(monitor, initialize, reflect);
+                    succeeded = connect0(monitor, initialize, credentials);
+                    if (succeeded) {
+                        connectionAuthId = authId;
+                    }
                 } finally {
+                    if (!succeeded && credentials != null) {
+                        resolvedConnectionInfo = null;
+                    }
                     if (!detachedProcess) {
                         updateDataSourceObject(succeeded, DBPEvent.Action.AFTER_CONNECT);
                     }
@@ -1121,7 +1157,9 @@ public class DataSourceDescriptor
         return null;
     }
 
-    private boolean connect0(DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
+    private boolean connect0(
+        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials
+    ) throws DBException {
         log.debug("Connect with '" + getName() + "' (" + getId() + ")");
 
         resolveSecretsIfNeeded();
@@ -1151,7 +1189,12 @@ public class DataSourceDescriptor
             }
         }
 
-        resolvedConnectionInfo = new DBPConnectionConfiguration(connectionInfo);
+        resolvedConnectionInfo = credentials == null
+            ? new DBPConnectionConfiguration(connectionInfo)
+            : DBPConnectionConfiguration.copyWithIndependentRuntimeAttributes(connectionInfo);
+        if (credentials != null) {
+            resolvedConnectionInfo.getRuntimeAttribute().clear();
+        }
         // Update auth properties if possible
         lastConnectionError = null;
         try {
@@ -1160,7 +1203,7 @@ public class DataSourceDescriptor
             // 1. Get credentials from origin
             boolean authProvidedFromOrigin = false;
             DBPDataSourceOrigin dsOrigin = getOrigin();
-            if (dsOrigin instanceof DBACredentialsProvider cp) {
+            if (credentials == null && dsOrigin instanceof DBACredentialsProvider cp) {
                 String originID = dsOrigin.getType() +
                     (dsOrigin.getSubType() == null ? "" : ("/" + dsOrigin.getSubType()));
                 monitor.beginTask("Read auth parameters from " + originID, 1);
@@ -1175,8 +1218,20 @@ public class DataSourceDescriptor
             }
             resolvePropertiesFromProfile();
 
-            // 2. Get credentials from global provider
-            if (!authProvidedFromOrigin) {
+            if (credentials != null) {
+                // rebuild the URL without credentials so cached parameters cannot override the form
+                resolvedConnectionInfo.setUrl(null);
+                resolvedConnectionInfo.setUserName(null);
+                resolvedConnectionInfo.setUserPassword(null);
+                var url = getDriver().getConnectionURL(resolvedConnectionInfo);
+                if (CommonUtils.isEmpty(url)) {
+                    throw new DBException("Could not generate a database connection URL for explicit credentials");
+                }
+                resolvedConnectionInfo.setUrl(url);
+                resolvedConnectionInfo.setUserName(credentials.getUserName());
+                resolvedConnectionInfo.setUserPassword(credentials.getUserPassword());
+            } else if (!authProvidedFromOrigin) {
+                // 2. Get credentials from global provider
                 boolean authProvidedFromCredProvider = true;
                 DBACredentialsProvider authProvider = registry.getAuthCredentialsProvider();
                 if (authProvider != null) {
@@ -1233,7 +1288,9 @@ public class DataSourceDescriptor
 
                 if (tunnelConfiguration != null) {
                     monitor.subTask("Initialize tunnel");
-                    resolvedConnectionInfo = initTunnelHandler(monitor, tunnelConfiguration, resolvedConnectionInfo);
+                    resolvedConnectionInfo = credentials == null
+                        ? initTunnelHandler(monitor, tunnelConfiguration, resolvedConnectionInfo)
+                        : initTunnelHandler(monitor, tunnelConfiguration, resolvedConnectionInfo, false);
                     if (resolvedConnectionInfo == null) {
                         return false;
                     }
@@ -1271,12 +1328,16 @@ public class DataSourceDescriptor
             }
 
             processEvents(monitor, DBPConnectionEventType.AFTER_CONNECT);
+            // A synchronous post-connect command may outlive the explicit sign-in that opened this connection.
+            if (credentials != null && monitor.isCanceled()) {
+                throw new DBException("Connection has been canceled");
+            }
 
             return true;
         } catch (Throwable e) {
             terminateChildProcesses();
             handleConnectError(e);
-            lastConnectionError = e.getMessage();
+            lastConnectionError = credentials == null ? e.getMessage() : null;
             //log.debug("Connection failed (" + getId() + ")", e);
             if (dataSource != null) {
                 try {
@@ -1313,6 +1374,16 @@ public class DataSourceDescriptor
         @NotNull DBWHandlerConfiguration tunnelConfiguration,
         @NotNull DBPConnectionConfiguration connectionInfo
     ) throws DBException {
+        return initTunnelHandler(monitor, tunnelConfiguration, connectionInfo, true);
+    }
+
+    @Nullable
+    private DBPConnectionConfiguration initTunnelHandler(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBWHandlerConfiguration tunnelConfiguration,
+        @NotNull DBPConnectionConfiguration connectionInfo,
+        boolean allowPasswordPrompt
+    ) throws DBException {
         // SSH tunneling can be disabled in multi-user apps
         DBPWorkspace workspace = getProject().getWorkspace();
         if (!workspace.supportsRealmFeature(DBAPermissionRealm.FEATURE_SSH_TUNNELING)) {
@@ -1325,6 +1396,9 @@ public class DataSourceDescriptor
             if (!tunnelConfiguration.isSavePassword()) {
                 DBWTunnel.AuthCredentials rc = tunnelHandler.getRequiredCredentials(tunnelConfiguration);
                 if (rc != DBWTunnel.AuthCredentials.NONE) {
+                    if (!allowPasswordPrompt) {
+                        throw new DBException("The connection requires separate network credentials");
+                    }
                     if (!askForPassword(this, tunnelConfiguration, rc)) {
                         tunnelHandler = null;
                         return null;
@@ -1619,6 +1693,7 @@ public class DataSourceDescriptor
 
             this.dataSource = null;
             this.resolvedConnectionInfo = null;
+            connectionAuthId = null;
             // Reset resolved secrets
             resetAllSecrets();
 
