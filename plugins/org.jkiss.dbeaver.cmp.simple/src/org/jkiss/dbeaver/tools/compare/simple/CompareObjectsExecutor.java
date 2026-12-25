@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,14 +17,21 @@
 package org.jkiss.dbeaver.tools.compare.simple;
 
 import org.eclipse.core.runtime.IStatus;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPNamedObject;
+import org.jkiss.dbeaver.model.DBPRefreshableObject;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.navigator.DBNDataSource;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
+import org.jkiss.dbeaver.model.navigator.DBNEvent;
+import org.jkiss.dbeaver.model.navigator.DBNLocalFolder;
+import org.jkiss.dbeaver.model.navigator.DBNNode;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeNode;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
 import org.jkiss.dbeaver.model.runtime.DBRProgressListener;
@@ -162,8 +169,77 @@ public class CompareObjectsExecutor {
         reportLines.clear();
         lastLine = null;
 
+        if (settings.isRefreshMetadata()) {
+            refreshNodesMetadata(monitor, nodes);
+        }
+
         compareNodes(monitor, nodes);
         return new CompareReport(rootNodes, reportLines);
+    }
+
+    private void refreshNodesMetadata(@NotNull DBRProgressMonitor monitor, @NotNull List<DBNDatabaseNode> nodes)
+        throws DBException
+    {
+        Set<DBNDatabaseNode> refreshedNodes = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (DBNDatabaseNode node : nodes) {
+            DBNDatabaseNode refreshTarget = findRefreshTarget(node);
+            if (refreshTarget == null) {
+                throw new DBException("Cannot refresh metadata for '" + node.getNodeFullName() + "' without refreshing the connection.");
+            }
+            if (refreshedNodes.add(refreshTarget) && refreshTarget.refreshNode(monitor, DBNEvent.FORCE_REFRESH) == null) {
+                throw new DBException("Could not refresh metadata for '" + node.getNodeFullName() + "'.");
+            }
+            // Keep the selected occurrence: the same object can also appear elsewhere in the navigator.
+            if (!isNodeAttached(node, monitor)) {
+                throw new DBException("Root '" + node.getNodeFullName() + "' no longer exists or was dropped during metadata refresh.");
+            }
+            if (node instanceof DBNDatabaseFolder folder && folder.getObject() instanceof DBSObjectContainer container) {
+                container.cacheStructure(monitor, DBSObjectContainer.STRUCT_ALL);
+            }
+        }
+    }
+
+    @Nullable
+    private DBNDatabaseNode findRefreshTarget(@NotNull DBNDatabaseNode node) {
+        for (DBNNode candidate = node; candidate instanceof DBNDatabaseNode dbNode; candidate = dbNode.getParentNode()) {
+            if (dbNode instanceof DBNDataSource) {
+                // Refreshing a connection can close execution contexts. Never do so for a selection below it.
+                return dbNode == node ? dbNode : null;
+            }
+            if (!(dbNode instanceof DBNDatabaseFolder) && dbNode.getObject() instanceof DBPRefreshableObject) {
+                return dbNode;
+            }
+        }
+        return null;
+    }
+
+    private boolean isNodeAttached(@NotNull DBNNode node, @NotNull DBRProgressMonitor monitor) {
+        if (node.isDisposed()) {
+            return false;
+        }
+        DBNNode parent = node instanceof DBNLocalFolder folder ? folder.getLogicalParent() : node.getParentNode();
+        if (parent == null) {
+            return true;
+        }
+        if (parent.isDisposed()) {
+            return false;
+        }
+        if (!isNodeAttached(parent, monitor)) {
+            return false;
+        }
+        try {
+            DBNNode[] children = parent.getChildren(monitor);
+            if (children != null) {
+                for (DBNNode child : children) {
+                    if (child == node) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Error checking node attachment", e);
+        }
+        return false;
     }
 
     private void compareNodes(DBRProgressMonitor monitor, List<DBNDatabaseNode> nodes)
