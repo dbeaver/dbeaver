@@ -125,4 +125,14 @@ public class FireBirdTable extends GenericTable implements FireBirdTableBase, DB
     public List<FireBirdDependency> getDependents(@NotNull DBRProgressMonitor monitor) throws DBException {
         return FireBirdDependency.readDependencies(monitor, this, FireBirdDependency.RELATION_TYPES, true);
     }
+
+    /**
+     * The precise element type lets the navigator find {@code FireBirdTriggerManager} to create triggers.
+     */
+    @Nullable
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<FireBirdTableTrigger> getTriggers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return (List<FireBirdTableTrigger>) super.getTriggers(monitor);
+    }
 }

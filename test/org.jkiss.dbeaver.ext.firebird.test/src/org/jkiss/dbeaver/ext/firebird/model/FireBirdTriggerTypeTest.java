@@ -18,7 +18,6 @@ package org.jkiss.dbeaver.ext.firebird.model;
 
 import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.generic.model.GenericStructContainer;
-import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -78,7 +77,7 @@ public class FireBirdTriggerTypeTest extends DBeaverUnitTest {
         Assertions.assertNull(trigger.getTriggerType());
         Assertions.assertEquals(
             "CREATE TRIGGER T_UNKNOWN\nAS\nBEGIN\nEND",
-            FireBirdUtils.getTriggerSourceWithHeader(Mockito.mock(DBRProgressMonitor.class), trigger, "AS\nBEGIN\nEND")
+            FireBirdUtils.getTriggerSourceWithHeader(trigger, "AS\nBEGIN\nEND")
         );
     }
 }
