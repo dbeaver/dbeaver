@@ -291,7 +291,7 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
             item.setText(new String[]{repoCopy.getId(), repoCopy.getUrl()});
             item.setData(repoCopy);
             if (!repo.isEnabled()) {
-                disabledRepositories.add(repo);
+                disabledRepositories.add(repoCopy);
                 item.setForeground(disabledColor);
             }
         }
