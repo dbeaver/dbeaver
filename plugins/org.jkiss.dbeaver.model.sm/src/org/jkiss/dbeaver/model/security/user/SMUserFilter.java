@@ -30,6 +30,10 @@ public class SMUserFilter {
     @Nullable
     private Set<String> authRoles;
     private boolean includeLinkedProviders;
+    @Nullable
+    private String orderField;
+    @Nullable
+    private Boolean ascending = true;
 
     @NotNull
     private DBPPage page;
@@ -90,6 +94,24 @@ public class SMUserFilter {
         this.enabledState = enabledState;
     }
 
+    /** User property to sort by, or null for the controller's default order. */
+    @Nullable
+    public String getOrderField() {
+        return orderField;
+    }
+
+    public void setOrderField(@Nullable String orderField) {
+        this.orderField = orderField;
+    }
+
+    public boolean isAscending() {
+        return ascending == null || ascending;
+    }
+
+    public void setAscending(boolean ascending) {
+        this.ascending = ascending;
+    }
+
     @Override
     public String toString() {
         return "SMUserFilter{" +
@@ -97,6 +119,8 @@ public class SMUserFilter {
             ", userIdMask='" + userIdMask + '\'' +
             ", authRoles=" + authRoles +
             ", includeLinkedProviders=" + includeLinkedProviders +
+            ", orderField=" + orderField +
+            ", ascending=" + ascending +
             ", page=" + page +
             '}';
     }
