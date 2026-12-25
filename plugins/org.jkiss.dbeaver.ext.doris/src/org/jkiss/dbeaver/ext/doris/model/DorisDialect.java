@@ -27,6 +27,7 @@ public class DorisDialect extends GenericSQLDialect {
 
     public DorisDialect() {
         super("Apache Doris", "doris");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     @Override

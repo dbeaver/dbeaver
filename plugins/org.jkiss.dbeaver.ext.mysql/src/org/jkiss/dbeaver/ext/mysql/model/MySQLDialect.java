@@ -253,11 +253,12 @@ public class MySQLDialect extends JDBCSQLDialect implements SQLDialectSchemaCont
     private int lowerCaseTableNames;
 
     public MySQLDialect() {
-        super("MySQL", "mysql");
+        this("MySQL", "mysql");
     }
 
-    public MySQLDialect(String name, String id) {
+    public MySQLDialect(@NotNull String name, @NotNull String id) {
         super(name, id);
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE.or(systemSchemas(MySQLConstants.PERFORMANCE_SCHEMA_NAME));
     }
 
     public void initBaseDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

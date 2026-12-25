@@ -21,6 +21,10 @@ import org.jkiss.dbeaver.ext.postgresql.model.PostgreDialect;
 
 public class KingbaseDialect extends PostgreDialect {
 
+    public KingbaseDialect() {
+        systemCatalog = systemCatalog.or(systemSchemas("sys_catalog"));
+    }
+
     @Override
     public boolean isDelimiterAfterBlock() {
         return true;

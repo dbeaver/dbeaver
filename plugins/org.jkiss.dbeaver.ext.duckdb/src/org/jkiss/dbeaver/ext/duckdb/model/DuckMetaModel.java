@@ -47,7 +47,7 @@ public class DuckMetaModel extends GenericMetaModel implements DBCQueryTransform
 
     private static final Log log = Log.getLog(DuckMetaModel.class);
 
-    private static final Set<String> SYSTEM_SCHEMA_NAMES = Set.of(
+    static final Set<String> SYSTEM_SCHEMA_NAMES = Set.of(
         "information_schema",
         "pg_catalog"
     );

@@ -117,6 +117,10 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
         addFunctions(Collections.singleton("SQL_VARIANT"));
     }
 
+    boolean isSapIQ() {
+        return dataSource != null && SQLServerUtils.isSapIQ(dataSource);
+    }
+
     @NotNull
     @Override
     public String[] getScriptDelimiters() {
