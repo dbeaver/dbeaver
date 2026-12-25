@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
@@ -48,6 +49,20 @@ public class DuckDBDataSource extends GenericDataSource {
         @NotNull GenericMetaModel metaModel
     ) throws DBException {
         super(monitor, container, metaModel, new DuckDBSQLDialect());
+    }
+
+    @Override
+    @Nullable
+    protected String getConnectionURL(@NotNull DBPConnectionConfiguration connectionInfo) throws DBException {
+        String url = super.getConnectionURL(connectionInfo);
+        if (DBWorkbench.getPlatform().getApplication().isMultiuser() && isMotherDuck()) {
+            return MotherDuckConnectionValidator.getSaasUrl(url);
+        }
+        return url;
+    }
+
+    private boolean isMotherDuck() {
+        return DuckDBConstants.DRIVER_MOTHER_DUCK_ID.equals(getContainer().getDriver().getId());
     }
 
     @Override
