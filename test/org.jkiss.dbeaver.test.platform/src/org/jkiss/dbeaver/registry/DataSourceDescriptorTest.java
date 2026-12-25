@@ -23,17 +23,42 @@ import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
+import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public class DataSourceDescriptorTest extends DBeaverUnitTest {
     private static final String TEST_EXTENSION = "test.settings";
+
+    @Test
+    public void testSharedFilterEditsAfterPersonalOverride() {
+        DataSourceDescriptor dataSource = createDataSource(new DBPConnectionConfiguration());
+        DBSObjectFilter personal = new DBSObjectFilter("personal%", null);
+        personal.setUserFilter(true);
+        dataSource.setObjectFilter(DBSTable.class.getName(), null, new DBSObjectFilter("original%", null));
+        dataSource.setObjectFilter(DBSTable.class.getName(), null, personal);
+        Assertions.assertSame(personal, dataSource.getObjectFilter(DBSTable.class, null, true));
+        Assertions.assertEquals(List.of("original%"), dataSource.getConnectionFilter(DBSTable.class, null).getInclude());
+
+        dataSource.setObjectFilter(DBSTable.class, null, new DBSObjectFilter("edited%", null));
+        dataSource.setObjectFilter(DBSTable.class, null, personal);
+        Assertions.assertEquals(List.of("edited%"), dataSource.getConnectionFilter(DBSTable.class, null).getInclude());
+
+        DataSourceDescriptor copy = new DataSourceDescriptor(dataSource, dataSource.getRegistry(), false);
+        dataSource.setObjectFilter(DBSTable.class, null, null);
+        Assertions.assertNull(dataSource.getConnectionFilter(DBSTable.class, null));
+        Assertions.assertEquals(List.of("edited%"), copy.getConnectionFilter(DBSTable.class, null).getInclude());
+        copy.clearFilters();
+        Assertions.assertNull(copy.getConnectionFilter(DBSTable.class, null));
+    }
 
     @Test
     public void testExtensionModelDoesNotWaitForDatasourceMonitor() throws Exception {
