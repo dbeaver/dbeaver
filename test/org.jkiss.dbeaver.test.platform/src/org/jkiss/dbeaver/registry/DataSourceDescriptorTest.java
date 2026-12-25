@@ -65,12 +65,13 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         Assertions.assertSame(personal, dataSource.getObjectFilter(DBSTable.class, null, true));
         Assertions.assertEquals(List.of("original%"), dataSource.getConnectionFilter(DBSTable.class, null).getInclude());
 
-        dataSource.setObjectFilter(DBSTable.class, null, new DBSObjectFilter("edited%", null));
-        dataSource.setObjectFilter(DBSTable.class, null, personal);
+        dataSource.setConnectionFilter(DBSTable.class, null, new DBSObjectFilter("edited%", null));
+        Assertions.assertSame(personal, dataSource.getObjectFilter(DBSTable.class, null, true));
         Assertions.assertEquals(List.of("edited%"), dataSource.getConnectionFilter(DBSTable.class, null).getInclude());
 
         DataSourceDescriptor copy = new DataSourceDescriptor(dataSource, dataSource.getRegistry(), false);
-        dataSource.setObjectFilter(DBSTable.class, null, null);
+        dataSource.setConnectionFilter(DBSTable.class, null, null);
+        Assertions.assertSame(personal, dataSource.getObjectFilter(DBSTable.class, null, true));
         Assertions.assertNull(dataSource.getConnectionFilter(DBSTable.class, null));
         Assertions.assertEquals(List.of("edited%"), copy.getConnectionFilter(DBSTable.class, null).getInclude());
         copy.copyFrom(createDataSource(new DBPConnectionConfiguration()));

@@ -627,6 +627,20 @@ public class DataSourceDescriptor
         return mapping == null ? null : mapping.getFilter(parentObject, true);
     }
 
+    /** Update the connection mask without replacing a personal override on the same node. */
+    public void setConnectionFilter(@NotNull Class<?> type, @Nullable DBSObject parentObject, @Nullable DBSObjectFilter filter) {
+        FilterMapping mapping = getFilterMapping(getConnectionFilterMap(), type, parentObject, true);
+        String typeName = mapping == null ? type.getName() : mapping.typeName;
+        String objectId = toObjectID(parentObject);
+        FilterMapping effective = filterMap.get(typeName);
+        DBSObjectFilter current = effective == null ? null : effective.getFilter(parentObject, true);
+        if (connectionFilters != null && current != null && current.isUserFilter()) {
+            updateFilter(connectionFilters, typeName, objectId, filter);
+        } else {
+            setObjectFilter(typeName, objectId, filter);
+        }
+    }
+
     @NotNull
     Collection<FilterMapping> getConnectionFilters() {
         return getConnectionFilterMap().values();
