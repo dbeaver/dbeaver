@@ -94,16 +94,15 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             return null;
         }
         for (AuthSession session : sessions.values()) {
-            if (!session.matches(clientBinding, source)) {
-                continue;
+            if (session.matches(clientBinding, source)) {
+                // All tools for the same client share the original form and its deadline.
+                if (session.hasExpired() || (session.state == State.CONNECTED && !session.ownsConnection())) {
+                    remove(session);
+                    break;
+                }
+                session.functions.add(functionId);
+                return session.id;
             }
-            // All tools for the same client share the original form and its deadline.
-            if (session.hasExpired() || (session.state == State.CONNECTED && !session.ownsConnection())) {
-                remove(session);
-                break;
-            }
-            session.functions.add(functionId);
-            return session.id;
         }
         if (sessions.size() >= MAX_SESSIONS) {
             return null;
