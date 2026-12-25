@@ -32,6 +32,7 @@ import org.jkiss.dbeaver.model.impl.edit.DBECommandAbstract;
 import org.jkiss.dbeaver.model.impl.edit.SQLDatabasePersistAction;
 import org.jkiss.dbeaver.model.impl.sql.edit.struct.SQLConstraintManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.cache.DBSObjectCache;
@@ -107,16 +108,17 @@ public class PostgreConstraintManager extends SQLConstraintManager<PostgreTableC
     @Override
     protected void addObjectModifyActions(@NotNull DBRProgressMonitor monitor, @NotNull DBCExecutionContext executionContext, @NotNull List<DBEPersistAction> actionList, @NotNull ObjectChangeCommand command, @NotNull Map<String, Object> options)
     {
-        if (command.getProperty(DBConstants.PROP_ID_DESCRIPTION) != null) {
+        if (command.hasProperty(DBConstants.PROP_ID_DESCRIPTION)) {
             addConstraintCommentAction(actionList, command.getObject());
         }
     }
 
-    static void addConstraintCommentAction(List<DBEPersistAction> actionList, PostgreTableConstraintBase<?> constr) {
+    static void addConstraintCommentAction(@NotNull List<DBEPersistAction> actionList, @NotNull PostgreTableConstraintBase<?> constr) {
+        String description = constr.getDescription();
         actionList.add(new SQLDatabasePersistAction(
             "Comment sequence",
             "COMMENT ON CONSTRAINT " + DBUtils.getQuotedIdentifier(constr) + " ON " + constr.getTable().getFullyQualifiedName(DBPEvaluationContext.DDL) +
-                " IS " + SQLUtils.quoteString(constr, constr.getDescription())));
+                " IS " + (CommonUtils.isEmpty(description) ? SQLConstants.NULL_VALUE : SQLUtils.quoteString(constr, description))));
     }
 
     @Override
