@@ -27,7 +27,6 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.function.UnaryOperator;
 
 /**
  * Filter mapping
@@ -41,26 +40,41 @@ public class FilterMapping {
         this.typeName = typeName;
     }
 
-    FilterMapping(@NotNull FilterMapping mapping, @NotNull UnaryOperator<DBSObjectFilter> copyFilter) {
+    FilterMapping(@NotNull FilterMapping mapping) {
         this.typeName = mapping.typeName;
-        this.globalFilter = mapping.globalFilter == null ? null : copyFilter.apply(mapping.globalFilter);
-        mapping.customFilters.forEach((id, filter) -> customFilters.put(id, copyFilter.apply(filter)));
+        this.globalFilter = mapping.globalFilter == null ? null : new DBSObjectFilter(mapping.globalFilter);
+        mapping.customFilters.forEach((id, filter) -> customFilters.put(id, new DBSObjectFilter(filter)));
+    }
+
+    @NotNull
+    static FilterMapping overlay(@NotNull FilterMapping connection, @NotNull FilterMapping user) {
+        FilterMapping result = new FilterMapping(connection.typeName);
+        result.globalFilter = user.globalFilter == null ? connection.globalFilter : user.globalFilter;
+        result.customFilters.putAll(connection.customFilters);
+        result.customFilters.putAll(user.customFilters);
+        return result;
     }
 
     @Nullable
-    DBSObjectFilter getFilter(@Nullable DBSObject parentObject, boolean firstMatch) {
+    DBSObjectFilter getFilter(@Nullable DBSObject parentObject, boolean firstMatch, @Nullable FilterMapping fallback) {
+        // Resolve each slot before applying inheritance. An inactive personal entry still masks
+        // the connection entry for that parent; TE handles disabled filters separately.
+        DBSObjectFilter global = globalFilter == null && fallback != null ? fallback.globalFilter : globalFilter;
         if (parentObject == null) {
-            return globalFilter;
+            return global;
         }
-        if (!customFilters.isEmpty()) {
+        if (!customFilters.isEmpty() || fallback != null && !fallback.customFilters.isEmpty()) {
             String objectID = getFilterContainerUniqueID(parentObject);
             DBSObjectFilter filter = customFilters.get(objectID);
+            if (filter == null && fallback != null) {
+                filter = fallback.customFilters.get(objectID);
+            }
             if ((filter != null && !filter.isNotApplicable()) || firstMatch) {
                 return filter;
             }
         }
 
-        return firstMatch ? null : globalFilter;
+        return firstMatch ? null : global;
     }
 
     @Override

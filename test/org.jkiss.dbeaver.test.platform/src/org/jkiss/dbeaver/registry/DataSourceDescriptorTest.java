@@ -50,6 +50,30 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void testUserFilterDoesNotMutateConnectionMask() throws Exception {
+        DataSourceDescriptor source = createDataSource(new DBPConnectionConfiguration());
+        DBSObjectFilter shared = new DBSObjectFilter("shared%", null);
+        source.setConnectionFilter(DBSTable.class, null, shared);
+        source.setUserFilter(DBSTable.class, null, shared);
+        DBSObjectFilter personal = source.getUserFilter(DBSTable.class, null);
+        Assertions.assertNotSame(shared, personal);
+        Assertions.assertTrue(personal.isUserFilter());
+        Assertions.assertFalse(shared.isUserFilter());
+        personal.setInclude(List.of("personal%"));
+        Assertions.assertEquals(List.of("shared%"), shared.getInclude());
+        Assertions.assertSame(personal, source.getObjectFilter(DBSTable.class, null, false));
+
+        DataSourceDescriptor copy = new DataSourceDescriptor(source, source.getRegistry(), false);
+        source.setUserFilter(DBSTable.class, null, null);
+        Assertions.assertSame(shared, source.getObjectFilter(DBSTable.class, null, false));
+        Assertions.assertFalse(UserDBSObjectFilterUtils.hasUserFilters(source));
+        Assertions.assertTrue(UserDBSObjectFilterUtils.hasUserFilters(copy));
+        Assertions.assertNotSame(personal, copy.getUserFilter(DBSTable.class, null));
+        Assertions.assertEquals(List.of("personal%"), copy.getUserFilter(DBSTable.class, null).getInclude());
+        Assertions.assertEquals("[]", new FilterSerializer<DataSourceDescriptor>().serializeCustomUserFilters(source));
+    }
+
+    @Test
     public void testToggleSharedFilterWithPersonalFilterOnAnotherNode() {
         DataSourceDescriptor source = createDataSource(new DBPConnectionConfiguration());
         source.setObjectFilter(DBSTable.class, null, new DBSObjectFilter("shared%", null));

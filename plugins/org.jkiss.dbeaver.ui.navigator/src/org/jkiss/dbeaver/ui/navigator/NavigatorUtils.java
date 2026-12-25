@@ -471,10 +471,8 @@ public class NavigatorUtils {
 
                     DBSObjectFilter nodeFilter = folders.get(parentNode);
                     if (nodeFilter == null) {
-                        nodeFilter = parentNode.getNodeFilter(nodeMeta, true);
-                        if (nodeFilter == null) {
-                            nodeFilter = new DBSObjectFilter();
-                        }
+                        // The edit may become a personal override of the connection filter.
+                        nodeFilter = new DBSObjectFilter(parentNode.getNodeFilter(nodeMeta, true));
                         folders.put(parentNode, nodeFilter);
                     }
                     if (exclude) {
