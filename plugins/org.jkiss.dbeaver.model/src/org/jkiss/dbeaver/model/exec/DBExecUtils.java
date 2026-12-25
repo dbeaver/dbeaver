@@ -164,6 +164,10 @@ public class DBExecUtils {
 
     @NotNull
     public static DBPErrorAssistant.ErrorType discoverErrorType(@Nullable DBPDataSource dataSource, @NotNull Throwable error) {
+        // A driver may report a connection failure after a denied write. Never replay the SQL.
+        if (CommonUtils.getCauseOfType(error, DBCFileWriteDeniedException.class) != null) {
+            return DBPErrorAssistant.ErrorType.PERMISSION_DENIED;
+        }
         if (dataSource == null) {
             for (Throwable cause = error; cause != null; cause = cause.getCause()) {
                 if (cause instanceof DBDatabaseException databaseException) {

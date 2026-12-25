@@ -75,6 +75,7 @@ public class ModelMessages extends NLS {
     public static String model_jdbc_drop_table_column;
     public static String model_jdbc_exception_could_not_bind_statement_parameter;
     public static String model_jdbc_exception_internal_jdbc_driver_error;
+    public static String model_jdbc_filesystem_write_denied;
     public static String model_jdbc_fetch_table_data;
     public static String model_jdbc_find_objects_by_name;
     public static String model_jdbc_load_from_file_;

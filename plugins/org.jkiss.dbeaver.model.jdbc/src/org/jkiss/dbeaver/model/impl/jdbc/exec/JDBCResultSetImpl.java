@@ -157,7 +157,7 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
         checkNotEmpty();
         try {
             // JDBC uses 1-based indexes
-            return original.getObject(index + 1);
+            return JDBCQueryScope.call(() -> original.getObject(index + 1));
         }
         catch (SQLException e) {
             throw new DBCException(e, session.getExecutionContext());
@@ -168,7 +168,7 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
     public Object getAttributeValue(String name) throws DBCException {
         checkNotEmpty();
         try {
-            return original.getObject(name);
+            return JDBCQueryScope.call(() -> original.getObject(name));
         }
         catch (SQLException e) {
             throw new DBCException(e, session.getExecutionContext());
@@ -290,7 +290,7 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
         this.beforeFetch();
         try {
             // Fetch next row
-            boolean fetched = original.next();
+            boolean fetched = JDBCQueryScope.call(original::next);
             if (fetched) {
                 rowsFetched++;
             }
@@ -648,7 +648,7 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
         throws SQLException
     {
         checkNotEmpty();
-        return original.getObject(columnIndex);
+        return JDBCQueryScope.call(() -> original.getObject(columnIndex));
     }
 
     @Override
@@ -656,7 +656,7 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
         throws SQLException
     {
         checkNotEmpty();
-        return original.getObject(columnLabel);
+        return JDBCQueryScope.call(() -> original.getObject(columnLabel));
     }
 
     @Override
@@ -740,14 +740,14 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
     public boolean first()
         throws SQLException
     {
-        return original.first();
+        return JDBCQueryScope.call(original::first);
     }
 
     @Override
     public boolean last()
         throws SQLException
     {
-        return original.last();
+        return JDBCQueryScope.call(original::last);
     }
 
     @Override
@@ -761,21 +761,21 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
     public boolean absolute(int row)
         throws SQLException
     {
-        return original.absolute(row);
+        return JDBCQueryScope.call(() -> original.absolute(row));
     }
 
     @Override
     public boolean relative(int rows)
         throws SQLException
     {
-        return original.relative(rows);
+        return JDBCQueryScope.call(() -> original.relative(rows));
     }
 
     @Override
     public boolean previous()
         throws SQLException
     {
-        return original.previous();
+        return JDBCQueryScope.call(original::previous);
     }
 
     @Override
@@ -1160,7 +1160,7 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
     public Object getObject(int columnIndex, Map<String, Class<?>> map)
         throws SQLException
     {
-        return original.getObject(columnIndex, map);
+        return JDBCQueryScope.call(() -> original.getObject(columnIndex, map));
     }
 
     @Override
@@ -1195,7 +1195,7 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
     public Object getObject(String columnLabel, Map<String, Class<?>> map)
         throws SQLException
     {
-        return original.getObject(columnLabel, map);
+        return JDBCQueryScope.call(() -> original.getObject(columnLabel, map));
     }
 
     @Override
@@ -1677,13 +1677,13 @@ public class JDBCResultSetImpl extends AbstractResultSet<JDBCSession, JDBCStatem
     @Nullable
     @Override
     public <T> T getObject(int columnIndex, Class<T> type) throws SQLException {
-        return original.getObject(columnIndex, type);
+        return JDBCQueryScope.call(() -> original.getObject(columnIndex, type));
     }
 
     @Nullable
     @Override
     public <T> T getObject(String columnLabel, Class<T> type) throws SQLException {
-        return original.getObject(columnLabel, type);
+        return JDBCQueryScope.call(() -> original.getObject(columnLabel, type));
     }
 
     @Override
