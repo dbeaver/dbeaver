@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.postgresql.model;
 
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.redshift.PostgreServerRedshift;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
@@ -30,6 +31,8 @@ import org.jkiss.dbeaver.model.struct.DBSStructureAssistant;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -38,8 +41,9 @@ import java.util.Collections;
 import java.util.List;
 
 public class PostgreStructureAssistantTest extends DBeaverUnitTest {
-    @Test
-    public void completionPagesPastHiddenRegularTablesAndUsesLiteralPrefix() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"true, true", "true, false", "false, false"})
+    public void completionPagesPastHiddenTablesAndUsesLiteralPrefix(boolean postgres, boolean supportsPartitions) throws Exception {
         PostgreDataSource dataSource = Mockito.mock(PostgreDataSource.class);
         DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
         PostgreDatabase database = Mockito.mock(PostgreDatabase.class);
@@ -55,25 +59,31 @@ public class PostgreStructureAssistantTest extends DBeaverUnitTest {
         filter.addExclude("events_p_ignored1");
         filter.addExclude("events_p_ignored2");
         Mockito.when(dataSource.getContainer()).thenReturn(container);
-        Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerPostgreSQL(dataSource));
-        Mockito.when(dataSource.isServerVersionAtLeast(10, 0)).thenReturn(true);
+        Mockito.when(dataSource.getServerType()).thenReturn(
+            postgres ? new PostgreServerPostgreSQL(dataSource) : new PostgreServerRedshift(dataSource)
+        );
+        Mockito.when(dataSource.isServerVersionAtLeast(10, 0)).thenReturn(supportsPartitions);
         Mockito.when(container.getObjectFilter(PostgreTableRegular.class, schema, true)).thenReturn(filter);
         Mockito.when(database.getDataSource()).thenReturn(dataSource);
         Mockito.when(database.getSchema(monitor, 1L)).thenReturn(schema);
         Mockito.when(schema.getDatabase()).thenReturn(database);
+        Mockito.when(schema.getObjectId()).thenReturn(1L);
         Mockito.when(context.getDataSource()).thenReturn(dataSource);
         Mockito.when(context.getDefaultCatalog()).thenReturn(database);
         Mockito.when(context.openSession(
             ArgumentMatchers.eq(monitor), ArgumentMatchers.eq(DBCExecutionPurpose.META), ArgumentMatchers.anyString()
         )).thenReturn(session);
         Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
-        Mockito.when(session.prepareStatement(ArgumentMatchers.endsWith("ORDER BY pc.relispartition, pc.relname, pc.oid LIMIT 2")))
+        String key = supportsPartitions ? "pc.relispartition, pc.relname, pc.oid" : "pc.relname, pc.oid";
+        Mockito.when(session.prepareStatement(ArgumentMatchers.endsWith("ORDER BY " + key + " LIMIT 2")))
             .thenReturn(firstStatement);
-        Mockito.when(session.prepareStatement(ArgumentMatchers.endsWith("LIMIT 2 OFFSET 2"))).thenReturn(secondStatement);
+        String nextPage = postgres ? "LIMIT 4" : "LIMIT 4 OFFSET 2";
+        Mockito.when(session.prepareStatement(ArgumentMatchers.endsWith(nextPage))).thenReturn(secondStatement);
         Mockito.when(firstStatement.executeQuery()).thenReturn(firstPage);
         Mockito.when(secondStatement.executeQuery()).thenReturn(secondPage);
         Mockito.when(firstPage.next()).thenReturn(true, true, false);
         Mockito.when(firstPage.getLong("relnamespace")).thenReturn(1L);
+        Mockito.when(firstPage.getLong("oid")).thenReturn(21L, 22L);
         Mockito.when(firstPage.getString("relkind")).thenReturn("r");
         Mockito.when(firstPage.getString("relname")).thenReturn("events_p_ignored1", "events_p_ignored2");
         Mockito.when(secondPage.next()).thenReturn(true, false);
@@ -92,9 +102,20 @@ public class PostgreStructureAssistantTest extends DBeaverUnitTest {
         List<DBSObjectReference> proposals = new PostgreStructureAssistant(dataSource).findObjectsByMask(monitor, context, params);
 
         Assertions.assertEquals(List.of("events_p1"), proposals.stream().map(DBSObjectReference::getName).toList());
-        Assertions.assertEquals(Boolean.TRUE, proposals.getFirst().isTablePartition());
+        Assertions.assertEquals(supportsPartitions ? Boolean.TRUE : null, proposals.getFirst().isTablePartition());
         Mockito.verify(firstStatement).setString(1, "events\\_p%");
-        Mockito.verify(secondStatement).setString(1, "events\\_p%");
+        int nextParameter = 1;
+        if (postgres) {
+            String keyParameters = supportsPartitions ? "?, CAST(? AS name), CAST(? AS oid)" : "CAST(? AS name), CAST(? AS oid)";
+            Mockito.verify(session).prepareStatement(ArgumentMatchers.contains("(" + key + ") > (" + keyParameters + ")"));
+            if (supportsPartitions) {
+                Mockito.verify(secondStatement).setBoolean(nextParameter++, false);
+            }
+            Mockito.verify(secondStatement).setString(nextParameter++, "events_p_ignored2");
+            Mockito.verify(secondStatement).setLong(nextParameter++, 22L);
+        }
+        Mockito.verify(secondStatement).setString(nextParameter++, "events\\_p%");
+        Mockito.verify(secondStatement).setLong(nextParameter, 1L);
     }
 
     @Test
