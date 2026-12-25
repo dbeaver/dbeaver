@@ -149,9 +149,8 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                 var session = databaseSessions.find(binding, source, requiredSession);
                 if (session != null) {
                     synchronized (session) {
-                        var isolated = session.getConnection();
-                        if (isolated != null && isolated.isConnected()) {
-                            AIDatabaseContext context = createDatabaseContext(isolated, source, monitor);
+                        if (session.isCurrent()) {
+                            AIDatabaseContext context = createDatabaseContext(source, session, monitor);
                             return invoke(function, arguments, monitor, context);
                         }
                         databaseSessions.remove(session);
@@ -160,6 +159,10 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
             }
             if (requiredSession != null) {
                 throw authenticatedSessionUnavailable();
+            }
+            if (source.getConnectionAuthId() != null) {
+                throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
+                    "This connection is already open in DBeaver. Disconnect it in DBeaver before signing in again.");
             }
             if (binding == null && databaseSessions.wasAuthorizedInBrowser(projectId, datasourceId)) {
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
@@ -179,15 +182,17 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                     true);
             }
             if (signInRequired) {
+                if (source.isConnected()) {
+                    throw authenticatedSessionUnavailable();
+                }
                 return authenticationRequired(binding, call.functionId(), projectId, source);
             }
-            // Checking the saved credentials resolves the source's network secrets before it is copied.
             AIDatabaseContext context;
             try {
                 if (canRequestAuthentication && needsConnection && !source.isCredentialsSaved()) {
                     return authenticationRequired(binding, call.functionId(), projectId, source);
                 }
-                context = createDatabaseContext(source, source, monitor);
+                context = createDatabaseContext(source, null, monitor);
             } catch (DBException e) {
                 if (isMasterPasswordRequired(e)) {
                     throw masterPasswordRequired();
@@ -266,29 +271,24 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
     @NotNull
     private AIDatabaseContext createDatabaseContext(
         @NotNull DBPDataSourceContainer connection,
-        @NotNull DBPDataSourceContainer source,
+        @Nullable DDMcpDatabaseSessions.AuthSession session,
         @NotNull DBRProgressMonitor monitor
     ) throws DBException {
         try {
-            if (connection == source) {
+            if (session == null) {
                 connectOrWait(connection, monitor);
             }
             DBPDataSource dataSource = connection.isConnected() ? connection.getDataSource() : null;
+            // A browser login may have won the race while an ordinary tool was waiting for connect().
+            if (session == null ? connection.getConnectionAuthId() != null : !session.isCurrent()) {
+                throw authenticatedSessionUnavailable();
+            }
             if (dataSource == null) {
-                if (connection != source) {
-                    throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
-                        "The authenticated database connection is unavailable");
-                }
                 String connectionError = connection.getConnectionError();
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
                     CommonUtils.isEmpty(connectionError) ? "Database connection is unavailable" : connectionError);
             }
             DBCExecutionContext executionContext = DBUtils.getOrOpenDefaultContext(dataSource, false);
-            if (connection != source) {
-                // A long-lived session must observe permission changes on the registered connection.
-                String extension = AIContextSettingsDataSource.AI_DS_EXTENSION;
-                connection.setExtension(extension, source.getExtension(extension));
-            }
             var settings = new AIContextSettingsDataSource(connection);
             AIDatabaseScope scope = DDMcpScopeUtils.getScope(settings, connection, executionContext);
             var builder = new AIDatabaseContext.Builder(new DBSLogicalDataSource(connection))
@@ -297,20 +297,23 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                 builder.setScope(scope);
             }
             if (scope == AIDatabaseScope.CUSTOM) {
-                builder.setCustomEntities(connection == source
-                    ? DDMcpScopeUtils.loadCustomEntities(settings, monitor, dataSource)
-                    : DDMcpScopeUtils.loadIsolatedCustomEntities(settings, monitor, connection));
+                builder.setCustomEntities(DDMcpScopeUtils.loadCustomEntities(settings, monitor, dataSource));
                 if (monitor.isCanceled()) {
                     throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR, "Database scope lookup was canceled");
                 }
             }
+            AIDatabaseContext context;
             try {
-                return builder.build();
+                context = builder.build();
             } catch (DBException e) {
                 log.debug("Cannot apply DataDam MCP datasource scope", e);
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.INTERNAL_ERROR,
                     "Cannot apply DataDam MCP datasource scope");
             }
+            if (dataSource != connection.getDataSource() || (session != null && !session.isCurrent())) {
+                throw authenticatedSessionUnavailable();
+            }
+            return context;
         } catch (DBException e) {
             if (isMasterPasswordRequired(e)) {
                 throw masterPasswordRequired();

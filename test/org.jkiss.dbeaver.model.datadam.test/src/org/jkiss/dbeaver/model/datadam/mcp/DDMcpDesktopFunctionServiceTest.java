@@ -27,6 +27,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import org.eclipse.equinox.security.storage.StorageException;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -51,16 +52,15 @@ import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.net.DBWHandlerConfiguration;
 import org.jkiss.dbeaver.model.net.DBWHandlerDescriptor;
-import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.net.UnknownHostException;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
@@ -138,7 +138,7 @@ class DDMcpDesktopFunctionServiceTest {
 
     @ParameterizedTest
     @CsvSource({"false,false", "true,false", "true,true"})
-    void checksDriverAndCredentialsBeforeOpeningAnIsolatedConnection(boolean installed, boolean storageLocked) throws Exception {
+    void checksDriverAndCredentialsBeforeConnectingTheOriginalSource(boolean installed, boolean storageLocked) throws Exception {
         var connections = Mockito.mock(DDMcpConnectionCatalog.class);
         var source = Mockito.mock(DBPDataSourceContainer.class);
         var registry = Mockito.mock(DBPDataSourceRegistry.class);
@@ -172,16 +172,15 @@ class DDMcpDesktopFunctionServiceTest {
         });
         Mockito.when(connections.getAllowedConnection("project", "connection")).thenReturn(
             new DDMcpConnectionCatalog.AvailableConnection(Mockito.mock(DBPProject.class), source, true));
-        var isolated = Mockito.mock(DBPDataSourceContainer.class);
-        Mockito.when(isolated.isTemporary()).thenReturn(true);
-        Mockito.when(isolated.getId()).thenReturn("connection");
-        Mockito.when(source.createIsolatedCopy()).thenAnswer(call -> {
-            var clonedHandler = new DBPConnectionConfiguration(configuration).getHandler("ssh");
-            Assertions.assertNotNull(clonedHandler);
-            Assertions.assertEquals("saved-network-password", clonedHandler.getPassword());
-            return isolated;
+        var database = Mockito.mock(DBPDataSource.class);
+        Mockito.when(source.connectWithCredentials(Mockito.any(), Mockito.any(), Mockito.any())).thenAnswer(invocation -> {
+            Assertions.assertEquals("saved-network-password", handler.getPassword());
+            UUID authId = invocation.getArgument(2);
+            Mockito.when(source.getConnectionAuthId()).thenReturn(authId);
+            Mockito.when(source.isConnected()).thenReturn(true);
+            Mockito.when(source.getDataSource()).thenReturn(database);
+            return true;
         });
-        Mockito.when(isolated.connectWithCredentials(Mockito.any(), Mockito.any())).thenReturn(true);
         var function = Mockito.mock(AIFunctionDescriptor.class);
         try (var catalogs = Mockito.mockStatic(DDMcpConnectionCatalog.class);
              var functions = Mockito.mockStatic(DDMcpAiFunctionCatalog.class)) {
@@ -207,14 +206,14 @@ class DDMcpDesktopFunctionServiceTest {
                     Assertions.assertNull(DDMcpDatabaseAuthentication.readChallenge(result));
                     Mockito.verify(source, Mockito.never()).isCredentialsSaved();
                     Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
-                    Mockito.verify(source, Mockito.never()).createIsolatedCopy();
+                    Mockito.verify(source, Mockito.never()).connectWithCredentials(Mockito.any(), Mockito.any(), Mockito.any());
                     return;
                 }
                 if (storageLocked) {
                     var error = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(call));
                     Assertions.assertEquals(DDMcpFunctionErrorCode.INTERNAL_ERROR, error.getCode());
                     Assertions.assertEquals("Unlock the master password in DBeaver and retry the MCP request", error.getMessage());
-                    Mockito.verify(source, Mockito.never()).createIsolatedCopy();
+                    Mockito.verify(source, Mockito.never()).connectWithCredentials(Mockito.any(), Mockito.any(), Mockito.any());
                     return;
                 }
                 var challenge = DDMcpDatabaseAuthentication.readChallenge(service.callFunction(call));
@@ -223,16 +222,19 @@ class DDMcpDesktopFunctionServiceTest {
                 var requestId = challenge.databaseAuthenticationRequestId();
                 var lookup = Request.describe("db_executeDQL", requestId);
                 var pending = service.authenticateDatabase(lookup);
-                Assertions.assertEquals(DDMcpDatabaseAuthentication.Authentication.nativeForm("saved-user", true), pending.authentication());
-                Mockito.verify(source, Mockito.never()).createIsolatedCopy();
+                Assertions.assertEquals(
+                    DDMcpDatabaseAuthentication.Authentication.nativeForm("saved-user", true), pending.authentication());
+                Mockito.verify(source, Mockito.never()).connectWithCredentials(Mockito.any(), Mockito.any(), Mockito.any());
                 var request = Request.submit("db_executeDQL", requestId, "native",
                     Map.of("userName", "db-user", "userPassword", "db-password"));
                 Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(request).status());
                 Assertions.assertNull(configuration.getUserPassword());
 
                 var unbound = new DDMcpFunctionCall("db_executeDQL", Map.copyOf(arguments));
-                Mockito.when(source.isConnected()).thenReturn(true);
-                Mockito.clearInvocations(source);
+                var other = (DDMcpFunctionCall) codec.decode(Map.of("functionId", "db_executeDQL", "arguments", arguments,
+                    DDMcpDatabaseAuthentication.CLIENT_BINDING_FIELD, "other"), DDMcpFunctionCall.class);
+                var denied = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(other));
+                Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, denied.getCode());
                 var routeLost = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callFunction(unbound));
                 Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, routeLost.getCode());
                 var resumed = (DDMcpFunctionCall) codec.decode(Map.of("functionId", "db_executeDQL", "arguments", arguments,
@@ -245,11 +247,34 @@ class DDMcpDesktopFunctionServiceTest {
                     new DDMcpConnectionCatalog.AvailableConnection(Mockito.mock(DBPProject.class), source, true));
                 Assertions.assertSame(revoked,
                     Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callAuthenticatedFunction(resumed)));
-                Mockito.verify(isolated, Mockito.never()).getDataSource();
                 Mockito.verify(function, Mockito.never()).getInstance();
+                var execution = Mockito.mock(DBCExecutionContext.class);
+                var tool = Mockito.mock(AIFunction.class);
+                Mockito.when(function.getInstance()).thenReturn(tool);
+                Mockito.when(tool.callFunction(Mockito.any(), Mockito.anyMap())).thenAnswer(invocation -> {
+                    AIFunctionContext context = invocation.getArgument(0);
+                    Assertions.assertSame(source, context.getContext().getDataSource().getDataSourceContainer());
+                    Assertions.assertSame(execution, context.getContext().getExecutionContext());
+                    return new AIFunctionResult(AIFunctionType.INFORMATION, "connected");
+                });
+                try (var utils = Mockito.mockStatic(DBUtils.class);
+                     var scopes = Mockito.mockStatic(DDMcpScopeUtils.class)) {
+                    utils.when(() -> DBUtils.getOrOpenDefaultContext(database, false)).thenReturn(execution);
+                    scopes.when(() -> DDMcpScopeUtils.getScope(Mockito.any(), Mockito.eq(source), Mockito.eq(execution)))
+                        .thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
+                    Assertions.assertEquals("connected", service.callAuthenticatedFunction(resumed).value());
+                    configuration.getBootstrap().setDefaultTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+                    Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.CONNECTED, service.authenticateDatabase(lookup).status());
+                    Assertions.assertEquals("connected", service.callFunction(call).value());
+                    Assertions.assertEquals(
+                        Connection.TRANSACTION_SERIALIZABLE, configuration.getBootstrap().getDefaultTransactionIsolation());
+                }
+                Mockito.verify(source, Mockito.never()).connect(Mockito.any(), Mockito.anyBoolean(), Mockito.anyBoolean());
+                Mockito.when(source.getConnectionAuthId()).thenReturn(null);
                 var unavailable = Assertions.assertThrows(DDMcpFunctionException.class, () -> service.callAuthenticatedFunction(resumed));
                 Assertions.assertEquals(DDMcpFunctionErrorCode.ACCESS_DENIED, unavailable.getCode());
-
+                Mockito.when(source.isConnected()).thenReturn(false);
+                Mockito.when(source.getDataSource()).thenReturn(null);
                 var nextChallenge = DDMcpDatabaseAuthentication.readChallenge(service.callFunction(call));
                 Assertions.assertNotNull(nextChallenge);
                 Assertions.assertNotEquals(requestId, nextChallenge.databaseAuthenticationRequestId());
@@ -264,13 +289,14 @@ class DDMcpDesktopFunctionServiceTest {
                         nextChallenge.databaseAuthenticationRequestId(), reconnectedChallenge.databaseAuthenticationRequestId()
                     );
                 }
-                Mockito.verify(source, Mockito.never()).getDataSource();
+                Mockito.verify(source, Mockito.never()).disconnect(Mockito.any());
+                Mockito.verify(source, Mockito.never()).dispose();
             }
         }
     }
 
     @Test
-    void appliesOriginalCustomScopeOnIsolatedConnection() throws DBException {
+    void appliesCustomScopeOnOriginalConnection() throws DBException {
         var target = Mockito.mock(DBPDataSourceContainer.class);
         Mockito.when(target.getId()).thenReturn("source");
         Mockito.when(target.getExtension(AIContextSettingsDataSource.AI_DS_EXTENSION))
@@ -287,24 +313,6 @@ class DDMcpDesktopFunctionServiceTest {
             objects.when(() -> DBUtils.getObjectFullId(denied)).thenReturn("source/denied");
             Assertions.assertTrue(context.isObjectAllowed(allowed));
             Assertions.assertFalse(context.isObjectAllowed(denied));
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void skipsMissingObjectsUnlessTheIsolatedLookupWasCanceled(boolean canceled) throws DBException {
-        var settings = Mockito.mock(AIContextSettingsDataSource.class);
-        Mockito.when(settings.getCustomObjectIds()).thenReturn(new String[] {"isolated/removed", "isolated/available"});
-        var monitor = Mockito.mock(DBRProgressMonitor.class);
-        Mockito.when(monitor.isCanceled()).thenReturn(false, canceled);
-        var connection = Mockito.mock(DBPDataSourceContainer.class);
-        var available = Mockito.mock(DBSObject.class);
-        try (var objects = Mockito.mockStatic(DBUtils.class)) {
-            objects.when(() -> DBUtils.findObjectById(monitor, connection, "isolated/removed")).thenThrow(new DBException("Removed"));
-            objects.when(() -> DBUtils.findObjectById(monitor, connection, "isolated/available")).thenReturn(available);
-            Assertions.assertEquals(
-                canceled ? List.of() : List.of(available), DDMcpScopeUtils.loadIsolatedCustomEntities(settings, monitor, connection));
-            objects.verify(() -> DBUtils.findObjectById(monitor, connection, "isolated/available"), Mockito.times(canceled ? 0 : 1));
         }
     }
 

@@ -21,8 +21,8 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
-import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
+import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.connection.DBPDriverSubstitutionDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPNativeClientLocation;
@@ -44,6 +44,7 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * DBPDataSourceContainer
@@ -238,13 +239,16 @@ public interface DBPDataSourceContainer extends
      */
     boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException;
 
-    /** Unregistered connection with the same object IDs and access restrictions, for explicit credentials only. */
+    /** Identifies the explicit sign-in that opened the current connection, if any. Never persisted. */
     @Nullable
-    default DBPDataSourceContainer createIsolatedCopy() {
+    default UUID getConnectionAuthId() {
         return null;
     }
 
-    default boolean connectWithCredentials(@NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials) throws DBException {
+    /** Opens this container with credentials scoped to the live connection, without changing its saved settings. */
+    default boolean connectWithCredentials(
+        @NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials, @NotNull UUID authId
+    ) throws DBException {
         throw new DBException("Explicit credentials are unavailable for this connection");
     }
 

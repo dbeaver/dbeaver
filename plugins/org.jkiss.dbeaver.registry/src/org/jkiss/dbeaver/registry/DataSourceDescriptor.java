@@ -162,7 +162,6 @@ public class DataSourceDescriptor
     private String lastConnectionError;
 
     private boolean temporary;
-    private boolean isolated;
     private boolean hidden;
 
     @NotNull
@@ -177,6 +176,8 @@ public class DataSourceDescriptor
     private volatile Date connectTime = null;
     private volatile boolean disposed = false;
     private volatile boolean connecting = false;
+    @Nullable
+    private volatile UUID connectionAuthId;
 
     private transient DBWNetworkHandler proxyHandler;
     private transient DBWTunnel tunnelHandler;
@@ -777,7 +778,7 @@ public class DataSourceDescriptor
 
     @Override
     public boolean isAccessCheckRequired() {
-        return (isolated || isManageable()) && accessCheckRequired;
+        return isManageable() && accessCheckRequired;
     }
 
     public void setAccessCheckRequired(boolean accessCheckRequired) {
@@ -827,7 +828,7 @@ public class DataSourceDescriptor
             this.reconnect(monitor, false);
         }
 
-        fireEvent(new DBPEvent(
+        getRegistry().notifyDataSourceListeners(new DBPEvent(
             DBPEvent.Action.OBJECT_UPDATE,
             DataSourceDescriptor.this));
 
@@ -899,9 +900,6 @@ public class DataSourceDescriptor
 
     @Override
     public boolean persistConfiguration(boolean forcePersistSecrets) {
-        if (isolated) {
-            return false;
-        }
         try {
             registry.updateDataSource(this, forcePersistSecrets);
         } catch (DBException e) {
@@ -954,9 +952,6 @@ public class DataSourceDescriptor
 
     //TODO move secret management logic to separate service
     void persistSecrets(DBSSecretController secretController, boolean isNewDataSource) throws DBException {
-        if (isolated) {
-            return;
-        }
         if (!CommonUtils.isBitSet(
             secretController.getSupportedFeatures(),
             isSharedCredentials() ? DBSSecretController.FEATURE_SHARED_SECRETS_EDIT : DBSSecretController.FEATURE_PRIVATE_SECRETS_EDIT)
@@ -1076,36 +1071,18 @@ public class DataSourceDescriptor
         return lastConnectionError;
     }
 
+    @Nullable
     @Override
-    public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
-        if (isolated) {
-            throw new DBException("Isolated database connections require explicit credentials");
-        }
-        return connect(monitor, initialize, null);
-    }
-
-    @NotNull
-    @Override
-    public DataSourceDescriptor createIsolatedCopy() {
-        var copy = new DataSourceDescriptor(this, registry, false);
-        copy.isolated = true;
-        copy.temporary = true;
-        copy.accessCheckRequired = isAccessCheckRequired();
-        copy.savePassword = false;
-        copy.prepareForExplicitCredentials();
-        return copy;
-    }
-
-    private void prepareForExplicitCredentials() {
-        connectionInfo = DBPConnectionConfiguration.copyWithIndependentRuntimeAttributes(connectionInfo);
-        connectionInfo.getRuntimeAttribute().clear();
-        connectionInfo.setUserPassword(null);
+    public UUID getConnectionAuthId() {
+        return connectionAuthId;
     }
 
     @Override
-    public boolean connectWithCredentials(@NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials) throws DBException {
-        if (!isTemporary() || isSharedCredentials()) {
-            throw new DBException("Explicit credentials require a temporary database connection");
+    public boolean connectWithCredentials(
+        @NotNull DBRProgressMonitor monitor, @NotNull DBPAuthInfo credentials, @NotNull UUID authId
+    ) throws DBException {
+        if (isSharedCredentials()) {
+            throw new DBException("Explicit credentials are unavailable for shared authentication");
         }
         if (connectionInfo.getConfigurationType() != DBPDriverConfigurationType.MANUAL) {
             throw new DBException("Explicit credentials require a host-based database connection");
@@ -1113,25 +1090,26 @@ public class DataSourceDescriptor
         if (CommonUtils.isEmpty(credentials.getUserPassword()) && !getDriver().isAllowsEmptyPassword()) {
             throw new DBException("A password is required for this database connection");
         }
-        return connect(monitor, true, credentials);
+        return connect(monitor, true, credentials, authId);
+    }
+
+    @Override
+    public boolean connect(@NotNull DBRProgressMonitor monitor, boolean initialize, boolean reflect) throws DBException {
+        return connect(monitor, initialize, null, null);
     }
 
     private boolean connect(
-        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials
+        @NotNull DBRProgressMonitor monitor, boolean initialize, @Nullable DBPAuthInfo credentials, @Nullable UUID authId
     ) throws DBException {
-        if (connecting) {
-            log.debug("Can't connect - connect/disconnect is in progress");
-            return false;
-        }
-        if (this.isConnected()) {
-            log.debug("Can't connect - already connected");
-            return false;
-        }
-
         boolean detachedProcess = DBWorkbench.getPlatform().getApplication().isDetachedProcess();
-        boolean notifyListeners = credentials == null && !detachedProcess;
+        // A browser submission can race with a normal Desktop connect. Reserve only the state transition.
+        synchronized (this) {
+            if (connecting || dataSource != null) {
+                return false;
+            }
+            connecting = true;
+        }
         boolean succeeded = false;
-        connecting = true;
         try {
             getDriver().validateFilesPresence(monitor, this);
             if (monitor.isCanceled()) {
@@ -1140,20 +1118,24 @@ public class DataSourceDescriptor
 
             if (credentials == null) {
                 this.dataSource = openConnectionDetached(monitor, detachedProcess);
-            } else if (!isolated) {
-                prepareForExplicitCredentials();
             }
             succeeded = this.dataSource != null;
             if (!succeeded) {
-                if (notifyListeners) {
+                if (!detachedProcess) {
                     updateDataSourceObject(succeeded, DBPEvent.Action.BEFORE_CONNECT);
                 }
 
                 try {
                     // Open local connection
                     succeeded = connect0(monitor, initialize, credentials);
+                    if (succeeded) {
+                        connectionAuthId = authId;
+                    }
                 } finally {
-                    if (notifyListeners) {
+                    if (!succeeded && credentials != null) {
+                        resolvedConnectionInfo = null;
+                    }
+                    if (!detachedProcess) {
                         updateDataSourceObject(succeeded, DBPEvent.Action.AFTER_CONNECT);
                     }
                 }
@@ -1164,7 +1146,7 @@ public class DataSourceDescriptor
         finally {
             connecting = false;
 
-            if (notifyListeners) {
+            if (!detachedProcess) {
                 updateDataSourceObject(succeeded, DBPEvent.Action.OBJECT_UPDATE);
             }
         }
@@ -1207,7 +1189,12 @@ public class DataSourceDescriptor
             }
         }
 
-        resolvedConnectionInfo = new DBPConnectionConfiguration(connectionInfo);
+        resolvedConnectionInfo = credentials == null
+            ? new DBPConnectionConfiguration(connectionInfo)
+            : DBPConnectionConfiguration.copyWithIndependentRuntimeAttributes(connectionInfo);
+        if (credentials != null) {
+            resolvedConnectionInfo.getRuntimeAttribute().clear();
+        }
         // Update auth properties if possible
         lastConnectionError = null;
         try {
@@ -1346,7 +1333,7 @@ public class DataSourceDescriptor
         } catch (Throwable e) {
             terminateChildProcesses();
             handleConnectError(e);
-            lastConnectionError = e.getMessage();
+            lastConnectionError = credentials == null ? e.getMessage() : null;
             //log.debug("Connection failed (" + getId() + ")", e);
             if (dataSource != null) {
                 try {
@@ -1499,7 +1486,7 @@ public class DataSourceDescriptor
     }
 
     protected void resolveSecretsIfNeeded() throws DBException {
-        if (isolated || secretsResolved || !getProject().isUseSecretStorage()) {
+        if (secretsResolved || !getProject().isUseSecretStorage()) {
             return;
         }
         if (registry.getDataSource(getId()) == null) {
@@ -1702,6 +1689,7 @@ public class DataSourceDescriptor
 
             this.dataSource = null;
             this.resolvedConnectionInfo = null;
+            connectionAuthId = null;
             // Reset resolved secrets
             resetAllSecrets();
 
@@ -1813,9 +1801,7 @@ public class DataSourceDescriptor
 
     @Override
     public void fireEvent(@NotNull DBPEvent event) {
-        if (!isolated) {
-            registry.notifyDataSourceListeners(event);
-        }
+        registry.notifyDataSourceListeners(event);
     }
 
     @NotNull
@@ -2328,7 +2314,7 @@ public class DataSourceDescriptor
             actualConfig.setUserPassword(authInfo.getUserPassword());
             dataSourceContainer.setSavePassword(authInfo.isSavePassword());
         }
-        if (authInfo.isSavePassword() && !dataSourceContainer.isolated) {
+        if (authInfo.isSavePassword()) {
             if (connConfig != actualConfig) {
                 if (authType == DBWTunnel.AuthCredentials.CREDENTIALS) {
                     if (networkHandler != null) {
@@ -2379,7 +2365,7 @@ public class DataSourceDescriptor
     }
 
     private void updateDataSourceObject(boolean succeeded, DBPEvent.Action action) {
-        fireEvent(new DBPEvent(
+        getRegistry().notifyDataSourceListeners(new DBPEvent(
             action,
             this,
             succeeded));

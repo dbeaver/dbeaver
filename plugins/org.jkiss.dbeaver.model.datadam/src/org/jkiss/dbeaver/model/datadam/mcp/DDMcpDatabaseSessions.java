@@ -21,9 +21,10 @@ import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
+import org.jkiss.dbeaver.model.DBPEvent;
+import org.jkiss.dbeaver.model.DBPEventListener;
 import org.jkiss.dbeaver.model.access.DBACredentialsProvider;
 import org.jkiss.dbeaver.model.access.DBAUserCredentialsProvider;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
@@ -38,6 +39,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -45,19 +47,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 final class DDMcpDatabaseSessions implements AutoCloseable {
-    private static final Log log = Log.getLog(DDMcpDatabaseSessions.class);
     private static final int MAX_SESSIONS = 32;
     private static final int MAX_ATTEMPTS = 3;
     private static final int MAX_BROWSER_SIGN_INS = 4096;
     private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(5);
-    private static final Duration MIN_REQUEST_REMAINING = Duration.ofMinutes(1);
-    private static final Duration CONNECTION_TIMEOUT = Duration.ofMinutes(15);
+    private static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(30);
 
-    private final Map<UUID, Session> sessions = new HashMap<>();
+    private final Map<UUID, AuthSession> sessions = new HashMap<>();
     private final BrowserSignIns browserSignIns;
     private final LongSupplier nanoTime;
     private final ScheduledThreadPoolExecutor cleanup =
-        new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("DataDam MCP connection cleanup").factory());
+        new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("DataDam MCP sign-in cleanup").factory());
     private boolean closed;
 
     DDMcpDatabaseSessions(@NotNull BrowserSignIns browserSignIns) {
@@ -93,30 +93,27 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         if (closed) {
             return null;
         }
-        for (Session session : sessions.values()) {
+        for (AuthSession session : sessions.values()) {
             if (!session.matches(clientBinding, source)) {
                 continue;
             }
-            // A retry needs enough time to open the browser and enter credentials.
-            if (session.connection == null && !session.connecting
-                && session.deadline - nanoTime.getAsLong() < MIN_REQUEST_REMAINING.toNanos()) {
-                forget(session);
+            // All tools for the same client share the original form and its deadline.
+            if (session.hasExpired() || (session.state == State.CONNECTED && !session.ownsConnection())) {
+                remove(session);
                 break;
             }
-            if (!session.hasExpired()) {
-                session.functions.add(functionId);
-                return session.id;
-            }
+            session.functions.add(functionId);
+            return session.id;
         }
         if (sessions.size() >= MAX_SESSIONS) {
             return null;
         }
-        Session session = new Session(UUID.randomUUID(), clientBinding, functionId, projectId, source);
+        AuthSession session = new AuthSession(UUID.randomUUID(), clientBinding, functionId, projectId, source);
         if (!browserSignIns.reserve(session)) {
             return null;
         }
         sessions.put(session.id, session);
-        scheduleExpiry(session, REQUEST_TIMEOUT);
+        scheduleExpiry(session, REQUEST_TIMEOUT.toNanos());
         return session.id;
     }
 
@@ -131,20 +128,23 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     }
 
     @Nullable
-    synchronized Session find(
+    synchronized AuthSession find(
         @NotNull String clientBinding, @NotNull DBPDataSourceContainer source, @Nullable UUID requiredSession
     ) {
-        return sessions.values().stream()
-            .filter(session -> (requiredSession == null || requiredSession.equals(session.id))
-                && session.matches(clientBinding, source) && session.connection != null && !session.hasExpired())
-            .findFirst().orElse(null);
+        var session = sessions.get(source.getConnectionAuthId());
+        if (session == null || session.state != State.CONNECTED || !session.matches(clientBinding, source)
+            || (requiredSession != null && !requiredSession.equals(session.id)) || !source.isConnected()) {
+            return null;
+        }
+        return session;
     }
 
     @NotNull
     DDMcpDatabaseAuthentication.Response authenticate(
         @NotNull DDMcpDatabaseAuthentication.Request request, @NotNull DDMcpConnectionCatalog catalog
     ) throws DDMcpFunctionException {
-        Session session;
+        long deadline = connectionDeadline(request.rpcDeadlineEpochMillis());
+        AuthSession session;
         synchronized (this) {
             session = sessions.get(request.requestId());
             if (session == null || !session.functions.contains(request.functionId())) {
@@ -153,6 +153,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         }
         synchronized (session) {
             if (session.hasExpired()) {
+                remove(session);
                 return expired();
             }
             var source = catalog.getAllowedConnection(session.signIn.projectId(), session.signIn.sourceId()).connection();
@@ -160,8 +161,16 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 remove(session);
                 return expired();
             }
-            if (session.connection != null) {
-                return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
+            if (session.state == State.CONNECTED) {
+                if (session.isCurrent()) {
+                    return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
+                }
+                remove(session);
+                return expired();
+            }
+            if (source.isConnected() || source.isConnecting()) {
+                remove(session);
+                return expired();
             }
             if (session.attempts >= MAX_ATTEMPTS) {
                 return expired();
@@ -188,115 +197,100 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 if (sessions.get(session.id) != session || session.hasExpired()) {
                     return expired();
                 }
-                session.connecting = true;
-            }
-            try {
+                long remaining = deadline - nanoTime.getAsLong();
+                if (remaining <= 0) {
+                    remove(session);
+                    return expired();
+                }
+                // The input deadline no longer applies once a submission is accepted.
+                session.connectionDeadline = deadline;
+                session.state = State.CONNECTING;
                 session.attempts++;
-                var isolated = open(source, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME), password);
-                if (isolated == null) {
-                    if (session.attempts >= MAX_ATTEMPTS) {
+                scheduleExpiry(session, remaining);
+            }
+            boolean opened = open(session, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME), password);
+            synchronized (this) {
+                if (closed || sessions.get(session.id) != session) {
+                    return expired();
+                }
+                // A driver may ignore cancellation and return a live Desktop connection after the RPC timed out.
+                if (session.hasExpired()) {
+                    remove(session);
+                    return expired();
+                }
+                if (!opened) {
+                    session.state = State.PENDING;
+                    if (session.attempts >= MAX_ATTEMPTS || session.hasExpired()) {
                         remove(session);
                     }
                     return response(DDMcpDatabaseAuthentication.Status.FAILED, source);
                 }
-                synchronized (this) {
-                    if (!closed && sessions.get(session.id) == session && !session.hasExpired()) {
-                        browserSignIns.authorize(session);
-                        session.connection = isolated;
-                        session.deadline = nanoTime.getAsLong() + CONNECTION_TIMEOUT.toNanos();
-                        scheduleExpiry(session, CONNECTION_TIMEOUT);
-                        return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
-                    }
+                session.state = State.CONNECTED;
+                source.getRegistry().addDataSourceListener(session);
+                if (!session.isCurrent() || nanoTime.getAsLong() - deadline >= 0) {
+                    remove(session);
+                    return expired();
                 }
-                closeConnection(isolated);
-                return expired();
-            } finally {
-                session.connecting = false;
+                browserSignIns.authorize(session);
+                return response(DDMcpDatabaseAuthentication.Status.CONNECTED, source);
             }
         }
     }
 
-    @Nullable
-    private static DBPDataSourceContainer open(
-        @NotNull DBPDataSourceContainer source, @NotNull String username, @NotNull String password
-    ) {
-        var connection = source.createIsolatedCopy();
-        if (connection == null || connection == source || !connection.isTemporary() || !source.getId().equals(connection.getId())) {
-            return null;
+    private long connectionDeadline(@Nullable Long rpcDeadlineEpochMillis) {
+        // Account's deadline includes delivery time. Use a monotonic clock locally, also for older senders.
+        long started = nanoTime.getAsLong();
+        long timeout = CONNECTION_TIMEOUT.toMillis();
+        if (rpcDeadlineEpochMillis != null) {
+            long now = System.currentTimeMillis();
+            timeout = rpcDeadlineEpochMillis <= now ? 0 : Math.min(timeout, rpcDeadlineEpochMillis - now);
         }
-        boolean connected = false;
+        return started + TimeUnit.MILLISECONDS.toNanos(timeout);
+    }
+
+    private static boolean open(@NotNull AuthSession session, @NotNull String username, @NotNull String password) {
+        var worker = Thread.currentThread();
+        var monitor = new VoidProgressMonitor() {
+            @Override
+            public boolean isCanceled() {
+                return session.hasExpired() || worker.isInterrupted() || super.isCanceled();
+            }
+        };
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
-            connected = connection.connectWithCredentials(new VoidProgressMonitor(), new DBPAuthInfo(username, password, false));
-            return connected ? connection : null;
+            return session.source.connectWithCredentials(monitor, new DBPAuthInfo(username, password, false), session.id);
         } catch (DBException | RuntimeException error) {
-            // driver errors may contain submitted credentials
-            return null;
-        } finally {
-            if (!connected) {
-                closeConnection(connection);
-            }
-        }
-    }
-
-    private void scheduleExpiry(@NotNull Session session, @NotNull Duration timeout) {
-        cleanup.schedule(() -> {
-            synchronized (this) {
-                if (!session.hasExpired() || !forget(session)) {
-                    return;
-                }
-            }
-            closeAsync(session);
-        }, timeout.toNanos(), TimeUnit.NANOSECONDS);
-    }
-
-    void remove(@NotNull Session session) {
-        synchronized (this) {
-            forget(session);
-        }
-        session.deadline = nanoTime.getAsLong();
-        var connection = session.connection;
-        session.connection = null;
-        if (connection != null) {
-            closeConnection(connection);
-        }
-    }
-
-    private boolean forget(@NotNull Session session) {
-        if (!sessions.remove(session.id, session)) {
+            // Driver errors may contain submitted credentials.
             return false;
         }
-        browserSignIns.release(session);
-        return true;
     }
 
-    private static void closeConnection(@NotNull DBPDataSourceContainer connection) {
-        try {
-            connection.disconnect(new VoidProgressMonitor());
-        } catch (DBException e) {
-            log.debug("Could not close the DataDam MCP database connection");
-        } finally {
-            connection.dispose();
+    private void scheduleExpiry(@NotNull AuthSession session, long delayNanos) {
+        cleanup.schedule(() -> {
+            synchronized (this) {
+                // A previous attempt's timer must not revoke a retry or a connected session.
+                if (session.hasExpired()) {
+                    remove(session);
+                }
+            }
+        }, delayNanos, TimeUnit.NANOSECONDS);
+    }
+
+    // Desktop owns the connection. Revoking MCP access must never disconnect it.
+    synchronized void remove(@NotNull AuthSession session) {
+        if (sessions.remove(session.id, session)) {
+            if (session.state == State.CONNECTED) {
+                session.source.getRegistry().removeDataSourceListener(session);
+            }
+            session.state = State.REVOKED;
+            browserSignIns.release(session);
         }
     }
 
     @Override
     public synchronized void close() {
-        if (closed) {
-            return;
-        }
         closed = true;
-        List<Session> active = List.copyOf(sessions.values());
-        active.forEach(this::forget);
-        active.forEach(this::closeAsync);
+        List.copyOf(sessions.values()).forEach(this::remove);
         cleanup.shutdown();
-    }
-
-    private void closeAsync(@NotNull Session session) {
-        Thread.startVirtualThread(() -> {
-            synchronized (session) {
-                remove(session);
-            }
-        });
     }
 
     @NotNull
@@ -331,7 +325,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         private final Set<BrowserSignIn> authorized = new HashSet<>();
         private final Set<BrowserSource> authorizedSources = new HashSet<>();
 
-        private synchronized boolean reserve(@NotNull Session session) {
+        private synchronized boolean reserve(@NotNull AuthSession session) {
             var signIn = session.signIn;
             if (authorized.contains(signIn)) {
                 return true;
@@ -348,14 +342,14 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             return true;
         }
 
-        private synchronized void release(@NotNull Session session) {
+        private synchronized void release(@NotNull AuthSession session) {
             var requests = pending.get(session.signIn);
             if (requests != null && requests.remove(session.id) && requests.isEmpty()) {
                 pending.remove(session.signIn);
             }
         }
 
-        private synchronized void authorize(@NotNull Session session) {
+        private synchronized void authorize(@NotNull AuthSession session) {
             var signIn = session.signIn;
             pending.remove(signIn);
             authorized.add(signIn);
@@ -377,7 +371,11 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     private record BrowserSignIn(@NotNull String clientBinding, @NotNull String projectId, @NotNull String sourceId) {
     }
 
-    final class Session {
+    private enum State {
+        PENDING, CONNECTING, CONNECTED, REVOKED
+    }
+
+    final class AuthSession implements DBPEventListener {
         private final UUID id;
         private final BrowserSignIn signIn;
         private final Set<String> functions = new HashSet<>();
@@ -386,13 +384,12 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         private final boolean readOnly;
         private final boolean accessCheckRequired;
         private final List<DBPDataSourcePermission> restrictions;
-        private volatile long deadline = nanoTime.getAsLong() + REQUEST_TIMEOUT.toNanos();
-        private volatile boolean connecting;
+        private final long requestDeadline = nanoTime.getAsLong() + REQUEST_TIMEOUT.toNanos();
+        private long connectionDeadline;
+        private volatile State state = State.PENDING;
         private int attempts;
-        @Nullable
-        private volatile DBPDataSourceContainer connection;
 
-        private Session(
+        private AuthSession(
             @NotNull UUID id, @NotNull String clientBinding, @NotNull String functionId, @NotNull String projectId,
             @NotNull DBPDataSourceContainer source
         ) {
@@ -411,19 +408,43 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         }
 
         private boolean hasExpired() {
-            return nanoTime.getAsLong() - deadline >= 0;
+            return switch (state) {
+                case PENDING -> nanoTime.getAsLong() - requestDeadline >= 0;
+                case CONNECTING -> nanoTime.getAsLong() - connectionDeadline >= 0;
+                case CONNECTED -> false;
+                case REVOKED -> true;
+            };
+        }
+
+        @Override
+        public void handleDataSourceEvent(@NotNull DBPEvent event) {
+            // Registry events can arrive after a reconnect. Check the live connection identity.
+            if (event.getObject() == source && (event.getAction() == DBPEvent.Action.OBJECT_REMOVE || !ownsConnection())) {
+                remove(this);
+            }
+        }
+
+        private boolean ownsConnection() {
+            return source.isConnected() && id.equals(source.getConnectionAuthId());
         }
 
         private boolean hasCurrentConfiguration() {
-            return readOnly == source.isConnectionReadOnly()
-                && accessCheckRequired == source.isAccessCheckRequired()
-                && restrictions.equals(source.getModifyPermission())
-                && configuration.equals(source.getConnectionConfiguration());
+            if (readOnly != source.isConnectionReadOnly() || accessCheckRequired != source.isAccessCheckRequired()
+                || !restrictions.equals(source.getModifyPermission())) {
+                return false;
+            }
+            var current = source.getConnectionConfiguration();
+            // Desktop persists a live isolation change without replacing the authenticated connection.
+            var isolation = configuration.getBootstrap().getDefaultTransactionIsolation();
+            if (state == State.CONNECTED && !Objects.equals(isolation, current.getBootstrap().getDefaultTransactionIsolation())) {
+                current = new DBPConnectionConfiguration(current);
+                current.getBootstrap().setDefaultTransactionIsolation(isolation);
+            }
+            return configuration.equals(current);
         }
 
-        @Nullable
-        DBPDataSourceContainer getConnection() {
-            return hasExpired() || !hasCurrentConfiguration() ? null : connection;
+        boolean isCurrent() {
+            return state == State.CONNECTED && ownsConnection() && hasCurrentConfiguration();
         }
     }
 }
