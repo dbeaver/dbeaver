@@ -1743,7 +1743,15 @@ public class SQLEditor extends SQLEditorBase implements
                             manager.add(new Action(SQLEditorMessages.action_result_tabs_close_all_tabs) {
                                 @Override
                                 public void run() {
-                                    closeExtraResultTabs(null, false, false);
+                                    final List<CTabItem> tabs = new ArrayList<>();
+                                    for (CTabItem tab : resultTabs.getItems()) {
+                                        if (tab.getShowClose() && !isPinned(tab)) {
+                                            tabs.add(tab);
+                                        }
+                                    }
+                                    for (CTabItem tab : tabs) {
+                                        tab.dispose();
+                                    }
                                 }
                             });
 
@@ -2159,6 +2167,9 @@ public class SQLEditor extends SQLEditorBase implements
             }
             if (tabFolder.getItemCount() == 0) {
                 sqlExtraPanelSash.setMaximizedControl(sqlExtraPanelSash.getChildren()[0]);
+            }
+            if (tabFolder == resultTabs) {
+                resultTabDisposeListener.widgetDisposed(e);
             }
             updateResultPositionButtons();
         });
