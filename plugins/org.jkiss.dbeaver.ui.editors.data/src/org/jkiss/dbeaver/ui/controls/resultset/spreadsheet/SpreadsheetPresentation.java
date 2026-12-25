@@ -1288,7 +1288,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
                 }
             }
         }
-        if (rowObject == null || controller.getModel().getVisibleAttributes().isEmpty()) {
+        if (rowObject == null || controller.isRecordMode() || controller.getModel().getVisibleAttributes().isEmpty()) {
             var hideEmptyMenu = new MenuManager(
                 ActionUtils.findCommandName(SpreadsheetCommandHandler.CMD_COLUMNS_HIDE_EMPTY),
                 SpreadsheetCommandHandler.CMD_COLUMNS_HIDE_EMPTY);
@@ -1296,7 +1296,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
                 ? IResultSetController.MENU_GROUP_ADDITIONS
                 : SpreadsheetCommandHandler.CMD_HIDE_COLUMNS;
             manager.insertAfter(hideEmptyAnchor, hideEmptyMenu);
-            if (!controller.getModel().getVisibleAttributes().isEmpty()) {
+            if (rowObject == null && !controller.getModel().getVisibleAttributes().isEmpty()) {
                 manager.insertAfter(
                     IResultSetController.MENU_GROUP_ADDITIONS,
                     ActionUtils.makeCommandContribution(
