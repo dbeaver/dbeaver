@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -93,5 +94,10 @@ public class MySQLDialectTest extends DBeaverUnitTest {
         String actual = dialect.escapeString(given);
         // THEN
         Assertions.assertEquals("[\"{\\\\\"subjectId\\\\\":3,\\\\\"levelId\\\\\":2,\\\\\"isOur\\\\\":true}\"]", actual);
+    }
+
+    @Test
+    public void getExecutableCommentPrefixes_whenMySqlDialect_thenMySqlAndMariaDbPrefixesReturn() {
+        Assertions.assertEquals(List.of("/*!", "/*M!", "/*m!"), dialect.getExecutableCommentPrefixes());
     }
 }
