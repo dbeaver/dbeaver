@@ -19,7 +19,9 @@ package org.jkiss.dbeaver.ext.postgresql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
+import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPConnectionBootstrap;
 import org.jkiss.dbeaver.model.exec.*;
@@ -32,6 +34,7 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +43,10 @@ import java.util.stream.Collectors;
 /**
  * PostgreExecutionContext
  */
-public class PostgreExecutionContext extends JDBCExecutionContext implements DBCExecutionContextDefaults<PostgreDatabase, PostgreSchema> {
+public class PostgreExecutionContext extends JDBCExecutionContext
+    implements DBCExecutionContextDefaults<PostgreDatabase, PostgreSchema>, DBCTransactionStateProvider {
+    private static final Log log = Log.getLog(PostgreExecutionContext.class);
+
     private final List<String> searchPath = new ArrayList<>();
     private String activeUser;
     private long activeSchemaId;
@@ -54,6 +60,61 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
     @Override
     public PostgreDataSource getDataSource() {
         return (PostgreDataSource) super.getDataSource();
+    }
+
+    @NotNull
+    @Override
+    public State getTransactionState() {
+        Connection connection = getConnectionOrNull();
+        if (connection == null) {
+            return State.UNKNOWN;
+        }
+        try {
+            // pgJDBC tracks the server state even when BEGIN was executed with JDBC auto-commit on.
+            Object state = connection.getClass().getMethod("getTransactionState").invoke(connection);
+            return state instanceof Enum<?> value ? CommonUtils.valueOf(State.class, value.name(), State.UNKNOWN) : State.UNKNOWN;
+        } catch (ReflectiveOperationException | SecurityException e) {
+            log.debug("Cannot determine PostgreSQL transaction state", e);
+            return State.UNKNOWN;
+        }
+    }
+
+    @Nullable
+    @Override
+    public Savepoint createSavepoint() throws DBCException {
+        if (!(getDataSource().getServerType() instanceof PostgreServerPostgreSQL)) {
+            return null;
+        }
+        Connection connection = getConnectionOrNull();
+        if (connection == null) {
+            throw new DBCException("Disconnected");
+        }
+        // Connection.setSavepoint() rejects auto-commit even inside an explicit SQL transaction.
+        var savepoint = new PostgreSavepoint(connection);
+        savepoint.execute("SAVEPOINT");
+        return savepoint;
+    }
+
+    private record PostgreSavepoint(@NotNull Connection connection) implements Savepoint {
+        private static final String NAME = "dbeaver_operation";
+
+        private void execute(@NotNull String command) throws DBCException {
+            try {
+                JDBCUtils.executeSQL(connection, command + " " + NAME);
+            } catch (SQLException e) {
+                throw new DBCException("Cannot execute " + command, e);
+            }
+        }
+
+        @Override
+        public void rollback() throws DBCException {
+            execute("ROLLBACK TO SAVEPOINT");
+        }
+
+        @Override
+        public void close() throws DBCException {
+            execute("RELEASE SAVEPOINT");
+        }
     }
 
     @Nullable

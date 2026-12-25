@@ -212,10 +212,9 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                 }
             }
 
-            boolean newConnection = settings.isOpenNewConnections() && !dataSource.getContainer().getDriver().isEmbedded();
-            final boolean forceDataReadTransactions
-                = Boolean.TRUE.equals(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
             boolean selectiveExportFromUI = useFetchedRows != null;
+            boolean newConnection = !selectiveExportFromUI && settings.isOpenNewConnections()
+                && !dataSource.getContainer().getDriver().isEmbedded();
             final boolean extractInSegments = useFetchedRows == null &&
                 settings.getExtractType() == DatabaseProducerSettings.ExtractType.SEGMENTS;
             final boolean prepareColumnMetadata = !selectiveExportFromUI && settings.getFetchSize() > 0
@@ -242,55 +241,39 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             if (context == null) {
                 throw new DBCException("Can't retrieve execution context from data container " + dataContainer);
             }
-            if (!selectiveExportFromUI && newConnection) {
-                context = DBUtils.getObjectOwnerInstance(getDatabaseObject())
-                    .openIsolatedContext(monitor, "Data transfer producer", context);
-                DBExecUtils.setExecutionContextDefaults(monitor, dataSource, context, defaultCatalog, null, defaultSchema);
-            }
-            if (task != null) {
-                DBTaskUtils.initFromContext(monitor, task, context);
-            }
+            try (DBCExecutionContext isolated = newConnection
+                ? DBUtils.getObjectOwnerInstance(databaseObject).openIsolatedContext(monitor, "Data transfer producer", context)
+                : null) {
+                if (isolated != null) {
+                    context = isolated;
+                    DBExecUtils.setExecutionContextDefaults(monitor, dataSource, context, defaultCatalog, null, defaultSchema);
+                }
+                if (task != null) {
+                    DBTaskUtils.initFromContext(monitor, task, context);
+                }
 
-            try (DBCSession session = context.openSession(monitor, DBCExecutionPurpose.UTIL, contextTask)) {
-                Boolean oldAutoCommit = null;
-                DBCSavepoint savepoint = null;
-                try {
+                boolean countRows = settings.isQueryRowCount() && dataContainer.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT);
+                try (
+                    DBCSession session = context.openSession(monitor, DBCExecutionPurpose.UTIL, contextTask);
+                    var transaction = selectiveExportFromUI ? null : ExportTransaction.open(session, isolated != null, countRows)
+                ) {
                     TransferExecutionSource transferSource = new TransferExecutionSource(dataContainer, context, consumer);
-                    if (!selectiveExportFromUI && (newConnection || forceDataReadTransactions)) {
-                        // Turn off auto-commit in source DB
-                        // Auto-commit has to be turned off because some drivers allows to read LOBs and
-                        // other complex structures only in transactional mode
-                        try {
-                            DBCTransactionManager txnManager = DBUtils.getTransactionManager(context);
-                            if (txnManager != null && txnManager.isSupportsTransactions()) {
-                                oldAutoCommit = txnManager.isAutoCommit();
-                                txnManager.setAutoCommit(monitor, false);
-                                if (txnManager.supportsSavepoints()) {
-                                    savepoint = txnManager.setSavepoint(monitor, "Data transfer start");
-                                }
-                            }
-                        } catch (DBCException e) {
-                            log.warn("Can't change auto-commit", e);
-                        }
-
-                    }
                     long totalRows = 0;
-                    if (settings.isQueryRowCount() && dataContainer.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)) {
+                    if (countRows) {
                         checkCanceled(monitor);
                         monitor.beginTask(DTMessages.data_transfer_wizard_job_task_retrieve, 1);
                         try {
                             totalRows = dataContainer.countData(transferSource, session, dataFilter, readFlags);
                             checkCanceled(monitor);
-                        } catch (Throwable e) {
-                            log.warn("Can't retrieve row count from '" + dataContainer.getName() + "'", e);
-                            try {
-                                DBCTransactionManager txnManager = DBUtils.getTransactionManager(session.getExecutionContext());
-                                if (txnManager != null && !txnManager.isAutoCommit()) {
-                                    txnManager.rollback(session, savepoint);
-                                }
-                            } catch (Throwable e1) {
-                                log.warn("Error rolling back transaction", e1);
+                        } catch (DBInterruptedException e) {
+                            throw e;
+                        } catch (DBException | RuntimeException e) {
+                            checkCanceled(monitor);
+                            if (transaction != null && !transaction.rollback()) {
+                                // We cannot recover a failed count by rolling back the user's transaction.
+                                throw e;
                             }
+                            log.warn("Can't retrieve row count from '" + dataContainer.getName() + "'", e);
                         } finally {
                             monitor.done();
                         }
@@ -345,25 +328,6 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                             transferSource.removeContextAttribute(DBSDataContainer.CONTEXT_READ_PREPARED_COLUMN_METADATA);
                         }
                         monitor.done();
-                    }
-
-                } finally {
-                    if (!selectiveExportFromUI && (newConnection || forceDataReadTransactions)) {
-                        DBCTransactionManager txnManager = DBUtils.getTransactionManager(context);
-                        if (txnManager != null && txnManager.isSupportsTransactions()) {
-                            if (!txnManager.isAutoCommit()) {
-                                txnManager.rollback(session, savepoint);
-                            }
-                            if (savepoint != null) {
-                                txnManager.releaseSavepoint(monitor, savepoint);
-                            }
-                            if (oldAutoCommit != null) {
-                                txnManager.setAutoCommit(monitor, oldAutoCommit);
-                            }
-                        }
-                    }
-                    if (!selectiveExportFromUI && newConnection) {
-                        context.close();
                     }
                 }
             }

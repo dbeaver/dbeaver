@@ -16,15 +16,23 @@
  */
 package org.jkiss.dbeaver.tools.transfer.database;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPAdaptable;
 import org.jkiss.dbeaver.model.DBPContextProvider;
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
+import org.jkiss.dbeaver.model.exec.DBCSavepoint;
+import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
+import org.jkiss.dbeaver.model.exec.DBCTransactionStateProvider;
 import org.jkiss.dbeaver.model.sql.SQLQueryContainer;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.runtime.DBInterruptedException;
 import org.jkiss.dbeaver.tools.transfer.stream.StreamTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.stream.model.StreamDataSource;
+import org.jkiss.dbeaver.tools.transfer.stream.model.StreamExecutionContext;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -32,9 +40,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.sql.SQLFeatureNotSupportedException;
+
 class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
     public interface QueryResults extends DBSDataContainer, DBPAdaptable, DBPContextProvider {
+    }
+
+    /** A transaction manager that can also report transactions started through SQL. */
+    public interface StatefulManager extends DBCTransactionManager, DBCTransactionStateProvider {
     }
 
     private final QueryResults results = Mockito.mock(QueryResults.class);
@@ -98,6 +112,218 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
             Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
             Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()
         );
+    }
+
+    @Test
+    void repeatedExportInsideExplicitBeginPreservesAutoCommitAndUserTransaction() throws DBException {
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.OPEN);
+        var point = Mockito.mock(DBCTransactionStateProvider.Savepoint.class);
+        Mockito.when(manager.createSavepoint()).thenReturn(point);
+
+        export();
+        export();
+
+        var order = Mockito.inOrder(manager, point, results);
+        for (int i = 0; i < 2; i++) {
+            order.verify(manager).createSavepoint();
+            order.verify(results).readData(Mockito.any(), Mockito.any(), Mockito.same(consumer), Mockito.isNull(),
+                Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
+            order.verify(point).rollback();
+            order.verify(point).close();
+        }
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
+    }
+
+    @Test
+    void manualTransactionWithoutSavepointsIsNeverRolledBack() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        final var context = useTransaction(manager);
+        Mockito.when(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS)).thenReturn(true);
+
+        export();
+
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
+        Mockito.verify(context, Mockito.never()).close();
+    }
+
+    @Test
+    void failedCountWithoutSavepointStopsBeforeReadingAndPreservesChanges() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        useTransaction(manager);
+        failCount();
+
+        Assertions.assertThrows(DBException.class, this::export);
+
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(results, Mockito.never()).readData(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
+    }
+
+    @Test
+    void failedCountRollsBackToSavepointAndContinuesReading() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        useTransaction(manager);
+        DBCSavepoint point = Mockito.mock(DBCSavepoint.class);
+        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
+        Mockito.when(manager.setSavepoint(Mockito.same(monitor), Mockito.anyString())).thenReturn(point);
+        failCount();
+
+        export();
+
+        var order = Mockito.inOrder(manager, results);
+        order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+        order.verify(results).readData(Mockito.any(), Mockito.any(), Mockito.same(consumer), Mockito.isNull(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
+        order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+        order.verify(manager).releaseSavepoint(monitor, point);
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+    }
+
+    @Test
+    void onlyUnsupportedSavepointReleaseIsIgnored() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        useTransaction(manager);
+        var point = Mockito.mock(DBCSavepoint.class);
+        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
+        Mockito.when(manager.setSavepoint(Mockito.same(monitor), Mockito.anyString())).thenReturn(point);
+        Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
+        Mockito.doThrow(new DBCException("Unsupported release", new SQLFeatureNotSupportedException()))
+            .doThrow(new DBCFeatureNotSupportedException())
+            .doThrow(new DBCException("Release failed"))
+            .when(manager).releaseSavepoint(monitor, point);
+
+        Assertions.assertDoesNotThrow(this::export);
+        Assertions.assertDoesNotThrow(this::export);
+        var error = Assertions.assertThrows(DBCException.class, this::export);
+
+        Assertions.assertEquals("Release failed", error.getMessage());
+        Mockito.verify(manager, Mockito.times(3)).rollback(Mockito.any(), Mockito.same(point));
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+    }
+
+    @Test
+    void cancellationDuringReadOnlyRollsBackToSavepoint() throws DBException {
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.OPEN);
+        Mockito.when(manager.isAutoCommit()).thenReturn(false);
+        var point = Mockito.mock(DBCTransactionStateProvider.Savepoint.class);
+        Mockito.when(manager.createSavepoint()).thenReturn(point);
+        Mockito.when(results.readData(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()))
+            .thenThrow(new DBInterruptedException("Canceled"));
+
+        Assertions.assertThrows(DBInterruptedException.class, this::export);
+
+        Mockito.verify(point).rollback();
+        Mockito.verify(point).close();
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void onlyIdleConnectionStartsAndCleansUpLobTransaction() throws DBException {
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.IDLE);
+
+        Assertions.assertDoesNotThrow(this::export);
+
+        Mockito.verify(manager, Mockito.never()).createSavepoint();
+        var order = Mockito.inOrder(manager);
+        order.verify(manager).setAutoCommit(monitor, false);
+        order.verify(manager).rollback(Mockito.any(), Mockito.isNull());
+        order.verify(manager).setAutoCommit(monitor, true);
+    }
+
+    @Test
+    void unknownStateDoesNotAllowChangingAutoCommit() throws DBException {
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.UNKNOWN);
+
+        export();
+
+        Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void abortedTransactionIsLeftForTheUserToRecover() throws DBException {
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.FAILED);
+
+        Assertions.assertThrows(DBCException.class, this::export);
+
+        Mockito.verify(manager, Mockito.never()).createSavepoint();
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
+    }
+
+    @Test
+    void failedSavepointCreationNeverFallsBackToFullRollback() throws DBException {
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.OPEN);
+        Mockito.when(manager.createSavepoint()).thenThrow(new DBCException("Cannot create savepoint"));
+
+        Assertions.assertThrows(DBCException.class, this::export);
+
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
+    }
+
+    @Test
+    void isolatedConnectionIsClosedEvenIfRollbackFails() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        var isolated = useTransaction(manager);
+        var editor = dataSource.getDefaultContext();
+        settings.setOpenNewConnections(true);
+        Mockito.when(results.getExecutionContext()).thenReturn(editor);
+        Mockito.doReturn(isolated).when(dataSource)
+            .openIsolatedContext(Mockito.same(monitor), Mockito.anyString(), Mockito.same(editor));
+        Mockito.when(manager.isAutoCommit()).thenReturn(true);
+        Mockito.doThrow(new DBCException("Rollback failed")).when(manager).rollback(Mockito.any(), Mockito.isNull());
+
+        Assertions.assertThrows(DBCException.class, this::export);
+
+        Mockito.verify(manager).setAutoCommit(monitor, false);
+        Mockito.verify(manager, Mockito.never()).setAutoCommit(monitor, true);
+        Mockito.verify(isolated).close();
+    }
+
+    @Test
+    void fetchedRowsDoNotAccessTheTransactionManager() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        useTransaction(manager);
+        settings.setOpenNewConnections(true);
+        settings.setFetchedRowsPolicy(new DatabaseProducerSettings.FetchedRowsPolicy(false, false));
+
+        export();
+
+        Mockito.verifyNoInteractions(manager);
+    }
+
+    private void failCount() throws DBException {
+        Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
+        Mockito.when(results.countData(Mockito.any(), Mockito.any(), Mockito.isNull(), Mockito.anyLong()))
+            .thenThrow(new DBException("Count failed"));
+    }
+
+    @NotNull
+    private StatefulManager useStatefulManager(@NotNull DBCTransactionStateProvider.State state) throws DBException {
+        var manager = Mockito.mock(StatefulManager.class);
+        useTransaction(manager);
+        Mockito.when(dataSource.getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS)).thenReturn(true);
+        Mockito.when(manager.isAutoCommit()).thenReturn(true);
+        Mockito.when(manager.getTransactionState()).thenReturn(state);
+        return manager;
+    }
+
+    @NotNull
+    private StreamExecutionContext useTransaction(@NotNull DBCTransactionManager manager) {
+        dataSource = Mockito.spy(dataSource);
+        Mockito.when(results.getDataSource()).thenReturn(dataSource);
+        var context = Mockito.mock(StreamExecutionContext.class, Mockito.withSettings().extraInterfaces(DBPAdaptable.class));
+        Mockito.when(context.isConnected()).thenReturn(true);
+        Mockito.when(context.getDataSource()).thenReturn(dataSource);
+        Mockito.when(context.openSession(Mockito.any(), Mockito.any(), Mockito.anyString())).thenCallRealMethod();
+        Mockito.when(((DBPAdaptable) context).getAdapter(DBCTransactionManager.class)).thenReturn(manager);
+        Mockito.when(manager.isSupportsTransactions()).thenReturn(true);
+        Mockito.when(results.getExecutionContext()).thenReturn(context);
+        return context;
     }
 
     private void export() throws DBException {
