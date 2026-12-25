@@ -139,7 +139,8 @@ public class DataSourceDescriptor
     private boolean connectionReadOnly;
     private boolean forceUseSingleConnection;
     private List<DBPDataSourcePermission> connectionModifyRestrictions;
-    private final Map<String, FilterMapping> filterMap = new HashMap<>();
+    private final Map<String, FilterMapping> connectionFilters = new HashMap<>();
+    private final Map<String, FilterMapping> userFilters = new HashMap<>();
     private DBDDataFormatterProfile formatterProfile;
     @Nullable
     private DBPNativeClientLocation clientHome;
@@ -275,9 +276,7 @@ public class DataSourceDescriptor
         if (sharedCredentialsRevoked) {
             clearRevokedSharedCredentials();
         }
-        for (Map.Entry<String, FilterMapping> fe : source.filterMap.entrySet()) {
-            this.filterMap.put(fe.getKey(), new FilterMapping(fe.getValue()));
-        }
+        copyFiltersFrom(source);
         this.lockPasswordHash = source.lockPasswordHash;
         if (source.getRegistry() == registry) {
             this.folder = source.folder;
@@ -608,35 +607,99 @@ public class DataSourceDescriptor
         return !preferenceStore.getBoolean(ModelPreferences.META_DISABLE_EXTRA_READ);
     }
 
+    @NotNull
     public Collection<FilterMapping> getObjectFilters() {
-        return filterMap.values();
+        Map<String, FilterMapping> result = new HashMap<>(connectionFilters);
+        userFilters.forEach((type, mapping) -> result.merge(type, mapping, FilterMapping::overlay));
+        return result.values();
     }
 
     @Nullable
     @Override
-    public DBSObjectFilter getObjectFilter(Class<?> type, @Nullable DBSObject parentObject, boolean firstMatch) {
-        FilterMapping filterMapping = getFilterMapping(type, parentObject, firstMatch);
-        if (filterMapping != null) {
-            return filterMapping.getFilter(parentObject, firstMatch);
-        }
-        return null;
+    public DBSObjectFilter getObjectFilter(@NotNull Class<?> type, @Nullable DBSObject parentObject, boolean firstMatch) {
+        return findFilter(userFilters, connectionFilters, type, parentObject, firstMatch);
     }
 
     @Nullable
-    private FilterMapping getFilterMapping(@NotNull Class<?> type, @Nullable DBSObject parentObject, boolean firstMatch) {
-        if (filterMap.isEmpty()) {
+    public DBSObjectFilter getConnectionFilter(@NotNull Class<?> type, @Nullable DBSObject parentObject) {
+        return findFilter(connectionFilters, Collections.emptyMap(), type, parentObject, true);
+    }
+
+    @Nullable
+    public DBSObjectFilter getUserFilter(@NotNull Class<?> type, @Nullable DBSObject parentObject) {
+        return findFilter(userFilters, Collections.emptyMap(), type, parentObject, true);
+    }
+
+    /** Update the connection mask without replacing a personal override on the same node. */
+    public void setConnectionFilter(@NotNull Class<?> type, @Nullable DBSObject parentObject, @Nullable DBSObjectFilter filter) {
+        setScopedFilter(type, parentObject, filter, false);
+    }
+
+    public void setUserFilter(@NotNull Class<?> type, @Nullable DBSObject parentObject, @Nullable DBSObjectFilter filter) {
+        setScopedFilter(type, parentObject, filter, true);
+    }
+
+    private void setScopedFilter(
+        @NotNull Class<?> type,
+        @Nullable DBSObject parent,
+        @Nullable DBSObjectFilter filter,
+        boolean user
+    ) {
+        Map<String, FilterMapping> filters = user ? userFilters : connectionFilters;
+        FilterMatch match = getFilterMapping(filters, Collections.emptyMap(), type, parent, true);
+        if (filter != null && filter.isUserFilter() != user) {
+            filter = new DBSObjectFilter(filter);
+            filter.setUserFilter(user);
+        }
+        updateFilter(filters, match == null ? type.getName() : match.typeName(), toObjectID(parent), filter);
+    }
+
+    @NotNull
+    Collection<FilterMapping> getConnectionFilters() {
+        return connectionFilters.values();
+    }
+
+    @NotNull
+    Collection<FilterMapping> getUserFilters() {
+        return userFilters.values();
+    }
+
+    @Nullable
+    private static DBSObjectFilter findFilter(
+        @NotNull Map<String, FilterMapping> filters,
+        @NotNull Map<String, FilterMapping> fallback,
+        @NotNull Class<?> type,
+        @Nullable DBSObject parent,
+        boolean firstMatch
+    ) {
+        FilterMatch match = getFilterMapping(filters, fallback, type, parent, firstMatch);
+        return match == null ? null : match.filter();
+    }
+
+    private record FilterMatch(@NotNull String typeName, @NotNull DBSObjectFilter filter) {
+    }
+
+    @Nullable
+    private static FilterMatch getFilterMapping(
+        @NotNull Map<String, FilterMapping> filterMap,
+        @NotNull Map<String, FilterMapping> fallback,
+        @NotNull Class<?> type,
+        @Nullable DBSObject parentObject,
+        boolean firstMatch
+    ) {
+        if (filterMap.isEmpty() && fallback.isEmpty()) {
             return null;
         }
         // Test all interfaces
         for (Class<?> testType : type.getInterfaces()) {
-            FilterMapping filterMapping = getTypeFilterMapping(parentObject, firstMatch, testType);
+            FilterMatch filterMapping = getTypeFilterMapping(filterMap, fallback, parentObject, firstMatch, testType);
             if (filterMapping != null) {
                 return filterMapping;
             }
         }
         // Test all super classes
         for (Class<?> testType = type; testType != null; testType = testType.getSuperclass()) {
-            FilterMapping filterMapping = getTypeFilterMapping(parentObject, firstMatch, testType);
+            FilterMatch filterMapping = getTypeFilterMapping(filterMap, fallback, parentObject, firstMatch, testType);
             if (filterMapping != null) {
                 return filterMapping;
             }
@@ -645,41 +708,54 @@ public class DataSourceDescriptor
         return null;
     }
 
-    private FilterMapping getTypeFilterMapping(@Nullable DBSObject parentObject, boolean firstMatch, Class<?> testType) {
-        FilterMapping filterMapping = filterMap.get(testType.getName());
-        DBSObjectFilter filter;
-        if (filterMapping == null) {
-            // Try to find using interfaces and superclasses
-            for (Class<?> it : testType.getInterfaces()) {
-                filterMapping = filterMap.get(it.getName());
-                if (filterMapping != null) {
-                    filter = filterMapping.getFilter(parentObject, firstMatch);
-                    if (filter != null && (firstMatch || filter.isEnabled())) return filterMapping;
-                }
-            }
+    @Nullable
+    private static FilterMatch getTypeFilterMapping(
+        @NotNull Map<String, FilterMapping> filterMap,
+        @NotNull Map<String, FilterMapping> fallback,
+        @Nullable DBSObject parentObject,
+        boolean firstMatch,
+        @NotNull Class<?> testType
+    ) {
+        String typeName = testType.getName();
+        if (filterMap.containsKey(typeName) || fallback.containsKey(typeName)) {
+            return matchFilter(filterMap, fallback, parentObject, firstMatch, typeName);
         }
-        if (filterMapping != null) {
-            filter = filterMapping.getFilter(parentObject, firstMatch);
-            if (filter != null && (firstMatch || filter.isEnabled())) {
-                return filterMapping;
+        for (Class<?> it : testType.getInterfaces()) {
+            FilterMatch match = matchFilter(filterMap, fallback, parentObject, firstMatch, it.getName());
+            if (match != null) {
+                return match;
             }
         }
         return null;
     }
 
+    @Nullable
+    private static FilterMatch matchFilter(
+        @NotNull Map<String, FilterMapping> filters,
+        @NotNull Map<String, FilterMapping> fallback,
+        @Nullable DBSObject parent,
+        boolean firstMatch,
+        @NotNull String typeName
+    ) {
+        FilterMapping secondary = fallback.get(typeName);
+        FilterMapping mapping = filters.getOrDefault(typeName, secondary);
+        if (mapping == null) {
+            return null;
+        }
+        DBSObjectFilter filter = mapping.getFilter(parent, firstMatch, mapping == secondary ? null : secondary);
+        return filter != null && (firstMatch || filter.isEnabled()) ? new FilterMatch(typeName, filter) : null;
+    }
+
     @Override
     public void setObjectFilter(@NotNull Class<?> type, @Nullable DBSObject parentObject, @Nullable DBSObjectFilter filter) {
-        FilterMapping filterMapping = getFilterMapping(type, parentObject, true);
-        if (filterMapping != null) {
-            // Update filter
-            if (parentObject == null) {
-                filterMapping.globalFilter = filter;
-            } else {
-                filterMapping.customFilters.put(FilterMapping.getFilterContainerUniqueID(parentObject), filter);
-            }
-        } else {
-            setObjectFilter(type.getName(), toObjectID(parentObject), filter);
+        // Desktop callers replace the current entry, including when restoring the connection filter.
+        FilterMatch match = getFilterMapping(userFilters, connectionFilters, type, parentObject, true);
+        String typeName = match == null ? type.getName() : match.typeName();
+        String objectId = toObjectID(parentObject);
+        if (!userFilters.isEmpty() && (filter == null || !filter.isUserFilter())) {
+            updateFilter(userFilters, typeName, objectId, null);
         }
+        setObjectFilter(typeName, objectId, filter);
     }
 
     @Nullable
@@ -699,19 +775,36 @@ public class DataSourceDescriptor
     }
 
     protected void clearFilters() {
-        filterMap.clear();
+        connectionFilters.clear();
+        userFilters.clear();
+    }
+
+    private void copyFiltersFrom(@NotNull DataSourceDescriptor source) {
+        clearFilters();
+        source.connectionFilters.forEach((type, mapping) -> connectionFilters.put(type, new FilterMapping(mapping)));
+        source.userFilters.forEach((type, mapping) -> userFilters.put(type, new FilterMapping(mapping)));
     }
 
     protected void setObjectFilter(@NotNull String typeName, @Nullable String objectID, @Nullable DBSObjectFilter filter) {
-        FilterMapping filterMapping = filterMap.get(typeName);
-        if (filterMapping == null) {
-            filterMapping = new FilterMapping(typeName);
-            filterMap.put(typeName, filterMapping);
-        }
+        updateFilter(filter != null && filter.isUserFilter() ? userFilters : connectionFilters, typeName, objectID, filter);
+    }
+
+    private static void updateFilter(
+        @NotNull Map<String, FilterMapping> filters,
+        @NotNull String typeName,
+        @Nullable String objectID,
+        @Nullable DBSObjectFilter filter
+    ) {
+        FilterMapping filterMapping = filters.computeIfAbsent(typeName, FilterMapping::new);
         if (objectID == null) {
             filterMapping.globalFilter = filter;
+        } else if (filter == null) {
+            filterMapping.customFilters.remove(objectID);
         } else {
             filterMapping.customFilters.put(objectID, filter);
+        }
+        if (filterMapping.globalFilter == null && filterMapping.customFilters.isEmpty()) {
+            filters.remove(typeName);
         }
     }
 
@@ -2016,10 +2109,7 @@ public class DataSourceDescriptor
 
     public void copyFrom(DataSourceDescriptor descriptor) {
         this.origin = descriptor.origin;
-        this.filterMap.clear();
-        for (FilterMapping mapping : descriptor.getObjectFilters()) {
-            this.filterMap.put(mapping.typeName, new FilterMapping(mapping));
-        }
+        copyFiltersFrom(descriptor);
         this.virtualModel.copyFrom(descriptor.getVirtualModel());
 
         this.description = descriptor.description;
@@ -2068,7 +2158,8 @@ public class DataSourceDescriptor
                 CommonUtils.equalObjects(this.originalDriver, source.originalDriver) &&
                 CommonUtils.equalObjects(this.driverSubstitution, source.driverSubstitution) &&
                 CommonUtils.equalObjects(this.connectionInfo, source.connectionInfo) &&
-                CommonUtils.equalObjects(this.filterMap, source.filterMap) &&
+                CommonUtils.equalObjects(this.userFilters, source.userFilters) &&
+                CommonUtils.equalObjects(this.connectionFilters, source.connectionFilters) &&
                 CommonUtils.equalObjects(this.formatterProfile, source.formatterProfile) &&
                 CommonUtils.equalObjects(this.clientHome, source.clientHome) &&
                 CommonUtils.equalObjects(this.lockPasswordHash, source.lockPasswordHash) &&
