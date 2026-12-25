@@ -60,8 +60,8 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         DataSourceDescriptor dataSource = createDataSource(new DBPConnectionConfiguration());
         DBSObjectFilter personal = new DBSObjectFilter("personal%", null);
         personal.setUserFilter(true);
-        dataSource.setObjectFilter(DBSTable.class.getName(), null, new DBSObjectFilter("original%", null));
-        dataSource.setObjectFilter(DBSTable.class.getName(), null, personal);
+        dataSource.setObjectFilter(DBSTable.class, null, new DBSObjectFilter("original%", null));
+        dataSource.setObjectFilter(DBSTable.class, null, personal);
         Assertions.assertSame(personal, dataSource.getObjectFilter(DBSTable.class, null, true));
         Assertions.assertEquals(List.of("original%"), dataSource.getConnectionFilter(DBSTable.class, null).getInclude());
 
@@ -73,7 +73,7 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         dataSource.setObjectFilter(DBSTable.class, null, null);
         Assertions.assertNull(dataSource.getConnectionFilter(DBSTable.class, null));
         Assertions.assertEquals(List.of("edited%"), copy.getConnectionFilter(DBSTable.class, null).getInclude());
-        copy.clearFilters();
+        copy.copyFrom(createDataSource(new DBPConnectionConfiguration()));
         Assertions.assertNull(copy.getConnectionFilter(DBSTable.class, null));
     }
 
