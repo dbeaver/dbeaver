@@ -89,6 +89,9 @@ public class H2DataSource extends GenericDataSource {
         @NotNull Properties connectProps
     ) throws DBCException {
         var application = DBWorkbench.getPlatform().getApplication();
+        if (application.isMultiuser() && !getContainer().getDriver().isEmbedded() && !isRemoteURL(url)) {
+            throw new DBCException("The H2 Server driver only supports TCP and SSL connections in multi-user applications");
+        }
         Predicate<String> confirmation = script -> {
             if (application.isMultiuser()) {
                 return false;
@@ -145,13 +148,13 @@ public class H2DataSource extends GenericDataSource {
         @NotNull String taskTitle
     ) {
         String url = getContainer().getActualConnectionConfiguration().getUrl();
-        if (url != null &&
-            url.startsWith(H2_URL_PREFIX) &&
-            !url.startsWith(H2_URL_PREFIX_TCP) &&
-            !url.startsWith(H2_URL_PREFIX_SSL)
-        ) {
+        if (url != null && url.startsWith(H2_URL_PREFIX) && !isRemoteURL(url)) {
             return new H2ConnectionImpl(context, monitor, purpose, taskTitle);
         }
         return super.createConnection(monitor, context, purpose, taskTitle);
+    }
+
+    private static boolean isRemoteURL(@Nullable String url) {
+        return url != null && (url.startsWith(H2_URL_PREFIX_TCP) || url.startsWith(H2_URL_PREFIX_SSL));
     }
 }
