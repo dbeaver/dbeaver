@@ -20,6 +20,7 @@ import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSettings;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamGsonRpcCodec;
 import com.dbeaver.datadam.dam.remote.api.rpc.DDRemoteDamRpcTransport;
 import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamChannel;
+import com.dbeaver.datadam.dam.remote.api.transport.DDRemoteDamStreams;
 import com.dbeaver.messaging.requestreply.MessagingRequestReplyException;
 import com.dbeaver.messaging.requestreply.MessagingRequestReplyMessage;
 import com.dbeaver.messaging.requestreply.MessagingRequestReplyTransport;
@@ -33,7 +34,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 
-import java.util.UUID;
+import java.time.Duration;
 import java.util.concurrent.CompletionStage;
 
 final class DBDamRpcService implements AutoCloseable {
@@ -42,6 +43,7 @@ final class DBDamRpcService implements AutoCloseable {
     private final Object lock = new Object();
     private final Object initializationLock = new Object();
     private final DDRemoteDamChannel channel;
+    private final DDRemoteDamStreams streams;
     private final DBDamRpcRegistrationRegistry registrations;
     @Nullable
     private MessagingRpcEndpoint endpoint;
@@ -50,8 +52,13 @@ final class DBDamRpcService implements AutoCloseable {
     private boolean active;
     private boolean closed;
 
-    DBDamRpcService(@NotNull DDRemoteDamChannel channel, @NotNull DBDamRpcRegistrationRegistry registrations) {
+    DBDamRpcService(
+        @NotNull DDRemoteDamChannel channel,
+        @NotNull DDRemoteDamStreams streams,
+        @NotNull DBDamRpcRegistrationRegistry registrations
+    ) {
         this.channel = channel;
+        this.streams = streams;
         this.registrations = registrations;
     }
 
@@ -112,7 +119,7 @@ final class DBDamRpcService implements AutoCloseable {
                 }
                 opened = MessagingRpcEndpoint.open(
                     this::tracedTransport,
-                    new DDRemoteDamGsonRpcCodec(new Gson()));
+                    new DDRemoteDamGsonRpcCodec(new Gson(), streams));
                 log.debug("Opening DataDam RPC endpoint");
                 endpoint = opened;
                 invalidated = false;
@@ -142,20 +149,27 @@ final class DBDamRpcService implements AutoCloseable {
         return new MessagingRequestReplyTransport<>() {
             @Override
             @NotNull
-            public MessagingSubscription subscribe(
-                @NotNull UUID endpointId, @NotNull Listener<MessagingRpcMessage<Object>> listener
-            ) throws MessagingRequestReplyException {
-                return delegate.subscribe(endpointId, listener);
+            public MessagingSubscription subscribe(@NotNull Listener<MessagingRpcMessage<Object>> listener)
+                throws MessagingRequestReplyException {
+                return delegate.subscribe(listener);
             }
 
             @Override
             @NotNull
             public CompletionStage<Void> send(@NotNull MessagingRequestReplyMessage<MessagingRpcMessage<Object>> message) {
-                if (message.type() == MessagingRequestReplyMessage.Type.REQUEST
-                    && message.payload() != null && message.payload().type() == MessagingRpcMessage.Type.REQUEST) {
-                    log.debug("DataDam RPC call service=" + topic + " operation=" + message.payload().operation());
-                }
                 return delegate.send(message);
+            }
+
+            @Override
+            @NotNull
+            public CompletionStage<Void> sendRequest(
+                @NotNull MessagingRequestReplyMessage<MessagingRpcMessage<Object>> request, @NotNull Duration timeout
+            ) {
+                var payload = request.payload();
+                if (payload != null && payload.type() == MessagingRpcMessage.Type.REQUEST) {
+                    log.debug("Dam RPC call service=" + topic + " operation=" + payload.operation());
+                }
+                return delegate.sendRequest(request, timeout);
             }
 
             @Override
