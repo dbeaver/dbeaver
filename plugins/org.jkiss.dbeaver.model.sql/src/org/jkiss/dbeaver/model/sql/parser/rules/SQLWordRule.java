@@ -121,6 +121,10 @@ public class SQLWordRule implements TPRule {
             buffer.setLength(buffer.length() - 1);
             return false;
         }
+        if (c == '$' && isFollowedBy(scanner, '{')) {
+            // Variable start: ${name}. It must be handled by the variable rule
+            return false;
+        }
         // Check for delimiter
         for (char[] wordDelimiter : delimiters) {
             if (!Character.isLetter(c) && c == wordDelimiter[0]) {
@@ -156,6 +160,12 @@ public class SQLWordRule implements TPRule {
         for (int i = buffer.length() - 1; i >= 0; i--) {
             scanner.unread();
         }
+    }
+
+    private static boolean isFollowedBy(@NotNull TPCharacterScanner scanner, char expected) {
+        int next = scanner.read();
+        scanner.unread();
+        return next == expected;
     }
 
 }
