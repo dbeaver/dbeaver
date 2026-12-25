@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.registry;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -26,6 +27,7 @@ import org.jkiss.utils.CommonUtils;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /**
  * Filter mapping
@@ -39,13 +41,10 @@ public class FilterMapping {
         this.typeName = typeName;
     }
 
-    // Copy constructor
-    FilterMapping(FilterMapping mapping) {
+    FilterMapping(@NotNull FilterMapping mapping, @NotNull UnaryOperator<DBSObjectFilter> copyFilter) {
         this.typeName = mapping.typeName;
-        this.globalFilter = mapping.globalFilter == null ? null : new DBSObjectFilter(mapping.globalFilter);
-        for (Map.Entry<String, DBSObjectFilter> entry : mapping.customFilters.entrySet()) {
-            this.customFilters.put(entry.getKey(), new DBSObjectFilter(entry.getValue()));
-        }
+        this.globalFilter = mapping.globalFilter == null ? null : copyFilter.apply(mapping.globalFilter);
+        mapping.customFilters.forEach((id, filter) -> customFilters.put(id, copyFilter.apply(filter)));
     }
 
     @Nullable

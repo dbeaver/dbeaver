@@ -77,6 +77,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.DateFormat;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
  * DataSourceDescriptor
@@ -721,21 +722,25 @@ public class DataSourceDescriptor
 
     private void copyFiltersFrom(@NotNull DataSourceDescriptor source) {
         filterMap.clear();
-        source.filterMap.forEach((type, mapping) -> filterMap.put(type, new FilterMapping(mapping)));
-        connectionFilters = source.connectionFilters == null ? null : copyFilters(source.connectionFilters);
-    }
-
-    @NotNull
-    private static Map<String, FilterMapping> copyFilters(@NotNull Map<String, FilterMapping> filters) {
-        Map<String, FilterMapping> copy = new HashMap<>();
-        filters.forEach((type, mapping) -> copy.put(type, new FilterMapping(mapping)));
-        return copy;
+        connectionFilters = null;
+        if (source.connectionFilters == null) {
+            source.filterMap.forEach((type, mapping) -> filterMap.put(type, new FilterMapping(mapping, DBSObjectFilter::new)));
+            return;
+        }
+        // Unmodified connection filters must still be shared between the two maps in the copy.
+        Map<DBSObjectFilter, DBSObjectFilter> copies = new IdentityHashMap<>();
+        UnaryOperator<DBSObjectFilter> copyFilter = filter -> copies.computeIfAbsent(filter, DBSObjectFilter::new);
+        source.filterMap.forEach((type, mapping) -> filterMap.put(type, new FilterMapping(mapping, copyFilter)));
+        connectionFilters = new HashMap<>();
+        source.connectionFilters.forEach((type, mapping) -> connectionFilters.put(type, new FilterMapping(mapping, copyFilter)));
     }
 
     protected void setObjectFilter(@NotNull String typeName, @Nullable String objectID, @Nullable DBSObjectFilter filter) {
         if (filter != null && filter.isUserFilter()) {
             if (connectionFilters == null) {
-                connectionFilters = copyFilters(filterMap);
+                // Copy the mappings only: the navigator toggles shared filters in place.
+                connectionFilters = new HashMap<>();
+                filterMap.forEach((type, mapping) -> connectionFilters.put(type, new FilterMapping(mapping, UnaryOperator.identity())));
             }
         } else if (connectionFilters != null) {
             updateFilter(connectionFilters, typeName, objectID, filter);

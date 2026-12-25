@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.secret.DBSSecretValue;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
+import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -37,6 +38,22 @@ import java.util.concurrent.TimeUnit;
 
 public class DataSourceDescriptorTest extends DBeaverUnitTest {
     private static final String TEST_EXTENSION = "test.settings";
+
+    @Test
+    public void testToggleSharedFilterWithPersonalFilterOnAnotherNode() {
+        DataSourceDescriptor source = createDataSource(new DBPConnectionConfiguration());
+        source.setObjectFilter(DBSTable.class, null, new DBSObjectFilter("shared%", null));
+        DBSObjectFilter personal = new DBSObjectFilter("personal%", null);
+        personal.setUserFilter(true);
+        source.setObjectFilter(DBSSchema.class, null, personal);
+
+        DataSourceDescriptor copy = new DataSourceDescriptor(source, source.getRegistry(), false);
+        source.getObjectFilter(DBSTable.class, null, true).setEnabled(false);
+        Assertions.assertFalse(source.getConnectionFilter(DBSTable.class, null).isEnabled());
+        Assertions.assertTrue(copy.getConnectionFilter(DBSTable.class, null).isEnabled());
+        copy.getObjectFilter(DBSTable.class, null, true).setEnabled(false);
+        Assertions.assertFalse(copy.getConnectionFilter(DBSTable.class, null).isEnabled());
+    }
 
     @Test
     public void testSharedFilterEditsAfterPersonalOverride() {
