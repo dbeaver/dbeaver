@@ -62,6 +62,7 @@ import org.jkiss.dbeaver.model.exec.DBCStatistics;
 import org.jkiss.dbeaver.model.exec.output.DBCOutputSeverity;
 import org.jkiss.dbeaver.model.exec.output.DBCOutputWriter;
 import org.jkiss.dbeaver.model.impl.DataSourceContextProvider;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
@@ -657,8 +658,15 @@ public abstract class ExecuteSQLFunction implements AIFunction {
                 && defaults.getDefaultCatalog().getName().equals(parts[parts.length - 1]) ? defaults.getDefaultCatalog() : null;
         }
         if (parts.length == 1) {
-            if (defaults != null && defaults.getDefaultSchema() != null) {
-                return defaults.getDefaultSchema();
+            DBSSchema schema = defaults == null ? null : defaults.getDefaultSchema();
+            if (schema != null) {
+                // The default schema may belong to the navigator cache instead of the custom scope cache.
+                if (context.getMonitor() instanceof UnfilteredMetadataMonitor monitor &&
+                    schema.getParentObject() instanceof DBSCatalog catalog) {
+                    DBSObject resolved = catalog.getChild(monitor, schema.getName());
+                    return resolved instanceof DBSSchema ? resolved : null;
+                }
+                return schema;
             }
             if (defaults != null && defaults.getDefaultCatalog() != null) {
                 return defaults.getDefaultCatalog();

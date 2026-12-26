@@ -37,6 +37,8 @@ import org.jkiss.dbeaver.model.exec.DBCStatistics;
 import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.SQLScriptElement;
@@ -500,6 +502,25 @@ class SQLExecutionFunctionsTest {
         Assertions.assertDoesNotThrow(() -> fixture.verify(function, definition));
         Mockito.when(fixture.databaseContext.hasDataSourceCustomScope()).thenReturn(true);
         Assertions.assertThrows(DBException.class, () -> fixture.verify(function, definition));
+    }
+
+    @Test
+    void unqualifiedTableUsesTheCustomScopeCacheInTheDefaultCatalog() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        var monitor = new UnfilteredMetadataMonitor(new VoidProgressMonitor());
+        var catalog = Mockito.mock(DBSCatalog.class);
+        var current = fixture.executionContext.getContextDefaults().getDefaultSchema();
+        var selected = fixture.schema("public");
+        Mockito.when(current.getParentObject()).thenReturn(catalog);
+        Mockito.when(selected.getParentObject()).thenReturn(catalog);
+        Mockito.when(catalog.getChild(monitor, "public")).thenReturn(selected);
+        Mockito.when(fixture.context.getMonitor()).thenReturn(monitor);
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
+        var orders = selected.getChild(monitor, "orders");
+        Mockito.when(fixture.databaseContext.getCustomEntities()).thenReturn(List.of(orders));
+
+        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT * FROM orders");
+        fixture.assertRestricted(new ExecuteDQLFunction(), "SELECT * FROM report");
     }
 
     @Test
