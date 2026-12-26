@@ -174,13 +174,20 @@ class ResultSetDataReceiver implements DBDDataReceiver, DBDDataReceiverInteracti
         // Push data into viewer
         DBRProgressMonitor monitor = session.getProgressMonitor();
         monitor.beginTask("Populate data", 1);
+        final List<ResultSetRow> segment;
+        final boolean resetOldRows;
         if (!nextSegmentRead) {
+            segment = List.of();
+            resetOldRows = false;
             monitor.subTask("Set data");
             resultSetViewer.setData(monitor, tmpRows, focusRow);
         } else {
             monitor.subTask("Append data");
-            boolean resetOldRows = getDataContainer(resultSet).getDataSource().getContainer().getPreferenceStore().getBoolean(ModelPreferences.RESULT_SET_REREAD_ON_SCROLLING);
-            resultSetViewer.appendData(monitor, tmpRows, resetOldRows);
+            resetOldRows = getDataContainer(resultSet).getDataSource().getContainer().getPreferenceStore()
+                .getBoolean(ModelPreferences.RESULT_SET_REREAD_ON_SCROLLING);
+            ResultSetModel model = resultSetViewer.getModel();
+            segment = model.createRows(tmpRows, resetOldRows);
+            model.refreshHintsInfo(monitor, segment, resetOldRows);
         }
         // Check for more data
         hasMoreData = maxRows > 0 && tmpRows.size() >= maxRows;
@@ -203,7 +210,7 @@ class ResultSetDataReceiver implements DBDDataReceiver, DBDDataReceiverInteracti
                 }
 
             } else {
-                resultSetViewer.getActivePresentation().refreshData(false, true, true);
+                resultSetViewer.refreshAppendedData(segment, resetOldRows);
             }
         });
     }
