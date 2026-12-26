@@ -126,7 +126,9 @@ public class GreenplumSchema extends PostgreSchema {
                 "pg_encoding_to_char(x.encoding) AS encoding,\n" +
                 "x.writable,\n" : "") +
                 (dataSource.isServerSupportFmterrtblColumn(session) ?
-                    "case when x.fmterrtbl is not NULL then true else false end as \"is_logging_errors\",\n" : "") +
+                    "case when x.fmterrtbl is not NULL then true else false end as \"is_logging_errors\",\n" :
+                    dataSource.isServerSupportLogerrorsColumn(session) ?
+                        "coalesce(x.logerrors, false) as \"is_logging_errors\",\n" : "") +
                 (supportsRelStorageColumn ? // We want to know about table external status
                     "case when c.relstorage = 'x' then true else false end as \"is_ext_table\"" :
                     hasAccessToExttable ? "\ncase when x.fmttype is not null then true else false end as \"is_ext_table\"" :
