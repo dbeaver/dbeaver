@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,7 @@
 package org.jkiss.dbeaver.ext.mysql;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
@@ -152,6 +153,19 @@ public class MySQLUtils {
         } catch (SQLException e) {
             throw new DBCException(e, session.getExecutionContext());
         }
+    }
+
+    @Nullable
+    public static String readSessionSqlMode(@NotNull JDBCSession session) throws SQLException {
+        return JDBCUtils.queryString(session, "SELECT @@SESSION.sql_mode");
+    }
+
+    /**
+     * Quotes one identifier component, escaping backticks but preserving literal backslashes.
+     */
+    @NotNull
+    public static String quoteBacktickIdentifier(@NotNull String identifier) {
+        return "`" + identifier.replace("`", "``") + "`";
     }
 
     public static boolean isMariaDB(DBPDriver driver) {
