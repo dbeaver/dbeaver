@@ -1055,6 +1055,24 @@ public class SQLCompletionAnalyzer implements DBRRunnableParametrized<DBRProgres
         if (parent instanceof DBSObjectContainer objectContainer) {
             if (DBStructUtils.isConnectedContainer(parent)) {
                 children = objectContainer.getChildren(mdMonitor);
+                if (request.getContext().isSuggestFunctionsInFromAndJoin()
+                    && request.getQueryType() != SQLCompletionRequest.QueryType.COLUMN
+                    && request.getQueryType() != SQLCompletionRequest.QueryType.EXEC
+                    && parent instanceof DBSProcedureContainer procedureContainer) {
+                    // Routines are not part of the container children, but functions may serve as row sources
+                    // (dbeaver/dbeaver#20261)
+                    Collection<? extends DBSProcedure> procedures = procedureContainer.getProcedures(mdMonitor);
+                    if (!CommonUtils.isEmpty(procedures)) {
+                        List<DBSObject> childrenWithProcedures = new ArrayList<>(
+                            (children == null ? 0 : children.size()) + procedures.size()
+                        );
+                        if (children != null) {
+                            childrenWithProcedures.addAll(children);
+                        }
+                        childrenWithProcedures.addAll(procedures);
+                        children = childrenWithProcedures;
+                    }
+                }
             }
         } else if (parent instanceof DBSEntity entity) {
             children = entity.getAttributes(mdMonitor);

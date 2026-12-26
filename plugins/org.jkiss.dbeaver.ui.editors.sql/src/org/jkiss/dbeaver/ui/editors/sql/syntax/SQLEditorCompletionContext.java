@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -99,6 +99,11 @@ public class SQLEditorCompletionContext implements SQLCompletionContext {
     @Override
     public boolean isSearchProcedures() {
         return getActivePreferenceStore().getBoolean(SQLPreferenceConstants.SHOW_COLUMN_PROCEDURES);
+    }
+
+    @Override
+    public boolean isSuggestFunctionsInFromAndJoin() {
+        return getActivePreferenceStore().getBoolean(SQLPreferenceConstants.SUGGEST_FUNCTIONS_IN_FROM_AND_JOIN);
     }
 
     @Override
