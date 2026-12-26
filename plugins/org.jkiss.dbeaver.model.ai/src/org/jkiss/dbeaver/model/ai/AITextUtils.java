@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.ai.registry.AIAssistantRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
@@ -256,7 +257,7 @@ public class AITextUtils {
     ) {
         monitor.beginTask("Load custom entities", ids.size());
         try {
-            return loadCheckedEntitiesById(monitor, dataSource.getContainer().getProject(), ids);
+            return loadCheckedEntitiesById(new UnfilteredMetadataMonitor(monitor), dataSource.getContainer().getProject(), ids);
         } catch (Exception e) {
             log.debug(e);
             return List.of();
