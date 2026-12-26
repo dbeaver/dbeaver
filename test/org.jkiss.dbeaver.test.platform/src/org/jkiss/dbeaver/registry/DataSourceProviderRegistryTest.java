@@ -23,16 +23,19 @@ import org.jkiss.dbeaver.model.connection.DBPConnectionType;
 import org.jkiss.dbeaver.model.connection.DBPDataSourceProviderDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPDataSourceType;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.connection.LocalNativeClientLocation;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeDescriptor;
 import org.jkiss.dbeaver.model.navigator.meta.DBXTreeItem;
 import org.jkiss.dbeaver.registry.driver.DriverDescriptor;
 import org.jkiss.dbeaver.registry.driver.DriverDescriptorSerializerLegacy;
 import org.jkiss.dbeaver.registry.driver.DriverFileInfo;
 import org.jkiss.dbeaver.registry.driver.MissingDataSourceProvider;
+import org.jkiss.utils.xml.SAXReader;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -366,6 +369,54 @@ public class DataSourceProviderRegistryTest {
         Assertions.assertSame(DBIcon.DATABASE_DEFAULT, inherited.getPlainIcon());
         Assertions.assertEquals("platform:/plugin/other.bundle/icons/large.svg", inherited.getIconBig().getLocation());
         Assertions.assertNull(empty.getLogoImage());
+    }
+
+    @Test
+    public void testNativeClientLocationNameSerializationRoundTrip() throws Exception {
+        DataSourceProviderRegistry registry = DataSourceProviderRegistry.getInstance();
+        DataSourceProviderDescriptor provider = registry.getDataSourceProvider("generic");
+        String driverId = "client-home-name-test";
+        DriverDescriptor driver = new DriverDescriptor(provider, driverId);
+        driver.setName("Client Home Name Test");
+        provider.addDriver(driver);
+        try {
+            String customPath = Path.of("mysql-custom-client").toAbsolutePath().toString();
+            String defaultPath = Path.of("mysql-default-client").toAbsolutePath().toString();
+            driver.setNativeClientLocations(List.of(
+                new LocalNativeClientLocation("custom-id", customPath, "MySQL Homebrew 8.4"),
+                new LocalNativeClientLocation("default-id", defaultPath)
+            ));
+            driver.setModified(true);
+
+            var output = new ByteArrayOutputStream();
+            new DriverDescriptorSerializerLegacy().serializeDrivers(output, List.of(provider));
+            String xml = output.toString(StandardCharsets.UTF_8);
+
+            Assertions.assertTrue(xml.contains("name=\"MySQL Homebrew 8.4\""));
+            Assertions.assertFalse(xml.contains("name=\"" + defaultPath + "\""));
+
+            driver.setNativeClientLocations(List.of());
+            try (var input = new ByteArrayInputStream(output.toByteArray())) {
+                new SAXReader(input).parse(new DriverDescriptorSerializerLegacy.DriversParser(false));
+            }
+
+            var locations = driver.getNativeClientLocations();
+            var custom = locations.stream()
+                .filter(loc -> "custom-id".equals(loc.getName()))
+                .findFirst()
+                .orElseThrow();
+            var def = locations.stream()
+                .filter(loc -> "default-id".equals(loc.getName()))
+                .findFirst()
+                .orElseThrow();
+
+            Assertions.assertEquals(customPath, custom.getPath().getAbsolutePath());
+            Assertions.assertEquals("MySQL Homebrew 8.4", custom.getDisplayName());
+            Assertions.assertEquals(defaultPath, def.getPath().getAbsolutePath());
+            Assertions.assertEquals(defaultPath, def.getDisplayName());
+        } finally {
+            provider.removeDriver(driver);
+        }
     }
 
     @NotNull

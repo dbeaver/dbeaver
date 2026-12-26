@@ -61,6 +61,7 @@ public class ClientHomesPanel extends Composite {
     private final Button removeButton;
 
     private DBPDriver driver;
+    private boolean updatingFields;
 
     static class HomeInfo {
         DBPNativeClientLocation location;
@@ -118,7 +119,9 @@ public class ClientHomesPanel extends Composite {
         );
         idText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_id, null, SWT.BORDER | SWT.READ_ONLY);
         pathText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_path, null, SWT.BORDER | SWT.READ_ONLY);
-        nameText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_name, null, SWT.BORDER | SWT.READ_ONLY);
+        nameText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_name, null, SWT.BORDER);
+        nameText.setEditable(false);
+        nameText.addModifyListener(e -> renameSelectedHome());
         productNameText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_product_name, null, SWT.BORDER | SWT.READ_ONLY);
         productVersionText = UIUtils.createLabelText(infoGroup, UIConnectionMessages.controls_client_homes_panel_label_product_version, null, SWT.BORDER | SWT.READ_ONLY);
 
@@ -174,11 +177,45 @@ public class ClientHomesPanel extends Composite {
         }
     }
 
+    private void renameSelectedHome() {
+        if (updatingFields) {
+            return;
+        }
+        TableItem[] selection = homesTable.getSelection();
+        if (ArrayUtils.isEmpty(selection)) {
+            return;
+        }
+        HomeInfo home = (HomeInfo) selection[0].getData();
+        if (home == null || !isEditableHome(home)) {
+            return;
+        }
+        String newName = nameText.getText().trim();
+        String displayName = newName.isEmpty() ? home.location.getPath().getAbsolutePath() : newName;
+        if (!displayName.equals(home.location.getDisplayName())) {
+            home.location = new LocalNativeClientLocation(
+                home.location.getName(),
+                home.location.getPath(),
+                displayName
+            );
+            selection[0].setText(displayName);
+        }
+    }
+
+    private static boolean isEditableHome(@NotNull HomeInfo home) {
+        return !home.isProvided && home.location.getClass() == LocalNativeClientLocation.class;
+    }
+
     private void selectHome(HomeInfo home) {
         removeButton.setEnabled(home != null && !home.isProvided);
-        idText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getName())); //$NON-NLS-1$
-        pathText.setText(home == null ? "" : home.location.getPath().getAbsolutePath()); //$NON-NLS-1$
-        nameText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getDisplayName())); //$NON-NLS-1$
+        updatingFields = true;
+        try {
+            idText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getName())); //$NON-NLS-1$
+            pathText.setText(home == null ? "" : home.location.getPath().getAbsolutePath()); //$NON-NLS-1$
+            nameText.setText(home == null ? "" : CommonUtils.notEmpty(home.location.getDisplayName())); //$NON-NLS-1$
+            nameText.setEditable(home != null && isEditableHome(home));
+        } finally {
+            updatingFields = false;
+        }
         if (home != null && !home.isValidated) {
             try {
                 UIUtils.runInProgressDialog(monitor -> {
@@ -309,6 +346,7 @@ public class ClientHomesPanel extends Composite {
                 selectedHome = panel.getSelectedHome();
                 if (driver instanceof DriverDescriptor descriptor) {
                     descriptor.setNativeClientLocations(panel.getLocalLocations());
+                    descriptor.setModified(true);
                     try {
                         descriptor.getProviderDescriptor().getRegistry().saveDrivers();
                     } catch (DBException e) {
