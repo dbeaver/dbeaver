@@ -31,6 +31,7 @@ import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.navigator.DBNModel;
 import org.jkiss.dbeaver.model.navigator.DBNProject;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityType;
 import org.jkiss.dbeaver.model.struct.DBSObject;
@@ -140,7 +141,9 @@ public final class AIScopeNavigator extends DBNModel {
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBNDatabaseNode parent
     ) throws DBException {
-        DBNDatabaseNode[] children = parent.getChildren(monitor);
+        DBNDatabaseNode[] children = parent.getChildren(
+            monitor instanceof UnfilteredMetadataMonitor ? monitor : new UnfilteredMetadataMonitor(monitor)
+        );
         if (monitor.isCanceled()) {
             throw new DBInterruptedException("AI scope loading canceled");
         }

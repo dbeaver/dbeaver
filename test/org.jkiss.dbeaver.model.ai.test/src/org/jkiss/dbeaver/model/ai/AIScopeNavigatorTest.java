@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.navigator.DBNDatabaseFolder;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseItem;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
 import org.jkiss.dbeaver.model.struct.DBSEntityAttribute;
 import org.jkiss.dbeaver.model.struct.DBSEntityType;
@@ -84,7 +85,7 @@ class AIScopeNavigatorTest {
         when(schema.getObject()).thenReturn(mock(DBSSchema.class));
         when(hidden.getObject()).thenReturn(hiddenSchema);
         when(column.getObject()).thenReturn(mock(DBSEntityAttribute.class));
-        when(parent.getChildren(monitor)).thenReturn(new DBNDatabaseNode[] {schema, hidden, column});
+        when(parent.getChildren(isA(UnfilteredMetadataMonitor.class))).thenReturn(new DBNDatabaseNode[] {schema, hidden, column});
 
         var items = AIScopeNavigator.getScopeChildren(monitor, parent);
         assertEquals(List.of(new AIScopeNavigator.ScopeItem(schema, AIScopeNavigator.Type.SCHEMA)), items);
@@ -99,7 +100,7 @@ class AIScopeNavigatorTest {
         var columns = mock(DBNDatabaseFolder.class);
         doReturn(DBSEntity.class).when(tables).getChildrenClass();
         doReturn(DBSEntityAttribute.class).when(columns).getChildrenClass();
-        when(parent.getChildren(monitor)).thenReturn(new DBNDatabaseNode[] {tables, columns});
+        when(parent.getChildren(isA(UnfilteredMetadataMonitor.class))).thenReturn(new DBNDatabaseNode[] {tables, columns});
 
         assertEquals(
             List.of(new AIScopeNavigator.ScopeItem(tables, AIScopeNavigator.Type.FOLDER)),

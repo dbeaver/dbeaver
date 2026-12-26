@@ -858,9 +858,9 @@ public class PostgreDatabase extends JDBCRemoteInstance
         return getSchemaCache(monitor).getObject(monitor, this, name);
     }
 
-    public PostgreSchema getSchema(DBRProgressMonitor monitor, long oid) throws DBException {
-        checkInstanceConnection(monitor);
-        for (PostgreSchema schema : schemaCache.getAllObjects(monitor, this)) {
+    @Nullable
+    public PostgreSchema getSchema(@NotNull DBRProgressMonitor monitor, long oid) throws DBException {
+        for (PostgreSchema schema : getSchemas(monitor)) {
             if (schema.getObjectId() == oid) {
                 return schema;
             }
