@@ -245,6 +245,8 @@ public class JDBCDateTimeValueHandler extends DateTimeCustomValueHandler {
             return java.sql.Time.valueOf(localDate.atStartOfDay().toLocalTime());
         } else if (value instanceof LocalDateTime localDateTime) {
             return java.sql.Time.valueOf(localDateTime.toLocalTime());
+        } else if (value instanceof OffsetDateTime offsetDateTime) {
+            return java.sql.Time.valueOf(offsetDateTime.toLocalTime());
         } else if (value instanceof LocalTime localTime) {
             return java.sql.Time.valueOf(localTime);
         } else if (value instanceof OffsetTime offsetTime) {
@@ -270,6 +272,8 @@ public class JDBCDateTimeValueHandler extends DateTimeCustomValueHandler {
             return java.sql.Date.valueOf(localDate);
         } else if (value instanceof LocalDateTime localDateTime) {
             return java.sql.Date.valueOf(localDateTime.toLocalDate());
+        } else if (value instanceof OffsetDateTime offsetDateTime) {
+            return java.sql.Date.valueOf(offsetDateTime.toLocalDate());
         } else if (value == DBDZeroTimestampValue.INSTANCE || value == DBDZeroDateValue.INSTANCE) {
             return new java.sql.Date(0);
         } else if (value != null) {

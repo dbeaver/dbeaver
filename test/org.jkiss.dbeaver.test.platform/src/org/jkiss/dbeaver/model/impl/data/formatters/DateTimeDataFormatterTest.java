@@ -228,4 +228,42 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
             }
         }
     }
+
+    @Test
+    public void quotedZIsNotAnOffset() throws ParseException {
+        Timestamp value = Timestamp.valueOf(dateTime(80_000_000));
+        for (String fraction : new String[]{".SSS", ".fff"}) {
+            String pattern = "yyyy-MM-dd'T'HH:mm:ss" + fraction + "'Z'";
+            // Without a timezone a Timestamp is printed in the default timezone
+            DateTimeDataFormatter withoutZone = formatter(pattern, null);
+            Assertions.assertEquals("2022-12-16T09:09:09.080Z", withoutZone.formatValue(value));
+            Assertions.assertEquals(dateTime(80_000_000), withoutZone.parseValue(withoutZone.formatValue(value), null), pattern);
+            DateTimeDataFormatter utc = formatter(pattern, "UTC");
+            Assertions.assertEquals("2022-12-16T09:09:09.080Z", utc.formatValue(utcTimestamp(80_000_000)));
+            Assertions.assertEquals(dateTime(80_000_000), utc.parseValue("2022-12-16T09:09:09.080Z", null), pattern);
+        }
+    }
+
+    @Test
+    public void explicitOffsetIsKept() throws ParseException {
+        OffsetDateTime expected = dateTime(0).atOffset(ZoneOffset.ofHours(2));
+        String[][] cases = {
+            {"yyyy-MM-dd HH:mm:ssXXX", "2022-12-16 09:09:09+02:00"},
+            {"yyyy-MM-dd HH:mm:ss Z", "2022-12-16 09:09:09 +0200"},
+            {"yyyy-MM-dd HH:mm:ss 'Z'Z", "2022-12-16 09:09:09 Z+0200"},
+            {"yyyy-MM-dd HH:mm:ss[ XXX]", "2022-12-16 09:09:09 +02:00"},
+        };
+        for (String[] testCase : cases) {
+            for (String timezone : new String[]{null, "UTC"}) {
+                Assertions.assertEquals(expected, formatter(testCase[0], timezone).parseValue(testCase[1], null), testCase[0]);
+            }
+        }
+    }
+
+    @Test
+    public void optionalOffsetMayBeMissing() throws ParseException {
+        for (String pattern : new String[]{"yyyy-MM-dd HH:mm:ss[.fff][ Z]", "yyyy-MM-dd HH:mm:ss[.fff][ XXX]"}) {
+            Assertions.assertEquals(dateTime(80_000_000), formatter(pattern, null).parseValue("2022-12-16 09:09:09.080", null), pattern);
+        }
+    }
 }

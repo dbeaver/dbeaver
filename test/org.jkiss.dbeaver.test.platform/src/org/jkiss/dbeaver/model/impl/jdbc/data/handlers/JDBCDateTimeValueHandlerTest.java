@@ -23,6 +23,9 @@ import org.jkiss.dbeaver.model.data.DBDDataFormatter;
 import org.jkiss.dbeaver.model.data.DBDDataFormatterProfile;
 import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.data.DBDFormatSettings;
+import org.jkiss.dbeaver.model.exec.DBCSession;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
+import org.jkiss.dbeaver.model.impl.data.formatters.DateTimeDataFormatter;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.struct.DBSEntityAttribute;
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -43,6 +47,8 @@ import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Date;
+import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.stream.Stream;
 
@@ -213,5 +219,27 @@ public class JDBCDateTimeValueHandlerTest extends DBeaverUnitTest {
         Assertions.assertEquals(DISPLAY_VALUE, handler.getValueDisplayString(column, OFFSET_VALUE, DBDDisplayFormat.EDIT));
         Assertions.assertEquals(DISPLAY_VALUE, handler.getValueDisplayString(column, DISPLAY_VALUE, DBDDisplayFormat.UI));
         Assertions.assertEquals(DISPLAY_VALUE, handler.getValueDisplayString(column, DISPLAY_VALUE, DBDDisplayFormat.EDIT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yyyy-MM-dd HH:mm:ssXXX", "yyyy-MM-dd HH:mm:ssZZZZZ"})
+    public void bindsEditedTextWithOffset(@NotNull String pattern) throws Exception {
+        DateTimeDataFormatter realFormatter = new DateTimeDataFormatter();
+        realFormatter.init(column, Locale.ENGLISH, Map.of(DateTimeDataFormatter.PROP_PATTERN, pattern));
+        DBDDataFormatterProfile profile = settings.getDataFormatterProfile();
+        when(profile.createFormatter(anyString(), same(column))).thenReturn(realFormatter);
+        DBCSession session = mock(DBCSession.class);
+        JDBCPreparedStatement statement = mock(JDBCPreparedStatement.class);
+
+        int[] types = {Types.DATE, Types.TIME, Types.TIMESTAMP};
+        for (int i = 0; i < types.length; i++) {
+            when(column.getTypeID()).thenReturn(types[i]);
+            Object value = handler.getValueFromObject(session, column, "2022-12-16 09:09:09+02:00", false, false);
+            handler.bindValueObject(session, statement, column, i, value);
+        }
+
+        verify(statement).setDate(1, java.sql.Date.valueOf("2022-12-16"));
+        verify(statement).setTime(2, java.sql.Time.valueOf("09:09:09"));
+        verify(statement).setTimestamp(3, Timestamp.valueOf("2022-12-16 09:09:09"));
     }
 }

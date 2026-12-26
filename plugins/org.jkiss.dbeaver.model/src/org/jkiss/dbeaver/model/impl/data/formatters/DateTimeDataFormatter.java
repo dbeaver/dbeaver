@@ -56,7 +56,6 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
     private DateTimeFormatter dateTimeFormatter;
     private DateTimeFormatter zeroNanosFormatter;
     private DateTimeFormatter parseFormatter;
-    private boolean hasZone;
 
     @Override
     public void init(DBSTypedObject type, @NotNull Locale locale, @NotNull Map<String, Object> properties)
@@ -75,7 +74,6 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         dateTimeFormatter = buildJavaTimeFormatter(pattern, false, false);
         zeroNanosFormatter = buildJavaTimeFormatter(pattern, true, false);
         parseFormatter = buildJavaTimeFormatter(pattern, false, true);
-        hasZone = pattern.contains("Z");
     }
 
     @Nullable
@@ -140,11 +138,10 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
             }
         }
         try {
-            if (hasZone) {
-                return parseTemporal(value, OffsetDateTime::from);
-            } else {
-                return parseTemporal(value, LocalDateTime::from);
-            }
+            // The parsed text decides, not the pattern: a quoted 'Z' is a literal, and an optional offset may be missing
+            return parseTemporal(
+                value,
+                parsed -> parsed.isSupported(ChronoField.OFFSET_SECONDS) ? OffsetDateTime.from(parsed) : LocalDateTime.from(parsed));
         } catch (Exception e) {
             return dateFormat.parse(value);
         }
