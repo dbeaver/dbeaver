@@ -23,8 +23,8 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
-import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -69,10 +69,7 @@ public class AIFunctionContext {
         @NotNull AIPromptGenerator prompt
     ) {
         this.originalMonitor = monitor;
-        // Resolve custom objects through the same metadata cache used to load the saved selection.
-        this.monitor = context != null && context.getScope() == AIDatabaseScope.CUSTOM
-            ? new UnfilteredMetadataMonitor(monitor)
-            : monitor;
+        this.monitor = AIUtils.getScopeMonitor(monitor, context);
         this.context = context;
         this.prompt = prompt;
     }
