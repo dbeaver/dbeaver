@@ -171,7 +171,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             this.filterComposite = new Composite(this, SWT.NONE);
             CSSUtils.setExcludeFromStyling(this.filterComposite);
 
-            gl = new GridLayout(compactMode ? 4 : 5, false);
+            gl = new GridLayout(compactMode ? 4 : 6, false);
             gl.marginHeight = 2;
             gl.marginWidth = 2;
             gl.horizontalSpacing = 0;
@@ -184,8 +184,8 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             this.activeObjectPanel = new ActiveObjectPanel(filterComposite, compactMode);
             if (!compactMode) {
                 this.filterExpandPanel = new FilterExpandPanel(filterComposite);
+                createQuerySash();
             } else {
-                //this.activeObjectPanel = null;
                 this.filterExpandPanel = null;
             }
 
@@ -496,6 +496,33 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
         filterComposite.layout();
         redrawPanels();
+    }
+
+    private void createQuerySash() {
+        Sash sash = new Sash(filterComposite, SWT.VERTICAL | SWT.SMOOTH);
+        GridData sashData = new GridData(SWT.CENTER, SWT.FILL, false, false);
+        sashData.heightHint = MIN_FILTER_TEXT_HEIGHT;
+        sash.setLayoutData(sashData);
+        GridData queryData = (GridData) activeObjectPanel.getLayoutData();
+        sash.addListener(SWT.Selection, event -> {
+            int width = activeObjectPanel.getSize().x + event.x - sash.getLocation().x;
+            queryData.widthHint = Math.clamp(width, MIN_FILTER_TEXT_WIDTH, getMaxQueryWidth(sash));
+            filterComposite.layout();
+            event.x = sash.getLocation().x;
+        });
+        filterComposite.addListener(SWT.Resize, event -> {
+            if (queryData.widthHint != SWT.DEFAULT) {
+                queryData.widthHint = Math.min(queryData.widthHint, getMaxQueryWidth(sash));
+                filterComposite.layout();
+            }
+        });
+    }
+
+    private int getMaxQueryWidth(@NotNull Sash sash) {
+        GridLayout layout = (GridLayout) filterComposite.getLayout();
+        int available = filterComposite.getClientArea().width - 2 * layout.marginWidth
+            - filterExpandPanel.getSize().x - sash.getSize().x - executePanel.getSize().x - historyPanel.getSize().x;
+        return Math.max(MIN_FILTER_TEXT_WIDTH, available - MIN_FILTER_TEXT_WIDTH);
     }
 
     public void updateActiveQueryDisplayText(String displayName) {
@@ -1002,7 +1029,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
                 maxFilterTextWidth = textSize.x;
             }
             return new Point(
-                Math.max(maxFilterTextWidth, Math.min(textSize.x + 10, maxWidth)),
+                wHint == SWT.DEFAULT ? Math.max(maxFilterTextWidth, Math.min(textSize.x + 10, maxWidth)) : wHint,
                 filterExpanded ? filtersText.getSize().y : Math.min(textSize.y + 6, MIN_FILTER_TEXT_HEIGHT));
         }
 
