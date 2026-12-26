@@ -72,9 +72,9 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         dateFormat.setLenient(false);
         buffer = new StringBuffer();
         position = new FieldPosition(0);
-        dateTimeFormatter = buildJavaTimeFormatter(pattern, false, false);
-        zeroNanosFormatter = buildJavaTimeFormatter(pattern, true, false);
-        parseFormatter = buildJavaTimeFormatter(pattern, false, true);
+        dateTimeFormatter = buildJavaTimeFormatter(pattern, locale, false, false);
+        zeroNanosFormatter = buildJavaTimeFormatter(pattern, locale, true, false);
+        parseFormatter = buildJavaTimeFormatter(pattern, locale, false, true);
         hasZone = pattern.contains("Z");
     }
 
@@ -187,6 +187,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
     @NotNull
     private static DateTimeFormatter buildJavaTimeFormatter(
         @NotNull String pattern,
+        @NotNull Locale locale,
         boolean skipOptionalFraction,
         boolean forParse
     ) {
@@ -225,7 +226,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
             }
         }
         flushPattern(builder, chunk);
-        return builder.toFormatter();
+        return builder.toFormatter(locale);
     }
 
     private static void flushPattern(@NotNull DateTimeFormatterBuilder builder, @NotNull StringBuilder chunk) {
