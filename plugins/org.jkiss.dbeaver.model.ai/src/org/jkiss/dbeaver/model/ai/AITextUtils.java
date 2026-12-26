@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.ai.registry.AIAssistantRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
@@ -247,6 +248,16 @@ public class AITextUtils {
         }
     }
 
+
+    /** AI requests must resolve saved IDs from the same cache as their tools and database snapshots. */
+    @NotNull
+    public static List<DBSObject> loadUnfilteredEntities(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSource dataSource,
+        @NotNull Set<String> ids
+    ) {
+        return loadCustomEntities(new UnfilteredMetadataMonitor(monitor), dataSource, ids);
+    }
 
     @NotNull
     public static List<DBSObject> loadCustomEntities(

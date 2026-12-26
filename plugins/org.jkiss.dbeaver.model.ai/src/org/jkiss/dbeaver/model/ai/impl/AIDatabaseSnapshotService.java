@@ -70,14 +70,15 @@ public class AIDatabaseSnapshotService {
 
         var prompt = new TokenBoundedStringBuilder(tokenBudget, false);
 
-        if (appendContext(monitor, aiDatabaseContext, prompt, true)) {
+        var scopeMonitor = AIUtils.getScopeMonitor(monitor, aiDatabaseContext);
+        if (appendContext(scopeMonitor, aiDatabaseContext, prompt, true)) {
             return prompt;
         }
 
         log.debug("Context description is too long, generating partial description");
 
         var partialPrompt = new TokenBoundedStringBuilder(tokenBudget, true);
-        appendContext(monitor, aiDatabaseContext, partialPrompt, false);
+        appendContext(scopeMonitor, aiDatabaseContext, partialPrompt, false);
 
         return partialPrompt;
     }

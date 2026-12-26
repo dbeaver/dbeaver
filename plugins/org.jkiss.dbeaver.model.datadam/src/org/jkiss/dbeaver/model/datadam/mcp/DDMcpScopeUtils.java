@@ -59,6 +59,6 @@ public class DDMcpScopeUtils {
         }
         Set<String> ids = new LinkedHashSet<>();
         Collections.addAll(ids, customObjectIds);
-        return AITextUtils.loadCustomEntities(monitor, dataSource, ids);
+        return AITextUtils.loadUnfilteredEntities(monitor, dataSource, ids);
     }
 }

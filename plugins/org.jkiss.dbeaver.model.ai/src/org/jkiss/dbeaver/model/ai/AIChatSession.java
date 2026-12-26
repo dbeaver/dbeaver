@@ -202,7 +202,7 @@ public class AIChatSession {
                 if (!ArrayUtils.isEmpty(customObjectIds)) {
                     Set<String> idSet = new LinkedHashSet<>();
                     Collections.addAll(idSet, customObjectIds); // Duplicates are allowed - we cannot use Set.of here
-                    builder.setCustomEntities(AITextUtils.loadCustomEntities(monitor, dataSource, idSet));
+                    builder.setCustomEntities(AITextUtils.loadUnfilteredEntities(monitor, dataSource, idSet));
                 }
             }
         }

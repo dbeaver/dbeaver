@@ -39,6 +39,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectCache;
 import org.jkiss.dbeaver.model.impl.jdbc.cache.JDBCObjectLookupCache;
 import org.jkiss.dbeaver.model.meta.*;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLState;
 import org.jkiss.dbeaver.model.struct.*;
@@ -106,6 +107,7 @@ public class PostgreDatabase extends JDBCRemoteInstance
     public final JobClassCache jobClassCache = new JobClassCache();
 
     public JDBCObjectLookupCache<PostgreDatabase, PostgreSchema> schemaCache;
+    private volatile JDBCObjectLookupCache<PostgreDatabase, PostgreSchema> unfilteredSchemaCache;
     private final EnumValueCache enumValueCache = new EnumValueCache();
 
     protected PostgreDatabase(DBRProgressMonitor monitor, PostgreDataSource dataSource, ResultSet dbResult)
@@ -701,13 +703,32 @@ public class PostgreDatabase extends JDBCRemoteInstance
     ///////////////////////////////////////////////
     // Object container
 
+    @NotNull
     @Association
-    public Collection<PostgreSchema> getSchemas(DBRProgressMonitor monitor) throws DBException {
+    public Collection<PostgreSchema> getSchemas(@Nullable DBRProgressMonitor monitor) throws DBException {
         if (monitor != null) {
             checkInstanceConnection(monitor);
         }
         // Get all schemas
-        return monitor == null ? schemaCache.getCachedObjects() : schemaCache.getAllObjects(monitor, this);
+        return monitor == null ? schemaCache.getCachedObjects() : getSchemaCache(monitor).getAllObjects(monitor, this);
+    }
+
+    @NotNull
+    private JDBCObjectLookupCache<PostgreDatabase, PostgreSchema> getSchemaCache(@NotNull DBRProgressMonitor monitor) {
+        if (!(monitor instanceof UnfilteredMetadataMonitor)) {
+            return schemaCache;
+        }
+        var filter = getDataSource().getContainer().getEffectiveObjectFilter(PostgreSchema.class, this, false);
+        if (filter == null || filter.isNotApplicable()) {
+            return schemaCache;
+        }
+        // A filtered cache can be fully loaded and still miss a schema requested by name.
+        synchronized (this) {
+            if (unfilteredSchemaCache == null) {
+                unfilteredSchemaCache = getDataSource().getServerType().createSchemaCache(this);
+            }
+            return unfilteredSchemaCache;
+        }
     }
 
     @Nullable
@@ -831,14 +852,21 @@ public class PostgreDatabase extends JDBCRemoteInstance
         return supportTypColumn;
     }
 
-    public PostgreSchema getSchema(DBRProgressMonitor monitor, String name) throws DBException {
-        checkInstanceConnection(monitor);
-        return schemaCache.getObject(monitor, this, name);
+    public void clearUnfilteredSchemaCache() {
+        if (unfilteredSchemaCache != null) {
+            unfilteredSchemaCache.clearCache();
+        }
     }
 
-    public PostgreSchema getSchema(DBRProgressMonitor monitor, long oid) throws DBException {
+    @Nullable
+    public PostgreSchema getSchema(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
         checkInstanceConnection(monitor);
-        for (PostgreSchema schema : schemaCache.getAllObjects(monitor, this)) {
+        return getSchemaCache(monitor).getObject(monitor, this, name);
+    }
+
+    @Nullable
+    public PostgreSchema getSchema(@NotNull DBRProgressMonitor monitor, long oid) throws DBException {
+        for (PostgreSchema schema : getSchemas(monitor)) {
             if (schema.getObjectId() == oid) {
                 return schema;
             }
@@ -936,6 +964,7 @@ public class PostgreDatabase extends JDBCRemoteInstance
         jobCache.clearCache();
         jobClassCache.clearCache();
         schemaCache.clearCache();
+        clearUnfilteredSchemaCache();
         cacheDataTypes(monitor, true);
         enumValueCache.clearCache();
 
@@ -1462,7 +1491,9 @@ public class PostgreDatabase extends JDBCRemoteInstance
                 "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n\n" +
                 "LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass\n");
             boolean extraConditionAdded = addExtraCondition(session, catalogQuery);
-            DBSObjectFilter catalogFilters = database.getDataSource().getContainer().getEffectiveObjectFilter(PostgreSchema.class, database, false);
+            DBSObjectFilter catalogFilters = this == database.unfilteredSchemaCache
+                ? null
+                : database.getDataSource().getContainer().getEffectiveObjectFilter(PostgreSchema.class, database, false);
             if ((catalogFilters != null && !catalogFilters.isNotApplicable()) || object != null || objectName != null) {
                 if (object != null || objectName != null) {
                     catalogFilters = new DBSObjectFilter();

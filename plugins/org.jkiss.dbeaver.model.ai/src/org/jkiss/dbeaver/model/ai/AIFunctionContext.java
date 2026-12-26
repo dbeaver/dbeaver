@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.ai.engine.AIDatabaseContext;
 import org.jkiss.dbeaver.model.ai.functions.AIFunctionParams;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.utils.CommonUtils;
 
@@ -37,6 +38,8 @@ import java.util.function.Predicate;
 public class AIFunctionContext {
     private static final Log log = Log.getLog(AIFunctionContext.class);
 
+    @NotNull
+    private final DBRProgressMonitor originalMonitor;
     @NotNull
     private final DBRProgressMonitor monitor;
     @Nullable
@@ -65,7 +68,8 @@ public class AIFunctionContext {
         @Nullable AIDatabaseContext context,
         @NotNull AIPromptGenerator prompt
     ) {
-        this.monitor = monitor;
+        this.originalMonitor = monitor;
+        this.monitor = AIUtils.getScopeMonitor(monitor, context);
         this.context = context;
         this.prompt = prompt;
     }
@@ -242,7 +246,7 @@ public class AIFunctionContext {
             }
             selectedContext = context;
         }
-        AIFunctionContext selected = new AIFunctionContext(monitor, selectedContext, prompt);
+        AIFunctionContext selected = new AIFunctionContext(originalMonitor, selectedContext, prompt);
         selected.conversation = conversation;
         selected.databaseContextProvider = databaseContextProvider;
         selected.allowedConnections = allowedConnections;

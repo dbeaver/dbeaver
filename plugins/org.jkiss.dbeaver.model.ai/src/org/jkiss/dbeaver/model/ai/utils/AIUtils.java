@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.model.impl.app.SecurePreferencesSecretController;
 import org.jkiss.dbeaver.model.navigator.DBNUtils;
 import org.jkiss.dbeaver.model.rm.RMConstants;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.UnfilteredMetadataMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretController;
 import org.jkiss.dbeaver.model.security.DBSecurityUtils;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
@@ -404,6 +405,17 @@ public final class AIUtils {
         }
     }
 
+    @NotNull
+    public static DBRProgressMonitor getScopeMonitor(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable AIDatabaseContext context
+    ) {
+        // Match the cache used to resolve the saved selection, including when loading related objects.
+        return context != null && context.getScope() == AIDatabaseScope.CUSTOM && !(monitor instanceof UnfilteredMetadataMonitor)
+            ? new UnfilteredMetadataMonitor(monitor)
+            : monitor;
+    }
+
     public static boolean isExcludableObject(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBSObject obj
@@ -411,7 +423,9 @@ public final class AIUtils {
         return DBUtils.isSystemObject(obj)
             || DBUtils.isHiddenObject(obj)
             || obj instanceof DBSTablePartition
-            || DBNUtils.getNodeByObject(monitor, obj, false) == null;
+            || (monitor instanceof UnfilteredMetadataMonitor
+                ? AIScopeNavigator.getType(obj) == null
+                : DBNUtils.getNodeByObject(monitor, obj, false) == null);
     }
 
     @NotNull

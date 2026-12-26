@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.ext.postgresql.model.PostgreRole;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreSchema;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.edit.DBECommand;
 import org.jkiss.dbeaver.model.edit.DBECommandContext;
 import org.jkiss.dbeaver.model.edit.DBEObjectRenamer;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
@@ -56,6 +57,17 @@ public class PostgreSchemaManager extends SQLObjectEditor<PostgreSchema, Postgre
     public DBSObjectCache<PostgreDatabase, PostgreSchema> getObjectsCache(PostgreSchema object)
     {
         return object.getDatabase().schemaCache;
+    }
+
+    @Override
+    public void executePersistAction(
+        @NotNull DBCSession session,
+        @NotNull DBECommand<PostgreSchema> command,
+        @NotNull DBEPersistAction action
+    ) throws DBException {
+        super.executePersistAction(session, command, action);
+        // The editor updates only the regular schema cache.
+        command.getObject().getDatabase().clearUnfilteredSchemaCache();
     }
 
     @Override
