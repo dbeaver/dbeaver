@@ -20,9 +20,12 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.sql.Date;
+import java.sql.Time;
 import java.sql.Timestamp;
 import java.text.ParseException;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -108,6 +111,33 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
         for (int nanos : new int[]{0, 80_000_000}) {
             OffsetDateTime value = dateTime(nanos).atOffset(ZoneOffset.UTC);
             Assertions.assertEquals(value, formatter.parseValue(formatter.formatValue(dateTime(nanos)), OffsetDateTime.class));
+        }
+    }
+
+    @Test
+    public void sqlTimeKeepsClockTimeWithTimezone() {
+        Time value = Time.valueOf("21:09:09");
+        for (String timezone : new String[]{null, "UTC", "Asia/Tokyo"}) {
+            Assertions.assertEquals("09:09 PM", formatter("hh:mm a", timezone).formatValue(value), "timezone " + timezone);
+        }
+    }
+
+    @Test
+    public void sqlTimeMatchesLocalTimeWithTimezone() {
+        LocalTime localTime = LocalTime.of(21, 9, 9, 80_000_000);
+        Time value = new Time(Time.valueOf("21:09:09").getTime() + 80);
+        for (String timezone : new String[]{null, "UTC", "Asia/Tokyo"}) {
+            DateTimeDataFormatter formatter = formatter("HH:mm:ss.fff", timezone);
+            Assertions.assertEquals("21:09:09.080", formatter.formatValue(value), "timezone " + timezone);
+            Assertions.assertEquals("21:09:09.080", formatter.formatValue(localTime), "timezone " + timezone);
+        }
+    }
+
+    @Test
+    public void sqlDateKeepsCalendarDayWithTimezone() {
+        Date value = Date.valueOf("2022-12-16");
+        for (String timezone : new String[]{null, "UTC", "Asia/Tokyo"}) {
+            Assertions.assertEquals("16/12/2022", formatter("dd/MM/yyyy", timezone).formatValue(value), "timezone " + timezone);
         }
     }
 
