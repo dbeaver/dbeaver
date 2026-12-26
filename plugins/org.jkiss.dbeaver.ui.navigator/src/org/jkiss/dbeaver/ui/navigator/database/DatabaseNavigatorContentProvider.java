@@ -164,15 +164,13 @@ public class DatabaseNavigatorContentProvider implements IStructuredContentProvi
         );
 
         boolean searchBarIsActive = isSearchBarActive(children);
-        if (parent.isFiltered() || maxFetchSize < children.length) {
+        // Filter by settings is shown on the parent node itself (label and icon), so a special node is needed only for search
+        boolean filteredBySearch = parent.isFiltered() && searchBarIsActive;
+        if (filteredBySearch || maxFetchSize < children.length) {
             final List<Object> nodes = new ArrayList<>(maxFetchSize);
 
-            if (parent.isFiltered()) {
-                if (searchBarIsActive) {
-                    nodes.add(new TreeNodeFilterSearch(parent));
-                } else {
-                    nodes.add(new TreeNodeFilter(parent));
-                }
+            if (filteredBySearch) {
+                nodes.add(new TreeNodeFilterSearch(parent));
             }
 
             if (maxFetchSize < children.length) {
