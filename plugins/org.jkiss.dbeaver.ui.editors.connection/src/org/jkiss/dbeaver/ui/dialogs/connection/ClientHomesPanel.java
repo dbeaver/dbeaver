@@ -31,7 +31,7 @@ import org.jkiss.dbeaver.model.connection.DBPNativeClientLocation;
 import org.jkiss.dbeaver.model.connection.DBPNativeClientLocationManager;
 import org.jkiss.dbeaver.model.connection.LocalNativeClientLocation;
 import org.jkiss.dbeaver.registry.driver.DriverDescriptor;
-import org.jkiss.dbeaver.registry.driver.RemoteNativeClientLocation;
+import org.jkiss.dbeaver.registry.driver.NativeClientHomes;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.internal.UIConnectionMessages;
@@ -40,7 +40,8 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -61,6 +62,7 @@ public class ClientHomesPanel extends Composite {
     private final Button removeButton;
 
     private DBPDriver driver;
+    private NativeClientHomes initialHomes;
     private boolean updatingFields;
 
     static class HomeInfo {
@@ -260,16 +262,12 @@ public class ClientHomesPanel extends Composite {
         if (clientManager == null) {
             log.debug("Client manager is not supported by driver '" + driver.getName() + "'"); //$NON-NLS-1$ //$NON-NLS-2$
         }
-        Set<DBPNativeClientLocation> providedHomes = new LinkedHashSet<>();
-        if (clientManager != null) {
-            providedHomes.addAll(clientManager.findLocalClientLocations());
-        }
-        Set<DBPNativeClientLocation> allHomes = new LinkedHashSet<>();
-        allHomes.addAll(driver.getNativeClientLocations());
-        allHomes.addAll(providedHomes);
-
-        for (DBPNativeClientLocation home : allHomes) {
-            TableItem item = createHomeItem(clientManager, home, home instanceof RemoteNativeClientLocation || providedHomes.contains(home));
+        initialHomes = new NativeClientHomes(
+            driver.getNativeClientLocations(),
+            clientManager == null ? List.of() : clientManager.findLocalClientLocations()
+        );
+        for (DBPNativeClientLocation home : initialHomes.getLocations()) {
+            TableItem item = createHomeItem(clientManager, home, initialHomes.isProvided(home));
             HomeInfo homeInfo = (HomeInfo) item.getData();
             if (homeInfo.isDefault) {
                 homesTable.setSelection(homesTable.indexOf(item));
@@ -344,8 +342,9 @@ public class ClientHomesPanel extends Composite {
         protected void buttonPressed(int buttonId) {
             if (IDialogConstants.OK_ID == buttonId) {
                 selectedHome = panel.getSelectedHome();
-                if (driver instanceof DriverDescriptor descriptor) {
-                    descriptor.setNativeClientLocations(panel.getLocalLocations());
+                Collection<DBPNativeClientLocation> locations = panel.getLocalLocations();
+                if (driver instanceof DriverDescriptor descriptor && panel.initialHomes.hasChanges(locations)) {
+                    descriptor.setNativeClientLocations(locations);
                     descriptor.setModified(true);
                     try {
                         descriptor.getProviderDescriptor().getRegistry().saveDrivers();

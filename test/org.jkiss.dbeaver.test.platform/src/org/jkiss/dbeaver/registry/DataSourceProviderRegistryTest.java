@@ -30,6 +30,7 @@ import org.jkiss.dbeaver.registry.driver.DriverDescriptor;
 import org.jkiss.dbeaver.registry.driver.DriverDescriptorSerializerLegacy;
 import org.jkiss.dbeaver.registry.driver.DriverFileInfo;
 import org.jkiss.dbeaver.registry.driver.MissingDataSourceProvider;
+import org.jkiss.dbeaver.registry.driver.NativeClientHomes;
 import org.jkiss.utils.xml.SAXReader;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -369,6 +370,39 @@ public class DataSourceProviderRegistryTest {
         Assertions.assertSame(DBIcon.DATABASE_DEFAULT, inherited.getPlainIcon());
         Assertions.assertEquals("platform:/plugin/other.bundle/icons/large.svg", inherited.getIconBig().getLocation());
         Assertions.assertNull(empty.getLogoImage());
+    }
+
+    @Test
+    public void testConfiguredClientHomeTakesPrecedenceOverDetectedPath() {
+        var configured = new LocalNativeClientLocation("custom-id", "mysql", "MySQL Homebrew 8.4");
+        var detected = new LocalNativeClientLocation("detected-id", "mysql");
+        var other = new LocalNativeClientLocation("other-id", "mysql-client");
+
+        var homes = new NativeClientHomes(List.of(configured), List.of(detected, other));
+
+        Assertions.assertEquals(2, homes.getLocations().size());
+        Assertions.assertSame(configured, homes.getLocations().getFirst());
+        Assertions.assertFalse(homes.isProvided(configured));
+        Assertions.assertTrue(homes.isProvided(other));
+        var saved = homes.getLocations().stream().filter(home -> !homes.isProvided(home)).toList();
+        Assertions.assertEquals(1, saved.size());
+        Assertions.assertEquals("MySQL Homebrew 8.4", saved.getFirst().getDisplayName());
+        Assertions.assertFalse(homes.hasChanges(saved));
+    }
+
+    @Test
+    public void testNativeClientHomeChanges() {
+        var original = new LocalNativeClientLocation("client-id", "mysql", "MySQL 8.4");
+        var renamed = new LocalNativeClientLocation("client-id", "mysql", "MySQL Homebrew");
+        var restored = new LocalNativeClientLocation("client-id", "mysql", "MySQL 8.4");
+        var other = new LocalNativeClientLocation("other-id", "mysql-client");
+        var homes = new NativeClientHomes(List.of(original), List.of());
+
+        Assertions.assertFalse(homes.hasChanges(List.of(original)));
+        Assertions.assertTrue(homes.hasChanges(List.of(renamed)));
+        Assertions.assertFalse(homes.hasChanges(List.of(restored)));
+        Assertions.assertTrue(homes.hasChanges(List.of(original, other)));
+        Assertions.assertTrue(homes.hasChanges(List.of()));
     }
 
     @Test
