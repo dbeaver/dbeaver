@@ -104,7 +104,7 @@ public class SQLCommandAI implements SQLControlCommandHandler {
 
         if (scope == AIDatabaseScope.CUSTOM && completionSettings.getCustomObjectIds() != null) {
             contextBuilder.setCustomEntities(
-                AITextUtils.loadCustomEntities(
+                AITextUtils.loadUnfilteredEntities(
                     monitor,
                     dataSource,
                     Set.of(completionSettings.getCustomObjectIds()))

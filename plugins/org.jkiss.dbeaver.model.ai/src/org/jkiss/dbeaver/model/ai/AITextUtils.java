@@ -249,6 +249,16 @@ public class AITextUtils {
     }
 
 
+    /** AI requests must resolve saved IDs from the same cache as their tools and database snapshots. */
+    @NotNull
+    public static List<DBSObject> loadUnfilteredEntities(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSource dataSource,
+        @NotNull Set<String> ids
+    ) {
+        return loadCustomEntities(new UnfilteredMetadataMonitor(monitor), dataSource, ids);
+    }
+
     @NotNull
     public static List<DBSObject> loadCustomEntities(
         @NotNull DBRProgressMonitor monitor,
@@ -257,7 +267,7 @@ public class AITextUtils {
     ) {
         monitor.beginTask("Load custom entities", ids.size());
         try {
-            return loadCheckedEntitiesById(new UnfilteredMetadataMonitor(monitor), dataSource.getContainer().getProject(), ids);
+            return loadCheckedEntitiesById(monitor, dataSource.getContainer().getProject(), ids);
         } catch (Exception e) {
             log.debug(e);
             return List.of();
