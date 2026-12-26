@@ -97,7 +97,9 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
     @Override
     public String formatValue(Object value)
     {
-        if (value instanceof Date && zone != null) {
+        // java.sql.Time and java.sql.Date hold a clock time and a calendar day, not an instant to convert to the timezone,
+        // and their toInstant() throws UnsupportedOperationException
+        if (value instanceof Date && !(value instanceof java.sql.Time) && !(value instanceof java.sql.Date) && zone != null) {
             return formatTemporal(ZonedDateTime.ofInstant(((Date) value).toInstant(), zone));
         }
         if (value instanceof TemporalAccessor) {
