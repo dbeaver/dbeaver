@@ -852,6 +852,12 @@ public class PostgreDatabase extends JDBCRemoteInstance
         return supportTypColumn;
     }
 
+    public void clearUnfilteredSchemaCache() {
+        if (unfilteredSchemaCache != null) {
+            unfilteredSchemaCache.clearCache();
+        }
+    }
+
     @Nullable
     public PostgreSchema getSchema(@NotNull DBRProgressMonitor monitor, @NotNull String name) throws DBException {
         checkInstanceConnection(monitor);
@@ -958,9 +964,7 @@ public class PostgreDatabase extends JDBCRemoteInstance
         jobCache.clearCache();
         jobClassCache.clearCache();
         schemaCache.clearCache();
-        if (unfilteredSchemaCache != null) {
-            unfilteredSchemaCache.clearCache();
-        }
+        clearUnfilteredSchemaCache();
         cacheDataTypes(monitor, true);
         enumValueCache.clearCache();
 
