@@ -519,8 +519,10 @@ class SQLExecutionFunctionsTest {
         var orders = selected.getChild(monitor, "orders");
         Mockito.when(fixture.databaseContext.getCustomEntities()).thenReturn(List.of(orders));
 
-        fixture.verifyQueries(new ExecuteDQLFunction(), "SELECT * FROM orders");
-        fixture.assertRestricted(new ExecuteDQLFunction(), "SELECT * FROM report");
+        var function = new ExecuteDQLFunction();
+        Assertions.assertDoesNotThrow(() -> fixture.verifyQueries(function, "SELECT * FROM orders"));
+        var error = Assertions.assertThrows(DBException.class, () -> fixture.verifyQueries(function, "SELECT * FROM report"));
+        Assertions.assertTrue(error.getMessage().contains("outside the allowed scope"));
     }
 
     @Test
