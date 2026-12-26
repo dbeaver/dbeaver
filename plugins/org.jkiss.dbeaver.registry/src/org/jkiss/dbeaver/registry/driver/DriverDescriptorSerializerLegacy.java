@@ -244,6 +244,10 @@ public class DriverDescriptorSerializerLegacy extends DriverDescriptorSerializer
                 try (XMLBuilder.Element ignored1 = xml.startElement(RegistryConstants.TAG_CLIENT_HOME)) {
                     xml.addAttribute(RegistryConstants.ATTR_ID, location.getName());
                     xml.addAttribute(RegistryConstants.ATTR_PATH, location.getPath().getAbsolutePath());
+                    String displayName = location.getDisplayName();
+                    if (!CommonUtils.isEmpty(displayName) && !displayName.equals(location.getPath().getAbsolutePath())) {
+                        xml.addAttribute(RegistryConstants.ATTR_NAME, displayName);
+                    }
                 }
             }
 
@@ -509,10 +513,13 @@ public class DriverDescriptorSerializerLegacy extends DriverDescriptorSerializer
                 }
                 case RegistryConstants.TAG_CLIENT_HOME:
                     if (curDriver != null) {
+                        String id = attributes.getValue(RegistryConstants.ATTR_ID);
+                        String path = attributes.getValue(RegistryConstants.ATTR_PATH);
+                        String name = attributes.getValue(RegistryConstants.ATTR_NAME);
                         curDriver.addNativeClientLocation(
-                            new LocalNativeClientLocation(
-                                attributes.getValue(RegistryConstants.ATTR_ID),
-                                attributes.getValue(RegistryConstants.ATTR_PATH)));
+                            CommonUtils.isEmpty(name)
+                                ? new LocalNativeClientLocation(id, path)
+                                : new LocalNativeClientLocation(id, path, name));
                     }
                     break;
                 case RegistryConstants.TAG_PARAMETER: {
