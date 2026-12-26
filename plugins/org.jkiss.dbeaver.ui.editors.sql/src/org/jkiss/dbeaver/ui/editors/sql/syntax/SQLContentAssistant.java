@@ -36,6 +36,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionHelper;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionProposalBase;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionRequest;
+import org.jkiss.dbeaver.model.sql.parser.SQLWordPartDetector;
 import org.jkiss.dbeaver.model.sql.semantics.completion.SQLQueryCompletionProposal;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils.ProposalActivationKey;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorBase;
@@ -108,7 +109,16 @@ public class SQLContentAssistant extends ContentAssistant {
                 return;
             }
             int offset = event.getOffset() + text.length();
-            if (regularTableProposals.stream().anyMatch(proposal -> proposal.validate(event.getDocument(), offset, event))) {
+            SQLWordPartDetector detector = new SQLWordPartDetector(event.getDocument(), request.getContext().getSyntaxManager(), offset);
+            String[] nameParts = detector.splitWordPart();
+            String identifier = nameParts.length == 0 ? "" : nameParts[nameParts.length - 1];
+            boolean searchInsideNames = request.getContext().isSearchInsideNames();
+            // A qualified replacement can still validate through its schema or alias after the table stops matching.
+            if (regularTableProposals.stream().anyMatch(proposal ->
+                (!(proposal instanceof SQLCompletionProposalBase legacy)
+                    || SQLCompletionHelper.matchesLegacyObjectName(legacy.getObject(), identifier, detector, searchInsideNames))
+                    && proposal.validate(event.getDocument(), offset, event)
+            )) {
                 return;
             }
             var display = viewer.getTextWidget().getDisplay();

@@ -24,14 +24,18 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
 import org.jkiss.dbeaver.model.sql.SQLHelpProvider;
 import org.jkiss.dbeaver.model.sql.SQLHelpTopic;
+import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectFilter;
 import org.jkiss.dbeaver.model.struct.DBSObjectReference;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTablePartition;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
+import org.jkiss.dbeaver.model.text.TextUtils;
 import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
+
+import java.util.Locale;
 
 /**
  * SQL Completion proposal
@@ -50,6 +54,40 @@ public class SQLCompletionHelper {
     ) {
         DBSObjectFilter filter = container.getObjectFilter(objectType, parent, true);
         return filter == null || !filter.isEnabled() || filter.matches(name);
+    }
+
+    /**
+     * Checks the typed name component independently of any qualifier or alias in the proposal's replacement text.
+     */
+    public static boolean matchesLegacyObjectName(
+        @Nullable DBPNamedObject object,
+        @NotNull String identifier,
+        @NotNull SQLIdentifierDetector detector,
+        boolean searchInsideNames
+    ) {
+        if (object == null) {
+            return false;
+        }
+        String name = object.getName();
+        if (object instanceof DBSObjectReference) {
+            // Assistant table completion uses a literal catalog mask rather than a fuzzy metadata match.
+            String prefix = detector.removeQuotes(identifier);
+            if (!detector.isQuoted(identifier)) {
+                name = name.toLowerCase(Locale.ROOT);
+                prefix = prefix.toLowerCase(Locale.ROOT);
+            }
+            return searchInsideNames ? name.contains(prefix) : name.startsWith(prefix);
+        }
+        String prefix = getLegacyLocalSearchPrefix(identifier, detector);
+        return prefix.isEmpty() || (searchInsideNames
+            ? TextUtils.fuzzyScore(name, prefix) > 0
+            : CommonUtils.startsWithIgnoreCase(name, prefix));
+    }
+
+    @NotNull
+    static String getLegacyLocalSearchPrefix(@NotNull String identifier, @NotNull SQLIdentifierDetector detector) {
+        String prefix = detector.removeQuotes(identifier).toUpperCase(Locale.ENGLISH);
+        return prefix.substring(prefix.lastIndexOf(detector.getStructSeparator()) + 1);
     }
 
     /**

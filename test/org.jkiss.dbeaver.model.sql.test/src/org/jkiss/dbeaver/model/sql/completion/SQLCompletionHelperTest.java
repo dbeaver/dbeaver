@@ -16,7 +16,10 @@
  */
 package org.jkiss.dbeaver.model.sql.completion;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
+import org.jkiss.dbeaver.model.sql.parser.SQLIdentifierDetector;
 import org.jkiss.dbeaver.model.struct.DBSObjectReference;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTablePartition;
@@ -24,6 +27,8 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
@@ -33,6 +38,50 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class SQLCompletionHelperTest extends DBeaverUnitTest {
+
+    @ParameterizedTest
+    @CsvSource({
+        "events_p, false, false",
+        "events_p, true, false",
+        "EVENT, false, true",
+        "\"event, false, true",
+        "vnt, false, false",
+        "vnt, true, true"
+    })
+    public void legacyLocalMatchUsesTheTableName(
+        @NotNull String identifier,
+        boolean searchInsideNames,
+        boolean expected
+    ) {
+        DBSTable table = mock(DBSTable.class);
+        when(table.getName()).thenReturn("events");
+        SQLIdentifierDetector detector = new SQLIdentifierDetector(BasicSQLDialect.INSTANCE);
+
+        Assertions.assertEquals(expected, SQLCompletionHelper.matchesLegacyObjectName(table, identifier, detector, searchInsideNames));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "events_p, false, false",
+        "events_p, true, false",
+        "EVENT, false, true",
+        "\"event, false, false",
+        "\"Event, false, true",
+        "nts, true, true",
+        "vnt, true, false"
+    })
+    public void legacyAssistantMatchUsesTheLiteralNameWithoutResolvingIt(
+        @NotNull String identifier,
+        boolean searchInsideNames,
+        boolean expected
+    ) throws DBException {
+        DBSObjectReference reference = mock(DBSObjectReference.class);
+        when(reference.getName()).thenReturn("Events");
+        SQLIdentifierDetector detector = new SQLIdentifierDetector(BasicSQLDialect.INSTANCE);
+
+        Assertions.assertEquals(expected, SQLCompletionHelper.matchesLegacyObjectName(reference, identifier, detector, searchInsideNames));
+        verify(reference, never()).resolveObject(any());
+    }
 
     @Test
     public void partitionReferenceClassDoesNotRequireResolution() throws DBException {
