@@ -399,7 +399,7 @@ public class FireBirdUtils {
             try (JDBCResultSet dbResult = dbStat.executeQuery()) {
                 Map<String, Map<String, FireBirdColumnDomain>> domainsByTable = new HashMap<>();
                 while (dbResult.next()) {
-                    String tableName = JDBCUtils.safeGetStringTrimmed(dbResult, 1);
+                    String tableName = trimPadding(JDBCUtils.safeGetString(dbResult, 1));
                     String columnName = JDBCUtils.safeGetStringTrimmed(dbResult, 2);
                     String domainTypeName = JDBCUtils.safeGetStringTrimmed(dbResult, 3);
                     if (!CommonUtils.isEmpty(tableName) && !CommonUtils.isEmpty(columnName) && !CommonUtils.isEmpty(domainTypeName)) {
@@ -410,5 +410,13 @@ public class FireBirdUtils {
                 return domainsByTable;
             }
         }
+    }
+
+    /**
+     * Firebird pads names with trailing spaces. Leading spaces are part of the name.
+     */
+    @Nullable
+    public static String trimPadding(@Nullable String name) {
+        return name == null ? null : name.stripTrailing();
     }
 }
