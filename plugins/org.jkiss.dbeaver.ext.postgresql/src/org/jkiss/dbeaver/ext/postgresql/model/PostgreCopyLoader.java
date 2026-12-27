@@ -188,12 +188,20 @@ public class PostgreCopyLoader implements DBSDataBulkLoader, DBSDataBulkLoader.B
 
     @NotNull
     static String convertNumberValueToCell(@NotNull Number value, int targetType) {
-        if (value instanceof BigDecimal decimal &&
-            (targetType == Types.SMALLINT || targetType == Types.INTEGER || targetType == Types.BIGINT)) {
+        if (targetType != Types.SMALLINT && targetType != Types.INTEGER && targetType != Types.BIGINT) {
+            return value.toString();
+        }
+        if (value instanceof BigDecimal decimal) {
             try {
                 return Long.toString(decimal.longValueExact());
             } catch (ArithmeticException ignored) {
                 // Let COPY reject fractional or out-of-range values without truncating them.
+            }
+        } else if (value instanceof Double || value instanceof Float) {
+            double number = value.doubleValue();
+            // The upper bound is exclusive: converting Long.MAX_VALUE to double rounds it to 2^63.
+            if (number >= -0x1.0p63 && number < 0x1.0p63 && number == Math.rint(number)) {
+                return Long.toString((long) number);
             }
         }
         return value.toString();
