@@ -69,8 +69,10 @@ public class IDEF1XDiagramNotation extends ERDNotationBase implements ERDNotatio
                 conn.setTargetDecoration(targetDecor);
             }
         }
-        conn.setLineWidth(1);
-        if (!identifying || constraintType.isLogical()) {
+
+        boolean dashed = !identifying || constraintType.isLogical();
+        conn.setLineWidth(dashed ? 2 : 1);
+        if (dashed) {
             ERDConnectionRouterDescriptor defConnectionRouter = ERDConnectionRouterRegistry.getInstance().getActiveRouter();
             if (defConnectionRouter.supportedAttributeAssociation()) {
                 conn.setLineStyle(SWT.LINE_CUSTOM);
