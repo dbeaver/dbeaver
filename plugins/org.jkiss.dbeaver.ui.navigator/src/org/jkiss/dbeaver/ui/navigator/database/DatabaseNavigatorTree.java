@@ -877,7 +877,10 @@ public class DatabaseNavigatorTree extends Composite implements INavigatorListen
             if (!isMatchingNeeded(element)) {
                 return true;
             }
-            String labelText = ((ILabelProvider) ((ContentViewer) viewer).getLabelProvider()).getText(element);
+            ILabelProvider labelProvider = (ILabelProvider) ((ContentViewer) viewer).getLabelProvider();
+            String labelText = labelProvider instanceof DatabaseNavigatorLabelProvider navigatorLabelProvider
+                ? navigatorLabelProvider.getTextForSearch(element)
+                : labelProvider.getText(element);
             if (labelText == null) {
                 return false;
             }
