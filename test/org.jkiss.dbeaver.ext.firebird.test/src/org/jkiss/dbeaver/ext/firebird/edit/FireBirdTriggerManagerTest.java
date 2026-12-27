@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.firebird.edit;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.firebird.FireBirdUtils;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdDatabaseTrigger;
@@ -136,6 +137,31 @@ public class FireBirdTriggerManagerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void clearingSqlSecurityDropsIt() {
+        FireBirdTableTrigger trigger = new FireBirdTableTrigger(table, "TR_A", null, FireBirdTriggerType.AFTER_DELETE, 0, false);
+        trigger.setBody(BODY);
+        trigger.setSqlSecurity("");
+
+        Assertions.assertEquals(
+            List.of(
+                "CREATE OR ALTER TRIGGER TR_A FOR T_TR\nACTIVE AFTER DELETE POSITION 0\n" + BODY,
+                "ALTER TRIGGER TR_A DROP SQL SECURITY"),
+            getModifyScripts(trigger, Map.of("sqlSecurity", "")));
+    }
+
+    @Test
+    public void emptyBodyIsRejected() throws Exception {
+        TestTriggerManager manager = new TestTriggerManager();
+        FireBirdTableTrigger trigger = new FireBirdTableTrigger(table, "NEW_TR");
+        manager.validate(monitor, trigger);
+
+        trigger.setBody("  \n");
+        Assertions.assertThrows(DBException.class, () -> manager.validate(monitor, trigger));
+        trigger.setBody("");
+        Assertions.assertThrows(DBException.class, () -> manager.validate(monitor, trigger));
+    }
+
+    @Test
     public void offersTriggerTypesOfTheTriggerKind() {
         FireBirdTrigger.TriggerTypeListProvider provider = new FireBirdTrigger.TriggerTypeListProvider();
         List<Object> tableTypes = List.of(provider.getPossibleValues(new FireBirdTableTrigger(table, "TR_A")));
@@ -206,6 +232,10 @@ public class FireBirdTriggerManagerTest extends DBeaverUnitTest {
             addObjectModifyActions(monitor, context, actions, command, Map.of());
             addObjectExtraActions(monitor, context, actions, command, Map.of());
             return actions;
+        }
+
+        void validate(@NotNull DBRProgressMonitor monitor, @NotNull FireBirdTrigger<?> trigger) throws DBException {
+            validateObjectProperties(monitor, new ObjectChangeCommand(trigger), Map.of());
         }
 
         void createOrReplace(

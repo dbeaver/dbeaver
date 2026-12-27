@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.ext.firebird.ui;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.firebird.model.FireBirdTrigger;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -29,6 +30,7 @@ public class FireBirdTriggerBodyEditor extends SQLSourceViewer<FireBirdTrigger<?
 
     private static final String PROP_BODY = "body";
 
+    @Nullable
     @Override
     protected String getSourceText(@NotNull DBRProgressMonitor monitor) throws DBException {
         FireBirdTrigger<?> trigger = getSourceObject();
@@ -36,7 +38,7 @@ public class FireBirdTriggerBodyEditor extends SQLSourceViewer<FireBirdTrigger<?
     }
 
     @Override
-    protected void setSourceText(@NotNull DBRProgressMonitor monitor, String sourceText) {
+    protected void setSourceText(@NotNull DBRProgressMonitor monitor, @Nullable String sourceText) {
         getInputPropertySource().setPropertyValue(monitor, PROP_BODY, sourceText);
     }
 

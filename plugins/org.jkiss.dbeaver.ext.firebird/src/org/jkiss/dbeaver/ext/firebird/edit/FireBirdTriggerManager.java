@@ -52,8 +52,9 @@ import java.util.Map;
 public class FireBirdTriggerManager extends GenericTriggerManager<FireBirdTrigger<?>> {
 
     private static final String BASE_TRIGGER_NAME = "NEW_TRIGGER";
+    private static final String PROP_SQL_SECURITY = "sqlSecurity";
     private static final List<String> DEFINITION_PROPERTIES = List.of(
-        "body", "triggerType", "sequence", "inactive", "sqlSecurity");
+        "body", "triggerType", "sequence", "inactive", PROP_SQL_SECURITY);
 
     @Override
     public boolean canCreateObject(@NotNull Object container) {
@@ -69,13 +70,14 @@ public class FireBirdTriggerManager extends GenericTriggerManager<FireBirdTrigge
     @Nullable
     @Override
     @SuppressWarnings({"unchecked", "rawtypes"})
-    public DBSObjectCache<? extends DBSObject, FireBirdTrigger<?>> getObjectsCache(FireBirdTrigger<?> object) {
+    public DBSObjectCache<? extends DBSObject, FireBirdTrigger<?>> getObjectsCache(@NotNull FireBirdTrigger<?> object) {
         if (object instanceof FireBirdDatabaseTrigger && object.getDataSource() instanceof GenericDataSource dataSource) {
             return (DBSObjectCache) dataSource.getContainerTriggerCache();
         }
         return super.getObjectsCache(object);
     }
 
+    @NotNull
     @Override
     protected FireBirdTrigger<?> createDatabaseObject(
         @NotNull DBRProgressMonitor monitor,
@@ -100,8 +102,16 @@ public class FireBirdTriggerManager extends GenericTriggerManager<FireBirdTrigge
         @NotNull Map<String, Object> options
     ) throws DBException {
         super.validateObjectProperties(monitor, command, options);
-        // Reads the body if only the header was changed
-        command.getObject().getBody(monitor);
+        // Reads the body if only the header was changed. CREATE [OR ALTER] TRIGGER needs a body: without it
+        // no statement could be generated and saving would report success without changing the trigger.
+        FireBirdTrigger<?> trigger = command.getObject();
+        String body = trigger.getBody(monitor);
+        if (body == null && trigger.isPersisted()) {
+            throw new DBException("Can't read the body of trigger '" + trigger.getName() + "'");
+        }
+        if (CommonUtils.isEmptyTrimmed(body)) {
+            throw new DBException("The body of trigger '" + trigger.getName() + "' is empty");
+        }
     }
 
     @Override
@@ -113,8 +123,15 @@ public class FireBirdTriggerManager extends GenericTriggerManager<FireBirdTrigge
         @NotNull Map<String, Object> options
     ) {
         // Only a changed body or header requires CREATE OR ALTER, a changed comment is handled in the extra actions
+        FireBirdTrigger<?> trigger = command.getObject();
         if (DEFINITION_PROPERTIES.stream().anyMatch(command::hasProperty)) {
-            createOrReplaceTriggerQuery(monitor, executionContext, actionList, command.getObject(), false);
+            createOrReplaceTriggerQuery(monitor, executionContext, actionList, trigger, false);
+        }
+        // CREATE OR ALTER without SQL SECURITY keeps the previous setting, the inherited one needs an explicit DROP
+        if (command.hasProperty(PROP_SQL_SECURITY) && trigger.getSqlSecurity() == null && trigger.isPersisted()) {
+            actionList.add(new SQLDatabasePersistAction(
+                FireBirdMessages.action_alter_trigger,
+                "ALTER TRIGGER " + DBUtils.getQuotedIdentifier(trigger) + " DROP SQL SECURITY"));
         }
     }
 
