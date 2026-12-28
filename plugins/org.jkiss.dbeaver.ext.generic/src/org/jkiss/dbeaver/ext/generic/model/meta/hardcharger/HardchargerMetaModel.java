@@ -58,6 +58,12 @@ public class HardchargerMetaModel extends GenericMetaModel implements DBCQueryTr
 
     @NotNull
     @Override
+    public HardchargerDataTypeCache createDataTypeCache(@NotNull GenericStructContainer container) {
+        return new HardchargerDataTypeCache(container);
+    }
+
+    @NotNull
+    @Override
     public String getViewDDL(
         @NotNull DBRProgressMonitor monitor,
         @NotNull GenericView sourceObject,

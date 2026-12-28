@@ -43,10 +43,14 @@ public class HardchargerDataSource extends GenericDataSource implements DBCQuery
     @NotNull
     @Override
     public DBPDataKind resolveDataKind(@NotNull String typeName, int valueType) {
-        // The driver reads and binds these types as text. BIT is a bit string, not a number.
+        return isTextType(typeName) ? DBPDataKind.STRING : super.resolveDataKind(typeName, valueType);
+    }
+
+    /** The driver reads and binds these types as text. BIT is a bit string, not a number. */
+    static boolean isTextType(@NotNull String typeName) {
         return switch (typeName.toUpperCase(Locale.ENGLISH)) {
-            case "BIT", "INTERVAL", "UUID" -> DBPDataKind.STRING;
-            default -> super.resolveDataKind(typeName, valueType);
+            case "BIT", "INTERVAL", "UUID" -> true;
+            default -> false;
         };
     }
 

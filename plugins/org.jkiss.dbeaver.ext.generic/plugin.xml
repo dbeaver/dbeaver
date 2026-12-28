@@ -110,8 +110,8 @@
         <dataSourceType
             id="hardcharger"
             label="Hardcharger"
-            description="Hardcharger database"
-            dataSourceInformation="Distributed analytical database server based on DuckDB"
+            description="%datasource.hardcharger.description"
+            dataSourceInformation="%datasource.hardcharger.information"
             icon="icons/hardcharger_icon.png"
             iconBig="icons/hardcharger_icon_big.png"/>
         <dataSourceType

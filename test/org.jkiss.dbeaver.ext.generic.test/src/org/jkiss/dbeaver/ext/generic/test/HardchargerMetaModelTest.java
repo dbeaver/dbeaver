@@ -20,10 +20,12 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.ext.generic.model.GenericCatalog;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
+import org.jkiss.dbeaver.ext.generic.model.GenericDataType;
 import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericView;
 import org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerDataSource;
+import org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerDataTypeCache;
 import org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerMetaModel;
 import org.jkiss.dbeaver.ext.generic.model.meta.hardcharger.HardchargerValueHandlerProvider;
 import org.jkiss.dbeaver.model.DBPDataKind;
@@ -41,12 +43,14 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.impl.jdbc.data.handlers.JDBCStringValueHandler;
+import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCColumnMetaData;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Map;
@@ -58,6 +62,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -178,6 +183,21 @@ class HardchargerMetaModelTest {
                 JDBCStringValueHandler.INSTANCE,
                 new HardchargerValueHandlerProvider().getValueHandler(dataSource, mock(DBDFormatSettings.class), type));
         }
+    }
+
+    @Test
+    void resultColumnsUseTheTextKindOfCachedTypes() throws Exception {
+        HardchargerDataSource dataSource = mock(HardchargerDataSource.class);
+        HardchargerDataTypeCache cache = new HardchargerMetaModel().createDataTypeCache(dataSource);
+        for (String typeName : new String[] {"bit", "interval", "uuid"}) {
+            GenericDataType cachedType = cache.makeDataType(mock(JDBCResultSet.class), typeName, Types.OTHER);
+            doReturn(cachedType).when(dataSource).getLocalDataType(typeName);
+            ResultSetMetaData metadata = mock(ResultSetMetaData.class);
+            when(metadata.getColumnTypeName(1)).thenReturn(typeName);
+            when(metadata.getColumnType(1)).thenReturn(Types.OTHER);
+            assertEquals(DBPDataKind.STRING, new JDBCColumnMetaData(dataSource, metadata, 0).getDataKind());
+        }
+        assertEquals(DBPDataKind.NUMERIC, cache.makeDataType(mock(JDBCResultSet.class), "integer", Types.INTEGER).getDataKind());
     }
 
     @Test
