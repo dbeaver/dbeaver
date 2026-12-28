@@ -62,6 +62,8 @@ public final class ResultSetPreferences {
         DATA_TYPE
     }
 
+    public static final String RESULT_SET_INITIAL_FOCUS = "resultset.initial.focus"; //$NON-NLS-1$
+
     public static final String RESULT_SET_SHOW_SEL_ROWS = "resultset.show.selected.rows"; //$NON-NLS-1$
     public static final String RESULT_SET_SHOW_SEL_COLUMNS = "resultset.show.selected.columns"; //$NON-NLS-1$
     public static final String RESULT_SET_SHOW_SEL_CELLS = "resultset.show.selected.cells"; //$NON-NLS-1$

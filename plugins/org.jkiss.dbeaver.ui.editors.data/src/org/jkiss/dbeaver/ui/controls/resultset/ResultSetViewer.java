@@ -770,6 +770,22 @@ public class ResultSetViewer extends Viewer
         }
     }
 
+    /**
+     * Moves focus to the filter text field.
+     *
+     * @return true if the filter field exists and got the focus request
+     */
+    public boolean focusFilterPanel() {
+        if (filtersPanel == null || filtersPanel.isDisposed()) {
+            return false;
+        }
+        Control editControl = filtersPanel.getEditControl();
+        if (editControl == null || editControl.isDisposed() || !editControl.isVisible()) {
+            return false;
+        }
+        return editControl.setFocus();
+    }
+
     public void switchFilterFocus() {
         if (filtersPanel == null) {
             return;

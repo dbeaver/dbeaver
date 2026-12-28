@@ -36,6 +36,7 @@ import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetCommands;
+import org.jkiss.dbeaver.ui.controls.resultset.ResultSetInitialFocus;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetPreferences;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
@@ -61,6 +62,7 @@ public class PrefPageResultSetMain extends TargetPrefPage {
     private Button resultSetUseSQLCheck;
     private Combo orderingStrategyCombo;
     private Combo orderingPolicyCombo;
+    private Combo initialFocusCombo;
     private Text queryCancelTimeout;
     private Button filterForceSubselect;
 
@@ -170,6 +172,16 @@ public class PrefPageResultSetMain extends TargetPrefPage {
             );
             for (OrderingPolicy policy : OrderingPolicy.values()) {
                 orderingPolicyCombo.add(policy.getText());
+            }
+
+            initialFocusCombo = UIUtils.createLabelCombo(
+                queriesGroup,
+                ResultSetMessages.pref_page_database_resultsets_label_initial_focus,
+                ResultSetMessages.pref_page_database_resultsets_label_initial_focus_tip,
+                SWT.DROP_DOWN | SWT.READ_ONLY
+            );
+            for (ResultSetInitialFocus focus : ResultSetInitialFocus.values()) {
+                initialFocusCombo.add(focus.getText());
             }
         }
         {
@@ -302,6 +314,9 @@ public class PrefPageResultSetMain extends TargetPrefPage {
                 store.getString(ModelPreferences.RESULT_SET_ORDERING_POLICY),
                 OrderingPolicy.DEFAULT
             ).ordinal());
+            initialFocusCombo.select(
+                ResultSetInitialFocus.fromString(store.getString(ResultSetPreferences.RESULT_SET_INITIAL_FOCUS)).ordinal()
+            );
             queryCancelTimeout.setText(store.getString(ResultSetPreferences.RESULT_SET_CANCEL_TIMEOUT));
             filterForceSubselect.setSelection(store.getBoolean(ModelPreferences.SQL_FILTER_FORCE_SUBSELECT));
             useBrowserCheckbox.setSelection(store.getBoolean(ResultSetPreferences.RESULT_IMAGE_USE_BROWSER_BASED_RENDERER));
@@ -345,6 +360,10 @@ public class PrefPageResultSetMain extends TargetPrefPage {
             store.setValue(
                 ModelPreferences.RESULT_SET_ORDERING_POLICY,
                 OrderingPolicy.values()[orderingPolicyCombo.getSelectionIndex()].toString()
+            );
+            store.setValue(
+                ResultSetPreferences.RESULT_SET_INITIAL_FOCUS,
+                ResultSetInitialFocus.values()[initialFocusCombo.getSelectionIndex()].name()
             );
             store.setValue(ResultSetPreferences.RESULT_SET_CANCEL_TIMEOUT, queryCancelTimeout.getText());
             store.setValue(ModelPreferences.SQL_FILTER_FORCE_SUBSELECT, filterForceSubselect.getSelection());
@@ -417,6 +436,9 @@ public class PrefPageResultSetMain extends TargetPrefPage {
         resultSetUseSQLCheck.setSelection(store.getDefaultBoolean(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL));
         automaticRowCountCheck.setSelection(store.getDefaultBoolean(ResultSetPreferences.RESULT_SET_AUTOMATIC_ROW_COUNT));
         orderingStrategyCombo.select(OrderingStrategy.SMART.ordinal());
+        initialFocusCombo.select(
+            ResultSetInitialFocus.fromString(store.getDefaultString(ResultSetPreferences.RESULT_SET_INITIAL_FOCUS)).ordinal()
+        );
         queryCancelTimeout.setText(String.valueOf(store.getDefaultInt(ResultSetPreferences.RESULT_SET_CANCEL_TIMEOUT)));
         filterForceSubselect.setSelection(store.getDefaultBoolean(ModelPreferences.SQL_FILTER_FORCE_SUBSELECT));
         keepStatementOpenCheck.setSelection(store.getDefaultBoolean(ResultSetPreferences.KEEP_STATEMENT_OPEN));
