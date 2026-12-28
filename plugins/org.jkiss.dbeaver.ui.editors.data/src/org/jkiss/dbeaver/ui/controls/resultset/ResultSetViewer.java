@@ -119,6 +119,7 @@ import org.jkiss.dbeaver.ui.data.IValueController;
 import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
 import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetMain;
+import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetPresentation;
 import org.jkiss.dbeaver.ui.editors.text.DynamicFindReplaceTarget;
 import org.jkiss.dbeaver.ui.navigator.NavigatorCommands;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -336,8 +337,18 @@ public class ResultSetViewer extends Viewer
         }
 
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PRESENTATIONS)) {
-            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT);
+            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT, ResultSetPreferences.RESULT_SET_TOOLBAR);
             this.presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
+            presentationSwitchFolder.setPreferencePage(PrefPageResultSetPresentation.PAGE_ID);
+            presentationSwitchFolder.setButtonMenu((button, manager) -> {
+                if (button.getData() instanceof ResultSetPresentationDescriptor pd) {
+                    var header = ActionUtils.makeContribution(pd.getLabel());
+                    header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
+                    manager.add(header);
+                    manager.add(new Separator());
+                    fillPresentationMenu(manager, pd);
+                }
+            });
             CSSUtils.markConnectionTypeColor(this.presentationSwitchFolder);
         } else {
             this.presentationSwitchFolder = null;
@@ -1006,21 +1017,16 @@ public class ResultSetViewer extends Viewer
                     setAccessibleName(item, pd.getLabel());
                     item.setData(pd);
                     item.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> selectOnlyPresentation(pd)));
-                    MenuManager menu = new MenuManager();
-                    menu.setRemoveAllWhenShown(true);
-                    menu.addMenuListener(manager -> {
-                        var header = ActionUtils.makeContribution(pd.getLabel());
-                        header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
-                        manager.add(header);
-                        manager.add(new Separator());
-                        fillPresentationMenu(manager, pd);
-                    });
-                    item.setMenu(menu.createContextMenu(item));
-                    item.addDisposeListener(event -> menu.dispose());
                 }
-                UIUtils.createEmptyLabel(presentationSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
+                presentationSwitchFolder.addVerticalGap();
                 recordModeButton = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.CHECK);
                 var recordAction = new ToggleModeAction(this);
+                String tooltip = recordAction.getToolTipText();
+                if (CommonUtils.isEmpty(tooltip)) {
+                    recordAction.setToolTipText(recordAction.getText());
+                } else if (!tooltip.contains(recordAction.getText())) {
+                    recordAction.setToolTipText(recordAction.getText() + "\n" + tooltip);
+                }
                 recordModeButton.setAction(recordAction, true);
                 setAccessibleName(recordModeButton, recordAction.getText());
                 updatePresentationButtons();
@@ -1057,7 +1063,11 @@ public class ResultSetViewer extends Viewer
                 button.setVisible(open || !recordMode || descriptor.supportsRecordMode());
             }
         }
-        recordModeButton.setVisible(presentationManager.supportsRecordMode());
+        boolean recordSupported = presentationManager.supportsRecordMode();
+        if (recordModeButton.getEnabled() != recordSupported) {
+            recordModeButton.setEnabled(recordSupported);
+            recordModeButton.redraw();
+        }
     }
 
     void activatePresentation(@NotNull ResultSetPresentationManager.Pane pane) {
