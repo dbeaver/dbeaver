@@ -52,6 +52,7 @@
                     <file type="jar" path="bundle:/org.jkiss.bundle.jackson" bundle="drivers.databricks_native"/>
                     <file type="jar" path="bundle:/org.apache.commons.lang3" bundle="drivers.databricks_native"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="supports-indexes" value="false"/>
                     <parameter name="supports-multi-insert" value="true"/>
                     <property name="@dbeaver-default-resultset.maxrows.sql" value="true"/>

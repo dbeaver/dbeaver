@@ -140,6 +140,7 @@
                     <file type="jar" path="maven:/com.vertica.jdbc:vertica-jdbc:RELEASE" bundle="!drivers.vertica"/>
                     <file type="jar" path="drivers/vertica" bundle="drivers.vertica"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="query-get-active-db" value="select current_schema()"/>
                     <parameter name="query-set-active-db" value="SET search_path = ?,&quot;$user&quot;,public,v_catalog,v_monitor,v_internal"/>
                     <parameter name="active-entity-type" value="schema"/>

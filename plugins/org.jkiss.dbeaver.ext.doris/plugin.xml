@@ -50,6 +50,7 @@
                     <property name="@dbeaver-default-resultset.maxrows.sql" value="true"/>
                     <property name="@dbeaver-default-resultset.format.datetime.native" value="true"/>
                     <property name="@dbeaver-default-dataformat.type.timestamp.pattern" value="yyyy-MM-dd HH:mm:ss"/>
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="supports-partitions" value="false"/>
                     <parameter name="supports-references" value="false"/>
                     <parameter name="supports-triggers" value="false"/>

@@ -40,6 +40,7 @@
                         categories="sql,bigdata,cloud,gcp"
                         singleConnection="true">
                     <replace provider="google_spanner" driver="spanner_jdbc"/>
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="omit-catalog" value="true"/>
                     <parameter name="omit-schema" value="false"/>
                     <file type="jar" path="maven:/com.google.cloud:google-cloud-spanner-jdbc:RELEASE[2.33.1]" bundle="!drivers.spanner"/>
@@ -58,6 +59,7 @@
                         description="%driver.spanner_jdbc.description"
                         webURL="https://github.com/olavloite/spanner-jdbc"
                         categories="sql,bigdata,cloud">
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="omit-catalog" value="true"/>
                     <parameter name="omit-schema" value="true"/>
                     <file type="jar" path="maven:/nl.topicus:spanner-jdbc:RELEASE"/>

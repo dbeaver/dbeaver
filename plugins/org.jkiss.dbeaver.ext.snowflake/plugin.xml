@@ -47,6 +47,7 @@
                     <file type="license" path="licenses/external/asl-2.0.txt"/>
                     <file type="jar" path="drivers/snowflake" bundle="drivers.snowflake"/>
 
+                    <parameter name="read-only-views" value="true"/>
                     <parameter name="supports-indexes" value="false"/>
                     <parameter name="query-get-active-db" value="SELECT CURRENT_DATABASE()"/>
                     <parameter name="query-set-active-db" value="USE DATABASE &quot;?&quot;"/>

@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.generic.model;
 
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.connection.DBPDriverConstants;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -31,7 +32,7 @@ import org.mockito.Mockito;
 public class GenericTableFilterFallbackTest {
 
     @Test
-    public void genericViewsAreSuggestedWithoutProbingMetadata() throws Exception {
+    public void genericViewSuggestionsUseDriverSettingsWithoutProbingMetadata() throws Exception {
         GenericDataSource source = Mockito.mock(GenericDataSource.class, Mockito.RETURNS_DEEP_STUBS);
         Mockito.when(source.getMetaModel()).thenReturn(new GenericMetaModel());
         JDBCResultSet row = Mockito.mock(JDBCResultSet.class);
@@ -39,6 +40,10 @@ public class GenericTableFilterFallbackTest {
 
         GenericView view = new GenericView(schema, "V", "VIEW", row);
         Assertions.assertTrue(DatabaseTransferUtils.isSuggestedTargetTable(view));
+        Mockito.when(source.getContainer().getDriver().getDriverParameter(DBPDriverConstants.PARAM_READ_ONLY_VIEWS))
+            .thenReturn("true");
+        Assertions.assertFalse(DatabaseTransferUtils.isSuggestedTargetTable(view));
+        Assertions.assertTrue(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
         Assertions.assertTrue(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_UPDATE));
         Assertions.assertTrue(view.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_DELETE));
         Mockito.verify(row, Mockito.never()).getMetaData();

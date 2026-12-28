@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,8 +16,11 @@
  */
 package org.jkiss.dbeaver.model.struct.rdb;
 
+import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPQualifiedObject;
+import org.jkiss.dbeaver.model.connection.DBPDriverConstants;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
+import org.jkiss.utils.CommonUtils;
 
 /**
  * Database view.
@@ -29,6 +32,9 @@ public interface DBSView extends DBSEntity, DBPQualifiedObject {
      * Allow INSERT when support is unknown. Use only cached metadata because the check can run on the UI thread.
      */
     default boolean isInsertSupported() {
-        return true;
+        DBPDataSource dataSource = getDataSource();
+        return dataSource == null || !CommonUtils.toBoolean(
+            dataSource.getContainer().getDriver().getDriverParameter(DBPDriverConstants.PARAM_READ_ONLY_VIEWS)
+        );
     }
 }
