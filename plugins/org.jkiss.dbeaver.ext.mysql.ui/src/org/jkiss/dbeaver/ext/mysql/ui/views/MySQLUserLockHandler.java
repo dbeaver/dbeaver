@@ -30,12 +30,15 @@ import org.eclipse.ui.menus.UIElement;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLUser;
 import org.jkiss.dbeaver.ext.mysql.ui.internal.MySQLUIMessages;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
+import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBCStatement;
 import org.jkiss.dbeaver.model.exec.DBCStatementType;
-import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -44,6 +47,7 @@ import org.jkiss.dbeaver.ui.UIUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -142,30 +146,48 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
         @NotNull List<MySQLUser> users,
         boolean lock
     ) throws DBException {
+        Map<MySQLDataSource, List<MySQLUser>> bySource = users.stream()
+            .collect(Collectors.groupingBy(MySQLUser::getDataSource, LinkedHashMap::new, Collectors.toList()));
         monitor.beginTask(lock ? MySQLUIMessages.user_lock_confirm_title : MySQLUIMessages.user_unlock_confirm_title, users.size());
         try {
-            for (MySQLUser user : users) {
+            for (var entry : bySource.entrySet()) {
                 if (monitor.isCanceled()) {
                     break;
                 }
-                if (!user.canChangeLockState(lock)) {
-                    monitor.worked(1);
-                    continue;
+                MySQLDataSource source = entry.getKey();
+                // ALTER USER implicitly commits, so never run it on a connection shared with an editor.
+                String task = "Change account locks";
+                try (DBCExecutionContext context = source.getDefaultInstance().openIsolatedContext(monitor, task, null);
+                     DBCSession session = context.openSession(monitor, DBCExecutionPurpose.UTIL, task)) {
+                    changeLockState(monitor, session, entry.getValue(), lock);
                 }
-                monitor.subTask(user.getName());
-                try (JDBCSession session = DBUtils.openUtilSession(monitor, user, "Change account lock of " + user.getName())) {
-                    try (DBCStatement dbStat = session.prepareStatement(
-                        DBCStatementType.SCRIPT, user.getAccountLockStatement(lock), false, false, false
-                    )) {
-                        dbStat.executeStatement();
-                    }
-                }
-                user.refreshLockState(monitor, lock);
-                DBUtils.fireObjectUpdate(user);
-                monitor.worked(1);
             }
         } finally {
             monitor.done();
+        }
+    }
+
+    private static void changeLockState(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBCSession session,
+        @NotNull List<MySQLUser> users,
+        boolean lock
+    ) throws DBException {
+        for (MySQLUser user : users) {
+            if (monitor.isCanceled()) {
+                break;
+            }
+            if (user.canChangeLockState(lock)) {
+                monitor.subTask(user.getName());
+                try (DBCStatement statement = session.prepareStatement(
+                    DBCStatementType.SCRIPT, user.getAccountLockStatement(lock), false, false, false
+                )) {
+                    statement.executeStatement();
+                }
+                user.refreshLockState(monitor, lock);
+                DBUtils.fireObjectUpdate(user);
+            }
+            monitor.worked(1);
         }
     }
 }

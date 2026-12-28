@@ -94,6 +94,9 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         Mockito.when(info.isReadOnlyMetaData()).thenReturn(true);
         Assertions.assertFalse(user.canChangeLockState(false));
         Mockito.when(info.isReadOnlyMetaData()).thenReturn(false);
+        Mockito.when(container.isForceUseSingleConnection()).thenReturn(true);
+        Assertions.assertFalse(user.canChangeLockState(false));
+        Mockito.when(container.isForceUseSingleConnection()).thenReturn(false);
         Mockito.when(dataSource.supportsAccountLock()).thenReturn(false);
         Assertions.assertFalse(user.canChangeLockState(false));
     }

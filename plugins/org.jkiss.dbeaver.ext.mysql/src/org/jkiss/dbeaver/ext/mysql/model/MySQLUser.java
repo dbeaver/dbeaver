@@ -323,7 +323,8 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     }
 
     public boolean canChangeLockState(boolean lock) {
-        return isPersisted() && isLocked() != lock && dataSource.supportsAccountLock() && !DBUtils.isReadOnly(this);
+        return isPersisted() && isLocked() != lock && dataSource.supportsAccountLock()
+            && !DBUtils.isReadOnly(this) && !dataSource.getContainer().isForceUseSingleConnection();
     }
 
     public void setLocked(boolean locked) {
