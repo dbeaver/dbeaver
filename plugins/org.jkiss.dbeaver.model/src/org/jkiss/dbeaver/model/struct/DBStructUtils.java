@@ -232,10 +232,8 @@ public final class DBStructUtils {
         }
         DBStructUtils.sortTableList(monitor, includedTables, goodTableList, cycleTableList, viewList);
 
-        if (includedTables.size() > 1 && CommonUtils.getOption(options, DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS)) {
-            options = new HashMap<>(options);
-            options.put(OPTION_DDL_CONTEXT, new DDLContext());
-        }
+        options = new HashMap<>(options);
+        options.put(OPTION_DDL_CONTEXT, new DDLContext());
 
         // Good tables: generate full DDL
         for (T table : goodTableList) {

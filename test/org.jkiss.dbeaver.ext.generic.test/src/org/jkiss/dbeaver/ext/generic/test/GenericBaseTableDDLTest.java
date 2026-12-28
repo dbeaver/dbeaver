@@ -83,9 +83,17 @@ public class GenericBaseTableDDLTest extends DBeaverUnitTest {
             GenericTable table = tables.get(i);
             String ddl = "CREATE TABLE S.T" + i + " (ID INT)";
             Mockito.when(table.getDataSource()).thenReturn(dataSource);
-            Mockito.when(table.getObjectDefinitionText(Mockito.any(), Mockito.anyMap())).thenAnswer(call ->
-                DBStructUtils.includeDDLDependency(call.getArgument(1), table, "S") ? "CREATE SCHEMA S;\n" + ddl : ddl);
+            Mockito.when(table.getObjectDefinitionText(Mockito.any(), Mockito.anyMap())).thenAnswer(call -> {
+                Map<String, Object> options = call.getArgument(1);
+                boolean includeSchema = DBStructUtils.includeDDLDependency(options, table, "S");
+                Assertions.assertFalse(DBStructUtils.includeDDLDependency(options, table, "S"));
+                return includeSchema ? "CREATE SCHEMA S;\n" + ddl : ddl;
+            });
         }
+        StringBuilder single = new StringBuilder();
+        DBStructUtils.generateTableListDDL(monitor, single, List.of(tables.getFirst()), Map.of(), false);
+        Assertions.assertTrue(single.toString().contains("CREATE SCHEMA S;"));
+
         Map<String, Object> options = Map.of(DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS, true);
         for (int i = 0; i < 2; i++) {
             StringBuilder sql = new StringBuilder();
