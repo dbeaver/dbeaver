@@ -25,6 +25,8 @@ import org.eclipse.swt.graphics.RGB;
  */
 public class UIColors {
     public static final String INACTIVE_TAB_OUTLINE_COLOR = "org.eclipse.ui.workbench.INACTIVE_TAB_OUTLINE_COLOR";
+    public static final String DARK_BACKGROUND = "org.eclipse.ui.workbench.DARK_BACKGROUND";
+    public static final String SECONDARY_BACKGROUND = "org.eclipse.ui.workbench.SECONDARY_BACKGROUND";
 
     public static final RGB[] EXTRA_DS_COLORS = new RGB[] {
         new RGB(119, 206, 130),
