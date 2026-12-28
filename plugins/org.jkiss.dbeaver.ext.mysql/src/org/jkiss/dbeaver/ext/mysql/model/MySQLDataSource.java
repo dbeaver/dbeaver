@@ -581,44 +581,41 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return DBUtils.findObject(getUsers(monitor), name);
     }
 
-    /**
-     * MariaDB's mysql.user view has no account_locked column, so the flag is read from mysql.global_priv.
-     * Users still load if that table is not readable, they just show as unlocked.
-     */
-    private void loadMariaDBLockStates(@NotNull JDBCSession session, @NotNull List<MySQLUser> users) {
-        Map<String, MySQLUser> usersByAccount = new HashMap<>();
-        for (MySQLUser user : users) {
-            usersByAccount.put(user.getUserName() + "@" + user.getHost(), user);
-        }
-        try (JDBCPreparedStatement dbStat = session.prepareStatement(MySQLConstants.QUERY_MARIADB_ALL_ACCOUNTS_LOCKED)) {
-            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                while (dbResult.next()) {
-                    MySQLUser user = usersByAccount.get(JDBCUtils.safeGetString(dbResult, 1) + "@" + JDBCUtils.safeGetString(dbResult, 2));
-                    if (user != null) {
-                        user.setLocked(MySQLUser.isLockedFlag(JDBCUtils.safeGetString(dbResult, 3)));
-                    }
-                }
+    private static boolean isAccessDenied(@NotNull Throwable e) {
+        return JDBCUtils.matchesSQLException(e, error -> switch (error.getErrorCode()) {
+            case MySQLConstants.ER_DBACCESS_DENIED_ERROR, MySQLConstants.ER_TABLEACCESS_DENIED_ERROR,
+                 MySQLConstants.ER_COLUMNACCESS_DENIED_ERROR, MySQLConstants.ER_SPECIFIC_ACCESS_DENIED_ERROR -> true;
+            default -> false;
+        });
+    }
+
+    @NotNull
+    private List<MySQLUser> readUsers(@NotNull JDBCSession session, @NotNull String query) throws SQLException {
+        try (JDBCPreparedStatement statement = session.prepareStatement(query);
+             JDBCResultSet result = statement.executeQuery()) {
+            List<MySQLUser> userList = new ArrayList<>();
+            while (result.next()) {
+                userList.add(new MySQLUser(this, result));
             }
-        } catch (SQLException e) {
-            log.debug("Can't read account lock states from mysql.global_priv", e);
+            return userList;
         }
     }
 
     @NotNull
     private List<MySQLUser> loadUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
         try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load users")) {
-            try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT * FROM mysql.user ORDER BY user")) {
-                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                    List<MySQLUser> userList = new ArrayList<>();
-                    while (dbResult.next()) {
-                        MySQLUser user = new MySQLUser(this, dbResult);
-                        userList.add(user);
-                    }
-                    if (isMariaDB() && supportsAccountLock()) {
-                        loadMariaDBLockStates(session, userList);
-                    }
-                    return userList;
+            if (!isMariaDB() || !supportsAccountLock()) {
+                return readUsers(session, "SELECT * FROM mysql.user ORDER BY user");
+            }
+            try {
+                return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS);
+            } catch (SQLException e) {
+                // MariaDB can grant access to the mysql.user view without access to its underlying table.
+                if (!isAccessDenied(e)) {
+                    throw e;
                 }
+                log.debug("Can't read account lock states from mysql.global_priv", e);
+                return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
             }
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, this);
@@ -698,11 +695,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
             }
             return new ObjectGrants(accounts, grants, false);
         } catch (DBException e) {
-            if (!JDBCUtils.matchesSQLException(e, error -> switch (error.getErrorCode()) {
-                case MySQLConstants.ER_DBACCESS_DENIED_ERROR, MySQLConstants.ER_TABLEACCESS_DENIED_ERROR,
-                     MySQLConstants.ER_COLUMNACCESS_DENIED_ERROR, MySQLConstants.ER_SPECIFIC_ACCESS_DENIED_ERROR -> true;
-                default -> false;
-            })) {
+            if (!isAccessDenied(e)) {
                 throw e;
             }
             // Keep the restricted view local to this editor. Never replace the shared account cache.

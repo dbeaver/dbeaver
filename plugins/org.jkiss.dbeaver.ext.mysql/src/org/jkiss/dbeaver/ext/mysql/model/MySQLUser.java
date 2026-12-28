@@ -88,8 +88,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
             this.maxConnections = JDBCUtils.safeGetInt(resultSet, "max_connections");
             this.maxUserConnections = JDBCUtils.safeGetInt(resultSet, "max_user_connections");
 
-            if (!dataSource.isMariaDB()) {
-                // MariaDB keeps the lock flag in mysql.global_priv; MySQLDataSource reads it after loading the users
+            if (dataSource.supportsAccountLock()) {
                 this.locked = isLockedFlag(JDBCUtils.safeGetString(resultSet, MySQLConstants.COL_ACCOUNT_LOCKED));
             }
         } else {
