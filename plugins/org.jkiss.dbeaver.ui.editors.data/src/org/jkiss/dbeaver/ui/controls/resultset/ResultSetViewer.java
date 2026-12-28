@@ -302,16 +302,14 @@ public class ResultSetViewer extends Viewer
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
 
-        int columns = supportsPanels ? 3 : 2;
         if (parent instanceof CTabFolder) {
             // Match the theme's Composite page rules instead of showing the tab strip background.
-            this.mainPanel = UIUtils.createPlaceholder(parent, columns);
+            this.mainPanel = new Composite(parent, SWT.NONE);
             CSSUtils.markConnectionTypeColor(mainPanel);
         } else {
-            ConComposite panel = new ConComposite(parent);
-            panel.setGridLayout(columns);
-            this.mainPanel = panel;
+            this.mainPanel = new ConComposite(parent);
         }
+        GridLayoutFactory.fillDefaults().numColumns(supportsPanels ? 3 : 2).spacing(0, 0).applyTo(mainPanel);
 
         this.autoRefreshControl = new AutoRefreshControl(
             this.mainPanel, ResultSetViewer.class.getSimpleName(), monitor -> refreshData(null));
