@@ -218,6 +218,16 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void parseDuckDBTransactionStatements() throws DBException {
+        String[] statements = {
+            "BEGIN", "DELETE FROM orders", "ROLLBACK",
+            "BEGIN TRANSACTION", "UPDATE t SET x = CASE WHEN a = 1 THEN 2 END", "COMMIT",
+            "begin", "select 1", "end"
+        };
+        assertParse("duckdb", String.join(";\n", statements) + ";", statements);
+    }
+
+    @Test
     public void parseQueryBeforeBlockDeclaration() throws DBException {
         SQLDialect hanaDialect = setDialect("sap_hana");
         Assertions.assertTrue(hanaDialect.isStripCommentsBeforeBlocks());
