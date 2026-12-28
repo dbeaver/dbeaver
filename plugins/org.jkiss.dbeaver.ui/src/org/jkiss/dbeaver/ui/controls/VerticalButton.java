@@ -62,14 +62,11 @@ public class VerticalButton extends Canvas {
     private String commandId;
     private ICommandListener commandListener;
     private boolean checked;
-    private boolean showImage = true;
-    private boolean showText = true;
-    private boolean horizontalText;
 
-    public VerticalButton(VerticalFolder parent, int style) {
+    public VerticalButton(@NotNull VerticalFolder parent, int style) {
         super(parent, style | SWT.NO_FOCUS);
 
-        setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_CENTER));
+        setLayoutData(new GridData(GridData.HORIZONTAL_ALIGN_FILL));
         setFont(parent.getFont());
         parent.addItem(this);
 
@@ -195,19 +192,16 @@ public class VerticalButton extends Canvas {
         }
     }
 
-    public void setContentVisible(boolean showImage, boolean showText, boolean horizontalText) {
-        this.showImage = showImage;
-        this.showText = showText;
-        this.horizontalText = horizontalText;
-        redraw();
+    private boolean isHorizontal() {
+        return getFolder().getAppearance().labels() == VerticalButtonFolderAppearance.Labels.HORIZONTAL;
     }
 
     private boolean hasImage() {
-        return image != null && (showImage || CommonUtils.isEmpty(text));
+        return image != null && (getFolder().getAppearance().showIcons() || CommonUtils.isEmpty(text));
     }
 
     private boolean hasText() {
-        return !CommonUtils.isEmpty(text) && (showText || image == null);
+        return !CommonUtils.isEmpty(text) && (getFolder().getAppearance().showLabels() || image == null);
     }
 
     @Override
@@ -232,7 +226,7 @@ public class VerticalButton extends Canvas {
 
         if (hasText()) {
             Point extent = gc.stringExtent(text);
-            if (horizontalText) {
+            if (isHorizontal()) {
                 return new Point(
                     Math.min(MAX_HORIZONTAL_WIDTH, Math.max(size.x, extent.x) + BASE_MARGIN.left + BASE_MARGIN.right),
                     size.y + extent.y + BASE_MARGIN.top + BASE_MARGIN.bottom
@@ -277,7 +271,7 @@ public class VerticalButton extends Canvas {
 
     private void paint(@NotNull PaintEvent e) {
         boolean selected = isSelected();
-        Point size = horizontalText ? getSize() : computeSize(e.gc);
+        Point size = getSize();
         Color curBackground = e.gc.getBackground();
         boolean isDarkBG = UIUtils.isDark(curBackground.getRGB());
 
@@ -317,7 +311,7 @@ public class VerticalButton extends Canvas {
         int offset = BASE_MARGIN.top;
 
         Transform transform = null;
-        if (hasText() && !horizontalText) {
+        if (hasText() && !isHorizontal()) {
             offset += TEXT_MARGIN.top;
             transform = new Transform(e.display);
 
@@ -356,7 +350,7 @@ public class VerticalButton extends Canvas {
             e.gc.setAntialias(SWT.ON);
             Color foreground = isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
             e.gc.setForeground(enabled ? foreground : getDisplay().getSystemColor(SWT.COLOR_WIDGET_DISABLED_FOREGROUND));
-            if (horizontalText) {
+            if (isHorizontal()) {
                 String label = fitLabel(e.gc, text, size.x - BASE_MARGIN.left - BASE_MARGIN.right);
                 e.gc.drawString(label, (size.x - e.gc.stringExtent(label).x) / 2, offset);
             } else {

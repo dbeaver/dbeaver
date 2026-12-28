@@ -63,6 +63,7 @@ import org.jkiss.dbeaver.ui.controls.VerticalFolder;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditor;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPlanSaveProvider;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPlanViewProvider;
+import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorActivator;
 import org.jkiss.dbeaver.ui.editors.sql.internal.SQLEditorMessages;
 import org.jkiss.dbeaver.ui.editors.sql.plan.registry.SQLPlanActionDescriptor;
@@ -144,10 +145,10 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
         folderComposite.setLayoutData(new GridData(SWT.FILL, SWT.FILL, false, true));
 
         {
-            tabViewFolder = new VerticalFolder(folderComposite, SWT.LEFT);
+            tabViewFolder = new VerticalFolder(folderComposite, SWT.LEFT, SQLPreferenceConstants.PLAN_VIEWS_TOOLBAR);
             tabViewFolder.setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, true));
 
-            actionFolder = new VerticalFolder(folderComposite, SWT.LEFT);
+            actionFolder = new VerticalFolder(folderComposite, SWT.LEFT, SQLPreferenceConstants.PLAN_ACTIONS_TOOLBAR);
             actionFolder.setLayoutData(new GridData(SWT.BEGINNING, SWT.END, false, true));
 
             DBPDataSource currentDataSource = null;

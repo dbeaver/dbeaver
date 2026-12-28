@@ -106,7 +106,6 @@ import org.jkiss.dbeaver.ui.controls.resultset.colors.GroupRowStripingAction;
 import org.jkiss.dbeaver.ui.controls.resultset.colors.ResetAllColorAction;
 import org.jkiss.dbeaver.ui.controls.resultset.colors.ResetRowColorAction;
 import org.jkiss.dbeaver.ui.controls.resultset.handler.*;
-import org.jkiss.dbeaver.ui.controls.resultset.internal.PresentationToolbarAppearance;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelDescriptor;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.valueviewer.ValueViewerPanel;
@@ -120,6 +119,7 @@ import org.jkiss.dbeaver.ui.data.IValueController;
 import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
 import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetMain;
+import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetPresentation;
 import org.jkiss.dbeaver.ui.editors.text.DynamicFindReplaceTarget;
 import org.jkiss.dbeaver.ui.navigator.NavigatorCommands;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -337,9 +337,18 @@ public class ResultSetViewer extends Viewer
         }
 
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PRESENTATIONS)) {
-            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT);
+            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT, ResultSetPreferences.RESULT_SET_TOOLBAR);
             this.presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
-            installToolbarMenu(presentationSwitchFolder);
+            presentationSwitchFolder.setPreferencePage(PrefPageResultSetPresentation.PAGE_ID);
+            presentationSwitchFolder.setButtonMenu((button, manager) -> {
+                if (button.getData() instanceof ResultSetPresentationDescriptor pd) {
+                    var header = ActionUtils.makeContribution(pd.getLabel());
+                    header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
+                    manager.add(header);
+                    manager.add(new Separator());
+                    fillPresentationMenu(manager, pd);
+                }
+            });
             CSSUtils.markConnectionTypeColor(this.presentationSwitchFolder);
         } else {
             this.presentationSwitchFolder = null;
@@ -353,7 +362,7 @@ public class ResultSetViewer extends Viewer
         CSSUtils.setCSSClass(this.viewerPanel, CSS_CLASS_RESULT_SET_VIEWER);
 
         if (supportsPanels) {
-            this.panelSwitchFolder = new VerticalFolder(mainPanel, SWT.RIGHT);
+            this.panelSwitchFolder = new VerticalFolder(mainPanel, SWT.RIGHT, ResultSetPreferences.RESULT_SET_PANELS_TOOLBAR);
             this.panelSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
             CSSUtils.markConnectionTypeColor(this.panelSwitchFolder);
         } else {
@@ -601,15 +610,6 @@ public class ResultSetViewer extends Viewer
             scheduleThemeUpdate();
         } else if (ResultSetPreferences.RESULT_SET_SHOW_FILTER_PANEL.equals(property)) {
             updateFilterPanelVisibility();
-        } else if (ResultSetPreferences.RESULT_SET_TOOLBAR_LABELS.equals(property) ||
-            ResultSetPreferences.RESULT_SET_TOOLBAR_ICONS.equals(property)) {
-            UIUtils.asyncExec(() -> {
-                if (presentationSwitchFolder != null && !presentationSwitchFolder.isDisposed()) {
-                    toolbarAppearance().apply(presentationSwitchFolder);
-                    presentationSwitchFolder.layout(true);
-                    presentationSwitchFolder.requestLayout();
-                }
-            });
         } else if (ResultSetPreferences.RS_EDIT_UNDO_LEVEL.equals(property)) {
             undoRedoManager.updateLimit();
         }
@@ -993,19 +993,6 @@ public class ResultSetViewer extends Viewer
 
     }
 
-    @NotNull
-    private static PresentationToolbarAppearance toolbarAppearance() {
-        return PresentationToolbarAppearance.read(DBWorkbench.getPlatform().getPreferenceStore());
-    }
-
-    private static void installToolbarMenu(@NotNull Control control) {
-        var menu = new MenuManager();
-        menu.setRemoveAllWhenShown(true);
-        menu.addMenuListener(manager -> toolbarAppearance().contribute(manager, control));
-        control.setMenu(menu.createContextMenu(control));
-        control.addDisposeListener(event -> menu.dispose());
-    }
-
     private void updatePresentationInToolbar() {
         if (presentationSwitchFolder == null) {
             return;
@@ -1030,23 +1017,8 @@ public class ResultSetViewer extends Viewer
                     setAccessibleName(item, pd.getLabel());
                     item.setData(pd);
                     item.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> selectOnlyPresentation(pd)));
-                    MenuManager menu = new MenuManager();
-                    menu.setRemoveAllWhenShown(true);
-                    menu.addMenuListener(manager -> {
-                        var header = ActionUtils.makeContribution(pd.getLabel());
-                        header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
-                        manager.add(header);
-                        manager.add(new Separator());
-                        fillPresentationMenu(manager, pd);
-                        manager.add(new Separator());
-                        toolbarAppearance().contribute(manager, item);
-                    });
-                    item.setMenu(menu.createContextMenu(item));
-                    item.addDisposeListener(event -> menu.dispose());
                 }
-                var gap = UIUtils.createEmptyLabel(presentationSwitchFolder, 1, 1);
-                gap.setLayoutData(new GridData(GridData.FILL_VERTICAL));
-                installToolbarMenu(gap);
+                presentationSwitchFolder.addVerticalGap();
                 recordModeButton = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.CHECK);
                 var recordAction = new ToggleModeAction(this);
                 String tooltip = recordAction.getToolTipText();
@@ -1056,9 +1028,7 @@ public class ResultSetViewer extends Viewer
                     recordAction.setToolTipText(recordAction.getText() + "\n" + tooltip);
                 }
                 recordModeButton.setAction(recordAction, true);
-                installToolbarMenu(recordModeButton);
                 setAccessibleName(recordModeButton, recordAction.getText());
-                toolbarAppearance().apply(presentationSwitchFolder);
                 updatePresentationButtons();
             }
             mainPanel.layout(true, true);
@@ -1210,6 +1180,7 @@ public class ResultSetViewer extends Viewer
                     gd.verticalIndent = 2;
                     panelButton.setLayoutData(gd);
                     panelButton.setData(panel);
+                    panelButton.setText(panel.getLabel());
                     panelButton.setImage(DBeaverIcons.getImage(panel.getIcon()));
                     panelButton.setToolTipText(panel.getLabel());
                     String toolTip = ActionUtils.findCommandDescription(
@@ -1231,7 +1202,7 @@ public class ResultSetViewer extends Viewer
                     panelButton.setChecked(panelsVisible && isPanelVisible(panel.getId()));
                 }
 
-                UIUtils.createEmptyLabel(panelSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
+                panelSwitchFolder.addVerticalGap();
                 panelLayoutSwitch = new SashFormLayoutSwitch(
                     panelSwitchFolder, SWT.RIGHT, viewerSash, () -> !activePanels.isEmpty());
                 panelLayoutSwitch.setCommand(site, IResultSetCommands.CMD_TOGGLE_LAYOUT);

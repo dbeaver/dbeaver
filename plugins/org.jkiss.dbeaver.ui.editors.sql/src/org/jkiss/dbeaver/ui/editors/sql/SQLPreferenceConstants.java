@@ -26,6 +26,10 @@ import org.jkiss.utils.CommonUtils;
 
 public class SQLPreferenceConstants {
 
+    public static final String EDITOR_TOOLBAR = "sql.editor.toolbar";
+    public static final String PLAN_VIEWS_TOOLBAR = "sql.plan.views.toolbar";
+    public static final String PLAN_ACTIONS_TOOLBAR = "sql.plan.actions.toolbar";
+
     public enum MetadataRefreshBehavior {
         ASK(SQLEditorMessages.pref_page_sql_editor_reload_metadata_ask),
         ALWAYS(SQLEditorMessages.pref_page_sql_editor_reload_metadata_always),

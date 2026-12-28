@@ -17,14 +17,16 @@
 package org.jkiss.dbeaver.ui.editors.data.internal;
 
 import org.eclipse.core.runtime.preferences.AbstractPreferenceInitializer;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.ui.controls.VerticalButtonFolderAppearance;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetPreferences;
-import org.jkiss.dbeaver.ui.controls.resultset.internal.PresentationToolbarAppearance;
 import org.jkiss.dbeaver.ui.controls.resultset.spreadsheet.Spreadsheet;
 import org.jkiss.dbeaver.ui.data.IValueController;
 import org.jkiss.dbeaver.utils.PrefUtils;
+import org.jkiss.utils.CommonUtils;
 
 public class DataEditorsPreferencesInitializer extends AbstractPreferenceInitializer {
 
@@ -66,12 +68,9 @@ public class DataEditorsPreferencesInitializer extends AbstractPreferenceInitial
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_ATTR_ICONS, true);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_ATTR_FILTERS, true);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_FILTER_PANEL, true);
-        PrefUtils.setDefaultPreferenceValue(
-            store, ResultSetPreferences.RESULT_SET_TOOLBAR_LABELS, PresentationToolbarAppearance.DEFAULT.labels().name()
-        );
-        PrefUtils.setDefaultPreferenceValue(
-            store, ResultSetPreferences.RESULT_SET_TOOLBAR_ICONS, PresentationToolbarAppearance.DEFAULT.icons()
-        );
+        VerticalButtonFolderAppearance.VERTICAL.setDefault(store, ResultSetPreferences.RESULT_SET_TOOLBAR);
+        migrateToolbarAppearance(store);
+        VerticalButtonFolderAppearance.ICONS_ONLY.setDefault(store, ResultSetPreferences.RESULT_SET_PANELS_TOOLBAR);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_ATTR_ORDERING, false);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_USE_SMOOTH_SCROLLING, true);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_BOOLEAN_AS_CHECKBOX, true);
@@ -119,5 +118,25 @@ public class DataEditorsPreferencesInitializer extends AbstractPreferenceInitial
 
         // Override default editor page
         //PrefUtils.setDefaultPreferenceValue(store, NavigatorPreferences.NAVIGATOR_DEFAULT_EDITOR_PAGE, DatabaseDataEditor.class.getName());
+    }
+
+    private static void migrateToolbarAppearance(@NotNull DBPPreferenceStore store) {
+        // Earlier builds stored the two settings separately and defaulted to horizontal labels.
+        String labels = "resultset.toolbar.labels";
+        String icons = "resultset.toolbar.icons";
+        if (store.contains(labels) || store.contains(icons)) {
+            if (CommonUtils.isEmpty(store.getString(ResultSetPreferences.RESULT_SET_TOOLBAR)) ||
+                store.isDefault(ResultSetPreferences.RESULT_SET_TOOLBAR)) {
+                var direction = CommonUtils.valueOf(
+                    VerticalButtonFolderAppearance.Labels.class,
+                    store.getString(labels),
+                    VerticalButtonFolderAppearance.Labels.HORIZONTAL
+                );
+                new VerticalButtonFolderAppearance(direction, !store.contains(icons) || store.getBoolean(icons))
+                    .save(store, ResultSetPreferences.RESULT_SET_TOOLBAR);
+            }
+            store.setToDefault(labels);
+            store.setToDefault(icons);
+        }
     }
 }

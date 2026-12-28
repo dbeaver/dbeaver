@@ -1502,7 +1502,7 @@ public class SQLEditor extends SQLEditorBase implements
             return;
         }
 
-        presentationSwitchFolder = new VerticalFolder(sqlEditorPanel, SWT.RIGHT);
+        presentationSwitchFolder = new VerticalFolder(sqlEditorPanel, SWT.RIGHT, SQLPreferenceConstants.EDITOR_TOOLBAR);
         CSSUtils.markConnectionTypeColor(presentationSwitchFolder);
         presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
 
@@ -1520,6 +1520,7 @@ public class SQLEditor extends SQLEditorBase implements
 
         switchPresentationSQLButton = new VerticalButton(presentationSwitchFolder, SWT.RIGHT | SWT.CHECK);
         switchPresentationSQLButton.setText(SQLEditorMessages.editors_sql_editor_presentation);
+        switchPresentationSQLButton.setToolTipText(SQLEditorMessages.editors_sql_editor_presentation);
         switchPresentationSQLButton.setImage(DBeaverIcons.getImage(DBIcon.TREE_SCRIPT));
         switchPresentationSQLButton.setChecked(true);
         switchPresentationSQLButton.addSelectionListener(switchListener);
@@ -1533,7 +1534,7 @@ public class SQLEditor extends SQLEditorBase implements
         switchPresentationExtraButtons = buttons.toArray(VerticalButton[]::new);
 
         // Stretch
-        UIUtils.createEmptyLabel(presentationSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
+        presentationSwitchFolder.addVerticalGap();
         createResultPositionButtons();
     }
 
