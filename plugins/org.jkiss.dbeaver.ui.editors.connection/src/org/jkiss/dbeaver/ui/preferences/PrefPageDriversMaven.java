@@ -118,21 +118,19 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
                 }));
             removeButton.setEnabled(false);
             moveUpButton = UIUtils.createDialogButton(buttonsPH, UIConnectionMessages.pref_page_drivers_maven_button_up, SelectionListener.widgetSelectedAdapter(e -> {
-                    final TableItem item = mavenRepoTable.getSelection()[0];
-                    final int index = mavenRepoTable.indexOf(item);
+                    final int index = mavenRepoTable.getSelectionIndex();
                     if (index > 0) {
                         final TableItem prevItem = mavenRepoTable.getItem(index - 1);
-                        switchItems(item, prevItem);
+                        switchItems(mavenRepoTable.getItem(index), prevItem);
                         mavenRepoTable.setSelection(index - 1);
                         updateSelection();
                     }
                 }));
             moveDownButton = UIUtils.createDialogButton(buttonsPH, UIConnectionMessages.pref_page_drivers_maven_button_down, SelectionListener.widgetSelectedAdapter(e -> {
-                    final TableItem item = mavenRepoTable.getSelection()[0];
-                    final int index = mavenRepoTable.indexOf(item);
-                    if (index < mavenRepoTable.getItemCount() - 1) {
+                    final int index = mavenRepoTable.getSelectionIndex();
+                    if (index >= 0 && index < mavenRepoTable.getItemCount() - 1) {
                         final TableItem nextItem = mavenRepoTable.getItem(index + 1);
-                        switchItems(item, nextItem);
+                        switchItems(mavenRepoTable.getItem(index), nextItem);
                         mavenRepoTable.setSelection(index + 1);
                         updateSelection();
                     }
@@ -276,8 +274,9 @@ public class PrefPageDriversMaven extends AbstractPrefPage implements IWorkbench
             userPasswordText.setText("");
             userPasswordText.setEnabled(false);
         }
-        moveUpButton.setEnabled(mavenRepoTable.getSelectionIndex() > 0);
-        moveDownButton.setEnabled(mavenRepoTable.getSelectionIndex() < mavenRepoTable.getItemCount() - 1);
+        final int index = mavenRepoTable.getSelectionIndex();
+        moveUpButton.setEnabled(index > 0);
+        moveDownButton.setEnabled(index >= 0 && index < mavenRepoTable.getItemCount() - 1);
     }
 
     @Override
