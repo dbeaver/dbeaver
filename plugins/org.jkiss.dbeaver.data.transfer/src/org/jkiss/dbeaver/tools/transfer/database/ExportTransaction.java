@@ -39,7 +39,7 @@ record ExportTransaction(
     @NotNull DBCSession session,
     @Nullable DBCTransactionManager owner,
     boolean restoreAutoCommit,
-    @Nullable DBCTransactionStateProvider.Savepoint savepoint
+    @Nullable DBCTransactionManager.OperationSavepoint savepoint
 ) implements AutoCloseable {
     private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -89,20 +89,18 @@ record ExportTransaction(
         if (!isolated && autoCommit && !requiresReadTransaction(context)) {
             return null;
         }
-        if (!isolated && manager instanceof DBCTransactionStateProvider provider) {
+        if (!isolated) {
             // An explicit BEGIN can leave the JDBC auto-commit flag set.
-            var state = provider.getTransactionState();
-            if (state == DBCTransactionStateProvider.State.FAILED) {
+            var state = manager.getServerTransactionState();
+            if (state == DBCTransactionManager.TransactionState.FAILED) {
                 throw new DBCException("Cannot export from an aborted transaction");
             }
-            if (state == DBCTransactionStateProvider.State.UNKNOWN) {
+            if (state == DBCTransactionManager.TransactionState.UNKNOWN) {
                 return new ExportTransaction(session, null, false, null);
             }
-            if (state == DBCTransactionStateProvider.State.OPEN || !autoCommit) {
-                return new ExportTransaction(session, null, false, provider.createSavepoint());
+            if (state == DBCTransactionManager.TransactionState.OPEN || !autoCommit) {
+                return new ExportTransaction(session, null, false, manager.createOperationSavepoint());
             }
-        } else if (!isolated && !autoCommit) {
-            return new ExportTransaction(session, null, false, null);
         }
         if (autoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), false);

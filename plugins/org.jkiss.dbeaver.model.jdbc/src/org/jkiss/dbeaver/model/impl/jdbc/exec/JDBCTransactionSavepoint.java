@@ -19,10 +19,13 @@ package org.jkiss.dbeaver.model.impl.jdbc.exec;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 
 /**
@@ -30,6 +33,7 @@ import java.sql.Savepoint;
  */
 public class JDBCTransactionSavepoint implements AutoCloseable {
     private static final Log log = Log.getLog(JDBCTransactionSavepoint.class);
+    private static final String SQL_SAVEPOINT = "dbeaver_operation";
 
     private final Connection connection;
     @Nullable
@@ -47,8 +51,25 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         }
     }
 
-    public boolean hasSavepoint() {
-        return savepoint != null;
+    /**
+     * For drivers that support SQL savepoints inside an explicit transaction with JDBC auto-commit on.
+     * The caller must first verify that the transaction is open in that mode.
+     */
+    @NotNull
+    public static DBCTransactionManager.OperationSavepoint forActiveTransaction(@NotNull Connection connection) throws DBCException {
+        try {
+            var jdbc = new JDBCTransactionSavepoint(connection);
+            if (jdbc.savepoint != null) {
+                return new Operation(jdbc::rollback, jdbc::release);
+            }
+            JDBCUtils.executeSQL(connection, "SAVEPOINT " + SQL_SAVEPOINT);
+            return new Operation(
+                () -> JDBCUtils.executeSQL(connection, "ROLLBACK TO SAVEPOINT " + SQL_SAVEPOINT),
+                () -> JDBCUtils.executeSQL(connection, "RELEASE SAVEPOINT " + SQL_SAVEPOINT)
+            );
+        } catch (SQLException e) {
+            throw new DBCException("Cannot create savepoint", e);
+        }
     }
 
     public void rollback() throws SQLException {
@@ -66,8 +87,7 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         }
     }
 
-    /** Release the savepoint and let the caller handle cleanup failures. */
-    public void release() throws SQLException {
+    private void release() throws SQLException {
         if (savepoint != null) {
             connection.releaseSavepoint(savepoint);
         }
@@ -79,6 +99,34 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
             release();
         } catch (SQLException e) {
             log.error("Error releasing JDBC savepoint", e);
+        }
+    }
+
+    @FunctionalInterface
+    private interface SavepointAction {
+        void run() throws SQLException;
+    }
+
+    private record Operation(@NotNull SavepointAction rollbackAction, @NotNull SavepointAction releaseAction)
+        implements DBCTransactionManager.OperationSavepoint {
+        @Override
+        public void rollback() throws DBCException {
+            try {
+                rollbackAction.run();
+            } catch (SQLException e) {
+                throw new DBCException("Cannot roll back to savepoint", e);
+            }
+        }
+
+        @Override
+        public void close() throws DBCException {
+            try {
+                releaseAction.run();
+            } catch (SQLFeatureNotSupportedException e) {
+                log.debug("Driver does not support savepoint release", e);
+            } catch (SQLException e) {
+                throw new DBCException("Cannot release savepoint", e);
+            }
         }
     }
 }

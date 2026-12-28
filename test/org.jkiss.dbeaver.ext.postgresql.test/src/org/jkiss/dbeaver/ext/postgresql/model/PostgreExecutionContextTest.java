@@ -22,7 +22,7 @@ import org.jkiss.dbeaver.ext.postgresql.model.impls.redshift.PostgreServerRedshi
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
-import org.jkiss.dbeaver.model.exec.DBCTransactionStateProvider;
+import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -102,15 +102,15 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         Mockito.when(connection.getTransactionState())
             .thenReturn(TransactionState.OPEN, TransactionState.FAILED, TransactionState.IDLE);
 
-        Assertions.assertEquals(DBCTransactionStateProvider.State.OPEN, context.getTransactionState());
-        Assertions.assertEquals(DBCTransactionStateProvider.State.FAILED, context.getTransactionState());
-        Assertions.assertEquals(DBCTransactionStateProvider.State.IDLE, context.getTransactionState());
+        Assertions.assertEquals(DBCTransactionManager.TransactionState.OPEN, context.getServerTransactionState());
+        Assertions.assertEquals(DBCTransactionManager.TransactionState.FAILED, context.getServerTransactionState());
+        Assertions.assertEquals(DBCTransactionManager.TransactionState.IDLE, context.getServerTransactionState());
     }
 
     @Test
     public void missingDriverStateDoesNotImplyIdle() {
         Mockito.doReturn(Mockito.mock(Connection.class)).when(context).getConnectionOrNull();
-        Assertions.assertEquals(DBCTransactionStateProvider.State.UNKNOWN, context.getTransactionState());
+        Assertions.assertEquals(DBCTransactionManager.TransactionState.UNKNOWN, context.getServerTransactionState());
     }
 
     @Test
@@ -119,7 +119,7 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         Mockito.doReturn(session).when(context).getConnectionOrNull();
         Mockito.when(session.getAutoCommit()).thenReturn(true);
 
-        try (var savepoint = context.createSavepoint()) {
+        try (var savepoint = context.createOperationSavepoint()) {
             Assertions.assertNotNull(savepoint);
             savepoint.rollback();
         }
@@ -140,7 +140,7 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         var point = Mockito.mock(Savepoint.class);
         Mockito.when(session.setSavepoint()).thenReturn(point);
 
-        try (var savepoint = context.createSavepoint()) {
+        try (var savepoint = context.createOperationSavepoint()) {
             Assertions.assertNotNull(savepoint);
             savepoint.rollback();
         }
@@ -163,10 +163,10 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         var failure = new SQLException("Release failed");
         Mockito.doThrow(new SQLFeatureNotSupportedException()).doThrow(failure).when(session).releaseSavepoint(point);
 
-        var first = context.createSavepoint();
+        var first = context.createOperationSavepoint();
         Assertions.assertNotNull(first);
         Assertions.assertDoesNotThrow(first::close);
-        var second = context.createSavepoint();
+        var second = context.createOperationSavepoint();
         Assertions.assertNotNull(second);
         Assertions.assertSame(failure, Assertions.assertThrows(DBCException.class, second::close).getCause());
     }
@@ -178,7 +178,7 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         var failure = new SQLException("Savepoint failed");
         Mockito.when(session.setSavepoint()).thenThrow(failure);
 
-        Assertions.assertSame(failure, Assertions.assertThrows(DBCException.class, context::createSavepoint).getCause());
+        Assertions.assertSame(failure, Assertions.assertThrows(DBCException.class, context::createOperationSavepoint).getCause());
         Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.anyString());
         Mockito.verify(session, Mockito.never()).rollback();
     }
@@ -186,7 +186,7 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
     @Test
     public void skipsPostgreSqlSavepointOnRedshift() throws Exception {
         Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerRedshift(dataSource));
-        Assertions.assertNull(context.createSavepoint());
+        Assertions.assertNull(context.createOperationSavepoint());
     }
 
     @Test

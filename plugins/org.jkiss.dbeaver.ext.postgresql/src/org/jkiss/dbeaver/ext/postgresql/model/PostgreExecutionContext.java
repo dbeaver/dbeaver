@@ -37,7 +37,6 @@ import org.jkiss.utils.CommonUtils;
 import java.lang.reflect.InvocationTargetException;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -45,8 +44,7 @@ import java.util.stream.Collectors;
 /**
  * PostgreExecutionContext
  */
-public class PostgreExecutionContext extends JDBCExecutionContext
-    implements DBCExecutionContextDefaults<PostgreDatabase, PostgreSchema>, DBCTransactionStateProvider {
+public class PostgreExecutionContext extends JDBCExecutionContext implements DBCExecutionContextDefaults<PostgreDatabase, PostgreSchema> {
     private static final Log log = Log.getLog(PostgreExecutionContext.class);
 
     private final List<String> searchPath = new ArrayList<>();
@@ -66,24 +64,25 @@ public class PostgreExecutionContext extends JDBCExecutionContext
 
     @NotNull
     @Override
-    public State getTransactionState() {
+    public TransactionState getServerTransactionState() {
         Connection connection = getConnectionOrNull();
         if (connection == null) {
-            return State.UNKNOWN;
+            return TransactionState.UNKNOWN;
         }
         try {
             // pgJDBC tracks the server state even when BEGIN was executed with JDBC auto-commit on.
             Object state = connection.getClass().getMethod("getTransactionState").invoke(connection);
-            return state instanceof Enum<?> value ? CommonUtils.valueOf(State.class, value.name(), State.UNKNOWN) : State.UNKNOWN;
+            return state instanceof Enum<?> value
+                ? CommonUtils.valueOf(TransactionState.class, value.name(), TransactionState.UNKNOWN) : TransactionState.UNKNOWN;
         } catch (ReflectiveOperationException | SecurityException e) {
             log.debug("Cannot determine PostgreSQL transaction state", e);
-            return State.UNKNOWN;
+            return TransactionState.UNKNOWN;
         }
     }
 
     @Nullable
     @Override
-    public Savepoint createSavepoint() throws DBCException {
+    public OperationSavepoint createOperationSavepoint() throws DBCException {
         if (!(getDataSource().getServerType() instanceof PostgreServerPostgreSQL)) {
             return null;
         }
@@ -91,48 +90,7 @@ public class PostgreExecutionContext extends JDBCExecutionContext
         if (connection == null) {
             throw new DBCException("Disconnected");
         }
-        try {
-            var jdbc = new JDBCTransactionSavepoint(connection);
-            if (!jdbc.hasSavepoint()) {
-                // JDBC skips savepoints with auto-commit on, even inside an explicit BEGIN.
-                JDBCUtils.executeSQL(connection, "SAVEPOINT " + PostgreSavepoint.NAME);
-            }
-            return new PostgreSavepoint(connection, jdbc);
-        } catch (SQLException e) {
-            throw new DBCException("Cannot create savepoint", e);
-        }
-    }
-
-    private record PostgreSavepoint(@NotNull Connection connection, @NotNull JDBCTransactionSavepoint jdbc) implements Savepoint {
-        private static final String NAME = "dbeaver_operation";
-
-        @Override
-        public void rollback() throws DBCException {
-            try {
-                if (jdbc.hasSavepoint()) {
-                    jdbc.rollback();
-                } else {
-                    JDBCUtils.executeSQL(connection, "ROLLBACK TO SAVEPOINT " + NAME);
-                }
-            } catch (SQLException e) {
-                throw new DBCException("Cannot roll back to savepoint", e);
-            }
-        }
-
-        @Override
-        public void close() throws DBCException {
-            try {
-                if (jdbc.hasSavepoint()) {
-                    jdbc.release();
-                } else {
-                    JDBCUtils.executeSQL(connection, "RELEASE SAVEPOINT " + NAME);
-                }
-            } catch (SQLFeatureNotSupportedException e) {
-                log.debug("Driver does not support savepoint release", e);
-            } catch (SQLException e) {
-                throw new DBCException("Cannot release savepoint", e);
-            }
-        }
+        return JDBCTransactionSavepoint.forActiveTransaction(connection);
     }
 
     @Nullable
