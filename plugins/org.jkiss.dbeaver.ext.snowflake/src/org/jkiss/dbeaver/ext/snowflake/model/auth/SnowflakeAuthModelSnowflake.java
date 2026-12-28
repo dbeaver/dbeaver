@@ -39,6 +39,24 @@ public class SnowflakeAuthModelSnowflake<CREDENTIALS extends AuthModelSnowflakeC
 
     public static final String ID = "snowflake_snowflake";
 
+    @Override
+    public boolean supportsManualSignIn(@NotNull DBPConnectionConfiguration configuration) {
+        return super.supportsManualSignIn(configuration)
+            && hasPasswordAuthenticator(configuration)
+            && isPasswordAuthenticator(configuration.getProperty(SnowflakeConstants.PROP_AUTHENTICATOR));
+    }
+
+    public static boolean hasPasswordAuthenticator(@NotNull DBPConnectionConfiguration connectionInfo) {
+        return isPasswordAuthenticator(connectionInfo.getAuthProperty(SnowflakeConstants.PROP_AUTHENTICATOR))
+            && isPasswordAuthenticator(connectionInfo.getProviderProperty(SnowflakeConstants.PROP_AUTHENTICATOR_LEGACY));
+    }
+
+    private static boolean isPasswordAuthenticator(@Nullable String authenticator) {
+        return CommonUtils.isEmpty(authenticator)
+            || SnowflakeConstants.AUTHENTICATOR_SNOWFLAKE.equalsIgnoreCase(authenticator)
+            || SnowflakeConstants.AUTHENTICATOR_USERNAME_PASSWORD_MFA.equalsIgnoreCase(authenticator);
+    }
+
     @NotNull
     @Override
     public CREDENTIALS createCredentials() {

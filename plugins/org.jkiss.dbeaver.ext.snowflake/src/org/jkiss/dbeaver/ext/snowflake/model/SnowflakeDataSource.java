@@ -102,19 +102,12 @@ public class SnowflakeDataSource extends GenericDataSource {
     }
 
     protected boolean hasPasswordAuthenticator(@NotNull DBPConnectionConfiguration connectionInfo) {
-        return isPasswordAuthenticator(connectionInfo.getAuthProperty(SnowflakeConstants.PROP_AUTHENTICATOR))
-            && isPasswordAuthenticator(connectionInfo.getProviderProperty(SnowflakeConstants.PROP_AUTHENTICATOR_LEGACY));
+        return SnowflakeAuthModelSnowflake.hasPasswordAuthenticator(connectionInfo);
     }
 
     @Override
     protected void prepareUserPasswordValidationConfiguration(@NotNull DBPConnectionConfiguration connectionInfo) {
         // Keep Snowflake username/password model settings, including MFA configuration.
-    }
-
-    private static boolean isPasswordAuthenticator(@Nullable String authenticator) {
-        return CommonUtils.isEmpty(authenticator)
-            || SnowflakeConstants.AUTHENTICATOR_SNOWFLAKE.equalsIgnoreCase(authenticator)
-            || SnowflakeConstants.AUTHENTICATOR_USERNAME_PASSWORD_MFA.equalsIgnoreCase(authenticator);
     }
 
     @NotNull
