@@ -65,8 +65,8 @@ public interface DBCTransactionManager {
 
     boolean supportsSavepoints();
 
-    DBCSavepoint setSavepoint(@NotNull DBRProgressMonitor monitor, String name)
-        throws DBCException;
+    @NotNull
+    DBCSavepoint setSavepoint(@NotNull DBRProgressMonitor monitor, @Nullable String name) throws DBCException;
 
     void releaseSavepoint(@NotNull DBRProgressMonitor monitor, @NotNull DBCSavepoint savepoint) throws DBCException;
 
