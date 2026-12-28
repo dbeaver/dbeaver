@@ -333,11 +333,15 @@ public class PostgreTableBaseTest extends DBeaverUnitTest {
     // Other tests
 
     @Test
-    public void insertSupportDependsOnRelationType() {
+    public void insertSupportDependsOnDriverAndRelationType() throws Exception {
         Assertions.assertTrue(testTableRegular.isFeatureSupported(DBSDataManipulator.FEATURE_DATA_INSERT));
         Assertions.assertTrue(testView.isInsertSupported());
         Assertions.assertFalse(new PostgreMaterializedView(testSchema).isInsertSupported());
-        Assertions.assertFalse(new RedshiftView(testSchema).isInsertSupported());
+
+        var redshift = new PostgreDataSource(configureTestContainer("postgres-redshift-jdbc"), "Redshift", "dev");
+        PostgreSchema schema = new PostgreSchema(new PostgreDatabase(redshift, "dev"), "public");
+        Assertions.assertFalse(new RedshiftView(schema).isInsertSupported());
+        Assertions.assertFalse(new PostgreMaterializedView(schema).isInsertSupported());
     }
 
     @Test

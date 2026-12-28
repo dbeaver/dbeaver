@@ -16,11 +16,23 @@
  */
 package org.jkiss.dbeaver.ext.clickhouse.model;
 
+import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
+import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class ClickhouseMetaModelDDLTest extends DBeaverUnitTest {
+
+    @Test
+    public void materializedViewsCanForwardInserts() throws Exception {
+        var container = configureTestContainer("com_clickhouse");
+        var source = new GenericDataSource(monitor, new ClickhouseMetaModel(), container, new ClickhouseSQLDialect());
+        var schema = new GenericSchema(source, null, "default");
+        Assertions.assertFalse(new ClickhouseView(schema, "v", "View", null).isInsertSupported());
+        Assertions.assertTrue(new ClickhouseView(schema, "mv", "MaterializedView", null).isInsertSupported());
+        Assertions.assertTrue(new ClickhouseView(schema, "unknown", null, null).isInsertSupported());
+    }
 
     @Test
     public void normalizesTableColumnDeclaration() {
