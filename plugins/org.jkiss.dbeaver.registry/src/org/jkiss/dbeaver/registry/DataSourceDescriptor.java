@@ -1158,13 +1158,17 @@ public class DataSourceDescriptor
         return null;
     }
 
-    private void applyModelCredentials(@NotNull DBPAuthInfo.Model input) throws DBException {
+    private void applyModelCredentials(@NotNull DBPAuthInfo.Model input, @Nullable String configuredUserName) throws DBException {
         var descriptor = DBAuthUtils.getRemoteCredentialsModel(this, resolvedConnectionInfo);
         if (descriptor == null || !descriptor.getId().equals(input.getModelId())) {
             throw new DBException("Database authentication model changed or requires interaction");
         }
         var target = new DBPConnectionConfiguration(resolvedConnectionInfo);
         var model = descriptor.getInstance();
+        if (model instanceof AuthModelDatabaseNative<?> nativeModel && nativeModel.isUserNameApplicable()) {
+            // Keep the configured login when an optional username field is left empty.
+            resolvedConnectionInfo.setUserName(configuredUserName);
+        }
         var credentials = model.loadCredentials(this, resolvedConnectionInfo);
         var source = new PropertyCollector(credentials, false);
         source.collectProperties(false);
@@ -1302,6 +1306,7 @@ public class DataSourceDescriptor
 
             if (credentials != null) {
                 // rebuild the URL without credentials so cached parameters cannot override the form
+                String configuredUserName = resolvedConnectionInfo.getUserName();
                 resolvedConnectionInfo.setUrl(null);
                 resolvedConnectionInfo.setUserName(null);
                 resolvedConnectionInfo.setUserPassword(null);
@@ -1311,7 +1316,7 @@ public class DataSourceDescriptor
                 }
                 resolvedConnectionInfo.setUrl(url);
                 if (credentials instanceof DBPAuthInfo.Model model) {
-                    applyModelCredentials(model);
+                    applyModelCredentials(model, configuredUserName);
                 } else {
                     resolvedConnectionInfo.setUserName(credentials.getUserName());
                     resolvedConnectionInfo.setUserPassword(credentials.getUserPassword());

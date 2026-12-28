@@ -56,16 +56,22 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
 
     @Test
     public void testExplicitCredentialsConnectTheNavigatorSourceWithoutChangingSavedSettings() throws DBException {
-        verifyNativeConnection(new DBPAuthInfo("browser-user", "browser-password", false));
+        verifyNativeConnection(new DBPAuthInfo("browser-user", "browser-password", false), "browser-user");
     }
 
     @Test
     public void testNativeModelCredentialsAreScopedToTheConnection() throws DBException {
         verifyNativeConnection(new DBPAuthInfo.Model(
-            AuthModelDatabaseNative.ID, Map.of("userName", "browser-user", "userPassword", "browser-password")));
+            AuthModelDatabaseNative.ID, Map.of("userName", "browser-user", "userPassword", "browser-password")), "browser-user");
     }
 
-    private void verifyNativeConnection(@NotNull DBPAuthInfo credentials) throws DBException {
+    @Test
+    public void testBlankOptionalUsernameKeepsConfiguredLogin() throws DBException {
+        verifyNativeConnection(new DBPAuthInfo.Model(
+            "example", Map.of("userName", "", "userPassword", "browser-password")), "saved-user");
+    }
+
+    private void verifyNativeConnection(@NotNull DBPAuthInfo credentials, @NotNull String expectedUserName) throws DBException {
         var configuration = new DBPConnectionConfiguration();
         configuration.setUserName("saved-user");
         configuration.setUserPassword("saved-password");
@@ -76,7 +82,12 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         var database = Mockito.mock(DBPDataSource.class);
         Mockito.when(source.getRegistry().getProject()).thenReturn(Mockito.mock(DBPProject.class));
         Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
-        Mockito.when(driver.getConnectionURL(Mockito.any())).thenReturn("jdbc:test");
+        Mockito.when(driver.getConnectionURL(Mockito.any())).thenAnswer(call -> {
+            DBPConnectionConfiguration target = call.getArgument(0);
+            Assertions.assertNull(target.getUserName());
+            Assertions.assertNull(target.getUserPassword());
+            return "jdbc:test";
+        });
         Mockito.when(database.getInfo()).thenReturn(Mockito.mock(DBPDataSourceInfo.class));
         Mockito.when(provider.openDataSource(monitor, source)).thenReturn(database);
         // Use the normal provider opening path without initializing a real metadata session.
@@ -87,14 +98,15 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         var authId = UUID.randomUUID();
         var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
         Mockito.when(provider.detectConnectionAuthModel(Mockito.eq(driver), Mockito.any())).thenReturn(descriptor);
-        Mockito.when(descriptor.getId()).thenReturn(AuthModelDatabaseNative.ID);
+        Mockito.when(descriptor.getId()).thenReturn(
+            credentials instanceof DBPAuthInfo.Model model ? model.getModelId() : AuthModelDatabaseNative.ID);
         Mockito.when(descriptor.isApplicableTo(driver)).thenReturn(true);
         Mockito.doReturn(AuthModelDatabaseNative.INSTANCE).when(descriptor).getInstance();
         Assertions.assertTrue(source.connectWithCredentials(monitor, credentials, authId));
         Assertions.assertSame(database, source.getDataSource());
         Assertions.assertEquals(DBSObjectState.ACTIVE, source.getObjectState());
         Assertions.assertEquals(authId, source.getConnectionAuthId());
-        Assertions.assertEquals("browser-user", source.getActualConnectionConfiguration().getUserName());
+        Assertions.assertEquals(expectedUserName, source.getActualConnectionConfiguration().getUserName());
         Assertions.assertEquals("browser-password", source.getActualConnectionConfiguration().getUserPassword());
         Assertions.assertSame(configuration, source.getConnectionConfiguration());
         Assertions.assertEquals("saved-user", configuration.getUserName());
