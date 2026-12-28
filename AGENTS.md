@@ -6,6 +6,11 @@ DBeaver Community Edition (CE) is a free, open-source, multi-platform database m
 It supports 100+ database drivers (mostly JDBC) and is built on Eclipse RCP with an OSGi plugin architecture.
 The commercial products share the same model layer as DBeaver CE + browser-based (GitHub repo `cloudbeaver`) and CLI (GitHub repo `dbvr`).
 
+## Architecture tasks
+
+- Before planning, implementing, or reviewing a base/shared model change, architectural refactoring, redesign, or major feature, load `dbeaver-architecture`. Also load it for changes to OSGi bundle boundaries, activation, extension points, cross-product APIs, or the execution and cancellation model.
+- If the skill is not in the agent's catalog (for example, in a sibling product checkout), read `.agents/skills/dbeaver-architecture/SKILL.md` from the `dbeaver` repository.
+
 ## Repository Layout
 
 - plugins/bundles: main source code, OSGi bundles
