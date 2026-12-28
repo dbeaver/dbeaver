@@ -68,7 +68,7 @@ public class DataEditorsPreferencesInitializer extends AbstractPreferenceInitial
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_ATTR_ICONS, true);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_ATTR_FILTERS, true);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_FILTER_PANEL, true);
-        VerticalButtonFolderAppearance.VERTICAL.setDefault(store, ResultSetPreferences.RESULT_SET_TOOLBAR);
+        VerticalButtonFolderAppearance.HORIZONTAL.setDefault(store, ResultSetPreferences.RESULT_SET_TOOLBAR);
         migrateToolbarAppearance(store);
         VerticalButtonFolderAppearance.ICONS_ONLY.setDefault(store, ResultSetPreferences.RESULT_SET_PANELS_TOOLBAR);
         PrefUtils.setDefaultPreferenceValue(store, ResultSetPreferences.RESULT_SET_SHOW_ATTR_ORDERING, false);

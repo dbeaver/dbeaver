@@ -38,6 +38,7 @@ import org.jkiss.utils.CommonUtils;
 public record VerticalButtonFolderAppearance(@NotNull Labels labels, boolean icons) {
     private static final Log log = Log.getLog(VerticalButtonFolderAppearance.class);
 
+    public static final VerticalButtonFolderAppearance HORIZONTAL = new VerticalButtonFolderAppearance(Labels.HORIZONTAL, true);
     public static final VerticalButtonFolderAppearance VERTICAL = new VerticalButtonFolderAppearance(Labels.VERTICAL, true);
     public static final VerticalButtonFolderAppearance ICONS_ONLY = new VerticalButtonFolderAppearance(Labels.NONE, true);
 
