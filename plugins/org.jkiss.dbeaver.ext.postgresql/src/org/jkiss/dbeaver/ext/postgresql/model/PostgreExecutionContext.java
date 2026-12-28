@@ -29,6 +29,7 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
+import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCTransactionSavepoint;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
@@ -36,6 +37,7 @@ import org.jkiss.utils.CommonUtils;
 import java.lang.reflect.InvocationTargetException;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -89,31 +91,47 @@ public class PostgreExecutionContext extends JDBCExecutionContext
         if (connection == null) {
             throw new DBCException("Disconnected");
         }
-        // Connection.setSavepoint() rejects auto-commit even inside an explicit SQL transaction.
-        var savepoint = new PostgreSavepoint(connection);
-        savepoint.execute("SAVEPOINT");
-        return savepoint;
+        try {
+            var jdbc = new JDBCTransactionSavepoint(connection);
+            if (!jdbc.hasSavepoint()) {
+                // JDBC skips savepoints with auto-commit on, even inside an explicit BEGIN.
+                JDBCUtils.executeSQL(connection, "SAVEPOINT " + PostgreSavepoint.NAME);
+            }
+            return new PostgreSavepoint(connection, jdbc);
+        } catch (SQLException e) {
+            throw new DBCException("Cannot create savepoint", e);
+        }
     }
 
-    private record PostgreSavepoint(@NotNull Connection connection) implements Savepoint {
+    private record PostgreSavepoint(@NotNull Connection connection, @NotNull JDBCTransactionSavepoint jdbc) implements Savepoint {
         private static final String NAME = "dbeaver_operation";
 
-        private void execute(@NotNull String command) throws DBCException {
+        @Override
+        public void rollback() throws DBCException {
             try {
-                JDBCUtils.executeSQL(connection, command + " " + NAME);
+                if (jdbc.hasSavepoint()) {
+                    jdbc.rollback();
+                } else {
+                    JDBCUtils.executeSQL(connection, "ROLLBACK TO SAVEPOINT " + NAME);
+                }
             } catch (SQLException e) {
-                throw new DBCException("Cannot execute " + command, e);
+                throw new DBCException("Cannot roll back to savepoint", e);
             }
         }
 
         @Override
-        public void rollback() throws DBCException {
-            execute("ROLLBACK TO SAVEPOINT");
-        }
-
-        @Override
         public void close() throws DBCException {
-            execute("RELEASE SAVEPOINT");
+            try {
+                if (jdbc.hasSavepoint()) {
+                    jdbc.release();
+                } else {
+                    JDBCUtils.executeSQL(connection, "RELEASE SAVEPOINT " + NAME);
+                }
+            } catch (SQLFeatureNotSupportedException e) {
+                log.debug("Driver does not support savepoint release", e);
+            } catch (SQLException e) {
+                throw new DBCException("Cannot release savepoint", e);
+            }
         }
     }
 

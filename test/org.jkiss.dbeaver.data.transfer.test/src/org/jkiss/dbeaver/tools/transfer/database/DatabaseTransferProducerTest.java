@@ -17,6 +17,7 @@
 package org.jkiss.dbeaver.tools.transfer.database;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPAdaptable;
 import org.jkiss.dbeaver.model.DBPContextProvider;
@@ -24,8 +25,6 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
-import org.jkiss.dbeaver.model.exec.DBCSavepoint;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.exec.DBCTransactionStateProvider;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -43,7 +42,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import java.sql.SQLFeatureNotSupportedException;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -171,44 +169,35 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
     @Test
     void failedCountRollsBackToSavepointAndContinuesReading() throws DBException {
-        var manager = Mockito.mock(DBCTransactionManager.class);
-        useTransaction(manager);
-        DBCSavepoint point = Mockito.mock(DBCSavepoint.class);
-        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
-        Mockito.when(manager.setSavepoint(Mockito.same(monitor), Mockito.anyString())).thenReturn(point);
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.OPEN);
+        Mockito.when(manager.isAutoCommit()).thenReturn(false);
+        var point = Mockito.mock(DBCTransactionStateProvider.Savepoint.class);
+        Mockito.when(manager.createSavepoint()).thenReturn(point);
         failCount();
 
         export();
 
-        var order = Mockito.inOrder(manager, results);
-        order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+        var order = Mockito.inOrder(point, results);
+        order.verify(point).rollback();
         order.verify(results).readData(Mockito.any(), Mockito.any(), Mockito.same(consumer), Mockito.isNull(),
             Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
-        order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
-        order.verify(manager).releaseSavepoint(monitor, point);
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+        order.verify(point).rollback();
+        order.verify(point).close();
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
     }
 
     @Test
-    void onlyUnsupportedSavepointReleaseIsIgnored() throws DBException {
-        var manager = Mockito.mock(DBCTransactionManager.class);
-        useTransaction(manager);
-        var point = Mockito.mock(DBCSavepoint.class);
-        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
-        Mockito.when(manager.setSavepoint(Mockito.same(monitor), Mockito.anyString())).thenReturn(point);
-        Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
-        Mockito.doThrow(new DBCException("Unsupported release", new SQLFeatureNotSupportedException()))
-            .doThrow(new DBCFeatureNotSupportedException())
-            .doThrow(new DBCException("Release failed"))
-            .when(manager).releaseSavepoint(monitor, point);
+    void failedSavepointReleaseDoesNotFallBackToFullRollback() throws DBException {
+        var manager = useStatefulManager(DBCTransactionStateProvider.State.OPEN);
+        var point = Mockito.mock(DBCTransactionStateProvider.Savepoint.class);
+        Mockito.when(manager.createSavepoint()).thenReturn(point);
+        var failure = new DBCException("Release failed");
+        Mockito.doThrow(failure).when(point).close();
 
-        Assertions.assertDoesNotThrow(this::export);
-        Assertions.assertDoesNotThrow(this::export);
-        var error = Assertions.assertThrows(DBCException.class, this::export);
+        Assertions.assertSame(failure, Assertions.assertThrows(DBCException.class, this::export));
 
-        Assertions.assertEquals("Release failed", error.getMessage());
-        Mockito.verify(manager, Mockito.times(3)).rollback(Mockito.any(), Mockito.same(point));
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+        Mockito.verify(point).rollback();
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
     }
 
     @Test
@@ -308,30 +297,30 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     void waitsForRollbackOnTheSameContext() throws Exception {
         var transactions = useStatefulManager(DBCTransactionStateProvider.State.IDLE);
 
-        assertWaitsForRollback(transactions, otherSource(results.getExecutionContext()));
+        assertWaitsForRollback(transactions, null, otherSource(results.getExecutionContext()));
 
         Mockito.verify(transactions, Mockito.times(2)).rollback(Mockito.any(), Mockito.isNull());
     }
 
     @Test
     void serializesRowCountSavepointsOnManualConnections() throws Exception {
-        var manager = Mockito.mock(DBCTransactionManager.class);
+        var manager = Mockito.mock(StatefulManager.class);
         var second = otherSource(useTransaction(manager));
-        var point = Mockito.mock(DBCSavepoint.class);
-        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
-        Mockito.when(manager.setSavepoint(Mockito.any(), Mockito.anyString())).thenReturn(point);
+        var point = Mockito.mock(DBCTransactionStateProvider.Savepoint.class);
+        Mockito.when(manager.getTransactionState()).thenReturn(DBCTransactionStateProvider.State.OPEN);
+        Mockito.when(manager.createSavepoint()).thenReturn(point);
         Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
         Mockito.when(second.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
 
-        assertWaitsForRollback(manager, second);
+        assertWaitsForRollback(manager, point, second);
 
-        var order = Mockito.inOrder(manager);
+        var order = Mockito.inOrder(manager, point);
         for (int i = 0; i < 2; i++) {
-            order.verify(manager).setSavepoint(Mockito.any(), Mockito.anyString());
-            order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
-            order.verify(manager).releaseSavepoint(Mockito.any(), Mockito.same(point));
+            order.verify(manager).createSavepoint();
+            order.verify(point).rollback();
+            order.verify(point).close();
         }
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
     }
 
     @Test
@@ -352,7 +341,11 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
         Mockito.verify(manager, Mockito.never()).setSavepoint(Mockito.any(), Mockito.anyString());
     }
 
-    private void assertWaitsForRollback(@NotNull DBCTransactionManager transactions, @NotNull QueryResults second) throws Exception {
+    private void assertWaitsForRollback(
+        @NotNull DBCTransactionManager transactions,
+        @Nullable DBCTransactionStateProvider.Savepoint point,
+        @NotNull QueryResults second
+    ) throws Exception {
         var rollingBack = new CountDownLatch(1);
         try (var executor = Executors.newSingleThreadExecutor()) {
             var next = executor.submit(() -> {
@@ -360,12 +353,17 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
                 exportOther(second, new VoidProgressMonitor());
                 return null;
             });
-            Mockito.doAnswer(invocation -> {
+            var rollback = Mockito.doAnswer(invocation -> {
                 rollingBack.countDown();
                 Mockito.verify(second, Mockito.timeout(1000)).getExecutionContext();
                 Assertions.assertThrows(TimeoutException.class, () -> next.get(200, TimeUnit.MILLISECONDS));
                 return null;
-            }).doNothing().when(transactions).rollback(Mockito.any(), Mockito.any());
+            }).doNothing();
+            if (point == null) {
+                rollback.when(transactions).rollback(Mockito.any(), Mockito.any());
+            } else {
+                rollback.when(point).rollback();
+            }
 
             try {
                 export();

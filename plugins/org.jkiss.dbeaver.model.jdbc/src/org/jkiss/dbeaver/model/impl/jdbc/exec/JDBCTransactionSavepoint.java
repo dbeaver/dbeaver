@@ -47,6 +47,10 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         }
     }
 
+    public boolean hasSavepoint() {
+        return savepoint != null;
+    }
+
     public void rollback() throws SQLException {
         if (savepoint == null) {
             return;
@@ -62,14 +66,19 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         }
     }
 
+    /** Release the savepoint and let the caller handle cleanup failures. */
+    public void release() throws SQLException {
+        if (savepoint != null) {
+            connection.releaseSavepoint(savepoint);
+        }
+    }
+
     @Override
     public void close() {
-        if (savepoint != null) {
-            try {
-                connection.releaseSavepoint(savepoint);
-            } catch (SQLException e) {
-                log.error("Error releasing JDBC savepoint", e);
-            }
+        try {
+            release();
+        } catch (SQLException e) {
+            log.error("Error releasing JDBC savepoint", e);
         }
     }
 }

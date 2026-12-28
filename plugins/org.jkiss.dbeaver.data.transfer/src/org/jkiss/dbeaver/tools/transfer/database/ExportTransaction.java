@@ -19,16 +19,13 @@ package org.jkiss.dbeaver.tools.transfer.database;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
-import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPCloseableObject;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBInterruptedException;
-import org.jkiss.utils.CommonUtils;
 
-import java.sql.SQLFeatureNotSupportedException;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -44,7 +41,6 @@ record ExportTransaction(
     boolean restoreAutoCommit,
     @Nullable DBCTransactionStateProvider.Savepoint savepoint
 ) implements AutoCloseable {
-    private static final Log log = Log.getLog(ExportTransaction.class);
     private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
 
     // Even rollback to a savepoint can close another producer's cursor on the same connection.
@@ -55,7 +51,7 @@ record ExportTransaction(
         boolean countRows
     ) throws DBInterruptedException, DBCException {
         if (!requiresReadTransaction(context)) {
-            // A row count in manual mode can create a named savepoint shared by competing producers.
+            // A failed row count may need to roll back to the export's savepoint.
             if (!countRows) {
                 return null;
             }
@@ -106,9 +102,7 @@ record ExportTransaction(
                 return new ExportTransaction(session, null, false, provider.createSavepoint());
             }
         } else if (!isolated && !autoCommit) {
-            DBCSavepoint point = manager.supportsSavepoints()
-                ? manager.setSavepoint(session.getProgressMonitor(), "Data transfer start") : null;
-            return new ExportTransaction(session, null, false, point == null ? null : new ManagerSavepoint(session, manager, point));
+            return new ExportTransaction(session, null, false, null);
         }
         if (autoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), false);
@@ -135,32 +129,6 @@ record ExportTransaction(
         // Switching back to auto-commit after a failed rollback could commit pending changes.
         if (restoreAutoCommit && owner != null) {
             owner.setAutoCommit(session.getProgressMonitor(), true);
-        }
-    }
-
-    private record ManagerSavepoint(
-        @NotNull DBCSession session,
-        @NotNull DBCTransactionManager manager,
-        @NotNull DBCSavepoint point
-    ) implements DBCTransactionStateProvider.Savepoint {
-        @Override
-        public void rollback() throws DBCException {
-            manager.rollback(session, point);
-        }
-
-        @Override
-        public void close() throws DBCException {
-            try {
-                manager.releaseSavepoint(session.getProgressMonitor(), point);
-            } catch (DBCFeatureNotSupportedException e) {
-                log.debug("Transaction manager does not support savepoint release", e);
-            } catch (DBCException e) {
-                // Some drivers support rollback to a savepoint but cannot explicitly release it.
-                if (CommonUtils.getCauseOfType(e, SQLFeatureNotSupportedException.class) == null) {
-                    throw e;
-                }
-                log.debug("Driver does not support savepoint release", e);
-            }
         }
     }
 }
