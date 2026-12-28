@@ -26,7 +26,7 @@ import org.jkiss.dbeaver.model.app.DBPWorkspace;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.net.DBWNetworkProfile;
 import org.jkiss.dbeaver.model.net.DBWNetworkProfileManager;
-import org.jkiss.dbeaver.model.net.DBWNetworkProfileUsageProvider.ProjectConnections;
+import org.jkiss.dbeaver.model.connection.DBPProjectConnectionUsage;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -56,7 +56,7 @@ class LegacyNetworkProfileUsageProviderTest {
         LegacyNetworkProfileUsageProvider provider = new LegacyNetworkProfileUsageProvider(workspace);
         Assertions.assertEquals(Map.of("local", "Local project"), provider.findLocalProfileConflicts("shared"));
         Assertions.assertEquals(
-            List.of(new ProjectConnections(
+            List.of(new DBPProjectConnectionUsage(
                 "global", "Global project",
                 Map.of("global-connection", "Global connection")
             )), provider.findGlobalProfileConnections("shared")

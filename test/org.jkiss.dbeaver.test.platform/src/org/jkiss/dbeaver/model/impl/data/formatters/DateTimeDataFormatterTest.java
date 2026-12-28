@@ -20,9 +20,12 @@ import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.sql.Date;
+import java.sql.Time;
 import java.sql.Timestamp;
 import java.text.ParseException;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -36,13 +39,17 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
     private static final String OPTIONAL_NANOS_PATTERN = "yyyy-MM-dd HH:mm:ss[.fffffffff]";
 
     private static DateTimeDataFormatter formatter(String pattern, String timezone) {
+        return formatter(pattern, timezone, Locale.US);
+    }
+
+    private static DateTimeDataFormatter formatter(String pattern, String timezone, Locale locale) {
         Map<String, Object> props = new HashMap<>();
         props.put(DateTimeDataFormatter.PROP_PATTERN, pattern);
         if (timezone != null) {
             props.put(DateTimeDataFormatter.PROP_TIMEZONE, timezone);
         }
         DateTimeDataFormatter formatter = new DateTimeDataFormatter();
-        formatter.init(null, Locale.US, props);
+        formatter.init(null, locale, props);
         return formatter;
     }
 
@@ -82,6 +89,61 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void namesUseChosenLocale() throws ParseException {
+        // Two locales, so at least one of them is not the default locale
+        Map<Locale, String> expected = Map.of(
+            Locale.GERMANY, "Freitag 16 Dezember 2022 09:09:09",
+            Locale.FRANCE, "vendredi 16 décembre 2022 09:09:09");
+        for (Map.Entry<Locale, String> entry : expected.entrySet()) {
+            for (String timezone : new String[]{"UTC", null}) {
+                DateTimeDataFormatter formatter = formatter("EEEE dd MMMM yyyy HH:mm:ss[.fff]", timezone, entry.getKey());
+                String zeroNanos = entry.getValue();
+                String millis = zeroNanos + ".080";
+                Assertions.assertEquals(zeroNanos, formatter.formatValue(dateTime(0)));
+                Assertions.assertEquals(millis, formatter.formatValue(dateTime(80_000_000)));
+                Assertions.assertEquals(dateTime(0), formatter.parseValue(zeroNanos, LocalDateTime.class));
+                Assertions.assertEquals(dateTime(80_000_000), formatter.parseValue(millis, LocalDateTime.class));
+            }
+            DateTimeDataFormatter formatter = formatter("EEEE dd MMMM yyyy HH:mm:ss", "UTC", entry.getKey());
+            Assertions.assertEquals(entry.getValue(), formatter.formatValue(utcTimestamp(0)));
+        }
+    }
+
+    @Test
+    public void pastedIsoYearsStayIsoInThaiLocale() throws ParseException {
+        // Text with date and time is read by java.time first, so its year is an ISO year,
+        // although the calendar of this locale is Buddhist
+        Locale thai = Locale.of("th", "TH");
+        DateTimeDataFormatter seconds = formatter("yyyy-MM-dd HH:mm:ss", null, thai);
+        DateTimeDataFormatter fraction = formatter("yyyy-MM-dd HH:mm:ss[.fff]", null, thai);
+        DateTimeDataFormatter offset = formatter("yyyy-MM-dd HH:mm:ss.fff Z", null, thai);
+        for (Class<?> typeHint : new Class<?>[]{null, Timestamp.class}) {
+            Assertions.assertEquals(dateTime(0), seconds.parseValue("2022-12-16 09:09:09", typeHint));
+            Assertions.assertEquals(LocalDateTime.of(2024, 2, 29, 9, 9, 9), seconds.parseValue("2024-02-29 09:09:09", typeHint));
+            Assertions.assertEquals(LocalDateTime.of(9999, 12, 31, 0, 0), seconds.parseValue("9999-12-31 00:00:00", typeHint));
+            Assertions.assertEquals(dateTime(123_456_789), fraction.parseValue("2022-12-16 09:09:09.123456789", typeHint));
+            Assertions.assertEquals(
+                dateTime(123_000_000).atOffset(ZoneOffset.UTC),
+                offset.parseValue("2022-12-16 09:09:09.123 +0000", typeHint));
+        }
+    }
+
+    @Test
+    public void thaiNamesRoundTripWithIsoYears() throws ParseException {
+        // java.time values, and all values when a timezone is set, are printed with ISO years.
+        // A java.util.Date without a timezone is printed with a Buddhist year and is not covered here
+        Locale thai = Locale.of("th", "TH");
+        String text = "16 ธันวาคม 2022 09:09:09";
+        DateTimeDataFormatter withoutZone = formatter("dd MMMM yyyy HH:mm:ss", null, thai);
+        Assertions.assertEquals(text, withoutZone.formatValue(dateTime(0)));
+        Assertions.assertEquals(dateTime(0), withoutZone.parseValue(text, null));
+        Assertions.assertEquals(dateTime(0), withoutZone.parseValue(text, LocalDateTime.class));
+        DateTimeDataFormatter withZone = formatter("dd MMMM yyyy HH:mm:ss", "UTC", thai);
+        Assertions.assertEquals(text, withZone.formatValue(utcTimestamp(0)));
+        Assertions.assertEquals(dateTime(0), withZone.parseValue(text, null));
+    }
+
+    @Test
     public void zeroNanosKeepEnclosingOptionalSection() throws ParseException {
         DateTimeDataFormatter formatter = formatter("yyyy-MM-dd[ HH:mm:ss[.fffffffff]]", "UTC");
         Assertions.assertEquals("2022-12-16 09:09:09", formatter.formatValue(dateTime(0)));
@@ -108,6 +170,33 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
         for (int nanos : new int[]{0, 80_000_000}) {
             OffsetDateTime value = dateTime(nanos).atOffset(ZoneOffset.UTC);
             Assertions.assertEquals(value, formatter.parseValue(formatter.formatValue(dateTime(nanos)), OffsetDateTime.class));
+        }
+    }
+
+    @Test
+    public void sqlTimeKeepsClockTimeWithTimezone() {
+        Time value = Time.valueOf("21:09:09");
+        for (String timezone : new String[]{null, "UTC", "Asia/Tokyo"}) {
+            Assertions.assertEquals("09:09 PM", formatter("hh:mm a", timezone).formatValue(value), "timezone " + timezone);
+        }
+    }
+
+    @Test
+    public void sqlTimeMatchesLocalTimeWithTimezone() {
+        LocalTime localTime = LocalTime.of(21, 9, 9, 80_000_000);
+        Time value = new Time(Time.valueOf("21:09:09").getTime() + 80);
+        for (String timezone : new String[]{null, "UTC", "Asia/Tokyo"}) {
+            DateTimeDataFormatter formatter = formatter("HH:mm:ss.fff", timezone);
+            Assertions.assertEquals("21:09:09.080", formatter.formatValue(value), "timezone " + timezone);
+            Assertions.assertEquals("21:09:09.080", formatter.formatValue(localTime), "timezone " + timezone);
+        }
+    }
+
+    @Test
+    public void sqlDateKeepsCalendarDayWithTimezone() {
+        Date value = Date.valueOf("2022-12-16");
+        for (String timezone : new String[]{null, "UTC", "Asia/Tokyo"}) {
+            Assertions.assertEquals("16/12/2022", formatter("dd/MM/yyyy", timezone).formatValue(value), "timezone " + timezone);
         }
     }
 
@@ -181,7 +270,7 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
         Assertions.assertEquals(
             dateTime(123_456_789).atOffset(ZoneOffset.UTC),
             rfc.parseValue("2022-12-16 09:09:09.123456789+0000", OffsetDateTime.class));
-        // Text is printed in the default locale, so the input is made from the formatted value
+        // The input is the formatted value with a shorter fraction
         for (String letters : new String[]{"z", "a", "G", "E", "EEEE"}) {
             DateTimeDataFormatter text = formatter("yyyy-MM-dd HH:mm:ss.fff" + letters, "UTC");
             String input = text.formatValue(dateTime(80_000_000)).replace(".080", ".08");
@@ -191,27 +280,20 @@ public class DateTimeDataFormatterTest extends DBeaverUnitTest {
 
     @Test
     public void fractionNextToFieldKeepsItsWidth() throws ParseException {
-        // The month name starts with a digit in Japanese ("12月") and the narrow weekday in Azerbaijani ("5"),
-        // and the java.time formatters use the default locale
+        // The month name starts with a digit in Japanese ("12月") and the narrow weekday in Azerbaijani ("5")
         String[][] cases = {
             {"yyyyMMddHHmmssfff", "en-US"},
             {"yyyy-MM-dd HH:mm:ss.fffMMM", "ja"},
             {"yyyy-MM-dd HH:mm:ss.fffEEEEE", "az"},
         };
-        Locale defaultLocale = Locale.getDefault();
-        try {
-            for (String[] testCase : cases) {
-                Locale.setDefault(Locale.forLanguageTag(testCase[1]));
-                DateTimeDataFormatter formatter = formatter(testCase[0], "UTC");
-                for (int nanos : new int[]{0, 80_000_000}) {
-                    Assertions.assertEquals(
-                        dateTime(nanos),
-                        formatter.parseValue(formatter.formatValue(dateTime(nanos)), LocalDateTime.class),
-                        testCase[0] + ", " + testCase[1] + ", nanos " + nanos);
-                }
+        for (String[] testCase : cases) {
+            DateTimeDataFormatter formatter = formatter(testCase[0], "UTC", Locale.forLanguageTag(testCase[1]));
+            for (int nanos : new int[]{0, 80_000_000}) {
+                Assertions.assertEquals(
+                    dateTime(nanos),
+                    formatter.parseValue(formatter.formatValue(dateTime(nanos)), LocalDateTime.class),
+                    testCase[0] + ", " + testCase[1] + ", nanos " + nanos);
             }
-        } finally {
-            Locale.setDefault(defaultLocale);
         }
         Assertions.assertEquals("20221216090909080", formatter("yyyyMMddHHmmssfff", "UTC").formatValue(dateTime(80_000_000)));
     }
