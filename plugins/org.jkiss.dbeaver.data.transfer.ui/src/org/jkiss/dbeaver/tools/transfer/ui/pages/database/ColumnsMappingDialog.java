@@ -261,8 +261,12 @@ class ColumnsMappingDialog extends DialogPage {
             @Override
             public void update(ViewerCell cell) {
                 DatabaseMappingAttribute attrMapping = (DatabaseMappingAttribute) cell.getElement();
-                DBPDataSource dataSource = settings.getTargetDataSource(attrMapping);
-                cell.setText(attrMapping.getTargetType(dataSource, true));
+                DBSEntityAttribute target = attrMapping.getTarget();
+                if (attrMapping.getMappingType() == DatabaseMappingType.existing && target != null) {
+                    cell.setText(target.getFullTypeName());
+                } else {
+                    cell.setText(attrMapping.getTargetType(settings.getTargetDataSource(attrMapping), true));
+                }
                 cell.setFont(BaseThemeSettings.instance.treeAndTableFontBold);
             }
         }, new EditingSupport(mappingViewer) {

@@ -56,7 +56,7 @@ public class SpreadsheetColumnFilterHandler extends AbstractHandler implements I
         SpreadsheetPresentation presentation = SpreadsheetCommandHandler.getActiveSpreadsheet(event);
         if (presentation != null) {
             presentation.getColumnFilter().toggle(getCriterion(event.getParameter(PARAM_CRITERION)));
-            presentation.refreshData(true, false, true);
+            presentation.getController().redrawData(true, false);
             refreshElements(presentation.getController());
         }
         return null;

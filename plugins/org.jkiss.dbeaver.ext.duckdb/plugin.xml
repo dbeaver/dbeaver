@@ -51,6 +51,7 @@
                         description="%driver.motherduck.description"
                         supportedConfigurationTypes="MANUAL,URL"
                         categories="sql,analytic">
+                    <parameter name="connection-validator" value="motherduck"/>
                     <!-- MotherDuck does not support DuckDB 2.x yet. -->
                     <file type="jar" path="maven:/org.duckdb:duckdb_jdbc:windows_arm64:RELEASE[1.5.6.0]" os="win32" arch="aarch64" bundle="!drivers.duckdb"/>
                     <file type="jar" path="maven:/org.duckdb:duckdb_jdbc:RELEASE[1.5.6.0]" os="win32" arch="aarch64" exclude="true" bundle="!drivers.duckdb"/>
@@ -66,6 +67,10 @@
                 </provider-properties>
             </drivers>
         </datasource>
+    </extension>
+
+    <extension point="org.jkiss.dbeaver.connectionValidator">
+        <validator id="motherduck" class="org.jkiss.dbeaver.ext.duckdb.model.MotherDuckConnectionValidator"/>
     </extension>
 
     <extension point="org.jkiss.dbeaver.generic.meta">
