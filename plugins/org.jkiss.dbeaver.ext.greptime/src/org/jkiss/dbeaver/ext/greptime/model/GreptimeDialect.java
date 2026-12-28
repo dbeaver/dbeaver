@@ -24,6 +24,7 @@ public class GreptimeDialect extends GenericSQLDialect {
 
     public GreptimeDialect() {
         super("GreptimeDB", "greptime");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     @NotNull

@@ -197,7 +197,7 @@ class SQLTokensParser {
             StringBuilder s = new StringBuilder();
             fPos = readWord(s, fPos);
             String word = s.toString();
-            if (commands.contains(word.toUpperCase(Locale.ENGLISH))) {
+            if (commands.contains(word.toUpperCase(Locale.ENGLISH)) || isMultiwordDelimiterCommand(start_pos)) {
                 s.setLength(0);
                 for (; fPos < fBefore.length(); fPos++) {
                     fChar = fBefore.charAt(fPos);
@@ -293,6 +293,21 @@ class SQLTokensParser {
         }
     }
     
+    private boolean isMultiwordDelimiterCommand(int start) {
+        // Match the entire command at the start of a line, as in Firebird's SET TERM.
+        if (start > 0 && fBefore.charAt(start - 1) != '\n' && fBefore.charAt(start - 1) != '\r') {
+            return false;
+        }
+        for (String command : commands) {
+            int end = start + command.length();
+            if (command.indexOf(' ') >= 0 && fBefore.regionMatches(true, start, command, 0, command.length())
+                && (end == fBefore.length() || isSpace(fBefore.charAt(end)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @NotNull
     private FormatterToken parseNameStartWithDigit(int startPosition) {
         StringBuilder s = new StringBuilder();

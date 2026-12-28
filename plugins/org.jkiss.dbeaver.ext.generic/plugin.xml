@@ -1932,6 +1932,7 @@
     <extension point="org.jkiss.dbeaver.generic.meta">
         <meta id="apache_arrow_flight_sql" class="org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel"/>
         <meta id="gizmosql" class="org.jkiss.dbeaver.ext.generic.model.meta.gizmosql.GizmoSQLMetaModel" driverClass="org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver"/>
+        <meta id="openedge" class="org.jkiss.dbeaver.ext.generic.model.meta.openedge.OpenEdgeMetaModel" driverClass="com.ddtek.jdbc.openedge.OpenEdgeDriver"/>
         <meta id="kyuubi" class="org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel" driverClass="org.apache.kyuubi.jdbc.KyuubiHiveDriver">
             <object type="procedure">
                 <!-- Kyuubi returns the implementation class as SPECIFIC_NAME, which is shared by function aliases. -->

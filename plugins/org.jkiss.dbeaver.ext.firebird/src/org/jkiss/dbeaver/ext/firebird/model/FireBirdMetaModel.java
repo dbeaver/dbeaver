@@ -34,6 +34,10 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
+import org.jkiss.dbeaver.model.struct.DBSEntityReferrer;
+import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyDeferability;
+import org.jkiss.dbeaver.model.struct.rdb.DBSForeignKeyModifyRule;
+import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureType;
 import org.jkiss.utils.CommonUtils;
 
@@ -117,16 +121,18 @@ public class FireBirdMetaModel extends GenericMetaModel
         }
         String description = JDBCUtils.safeGetStringTrimmed(dbResult, "RDB$DESCRIPTION");
         boolean isSystem = JDBCUtils.safeGetBoolean(dbResult, "RDB$SYSTEM_FLAG");
-        return new FireBirdSequence(
-            container,
-            name,
-            description,
-            null,
-            0,
-            -1,
-            1,
-            isSystem
-        );
+        Long startValue = null;
+        Long incrementBy = FireBirdConstants.SEQUENCE_DEFAULT_INCREMENT;
+        if (container.getDataSource().isServerVersionAtLeast(3, 0)) {
+            // Start value and increment are stored since Firebird 3, older versions always increment by 1
+            startValue = JDBCUtils.safeGetLong(dbResult, "RDB$INITIAL_VALUE");
+            incrementBy = (long) JDBCUtils.safeGetInt(dbResult, "RDB$GENERATOR_INCREMENT");
+            if (!container.getDataSource().isServerVersionAtLeast(4, 0)) {
+                // Firebird 3 stores START WITH as the current value, the first NEXT VALUE FOR adds the increment to it
+                startValue += incrementBy;
+            }
+        }
+        return new FireBirdSequence(container, name, description, startValue, incrementBy, isSystem);
     }
 
     @Override
@@ -462,31 +468,103 @@ public class FireBirdMetaModel extends GenericMetaModel
         return null;
     }
 
+    @NotNull
     @Override
-    public JDBCStatement prepareUniqueConstraintsLoadStatement(@NotNull JDBCSession session, @NotNull GenericStructContainer owner, @Nullable GenericTableBase forParent) throws SQLException {
-        String sql = "select " +
-                "RC.RDB$RELATION_NAME TABLE_NAME," +
-                "ISGMT.RDB$FIELD_NAME as COLUMN_NAME," +
-                "CAST((ISGMT.RDB$FIELD_POSITION + 1) as SMALLINT) as KEY_SEQ," +
-                "RC.RDB$CONSTRAINT_NAME as PK_NAME," +
-                "RC.RDB$CONSTRAINT_TYPE as CONSTRAINT_TYPE " +
-                "FROM " +
-                "RDB$RELATION_CONSTRAINTS RC " +
-                "INNER JOIN RDB$INDEX_SEGMENTS ISGMT ON RC.RDB$INDEX_NAME = ISGMT.RDB$INDEX_NAME " +
-                "where RC.RDB$CONSTRAINT_TYPE IN ('PRIMARY KEY','UNIQUE') " +
-                (forParent == null ? "" : "AND RC.RDB$RELATION_NAME = ? ") +
-                "ORDER BY ISGMT.RDB$FIELD_NAME ";
+    public JDBCStatement prepareUniqueConstraintsLoadStatement(
+        @NotNull JDBCSession session,
+        @NotNull GenericStructContainer owner,
+        @Nullable GenericTableBase forParent
+    ) throws SQLException {
+        String tableFilter = forParent == null ? "" : "AND RC.RDB$RELATION_NAME = ?\n";
+        // Primary and unique keys with the columns of their index, plus CHECK constraints.
+        // A CHECK constraint is implemented by an insert (type 1) and an update (type 3) trigger with the same source;
+        // the columns it uses are the dependencies of the insert trigger.
+        String sql = "SELECT RC.RDB$RELATION_NAME AS TABLE_NAME,ISGMT.RDB$FIELD_NAME AS COLUMN_NAME,\n" +
+            "CAST(ISGMT.RDB$FIELD_POSITION + 1 AS SMALLINT) AS KEY_SEQ,RC.RDB$CONSTRAINT_NAME AS PK_NAME,\n" +
+            "RC.RDB$CONSTRAINT_TYPE AS CONSTRAINT_TYPE,CAST(NULL AS BLOB SUB_TYPE TEXT) AS CHECK_SOURCE\n" +
+            "FROM RDB$RELATION_CONSTRAINTS RC\n" +
+            "INNER JOIN RDB$INDEX_SEGMENTS ISGMT ON RC.RDB$INDEX_NAME = ISGMT.RDB$INDEX_NAME\n" +
+            "WHERE RC.RDB$CONSTRAINT_TYPE IN ('PRIMARY KEY','UNIQUE')\n" +
+            tableFilter +
+            "UNION ALL\n" +
+            "SELECT RC.RDB$RELATION_NAME,D.RDB$FIELD_NAME,CAST(1 AS SMALLINT),RC.RDB$CONSTRAINT_NAME,\n" +
+            "RC.RDB$CONSTRAINT_TYPE,T.RDB$TRIGGER_SOURCE\n" +
+            "FROM RDB$RELATION_CONSTRAINTS RC\n" +
+            "INNER JOIN RDB$CHECK_CONSTRAINTS CC ON CC.RDB$CONSTRAINT_NAME = RC.RDB$CONSTRAINT_NAME\n" +
+            "INNER JOIN RDB$TRIGGERS T ON T.RDB$TRIGGER_NAME = CC.RDB$TRIGGER_NAME AND T.RDB$TRIGGER_TYPE = " +
+            FireBirdTriggerType.BEFORE_INSERT.getType() + "\n" +
+            "LEFT JOIN RDB$DEPENDENCIES D ON D.RDB$DEPENDENT_NAME = T.RDB$TRIGGER_NAME\n" +
+            "AND D.RDB$DEPENDENT_TYPE = " + FireBirdDependency.TYPE_TRIGGER + "\n" +
+            "AND D.RDB$DEPENDED_ON_NAME = RC.RDB$RELATION_NAME AND D.RDB$FIELD_NAME IS NOT NULL\n" +
+            "WHERE RC.RDB$CONSTRAINT_TYPE = 'CHECK'\n" +
+            tableFilter +
+            "ORDER BY 2";
         JDBCPreparedStatement dbStat = session.prepareStatement(sql);
         if (forParent != null) {
             dbStat.setString(1, forParent.getName());
+            dbStat.setString(2, forParent.getName());
         }
         return dbStat;
     }
 
+    @NotNull
     @Override
     public DBSEntityConstraintType getUniqueConstraintType(@NotNull JDBCResultSet dbResult) throws DBException, SQLException {
-        String constraintType = JDBCUtils.safeGetString(dbResult, "CONSTRAINT_TYPE");
+        String constraintType = JDBCUtils.safeGetStringTrimmed(dbResult, "CONSTRAINT_TYPE");
+        if (DBSEntityConstraintType.CHECK.getName().equals(constraintType)) {
+            return DBSEntityConstraintType.CHECK;
+        }
         return "PRIMARY KEY".equals(constraintType) ? DBSEntityConstraintType.PRIMARY_KEY : DBSEntityConstraintType.UNIQUE_KEY;
+    }
+
+    @NotNull
+    @Override
+    public GenericUniqueKey createConstraintImpl(
+        @NotNull GenericTableBase table,
+        @NotNull String constraintName,
+        @NotNull DBSEntityConstraintType constraintType,
+        @Nullable JDBCResultSet dbResult,
+        boolean persisted
+    ) {
+        String checkCondition = null;
+        if (dbResult != null && constraintType == DBSEntityConstraintType.CHECK) {
+            checkCondition = FireBirdTableConstraint.extractCheckCondition(JDBCUtils.safeGetString(dbResult, "CHECK_SOURCE"));
+        }
+        return new FireBirdTableConstraint(table, constraintName, constraintType, checkCondition, persisted);
+    }
+
+    @Override
+    public boolean supportsCheckConstraints() {
+        return true;
+    }
+
+    @NotNull
+    @Override
+    public GenericTableForeignKey createTableForeignKeyImpl(
+        @NotNull GenericTableBase table,
+        String name,
+        @Nullable String remarks,
+        DBSEntityReferrer referencedKey,
+        DBSForeignKeyModifyRule deleteRule,
+        DBSForeignKeyModifyRule updateRule,
+        DBSForeignKeyDeferability deferability,
+        boolean persisted
+    ) {
+        return new FireBirdTableForeignKey(table, name, remarks, referencedKey, deleteRule, updateRule, deferability, persisted);
+    }
+
+    @NotNull
+    @Override
+    public GenericTableIndex createIndexImpl(
+        @NotNull GenericTableBase table,
+        boolean nonUnique,
+        String qualifier,
+        long cardinality,
+        String indexName,
+        DBSIndexType indexType,
+        boolean persisted
+    ) {
+        return new FireBirdTableIndex(table, nonUnique, indexName, persisted);
     }
 
     @Override

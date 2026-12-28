@@ -8,6 +8,9 @@
     </extension>
 
     <extension point="org.jkiss.dbeaver.databaseEditor">
+        <configurator class="org.jkiss.dbeaver.ext.firebird.ui.FireBirdForeignKeyConfigurator">
+            <objectType name="org.jkiss.dbeaver.ext.firebird.model.FireBirdTableForeignKey"/>
+        </configurator>
         <configurator class="org.jkiss.dbeaver.ext.firebird.ui.config.FirebirdExplainPlanConfigurator">
             <objectType name="org.jkiss.dbeaver.ext.firebird.model.FireBirdDataSource"/>
         </configurator>

@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.access.DBAUserPasswordManager;
 import org.jkiss.dbeaver.model.access.DBAuthUtils;
 import org.jkiss.dbeaver.model.navigator.DBNDataSource;
+import org.jkiss.dbeaver.registry.ApplicationPolicyProvider;
 import org.jkiss.utils.CommonUtils;
 
 public class ChangeUserPasswordPropertyTester extends PropertyTester {
@@ -34,7 +35,8 @@ public class ChangeUserPasswordPropertyTester extends PropertyTester {
             return false;
         }
         DBPDataSourceContainer container = dataSource.getDataSourceContainer();
-        return DBAuthUtils.canChangeCurrentUserPassword(container)
+        return !ApplicationPolicyProvider.getInstance().isPolicyEnabled(ApplicationPolicyProvider.POLICY_DB_USER_PASSWORD_CHANGE_DISABLED)
+            && DBAuthUtils.canChangeCurrentUserPassword(container)
             && CommonUtils.isNotEmpty(DBAuthUtils.getCurrentUserName(container))
             && DBUtils.getAdapter(DBAUserPasswordManager.class, container) != null;
     }

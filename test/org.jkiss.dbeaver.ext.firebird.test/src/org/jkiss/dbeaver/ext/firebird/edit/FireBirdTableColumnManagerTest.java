@@ -96,6 +96,33 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void undoingTypeChangeRestoresDomainAndCollation() throws DBException {
+        Mockito.when(table.getColumnDomain(Mockito.any(), Mockito.any()))
+            .thenReturn(new FireBirdColumnDomain(DOMAIN_NAME, "UNICODE_CI"));
+        FireBirdTableColumn column = loadColumn(DOMAIN_NAME);
+        // JDBC reports the underlying type of the domain
+        String loadedTypeName = column.getTypeName();
+
+        column.setTypeName("VARCHAR");
+        column.setTypeName(loadedTypeName);
+
+        Assertions.assertEquals(DOMAIN_NAME, column.getDomainName());
+        Assertions.assertEquals("TEST_NAME DOM_UUID NOT NULL COLLATE UNICODE_CI", getDeclaration(column));
+    }
+
+    @Test
+    public void columnDeclarationKeepsCollationDifferingFromDomainOnlyInCase() throws DBException {
+        FireBirdDataType domain = registerDomain(charDomain("DOM_CODE", 16, "UTF8"));
+        domain.setCollationName("CASE_COLL");
+        Mockito.when(table.getColumnDomain(Mockito.any(), Mockito.any()))
+            .thenReturn(new FireBirdColumnDomain("DOM_CODE", "case_coll"));
+        FireBirdTableColumn column = loadColumn("DOM_CODE");
+
+        // Quoted collation names are case-sensitive
+        Assertions.assertEquals("TEST_NAME DOM_CODE NOT NULL COLLATE case_coll", getDeclaration(column));
+    }
+
+    @Test
     public void columnDeclarationOmitsCollationEqualToDomain() throws DBException {
         FireBirdDataType domain = registerDomain(charDomain("DOM_CODE", 16, "UTF8"));
         domain.setCollationName("UNICODE_CI");
@@ -191,7 +218,7 @@ public class FireBirdTableColumnManagerTest extends DBeaverUnitTest {
     public void changingTypeNameUpdatesDomain() throws DBException {
         FireBirdTableColumn column = loadColumn(DOMAIN_NAME);
 
-        column.setTypeName(FireBirdFieldType.CHAR.getName());
+        column.setTypeName(FireBirdFieldType.VARCHAR.getName());
         Assertions.assertNull(column.getDomainName());
 
         column.setTypeName(DOMAIN_NAME);

@@ -24,6 +24,11 @@ public interface DBDamAccessListener {
 
     void accessChanged(@NotNull DBDamTokenManager.Status status);
 
+    /** Interactive sign-in completed and the token was saved. */
+    default void signedIn() {
+        accessChanged(DBDamTokenManager.Status.SIGNED_IN);
+    }
+
     /** A credential was renewed for the same signed-in user; active connections can authenticate in place. */
     default void accessTokenRefreshed() {
     }

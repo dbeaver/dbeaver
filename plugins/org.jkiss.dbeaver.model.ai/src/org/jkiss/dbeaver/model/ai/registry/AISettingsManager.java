@@ -19,6 +19,8 @@ package org.jkiss.dbeaver.model.ai.registry;
 import com.google.gson.*;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Status;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -33,9 +35,12 @@ import org.jkiss.dbeaver.model.ai.engine.AICredentialsProvider;
 import org.jkiss.dbeaver.model.ai.engine.AIEngineProperties;
 import org.jkiss.dbeaver.model.ai.engine.openai.OpenAIProperties;
 import org.jkiss.dbeaver.model.ai.internal.AIMessages;
+import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPApplication;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.rm.RMConstants;
+import org.jkiss.dbeaver.model.runtime.AbstractJob;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.utils.PropertySerializationUtils;
 import org.jkiss.utils.CommonUtils;
@@ -56,14 +61,16 @@ public class AISettingsManager {
     public static final Gson SAVE_PROPS_GSON = createPropertiesSaveGson();
 
     private final Set<AISettingsEventListener> settingsChangedListeners = Collections.synchronizedSet(new HashSet<>());
+    private volatile Availability availability;
 
     private AISettingsManager() {
         WorkspaceConfigEventManager.addConfigChangedListener(
             AI_CONFIGURATION_FILE_NAME, o -> {
-                // reset current context for settings to be lazily reloaded when needed
-                this.getSettingsHolder().reset();
-                this.notifyProfilesChanged();
-                this.raiseChangedEvent(this); // consider detailed event info
+                synchronized (this) {
+                    updateSettings(loadSettingsFromConfig());
+                }
+                notifyProfilesChanged();
+                raiseChangedEvent(this);
             });
     }
 
@@ -75,8 +82,39 @@ public class AISettingsManager {
     }
 
     @NotNull
-    public static synchronized AISettings getStaticSettings() {
+    public static AISettings getStaticSettings() {
         return getInstance().getSettings();
+    }
+
+    public record Availability(boolean aiDisabled, boolean aiEnabled) {
+    }
+
+    @Nullable
+    public Availability getAvailability() {
+        return availability;
+    }
+
+    public void loadSettingsInBackground() {
+        new AbstractJob("Load AI settings") {
+            @NotNull
+            @Override
+            protected IStatus run(@NotNull DBRProgressMonitor monitor) {
+                AISettings loaded = getSettings();
+                synchronized (AISettingsManager.this) {
+                    if (availability != null) {
+                        return Status.OK_STATUS;
+                    }
+                    availability = new Availability(loaded.isAiDisabled(), AIUtils.isAiEnabled());
+                }
+                raiseChangedEvent(AISettingsManager.this);
+                return Status.OK_STATUS;
+            }
+        }.schedule();
+    }
+
+    private synchronized void updateSettings(@NotNull AISettings settings) {
+        getSettingsHolder().setSettings(settings);
+        availability = new Availability(settings.isAiDisabled(), AIUtils.isAiEnabled());
     }
 
     public void addChangedListener(AISettingsEventListener listener) {
@@ -204,7 +242,7 @@ public class AISettingsManager {
             DBWorkbench.getPlatform().getConfigurationController().saveConfigurationFile(AI_CONFIGURATION_FILE_NAME, content);
 
             applyUserDefaultConfiguration(settings);
-            this.getSettingsHolder().setSettings(settings);
+            updateSettings(settings);
         } catch (Exception e) {
             log.error("Error saving AI configuration", e);
             // the settings were entered by the user, so a failed save must not stay in the log only
@@ -262,8 +300,6 @@ public class AISettingsManager {
         AISettings getSettings();
 
         void setSettings(AISettings mruSettings);
-
-        void reset();
     }
 
     private static class AISettingsLocalHolder implements AISettingsHolder {
@@ -292,11 +328,6 @@ public class AISettingsManager {
         @Override
         public synchronized void setSettings(AISettings mruSettings) {
             this.settings = mruSettings;
-        }
-
-        @Override
-        public synchronized void reset() {
-            this.settings = null;
         }
     }
 

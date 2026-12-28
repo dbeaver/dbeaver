@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,66 +17,32 @@
 package org.jkiss.dbeaver.ext.postgresql.model;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPReferentialIntegrityController;
-import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObjectType;
 
 import java.sql.ResultSet;
-import java.sql.SQLException;
 
 /**
  * PostgreTableRegular
  */
 public class PostgreTableRegular extends PostgreTable implements DBPReferentialIntegrityController {
-    public PostgreTableRegular(PostgreSchema catalog) {
+    public PostgreTableRegular(@NotNull PostgreSchema catalog) {
         super(catalog);
     }
 
-    private static final String DISABLE_REFERENTIAL_INTEGRITY_STATEMENT = "ALTER TABLE ? DISABLE TRIGGER ALL";
-    private static final String ENABLE_REFERENTIAL_INTEGRITY_STATEMENT = "ALTER TABLE ? ENABLE TRIGGER ALL";
-
-    public PostgreTableRegular(DBRProgressMonitor monitor, PostgreSchema catalog, PostgreTableRegular source) throws DBException {
+    public PostgreTableRegular(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull PostgreSchema catalog,
+        @NotNull PostgreTableRegular source
+    ) throws DBException {
         super(monitor, catalog, source, false);
     }
 
-    public PostgreTableRegular(PostgreSchema catalog, ResultSet dbResult) {
+    public PostgreTableRegular(@NotNull PostgreSchema catalog, @NotNull ResultSet dbResult) {
         super(catalog, dbResult);
-    }
-
-    @Override
-    public boolean supportsChangingReferentialIntegrity(@NotNull DBRProgressMonitor monitor) {
-        return getDataSource().getServerType().supportsDisablingAllTriggers();
-    }
-
-    @Override
-    public void enableReferentialIntegrity(@NotNull DBRProgressMonitor monitor, boolean enable) throws DBException {
-        String sql = getChangeReferentialIntegrityStatement(monitor, enable);
-        if (sql == null) {
-            return;
-        }
-        sql = sql.replace("?", getFullyQualifiedName(DBPEvaluationContext.DDL));
-        try {
-            JDBCUtils.executeInMetaSession(monitor, this, "Changing referential integrity", sql);
-        } catch (SQLException e) {
-            throw new DBException("Unable to change referential integrity", e);
-        }
-    }
-
-    @Nullable
-    @Override
-    public String getChangeReferentialIntegrityStatement(@NotNull DBRProgressMonitor monitor, boolean enable) {
-        if (!supportsChangingReferentialIntegrity(monitor)) {
-            return null;
-        }
-        if (enable) {
-            return ENABLE_REFERENTIAL_INTEGRITY_STATEMENT;
-        }
-        return DISABLE_REFERENTIAL_INTEGRITY_STATEMENT;
     }
 
     @NotNull

@@ -33,6 +33,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.ArrayList;
@@ -59,8 +60,10 @@ public class DBeaverNotificationPopup extends AbstractWorkbenchNotificationPopup
         Shell shell = window == null ? null : window.getShell();
         if (shell != null && !shell.isDisposed() && shell.isVisible() && !shell.getMinimized()) {
             setParentShell(shell);
-            // The parent keeps the popup above the workbench without covering other applications.
-            setShellStyle(getShellStyle() & ~SWT.ON_TOP);
+            // GTK needs ON_TOP to position the borderless popup on Wayland.
+            if (!RuntimeUtils.isWayland()) {
+                setShellStyle(getShellStyle() & ~SWT.ON_TOP);
+            }
         }
     }
 
