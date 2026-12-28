@@ -137,6 +137,7 @@ public class DataEditorsPreferencesInitializer extends AbstractPreferenceInitial
             }
             store.setToDefault(labels);
             store.setToDefault(icons);
+            PrefUtils.savePreferenceStore(store);
         }
     }
 }
