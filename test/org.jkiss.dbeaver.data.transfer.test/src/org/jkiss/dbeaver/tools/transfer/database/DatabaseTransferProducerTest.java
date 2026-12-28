@@ -23,10 +23,13 @@ import org.jkiss.dbeaver.model.DBPContextProvider;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCFeatureNotSupportedException;
 import org.jkiss.dbeaver.model.exec.DBCSavepoint;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.exec.DBCTransactionStateProvider;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLQueryContainer;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.runtime.DBInterruptedException;
@@ -41,6 +44,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.sql.SQLFeatureNotSupportedException;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
@@ -296,6 +304,74 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
         Mockito.verifyNoInteractions(manager);
     }
 
+    @Test
+    void waitsForRollbackOnTheSameContext() throws Exception {
+        var transactions = useStatefulManager(DBCTransactionStateProvider.State.IDLE);
+        var second = otherSource(results.getExecutionContext());
+        var rollingBack = new CountDownLatch(1);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var next = executor.submit(() -> {
+                Assertions.assertTrue(rollingBack.await(2, TimeUnit.SECONDS));
+                exportOther(second, new VoidProgressMonitor());
+                return null;
+            });
+            Mockito.doAnswer(invocation -> {
+                rollingBack.countDown();
+                Mockito.verify(second, Mockito.timeout(1000)).getExecutionContext();
+                Assertions.assertThrows(TimeoutException.class, () -> next.get(200, TimeUnit.MILLISECONDS));
+                return null;
+            }).doNothing().when(transactions).rollback(Mockito.any(), Mockito.isNull());
+
+            try {
+                export();
+                next.get(1, TimeUnit.SECONDS);
+            } finally {
+                next.cancel(true);
+            }
+        }
+        Mockito.verify(transactions, Mockito.times(2)).rollback(Mockito.any(), Mockito.isNull());
+    }
+
+    @Test
+    void cancelsWaitingTransferWithoutTouchingTheSharedTransaction() throws DBException {
+        final var transactions = useStatefulManager(DBCTransactionStateProvider.State.IDLE);
+        var second = otherSource(results.getExecutionContext());
+        var waiting = Mockito.mock(DBRProgressMonitor.class);
+        Mockito.when(waiting.isCanceled()).thenReturn(false, false, true);
+        Mockito.when(results.readData(
+            Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()
+        )).thenAnswer(invocation -> {
+            Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+                try (var independent = dataSource.openIsolatedContext(monitor, "Other connection", null)) {
+                    exportOther(otherSource(independent), new VoidProgressMonitor());
+                }
+                Assertions.assertThrows(DBInterruptedException.class, () -> exportOther(second, waiting));
+            });
+            return null;
+        });
+
+        export();
+        Mockito.verify(transactions, Mockito.never()).setAutoCommit(Mockito.same(waiting), Mockito.anyBoolean());
+    }
+
+    @Test
+    void restoresAutoCommitAndReleasesContextAfterReadFailure() throws DBException {
+        var transactions = useStatefulManager(DBCTransactionStateProvider.State.IDLE);
+        var failure = new DBException("Read failed");
+        Mockito.when(results.readData(
+            Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+            Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()
+        )).thenThrow(failure);
+
+        Assertions.assertSame(failure, Assertions.assertThrows(DBException.class, this::export));
+        Mockito.verify(transactions).setAutoCommit(monitor, true);
+
+        // A retry on the same thread could re-enter a leaked lock.
+        var second = otherSource(results.getExecutionContext());
+        Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2), () -> exportOther(second, new VoidProgressMonitor()));
+    }
+
     private void failCount() throws DBException {
         Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
         Mockito.when(results.countData(Mockito.any(), Mockito.any(), Mockito.isNull(), Mockito.anyLong()))
@@ -324,6 +400,18 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
         Mockito.when(manager.isSupportsTransactions()).thenReturn(true);
         Mockito.when(results.getExecutionContext()).thenReturn(context);
         return context;
+    }
+
+    @NotNull
+    private QueryResults otherSource(@NotNull DBCExecutionContext context) {
+        var other = Mockito.mock(QueryResults.class);
+        Mockito.when(other.getDataSource()).thenReturn(dataSource);
+        Mockito.when(other.getExecutionContext()).thenReturn(context);
+        return other;
+    }
+
+    private void exportOther(@NotNull QueryResults source, @NotNull DBRProgressMonitor progress) throws DBException {
+        new DatabaseTransferProducer(source).transferData(progress, new StreamTransferConsumer(), null, settings, null, -1);
     }
 
     private void export() throws DBException {

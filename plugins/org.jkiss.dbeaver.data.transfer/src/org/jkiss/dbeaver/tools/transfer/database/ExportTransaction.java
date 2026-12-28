@@ -20,12 +20,20 @@ package org.jkiss.dbeaver.tools.transfer.database;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBPCloseableObject;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.*;
+import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBInterruptedException;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.SQLFeatureNotSupportedException;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Limits export rollback to a transaction started by the exporter or a savepoint in the user's transaction.
@@ -37,12 +45,39 @@ record ExportTransaction(
     @Nullable DBCTransactionStateProvider.Savepoint savepoint
 ) implements AutoCloseable {
     private static final Log log = Log.getLog(ExportTransaction.class);
+    private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    // Even rollback to a savepoint can close another producer's cursor on the same connection.
+    @Nullable
+    static DBPCloseableObject lockSharedRead(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBCExecutionContext context
+    ) throws DBInterruptedException {
+        if (!requiresReadTransaction(context)) {
+            return null;
+        }
+        var lock = READ_LOCKS.computeIfAbsent(context, key -> new ReentrantLock(true));
+        try {
+            while (!lock.tryLock(100, TimeUnit.MILLISECONDS)) {
+                if (monitor.isCanceled()) {
+                    throw new DBInterruptedException("Data transfer was canceled");
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DBInterruptedException("Data transfer was canceled", e);
+        }
+        return lock::unlock;
+    }
+
+    private static boolean requiresReadTransaction(@NotNull DBCExecutionContext context) {
+        return Boolean.TRUE.equals(context.getDataSource().getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
+    }
 
     @Nullable
     static ExportTransaction open(@NotNull DBCSession session, boolean isolated, boolean countRows) throws DBCException {
         DBCExecutionContext context = session.getExecutionContext();
-        boolean requiresTransaction = isolated
-            || Boolean.TRUE.equals(context.getDataSource().getDataSourceFeature(DBPDataSource.FEATURE_LOB_REQUIRE_TRANSACTIONS));
+        boolean requiresTransaction = isolated || requiresReadTransaction(context);
         if (!requiresTransaction && !countRows) {
             return null;
         }

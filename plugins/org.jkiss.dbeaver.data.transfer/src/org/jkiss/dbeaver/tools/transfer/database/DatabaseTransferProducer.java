@@ -241,9 +241,13 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             if (context == null) {
                 throw new DBCException("Can't retrieve execution context from data container " + dataContainer);
             }
-            try (DBCExecutionContext isolated = newConnection
-                ? DBUtils.getObjectOwnerInstance(databaseObject).openIsolatedContext(monitor, "Data transfer producer", context)
-                : null) {
+            try (
+                DBCExecutionContext isolated = newConnection
+                    ? DBUtils.getObjectOwnerInstance(databaseObject).openIsolatedContext(monitor, "Data transfer producer", context)
+                    : null;
+                var readLock = newConnection || selectiveExportFromUI ? null : ExportTransaction.lockSharedRead(monitor, context)
+            ) {
+                checkCanceled(monitor);
                 if (isolated != null) {
                     context = isolated;
                     DBExecUtils.setExecutionContextDefaults(monitor, dataSource, context, defaultCatalog, null, defaultSchema);
