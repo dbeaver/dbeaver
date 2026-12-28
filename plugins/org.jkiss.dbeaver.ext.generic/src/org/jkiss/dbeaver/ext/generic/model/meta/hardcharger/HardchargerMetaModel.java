@@ -58,6 +58,12 @@ public class HardchargerMetaModel extends GenericMetaModel implements DBCQueryTr
 
     @NotNull
     @Override
+    public GenericCatalog createCatalogImpl(@NotNull GenericDataSource dataSource, @NotNull String catalogName) {
+        return new HardchargerCatalog(dataSource, catalogName);
+    }
+
+    @NotNull
+    @Override
     public HardchargerDataTypeCache createDataTypeCache(@NotNull GenericStructContainer container) {
         return new HardchargerDataTypeCache(container);
     }

@@ -56,8 +56,10 @@ import java.sql.Types;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -198,6 +200,17 @@ class HardchargerMetaModelTest {
             assertEquals(DBPDataKind.STRING, new JDBCColumnMetaData(dataSource, metadata, 0).getDataKind());
         }
         assertEquals(DBPDataKind.NUMERIC, cache.makeDataType(mock(JDBCResultSet.class), "integer", Types.INTEGER).getDataKind());
+    }
+
+    @Test
+    void onlyTheBuiltInCatalogIsASystemObject() {
+        HardchargerMetaModel model = new HardchargerMetaModel();
+        HardchargerDataSource dataSource = mock(HardchargerDataSource.class);
+        assertTrue(model.createCatalogImpl(dataSource, "system").isSystem());
+        // Temporary tables are listed under "temp".
+        for (String name : new String[] {"memory", "temp", "_hardcharger_system"}) {
+            assertFalse(model.createCatalogImpl(dataSource, name).isSystem(), name);
+        }
     }
 
     @Test
