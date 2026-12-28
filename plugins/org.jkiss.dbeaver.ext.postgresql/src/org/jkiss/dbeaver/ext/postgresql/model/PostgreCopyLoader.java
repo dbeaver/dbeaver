@@ -41,10 +41,12 @@ import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -165,8 +167,8 @@ public class PostgreCopyLoader implements DBSDataBulkLoader, DBSDataBulkLoader.B
                 }
                 Object srcValue = attributeValues[mapping.srcPos];
                 if (!DBUtils.isNullValue(srcValue)) {
-                    if (srcValue instanceof Number) {
-                        line.append(srcValue);
+                    if (srcValue instanceof Number number) {
+                        line.append(convertNumberValueToCell(number, mapping.tableAttr.getTypeID()));
                     } else {
                         String strValue = mapping.valueHandler.getValueDisplayString(
                             mapping.tableAttr, srcValue, DBDDisplayFormat.NATIVE);
@@ -183,6 +185,27 @@ public class PostgreCopyLoader implements DBSDataBulkLoader, DBSDataBulkLoader.B
         } catch (IOException e) {
             throw new DBCException("Error writing CSV line", e);
         }
+    }
+
+    @NotNull
+    static String convertNumberValueToCell(@NotNull Number value, int targetType) {
+        if (targetType != Types.SMALLINT && targetType != Types.INTEGER && targetType != Types.BIGINT) {
+            return value.toString();
+        }
+        if (value instanceof BigDecimal decimal) {
+            try {
+                return Long.toString(decimal.longValueExact());
+            } catch (ArithmeticException ignored) {
+                // Let COPY reject fractional or out-of-range values without truncating them.
+            }
+        } else if (value instanceof Double || value instanceof Float) {
+            double number = value.doubleValue();
+            // The upper bound is exclusive: converting Long.MAX_VALUE to double rounds it to 2^63.
+            if (number >= -0x1.0p63 && number < 0x1.0p63 && number == Math.rint(number)) {
+                return Long.toString((long) number);
+            }
+        }
+        return value.toString();
     }
 
     @NotNull
