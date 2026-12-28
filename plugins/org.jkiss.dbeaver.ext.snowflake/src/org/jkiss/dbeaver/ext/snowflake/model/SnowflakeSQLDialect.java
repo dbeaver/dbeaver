@@ -325,6 +325,7 @@ public class SnowflakeSQLDialect extends GenericSQLDialect implements TPRuleProv
 
     public SnowflakeSQLDialect() {
         super("Snowflake", "snowflake");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER);
     }
 
     public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {

@@ -29,6 +29,7 @@ import org.jkiss.utils.ArrayUtils;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.*;
+import java.util.function.BiPredicate;
 
 /**
  * Basic SQL Dialect
@@ -36,6 +37,14 @@ import java.util.*;
 public class BasicSQLDialect extends AbstractSQLDialect implements SQLDialectRelational {
 
     public static final String ID = "basic";
+
+    public static final BiPredicate<String, String> NO_SYSTEM_CATALOG = (schema, table) -> false;
+
+    // Quoted identifiers can distinguish user schemas from system schemas by case.
+    protected static final String INFORMATION_SCHEMA_UPPER = "INFORMATION_SCHEMA";
+    protected static final String INFORMATION_SCHEMA_LOWER = "information_schema";
+    public static final BiPredicate<String, String> INFORMATION_SCHEMA_IGNORE_CASE =
+        (schema, table) -> INFORMATION_SCHEMA_LOWER.equals(schema.toLowerCase(Locale.ROOT));
 
     public static final BasicSQLDialect INSTANCE = new BasicSQLDialect();
 
@@ -79,6 +88,24 @@ public class BasicSQLDialect extends AbstractSQLDialect implements SQLDialectRel
 
     private static final String[] COMMIT_KEYWORDS = { SQLConstants.KEYWORD_COMMIT };
     private static final String[] ROLLBACK_KEYWORDS = { SQLConstants.KEYWORD_ROLLBACK };
+
+    @NotNull
+    protected BiPredicate<String, String> systemCatalog = NO_SYSTEM_CATALOG;
+
+    @NotNull
+    protected static BiPredicate<String, String> systemSchemas(@NotNull String... names) {
+        return (schema, table) -> ArrayUtils.contains(names, schema);
+    }
+
+    @NotNull
+    protected static BiPredicate<String, String> systemSchemasIgnoreCase(@NotNull String... names) {
+        return (schema, table) -> ArrayUtils.containsIgnoreCase(names, schema);
+    }
+
+    @Override
+    public boolean isSystemCatalogRelation(@NotNull String namespace, @NotNull String name) {
+        return systemCatalog.test(namespace, name);
+    }
 
     protected BasicSQLDialect() {
         loadStandardKeywords();

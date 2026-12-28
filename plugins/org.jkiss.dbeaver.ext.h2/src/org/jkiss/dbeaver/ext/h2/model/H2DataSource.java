@@ -97,11 +97,16 @@ public class H2DataSource extends GenericDataSource {
         @Nullable String url,
         @NotNull Properties connectProps
     ) throws DBCException {
-        if (url != null && isEmbedded(url) && !url.startsWith(H2_URL_PREFIX + "mem:")) {
+        var application = DBWorkbench.getPlatform().getApplication();
+        if (application.isMultiuser()) {
+            if (!getContainer().getDriver().isEmbedded() && !isRemoteURL(url)) {
+                throw new DBCException("The H2 Server driver only supports TCP and SSL connections in multi-user applications");
+            }
+        } else if (url != null && isEmbedded(url) && !url.startsWith(H2_URL_PREFIX + "mem:")) {
             validateDatabaseFile(monitor, url);
         }
         Predicate<String> confirmation = script -> {
-            if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
+            if (application.isMultiuser()) {
                 return false;
             }
             UIServiceConnectionInit service = DBWorkbench.getService(UIServiceConnectionInit.class);
@@ -115,17 +120,10 @@ public class H2DataSource extends GenericDataSource {
     }
 
     private static boolean isEmbedded(@NotNull String url) {
-        return url.startsWith(H2_URL_PREFIX) && !url.startsWith(H2_URL_PREFIX_TCP) && !url.startsWith(H2_URL_PREFIX_SSL);
+        return url.startsWith(H2_URL_PREFIX) && !isRemoteURL(url);
     }
 
     private void validateDatabaseFile(@NotNull DBRProgressMonitor monitor, @NotNull String url) throws DBCException {
-        if (DBWorkbench.getPlatform().getApplication().isMultiuser()) {
-            // The server checks driver permissions in beforeConnect. A server driver cannot authorize a local file.
-            if (!getContainer().getDriver().isEmbedded()) {
-                throw new DBCException("Opening H2 database files requires an embedded driver");
-            }
-            return;
-        }
         // A reconnect can reuse the data source after closing all its contexts.
         if (url.equals(approvedDatabaseUrl) && hasDefaultInstance() &&
             Arrays.stream(getDefaultInstance().getAllContexts()).anyMatch(JDBCExecutionContext::isConnected)
@@ -211,5 +209,9 @@ public class H2DataSource extends GenericDataSource {
             return new H2ConnectionImpl(context, monitor, purpose, taskTitle);
         }
         return super.createConnection(monitor, context, purpose, taskTitle);
+    }
+
+    private static boolean isRemoteURL(@Nullable String url) {
+        return url != null && (url.startsWith(H2_URL_PREFIX_TCP) || url.startsWith(H2_URL_PREFIX_SSL));
     }
 }

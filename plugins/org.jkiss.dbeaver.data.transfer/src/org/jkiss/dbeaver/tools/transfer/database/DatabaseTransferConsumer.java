@@ -898,7 +898,8 @@ public class DatabaseTransferConsumer implements IDataTransferConsumer<DatabaseC
                 log.error("Error refreshing database model", e);
             }
             DBSDataManipulator targetObject = getTargetObject();
-            if (targetObject != null) {
+            // An empty transfer may end before the target exists in the database.
+            if (targetObject != null && (!useDirectTarget || rowsExported > 0 || targetObject.isPersisted())) {
                 // Refresh node first (this will refresh table data as well)
                 try {
                     DBNModel navigatorModel = DBNUtils.getNavigatorModel(targetObject);

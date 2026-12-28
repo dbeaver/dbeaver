@@ -21,6 +21,8 @@ import org.eclipse.equinox.internal.security.storage.provider.IValidatingPasswor
 import org.eclipse.equinox.security.storage.provider.IPreferencesContainer;
 import org.eclipse.equinox.security.storage.provider.PasswordProvider;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
+import org.jkiss.dbeaver.model.security.DBSecurityProviders;
 
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -46,9 +48,13 @@ public class MacOSPasswordProvider extends PasswordProvider implements IValidati
             // for one file would make the other files unreadable.
             throw new UnsupportedOperationException("Changing the macOS Keychain encryption password is not supported");
         }
-        byte[] password = MacOSKeychain.getPassword();
-        if (password == null && (passwordType & CREATE_NEW_PASSWORD) == 0) {
-            throw new IllegalStateException("macOS Keychain encryption password is missing");
+        boolean create = (passwordType & CREATE_NEW_PASSWORD) != 0;
+        byte[] password = create ? MacOSKeychain.getPassword() : MacOSKeychain.getExistingPassword();
+        if (password == null && !create) {
+            throw DBKeychainException.missingPassword(
+                "macOS Keychain encryption password is missing", container,
+                MacOSKeychain::getExistingPassword, DBSecurityProviders.MACOS_KEYCHAIN
+            );
         }
         if (password == null) {
             byte[] random = new byte[PASSWORD_LENGTH];

@@ -50,7 +50,9 @@ public class IoTDBDataSource extends GenericDataSource {
                            @NotNull DBPDataSourceContainer container,
                            @NotNull GenericMetaModel metaModel,
                            boolean tree) throws DBException {
-        super(monitor, container, metaModel, new GenericSQLDialect());
+        super(monitor, container, metaModel, GenericSQLDialect.withSystemCatalog(
+            tree ? GenericSQLDialect.NO_SYSTEM_CATALOG : GenericSQLDialect.INFORMATION_SCHEMA_IGNORE_CASE
+        ));
         this.isTree = tree;
     }
 

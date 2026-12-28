@@ -228,6 +228,14 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             DBCExecutionContext context;
             if (dataContainer instanceof DBPContextProvider contextProvider) {
                 context = contextProvider.getExecutionContext();
+                if (context == null) {
+                    // The SQL editor may still be opening its own connection after a reconnect.
+                    SQLQueryContainer query = GeneralUtils.adapt(dataContainer, SQLQueryContainer.class);
+                    if (query != null) {
+                        context = query.awaitExecutionContext(monitor);
+                        checkCanceled(monitor);
+                    }
+                }
             } else {
                 context = DBUtils.getDefaultContext(dataContainer, false);
             }
