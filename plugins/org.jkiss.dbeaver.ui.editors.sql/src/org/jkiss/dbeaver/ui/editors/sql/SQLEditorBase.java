@@ -1116,7 +1116,7 @@ public abstract class SQLEditorBase extends BaseTextEditor implements
                 new Document(query.getText())
             );
         }
-        return SQLScriptParser.parseParametersAndVariables(context, 0, query.getLength());
+        return SQLScriptParser.parseParametersAndVariables(context, 0, context.getDocument().getLength());
     }
 
     public boolean isDisposed() {
