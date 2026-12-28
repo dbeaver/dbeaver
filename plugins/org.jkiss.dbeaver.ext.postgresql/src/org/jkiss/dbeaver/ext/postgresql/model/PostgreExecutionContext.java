@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
+import org.jkiss.dbeaver.ext.postgresql.model.jdbc.PostgreDriverWrapper;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPConnectionBootstrap;
 import org.jkiss.dbeaver.model.exec.*;
@@ -51,6 +52,7 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
     private String activeUser;
     private long activeSchemaId;
     private boolean isolatedContext;
+    private PostgreDriverWrapper driverWrapper;
 
     public PostgreExecutionContext(@NotNull PostgreDatabase database, @NotNull String purpose) {
         super(database, purpose);
@@ -70,22 +72,19 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
             return TransactionState.UNKNOWN;
         }
         try {
-            // CURRENT_TIMESTAMP stays fixed across statements in a transaction, including BEGIN READ ONLY.
-            // Comparing two separate statements avoids treating a timestamp collision as an idle connection.
-            String sql = "SELECT CURRENT_TIMESTAMP::text";
-            String first = JDBCUtils.queryString(connection, sql);
-            String second = JDBCUtils.queryString(connection, sql);
-            if (first == null || second == null) {
-                return TransactionState.UNKNOWN;
-            }
-            return first.equals(second) ? TransactionState.OPEN : TransactionState.IDLE;
-        } catch (SQLException e) {
-            if (PostgreConstants.ERROR_TRANSACTION_ABORTED.equals(e.getSQLState())) {
-                return TransactionState.FAILED;
-            }
+            return getDriverWrapper(connection).getTransactionState(connection);
+        } catch (SQLException | LinkageError e) {
             log.debug("Cannot determine PostgreSQL transaction state", e);
             return TransactionState.UNKNOWN;
         }
+    }
+
+    @NotNull
+    protected synchronized PostgreDriverWrapper getDriverWrapper(@NotNull Connection connection) throws SQLException {
+        if (driverWrapper == null) {
+            driverWrapper = PostgreDriverWrapper.load(connection.getClass().getClassLoader());
+        }
+        return driverWrapper;
     }
 
     @Nullable

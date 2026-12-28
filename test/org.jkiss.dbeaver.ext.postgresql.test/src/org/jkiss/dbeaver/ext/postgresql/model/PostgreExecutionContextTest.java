@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.postgresql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.redshift.PostgreServerRedshift;
+import org.jkiss.dbeaver.ext.postgresql.model.jdbc.PostgreDriverWrapper;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
@@ -92,26 +93,27 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void onlyDistinctTransactionStartTimesIndicateIdle() throws SQLException {
+    public void readsCurrentDriverStateWithoutExecutingSql() throws SQLException {
         usePostgreConnection();
-        Mockito.when(session.prepareStatement("SELECT CURRENT_TIMESTAMP::text")).thenReturn(defaultsStatement);
-        Mockito.when(defaultsResults.next()).thenReturn(true, true, true, true, true, false);
-        Mockito.when(defaultsResults.getString(1)).thenReturn("10:00", "10:00", "10:01", "10:02", "10:03");
+        var wrapper = Mockito.mock(PostgreDriverWrapper.class);
+        Mockito.doReturn(wrapper).when(context).getDriverWrapper(session);
+        Mockito.when(wrapper.getTransactionState(session))
+            .thenReturn(TransactionState.IDLE, TransactionState.OPEN, TransactionState.FAILED)
+            .thenThrow(new NoSuchMethodError());
 
-        Assertions.assertEquals(TransactionState.OPEN, context.getServerTransactionState());
         Assertions.assertEquals(TransactionState.IDLE, context.getServerTransactionState());
+        Assertions.assertEquals(TransactionState.OPEN, context.getServerTransactionState());
+        Assertions.assertEquals(TransactionState.FAILED, context.getServerTransactionState());
         Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
-        Mockito.verify(session, Mockito.never()).setAutoCommit(ArgumentMatchers.anyBoolean());
+        Mockito.verifyNoInteractions(session);
     }
 
     @Test
-    public void failedStateQueryNeverImpliesIdle() throws SQLException {
+    public void unavailableDriverApiNeverImpliesIdle() {
         usePostgreConnection();
-        Mockito.when(session.prepareStatement("SELECT CURRENT_TIMESTAMP::text"))
-            .thenThrow(new SQLException("Aborted", "25P02"), new SQLException("Disconnected"));
 
-        Assertions.assertEquals(TransactionState.FAILED, context.getServerTransactionState());
         Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
+        Mockito.verifyNoInteractions(session);
     }
 
     @NotNull
