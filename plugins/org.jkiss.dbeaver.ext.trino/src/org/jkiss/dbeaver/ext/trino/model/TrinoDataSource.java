@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,18 +24,58 @@ import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.utils.CommonUtils;
 
+import java.util.Map;
+import java.util.Set;
+
 public class TrinoDataSource extends GenericDataSource {
+    private static final Map<String, Set<Integer>> LAMBDA_ARGUMENTS = Map.ofEntries(
+        Map.entry("ALL_MATCH", Set.of(2)),
+        Map.entry("ANY_MATCH", Set.of(2)),
+        Map.entry("ARRAY_SORT", Set.of(2)),
+        Map.entry("FILTER", Set.of(2)),
+        Map.entry("MAP_FILTER", Set.of(2)),
+        Map.entry("MAP_ZIP_WITH", Set.of(3)),
+        Map.entry("NONE_MATCH", Set.of(2)),
+        Map.entry("REDUCE", Set.of(3, 4)),
+        Map.entry("REGEXP_REPLACE", Set.of(3)),
+        Map.entry("TRANSFORM", Set.of(2)),
+        Map.entry("TRANSFORM_KEYS", Set.of(2)),
+        Map.entry("TRANSFORM_VALUES", Set.of(2)),
+        Map.entry("ZIP_WITH", Set.of(3))
+    );
+
+    private static final SQLDialectFeatures DIALECT_FEATURES = new AbstractSQLDialectFeatures() {
+        @NotNull
+        @Override
+        public Map<String, Set<Integer>> getLambdaCallArgumentPositions() {
+            return LAMBDA_ARGUMENTS;
+        }
+
+        @NotNull
+        @Override
+        public Set<String> getTypedLiteralPrefixes() {
+            return Set.of("DECIMAL", "UUID", "IPADDRESS");
+        }
+    };
 
     TrinoDataSource(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSourceContainer container,
         @NotNull TrinoMetaModel metaModel
     ) throws DBException {
-        super(monitor, container, metaModel, new GenericSQLDialect());
+        super(monitor, container, metaModel, new GenericSQLDialect() {
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return DIALECT_FEATURES;
+            }
+        });
     }
 
     @NotNull

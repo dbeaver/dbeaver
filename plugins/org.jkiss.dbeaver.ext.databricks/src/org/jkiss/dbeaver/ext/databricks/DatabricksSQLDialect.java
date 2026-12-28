@@ -34,6 +34,7 @@ import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class DatabricksSQLDialect extends GenericSQLDialect {
@@ -58,6 +59,26 @@ public class DatabricksSQLDialect extends GenericSQLDialect {
 
     private static final class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
+        private static final Map<String, Set<Integer>> LAMBDA_ARGUMENTS = Map.ofEntries(
+            Map.entry("AGGREGATE", Set.of(3, 4)),
+            Map.entry("ARRAY_SORT", Set.of(2)),
+            Map.entry("EXISTS", Set.of(2)),
+            Map.entry("FILTER", Set.of(2)),
+            Map.entry("FORALL", Set.of(2)),
+            Map.entry("MAP_FILTER", Set.of(2)),
+            Map.entry("MAP_ZIP_WITH", Set.of(3)),
+            Map.entry("REDUCE", Set.of(3, 4)),
+            Map.entry("TRANSFORM", Set.of(2)),
+            Map.entry("TRANSFORM_KEYS", Set.of(2)),
+            Map.entry("TRANSFORM_VALUES", Set.of(2)),
+            Map.entry("ZIP_WITH", Set.of(3))
+        );
+
+        @NotNull
+        @Override
+        public Map<String, Set<Integer>> getLambdaCallArgumentPositions() {
+            return LAMBDA_ARGUMENTS;
+        }
 
         /** Databricks resolves columns before compound-statement variables and routine parameters.
          *

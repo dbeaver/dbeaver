@@ -33,12 +33,21 @@ public final class LSMAnalyzerParameters {
     private final List<Map.Entry<Integer, Set<String>>> namedParameterPrefixes;
     private final boolean variablesEnabled;
     private final boolean hashLineCommentsEnabled;
+    private final boolean doubleAmpersandForLogicalAnd;
+    private final boolean matchAgainstSupported;
+    private final boolean limitBySupported;
+    private final boolean postgreSQLSymbolicOperatorsSupported;
+    private final Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax;
     private final SQLDialectFeatures.ProceduralSyntaxFamily proceduralSyntaxFamily;
     private final SQLDialectFeatures.TrailingSelectIntoSupport trailingSelectIntoSupport;
     private final Set<String> typeModifierKeywords;
+    private final Set<String> typedLiteralPrefixes;
+    private final boolean supportsArbitraryTypedLiteralPrefixes;
+    private final SQLDialectFeatures.CollectionConstructorSyntax collectionConstructorSyntax;
     private final Set<String> signatureModifierKeywords;
     private final Set<String> knownTypeNames;
     private final SQLDialectFeatures.KnownValues knownValues;
+    private final Map<String, Set<Integer>> lambdaCallArgumentPositions;
 
     private LSMAnalyzerParameters(
         @NotNull Map<String, String> knownIdentifierQuotes,
@@ -48,12 +57,21 @@ public final class LSMAnalyzerParameters {
         @NotNull List<Map.Entry<Integer, Set<String>>> namedParameterPrefixes,
         boolean variablesEnabled,
         boolean hashLineCommentsEnabled,
+        boolean doubleAmpersandForLogicalAnd,
+        boolean matchAgainstSupported,
+        boolean limitBySupported,
+        boolean postgreSQLSymbolicOperatorsSupported,
+        @NotNull Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax,
         @NotNull SQLDialectFeatures.ProceduralSyntaxFamily proceduralSyntaxFamily,
         @NotNull SQLDialectFeatures.TrailingSelectIntoSupport trailingSelectIntoSupport,
         @NotNull Set<String> typeModifierKeywords,
+        @NotNull Set<String> typedLiteralPrefixes,
+        boolean supportsArbitraryTypedLiteralPrefixes,
+        @NotNull SQLDialectFeatures.CollectionConstructorSyntax collectionConstructorSyntax,
         @NotNull Set<String> signatureModifierKeywords,
         @NotNull Set<String> knownTypeNames,
-        @NotNull SQLDialectFeatures.KnownValues knownValues
+        @NotNull SQLDialectFeatures.KnownValues knownValues,
+        @NotNull Map<String, Set<Integer>> lambdaCallArgumentPositions
     ) {
         this.knownIdentifierQuotes = knownIdentifierQuotes;
         this.isSqlParametersEnabled = isSqlParametersEnabled;
@@ -62,12 +80,21 @@ public final class LSMAnalyzerParameters {
         this.namedParameterPrefixes = namedParameterPrefixes;
         this.variablesEnabled = variablesEnabled;
         this.hashLineCommentsEnabled = hashLineCommentsEnabled;
+        this.doubleAmpersandForLogicalAnd = doubleAmpersandForLogicalAnd;
+        this.matchAgainstSupported = matchAgainstSupported;
+        this.limitBySupported = limitBySupported;
+        this.postgreSQLSymbolicOperatorsSupported = postgreSQLSymbolicOperatorsSupported;
+        this.vendorExpressionSyntax = Set.copyOf(vendorExpressionSyntax);
         this.proceduralSyntaxFamily = proceduralSyntaxFamily;
         this.trailingSelectIntoSupport = trailingSelectIntoSupport;
         this.typeModifierKeywords = typeModifierKeywords;
+        this.typedLiteralPrefixes = typedLiteralPrefixes;
+        this.supportsArbitraryTypedLiteralPrefixes = supportsArbitraryTypedLiteralPrefixes;
+        this.collectionConstructorSyntax = collectionConstructorSyntax;
         this.signatureModifierKeywords = signatureModifierKeywords;
         this.knownTypeNames = knownTypeNames;
         this.knownValues = knownValues;
+        this.lambdaCallArgumentPositions = lambdaCallArgumentPositions;
     }
 
     @NotNull
@@ -100,6 +127,27 @@ public final class LSMAnalyzerParameters {
         return this.hashLineCommentsEnabled;
     }
 
+    public boolean usesDoubleAmpersandForLogicalAnd() {
+        return this.doubleAmpersandForLogicalAnd;
+    }
+
+    public boolean supportsMatchAgainst() {
+        return this.matchAgainstSupported;
+    }
+
+    public boolean supportsLimitBy() {
+        return this.limitBySupported;
+    }
+
+    public boolean supportsPostgreSQLSymbolicOperators() {
+        return this.postgreSQLSymbolicOperatorsSupported;
+    }
+
+    @NotNull
+    public Set<SQLDialectFeatures.VendorExpressionSyntax> vendorExpressionSyntax() {
+        return this.vendorExpressionSyntax;
+    }
+
     @NotNull
     public SQLDialectFeatures.ProceduralSyntaxFamily proceduralSyntaxFamily() {
         return this.proceduralSyntaxFamily;
@@ -116,6 +164,20 @@ public final class LSMAnalyzerParameters {
     }
 
     @NotNull
+    public Set<String> typedLiteralPrefixes() {
+        return this.typedLiteralPrefixes;
+    }
+
+    public boolean supportsArbitraryTypedLiteralPrefixes() {
+        return this.supportsArbitraryTypedLiteralPrefixes;
+    }
+
+    @NotNull
+    public SQLDialectFeatures.CollectionConstructorSyntax collectionConstructorSyntax() {
+        return this.collectionConstructorSyntax;
+    }
+
+    @NotNull
     public Set<String> signatureModifierKeywords() {
         return this.signatureModifierKeywords;
     }
@@ -128,6 +190,11 @@ public final class LSMAnalyzerParameters {
     @NotNull
     public SQLDialectFeatures.KnownValues knownValues() {
         return this.knownValues;
+    }
+
+    @NotNull
+    public Map<String, Set<Integer>> lambdaCallArgumentPositions() {
+        return this.lambdaCallArgumentPositions;
     }
 
     @NotNull
@@ -155,12 +222,21 @@ public final class LSMAnalyzerParameters {
             namedParameterPrefixes,
             syntaxManager.isVariablesEnabled(),
             Arrays.asList(Objects.requireNonNullElseGet(dialect.getSingleLineComments(), () -> new String[0])).contains("#"),
+            features.usesDoubleAmpersandForLogicalAnd(),
+            features.supportsMatchAgainst(),
+            features.supportsLimitBy(),
+            features.supportsPostgreSQLSymbolicOperators(),
+            features.getVendorExpressionSyntax(),
             features.getProceduralSyntaxFamily(),
             features.getTrailingSelectIntoSupport(),
             features.getTypeModifierKeywords(),
+            features.getTypedLiteralPrefixes(),
+            features.supportsArbitraryTypedLiteralPrefixes(),
+            features.getCollectionConstructorSyntax(),
             features.getSignatureModifierKeywords(),
             knownTypeNames,
-            features.getKnownValues()
+            features.getKnownValues(),
+            features.getLambdaCallArgumentPositions()
         );
     }
 }

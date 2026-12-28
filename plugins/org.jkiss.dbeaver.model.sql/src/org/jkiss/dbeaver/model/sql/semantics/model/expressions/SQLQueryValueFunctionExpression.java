@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
@@ -132,7 +133,11 @@ public class SQLQueryValueFunctionExpression extends SQLQueryValueExpression {
     }
 
     protected boolean hasUnambiguousArgumentList() {
-        return true;
+        return this.operands.stream().noneMatch(
+            operand -> operand.getSyntaxNode().getNodeKindId() == SQLStandardParser.RULE_namedCallArgument
+        ) && this.modifiers.stream().noneMatch(
+            modifier -> modifier.getSyntaxNode().getNodeKindId() == SQLStandardParser.RULE_chainedCallArguments
+        );
     }
 
     @NotNull

@@ -55,7 +55,7 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
     public static class FiltersData<T> {
 
         @NotNull
-        private static final FiltersData<?> EMPTY = new FiltersData<>(null, null, null, null, null, null, null);
+        private static final FiltersData<?> EMPTY = new FiltersData<>(null, null, null, null, null, null, null, null, null);
 
         @NotNull
         @SuppressWarnings("unchecked")
@@ -67,7 +67,7 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         public static <T> FiltersData<T> of(
             @Nullable T where, @Nullable T groupBy, @Nullable T having, @Nullable T orderBy, @Nullable T rowLimit
         ) {
-            return new FiltersData<>(where, groupBy, having, null, orderBy, null, rowLimit);
+            return new FiltersData<>(where, groupBy, having, null, orderBy, null, null, null, rowLimit);
         }
 
         @NotNull
@@ -88,6 +88,10 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         @Nullable
         public final T windowClause;
         @Nullable
+        private final T streamingWindowClause;
+        @Nullable
+        private final T limitByClause;
+        @Nullable
         private final T rowLimitClause;
 
         private FiltersData(
@@ -97,6 +101,8 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             @Nullable T qualify,
             @Nullable T orderBy,
             @Nullable T window,
+            @Nullable T streamingWindow,
+            @Nullable T limitBy,
             @Nullable T rowLimit
         ) {
             this.whereClause = where;
@@ -105,6 +111,8 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             this.qualifyClause = qualify;
             this.orderByClause = orderBy;
             this.windowClause = window;
+            this.streamingWindowClause = streamingWindow;
+            this.limitByClause = limitBy;
             this.rowLimitClause = rowLimit;
         }
     }
@@ -149,6 +157,8 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             filterExprs.qualifyClause,
             filterExprs.orderByClause,
             filterExprs.windowClause,
+            filterExprs.streamingWindowClause,
+            filterExprs.limitByClause,
             distinctOn,
             filterExprs.rowLimitClause
         );
@@ -170,6 +180,8 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             filterScopes.qualifyClause,
             filterScopes.orderByClause,
             filterScopes.windowClause,
+            filterScopes.streamingWindowClause,
+            filterScopes.limitByClause,
             filterScopes.rowLimitClause
         ).filter(Objects::nonNull).forEach(this::registerLexicalScope);
 
@@ -222,6 +234,21 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         return this.filterExprs.rowLimitClause;
     }
 
+    @Nullable
+    public SQLQueryValueExpression getLimitByClause() {
+        return this.filterExprs.limitByClause;
+    }
+
+    @Nullable
+    public SQLQueryValueExpression getStreamingWindowClause() {
+        return this.filterExprs.streamingWindowClause;
+    }
+
+    public boolean isEmitChanges() {
+        STMTreeNode table = this.getSyntaxNode().findFirstChildOfName(STMKnownRuleNames.tableExpression);
+        return table != null && table.findFirstChildOfName(STMKnownRuleNames.emitChangesClause) != null;
+    }
+
     /**
      * TODO Expose query-local window declarations to navigation and window-name completion.
      * Until then only the value operands are resolved, using the query input.
@@ -258,8 +285,14 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
         if (this.filterExprs.windowClause != null) {
             this.filterExprs.windowClause.resolveRowSources(resolvedContext, statistics);
         }
+        if (this.filterExprs.streamingWindowClause != null) {
+            this.filterExprs.streamingWindowClause.resolveRowSources(resolvedContext, statistics);
+        }
         if (this.filterExprs.orderByClause != null) {
             this.filterExprs.orderByClause.resolveRowSources(resolvedContext, statistics);
+        }
+        if (this.filterExprs.limitByClause != null) {
+            this.filterExprs.limitByClause.resolveRowSources(resolvedContext, statistics);
         }
         if (this.distinctOn != null) {
             this.distinctOn.resolveRowSources(resolvedContext, statistics);
@@ -341,6 +374,12 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
             }
             this.filterScopes.windowClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(unresolvedResult));
         }
+        if (this.filterExprs.streamingWindowClause != null) {
+            if (!this.filterExprs.streamingWindowClause.tryResolveValueRelations(unresolvedResult, statistics)) {
+                return resolvedResult;
+            }
+            this.filterScopes.streamingWindowClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(unresolvedResult));
+        }
         if (this.filterExprs.qualifyClause != null) {
             if (!this.filterExprs.qualifyClause.tryResolveContextAwareValueRelations(filtersContext, unresolvedResult, statistics)) {
                 return resolvedResult;
@@ -358,6 +397,13 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                 return resolvedResult;
             }
             this.filterScopes.orderByClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(clauseCtx));
+        }
+        if (this.filterExprs.limitByClause != null) {
+            // Per-key limits use SELECT columns and projection aliases, like ClickHouse's ORDER BY.
+            if (!this.filterExprs.limitByClause.tryResolveContextAwareValueRelations(filtersContext, unresolvedResult, statistics)) {
+                return resolvedResult;
+            }
+            this.filterScopes.limitByClause.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(filtersContext));
         }
 
         if (this.tailScope != null) {
@@ -516,7 +562,9 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                 tableExpr.findFirstChildOfName(STMKnownRuleNames.havingClause),
                 tableExpr.findFirstChildOfName(STMKnownRuleNames.qualifyClause),
                 tableExpr.findFirstChildOfName(STMKnownRuleNames.orderByClause),
-                tableExpr.findFirstChildOfName(STMKnownRuleNames.windowClause)
+                tableExpr.findFirstChildOfName(STMKnownRuleNames.windowClause),
+                tableExpr.findFirstChildOfName(STMKnownRuleNames.streamingWindowClause),
+                tableExpr.findFirstChildOfName(STMKnownRuleNames.limitByClause)
             };
             // Dialects can place WINDOW on either side of QUALIFY.
             int[] clauseOrder = IntStream.range(0, filterNodes.length).filter(i -> filterNodes[i] != null).boxed()
@@ -539,6 +587,11 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
                                 SQLQueryGroupingModel.recognize(filterNode, exprScope.lexicalScope, recognizer);
                             case SQLStandardParser.RULE_windowClause ->
                                 recognizer.collectWindowClause(filterNode, exprScope.lexicalScope);
+                            case SQLStandardParser.RULE_streamingWindowClause, SQLStandardParser.RULE_limitByClause ->
+                                new SQLQueryValueFlattenedExpression(filterNode, filterNode.findNonErrorChildren().stream()
+                                    .filter(child -> !(child instanceof STMTreeTermNode))
+                                    .map(child -> recognizer.collectValueExpression(child, exprScope.lexicalScope))
+                                    .toList());
                             default -> recognizer.collectValueExpression(filterNode, exprScope.lexicalScope);
                         };
                         nextScopeNodes[prevScopeIndex] = filterNode;
@@ -586,8 +639,9 @@ public class SQLQueryRowsProjectionModel extends SQLQueryRowsSourceModel {
 
             projectionModel = ctor.apply(
                 syntaxNode, selectListScope, source, fromScope,
-                new FiltersData<>(filterExprs[0], filterExprs[1], filterExprs[2], filterExprs[3], filterExprs[4], filterExprs[5], rowLimitExpr),
-                new FiltersData<>(scopes[1], scopes[2], scopes[3], scopes[4], scopes[5], scopes[6], rowLimitScope),
+                new FiltersData<>(filterExprs[0], filterExprs[1], filterExprs[2], filterExprs[3],
+                    filterExprs[4], filterExprs[5], filterExprs[6], filterExprs[7], rowLimitExpr),
+                new FiltersData<>(scopes[1], scopes[2], scopes[3], scopes[4], scopes[5], scopes[6], scopes[7], scopes[8], rowLimitScope),
                 resultModel, tailScope, distinctOn
             );
         } else {

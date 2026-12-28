@@ -39,10 +39,12 @@ import java.util.List;
 public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
 
     private static final List<Class<? extends DBSObject>> ALLOWED_OBJECT_TYPES = List.of(DBSSequence.class, DBSVariable.class);
+    private static final List<Class<? extends DBSObject>> SEQUENCE_OBJECT_TYPES = List.of(DBSSequence.class);
 
     private static final Log log = Log.getLog(SQLQueryValueReferenceExpression.class);
 
     private final boolean rowRefAllowed;
+    private final boolean sequenceNextValue;
 
     @Nullable
     private final SQLQueryComplexName name;
@@ -55,8 +57,18 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
         boolean rowRefAllowed,
         @Nullable SQLQueryComplexName name
     ) {
+        this(syntaxNode, rowRefAllowed, name, false);
+    }
+
+    public SQLQueryValueReferenceExpression(
+        @NotNull STMTreeNode syntaxNode,
+        boolean rowRefAllowed,
+        @Nullable SQLQueryComplexName name,
+        boolean sequenceNextValue
+    ) {
         super(syntaxNode);
         this.rowRefAllowed = rowRefAllowed;
+        this.sequenceNextValue = sequenceNextValue;
         this.name = name;
     }
 
@@ -84,7 +96,7 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
     @Nullable
     @Override
     public SQLQuerySymbol getColumnNameIfTrivialExpression() {
-        return this.name == null || this.name.parts.isEmpty() || this.name.parts.getLast() == null
+        return this.sequenceNextValue || this.name == null || this.name.parts.isEmpty() || this.name.parts.getLast() == null
             ? null
             : this.name.parts.getLast().getSymbol();
     }
@@ -126,7 +138,7 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
 
             // 1: match for suitable reference target
             // 1.1: resolve as a prefixless column, pseudo-column or local variable
-            if (restParts.size() > 0) {
+            if (!this.sequenceNextValue && !restParts.isEmpty()) {
                 columnContext = context;
                 columnRefEntry = restParts.getFirst();
                 if (this.name.parts.size() == 1 && this.name.endingPeriodNode == null) {
@@ -154,7 +166,10 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                     boolean hasColumn = !context.getConnection().isDummy() &&
                         (resultColumn != null || resultPseudoColumn != null);
                     SQLDialectFeatures.ProceduralVariableConflictPolicy policy = context.getConnection().dialect.getDialectFeatures().getProceduralVariableConflictPolicy();
-                    if (hasColumn && policy == SQLDialectFeatures.ProceduralVariableConflictPolicy.UNRESOLVED) {
+                    if (resultLocalVariable.lambdaParameter()) {
+                        resultColumn = null;
+                        resultPseudoColumn = null;
+                    } else if (hasColumn && policy == SQLDialectFeatures.ProceduralVariableConflictPolicy.UNRESOLVED) {
                         // Keep the ambiguity through later rowset/object lookup without classifying either candidate.
                         isLocalVariableAmbiguous = true;
                         resultLocalVariable = null;
@@ -181,7 +196,7 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                 resultColumn = null;
             }
 
-            if (resultLocalVariable == null && !isLocalVariableAmbiguous && (
+            if (!this.sequenceNextValue && resultLocalVariable == null && !isLocalVariableAmbiguous && (
                 (resultColumn == null && resultPseudoColumn == null && resultVariable == null) || this.name.parts.size() > 1
             )) {
                 // 1.2: try to resolve rowset reference prefix and classify it if resolved
@@ -220,11 +235,13 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                     // no real database - no point to treat any random name as object
                     objectName = null;
                     dbObjects = Collections.emptyList();
-                } else if (restParts.size() > 0) {
+                } else if (!restParts.isEmpty() && (!this.sequenceNextValue ||
+                    this.name.invalidPartsCount == 0 && this.name.endingPeriodNode == null)) {
                     objectName = this.name.stringParts.subList(0, restParts.size());
                     dbObjects = context.getRowsSources().getConnectionInfo()
-                        .findRealObjects(statistics.getMonitor(), ALLOWED_OBJECT_TYPES, objectName);
-                    while (dbObjects.isEmpty() && objectName.size() > 1) {
+                        .findRealObjects(statistics.getMonitor(),
+                            this.sequenceNextValue ? SEQUENCE_OBJECT_TYPES : ALLOWED_OBJECT_TYPES, objectName);
+                    while (!this.sequenceNextValue && dbObjects.isEmpty() && objectName.size() > 1) {
                         objectName = objectName.subList(0, objectName.size() - 1);
                         dbObjects = context.getRowsSources().getConnectionInfo()
                             .findRealObjects(statistics.getMonitor(), ALLOWED_OBJECT_TYPES, objectName);
@@ -239,7 +256,7 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                 dbObject = dbObjects.size() == 1 ? dbObjects.getFirst() : null;
                 if (dbObjects.size() > 1) {
                     forcedClass = null;
-                } else if (dbObject == null && this.name.parts.size() == 1 && this.name.invalidPartsCount == 0) {
+                } else if (!this.sequenceNextValue && dbObject == null && this.name.parts.size() == 1 && this.name.invalidPartsCount == 0) {
                     // 1.4: no objects also, so failing back to default classification
                     SQLQuerySymbolEntry stringEntry = this.name.parts.getFirst();
                     String rawString = stringEntry.getRawName();
@@ -283,7 +300,7 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                             ? SQLQueryExprType.UNKNOWN
                             : SQLQueryExprType.forTypedObject(statistics.getMonitor(), dataType, SQLQuerySymbolClass.TYPE);
                     } else {
-                        type = SQLQueryExprType.UNKNOWN;
+                        type = this.sequenceNextValue ? SQLQueryExprType.NUMERIC : SQLQueryExprType.UNKNOWN;
                     }
                 } catch (DBException e) {
                     type = SQLQueryExprType.UNKNOWN;
@@ -293,7 +310,7 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                         e
                     );
                 }
-                if (dbObject instanceof DBSSequence && restParts.isEmpty()) {
+                if (!this.sequenceNextValue && dbObject instanceof DBSSequence && restParts.isEmpty()) {
                     statistics.appendError(this.name.syntaxNode, "Incomplete sequence reference, pseudoattribute required");
                     if (this.name.endingPeriodNode != null) {
                         this.name.endingPeriodNode.setOrigin(new SQLQuerySymbolOrigin.MemberOfType(type));
@@ -314,6 +331,11 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                     SQLQuerySymbolOrigin.DbObjectFilterMode.VALUE,
                     SQLQuerySymbolClass.OBJECT
                 );
+            } else if (this.sequenceNextValue) {
+                type = SQLQueryExprType.NUMERIC;
+                if (!context.getConnection().isDummy()) {
+                    statistics.appendError(this.name.syntaxNode, "Unresolved sequence " + this.name.getNameString());
+                }
             } else {
                 type = null;
             }
@@ -412,7 +434,7 @@ public class SQLQueryValueReferenceExpression extends SQLQueryValueExpression {
                 this.name.endingPeriodNode.setOrigin(new SQLQuerySymbolOrigin.MemberOfType(type));
             }
         } else {
-            statistics.appendError(this.getSyntaxNode(), "Invalid column reference");
+            statistics.appendError(this.getSyntaxNode(), this.sequenceNextValue ? "Invalid sequence reference" : "Invalid column reference");
             resultColumn = null;
             type = SQLQueryExprType.UNKNOWN;
         }

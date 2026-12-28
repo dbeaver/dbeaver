@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLScriptVariableScope;
 
+import java.util.Set;
 
 /**
  * H2 dialect
@@ -39,6 +40,12 @@ public class H2SQLDialect extends GenericSQLDialect {
 
     private static final class DialectFeatures extends AbstractSQLDialectFeatures {
         private static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @NotNull
+        @Override
+        public Set<String> getTypedLiteralPrefixes() {
+            return Set.of("GEOMETRY", "JSON", "UUID");
+        }
 
         /** @see <a href="https://h2database.com/html/grammar.html#array_value_constructor_by_query">H2 array value constructor by query</a> */
         @NotNull

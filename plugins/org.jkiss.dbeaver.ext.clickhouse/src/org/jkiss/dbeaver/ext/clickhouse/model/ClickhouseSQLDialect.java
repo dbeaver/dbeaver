@@ -25,13 +25,52 @@ import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.utils.CommonUtils;
 
 import java.util.Arrays;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class ClickhouseSQLDialect extends GenericSQLDialect {
+
+    private static final Map<String, Set<Integer>> LAMBDA_ARGUMENTS = Stream.of(
+        "ARRAYALL", "ARRAYAVG", "ARRAYCOUNT", "ARRAYCUMSUM", "ARRAYCUMSUMNONNEGATIVE", "ARRAYEXISTS", "ARRAYFILL",
+        "ARRAYFILTER", "ARRAYFIRST", "ARRAYFIRSTINDEX", "ARRAYFIRSTORNULL", "ARRAYFOLD", "ARRAYLAST", "ARRAYLASTINDEX",
+        "ARRAYLASTORNULL", "ARRAYMAP", "ARRAYMAX", "ARRAYMIN", "ARRAYREVERSEFILL", "ARRAYREVERSESORT",
+        "ARRAYREVERSESPLIT", "ARRAYSORT", "ARRAYSPLIT", "ARRAYSUM", "MAPAPPLY", "MAPFILTER"
+    ).collect(Collectors.toUnmodifiableMap(Function.identity(), name -> Set.of(1)));
+
+    private static final SQLDialectFeatures DIALECT_FEATURES = new AbstractSQLDialectFeatures() {
+        @Override
+        public boolean supportsLimitBy() {
+            return true;
+        }
+
+        @NotNull
+        @Override
+        public Map<String, Set<Integer>> getLambdaCallArgumentPositions() {
+            return LAMBDA_ARGUMENTS;
+        }
+
+        @NotNull
+        @Override
+        public Set<VendorExpressionSyntax> getVendorExpressionSyntax() {
+            return Set.of(VendorExpressionSyntax.BARE_IN_TABLE);
+        }
+    };
+
+    @NotNull
+    @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return DIALECT_FEATURES;
+    }
 
     private static final String[] CLICKHOUSE_FUNCTIONS = {
         "quantile",

@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 
+import org.antlr.v4.runtime.misc.Interval;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryLexicalScope;
@@ -33,7 +34,7 @@ import java.util.List;
  */
 public class SQLQueryValueFlattenedExpression extends SQLQueryValueExpression {
     @NotNull
-    private final List<SQLQueryValueExpression> operands;
+    protected final List<SQLQueryValueExpression> operands;
 
     public SQLQueryValueFlattenedExpression(
         @NotNull STMTreeNode syntaxNode,
@@ -47,7 +48,16 @@ public class SQLQueryValueFlattenedExpression extends SQLQueryValueExpression {
         @NotNull List<SQLQueryValueExpression> operands,
         @Nullable SQLQueryLexicalScope operandScope
     ) {
-        super(syntaxNode.getRealInterval(), syntaxNode, operandScope, operands.toArray(SQLQueryValueExpression[]::new));
+        this(syntaxNode.getRealInterval(), syntaxNode, operands, operandScope);
+    }
+
+    protected SQLQueryValueFlattenedExpression(
+        @NotNull Interval range,
+        @NotNull STMTreeNode syntaxNode,
+        @NotNull List<SQLQueryValueExpression> operands,
+        @Nullable SQLQueryLexicalScope operandScope
+    ) {
+        super(range, syntaxNode, operandScope, operands.toArray(SQLQueryValueExpression[]::new));
         this.operands = operands;
     }
 

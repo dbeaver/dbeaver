@@ -19,11 +19,14 @@ package org.jkiss.dbeaver.ext.sqlite.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPKeywordType;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLConstants;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.parser.SQLParserActionKind;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.SQLTokenEntry;
 import org.jkiss.dbeaver.model.sql.parser.tokens.predicates.TokenPredicateFactory;
@@ -39,6 +42,14 @@ import java.util.Set;
 
 public class SQLiteSQLDialect extends GenericSQLDialect {
 
+    private static final SQLDialectFeatures DIALECT_FEATURES = new AbstractSQLDialectFeatures() {
+        @NotNull
+        @Override
+        public DBPDataKind getHexadecimalLiteralDataKind() {
+            return DBPDataKind.NUMERIC;
+        }
+    };
+
     private static final String[][] SQLITE_QUOTE_STRINGS = {
         {"\"", "\""},
         {"[", "]"},
@@ -49,6 +60,12 @@ public class SQLiteSQLDialect extends GenericSQLDialect {
     public SQLiteSQLDialect() {
         super("SQLite", "sqlite");
         addKeywords(Set.of("STRICT"), DBPKeywordType.OTHER);
+    }
+
+    @NotNull
+    @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return DIALECT_FEATURES;
     }
 
     @NotNull

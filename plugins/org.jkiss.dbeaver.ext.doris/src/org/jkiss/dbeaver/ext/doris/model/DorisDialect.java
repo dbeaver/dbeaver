@@ -18,15 +18,30 @@ package org.jkiss.dbeaver.ext.doris.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 
 /**
  * Doris SQL Dialect - extends Generic SQL dialect.
  */
 public class DorisDialect extends GenericSQLDialect {
 
+    private static final SQLDialectFeatures DIALECT_FEATURES = new AbstractSQLDialectFeatures() {
+        @Override
+        public boolean usesScalarSubqueryForBareMatch() {
+            return true;
+        }
+    };
+
     public DorisDialect() {
         super("Apache Doris", "doris");
+    }
+
+    @NotNull
+    @Override
+    public SQLDialectFeatures getDialectFeatures() {
+        return DIALECT_FEATURES;
     }
 
     @Override

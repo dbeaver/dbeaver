@@ -66,6 +66,10 @@ public abstract class SQLQueryValueExpression extends SQLQueryNodeModel {
         return type;
     }
 
+    public boolean isAggregateCall() {
+        return false;
+    }
+
     @Nullable
     public SQLQuerySymbol getColumnNameIfTrivialExpression() {
         return null;
@@ -95,12 +99,7 @@ public abstract class SQLQueryValueExpression extends SQLQueryNodeModel {
      * Propagate information about values and row tuples across the query model
      */
     public final boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
-        return tryTraverseSubtreeSimple(
-            this,
-            SQLQueryValueExpression.class,
-            node -> node.resolveValueInScope(context, context, statistics),
-            () -> statistics.getMonitor().isCanceled()
-        );
+        return this.tryResolveContextAwareValueRelations(context, context, statistics);
     }
 
     /**
@@ -111,10 +110,6 @@ public abstract class SQLQueryValueExpression extends SQLQueryNodeModel {
         @NotNull SQLQueryRowsDataContext queryInput,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        if (clauseContext == queryInput) {
-            return this.tryResolveValueRelations(clauseContext, statistics);
-        }
-
         var monitor = statistics.getMonitor();
         ListNode<SQLQueryValueExpression> stack = ListNode.of(this);
         while (stack != null && !monitor.isCanceled()) {
@@ -128,8 +123,13 @@ public abstract class SQLQueryValueExpression extends SQLQueryNodeModel {
             }
 
             var children = node.getSubnodes();
-            boolean aggregate = node instanceof SQLQueryValueAggregateCallExpression;
-            if (aggregate || node instanceof SQLQueryValueWindowExpression) {
+            boolean aggregate = node.isAggregateCall();
+            if (node instanceof SQLQueryValueLambdaExpression lambda) {
+                if (!lambda.tryResolveBody(clauseContext, queryInput, statistics)) {
+                    return false;
+                }
+                stack = stack.next;
+            } else if (clauseContext != queryInput && (aggregate || node instanceof SQLQueryValueWindowExpression)) {
                 // Switch before visiting the operands, so nothing is resolved twice.
                 if (children != null) {
                     for (int i = children.size() - 1; i >= 0; i--) {
@@ -164,10 +164,14 @@ public abstract class SQLQueryValueExpression extends SQLQueryNodeModel {
         @NotNull SQLQueryRowsDataContext operandContext,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        if (this.operandScope != null) {
-            this.operandScope.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(operandContext));
-        }
+        this.setOperandScopesOrigin(operandContext);
         this.resolveValueType(context, statistics);
+    }
+
+    protected void setOperandScopesOrigin(@NotNull SQLQueryRowsDataContext context) {
+        if (this.operandScope != null) {
+            this.operandScope.setSymbolsOrigin(new SQLQuerySymbolOrigin.RowsDataRef(context));
+        }
     }
 
     /**

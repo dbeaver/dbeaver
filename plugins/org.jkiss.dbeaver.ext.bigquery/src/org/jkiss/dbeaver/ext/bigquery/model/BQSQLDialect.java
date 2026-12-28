@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.bigquery.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.generic.model.GenericSQLDialect;
+import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCDatabaseMetaData;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
@@ -140,8 +141,26 @@ public class BQSQLDialect extends GenericSQLDialect {
     }
 
     private static final class DialectFeatures extends AbstractSQLDialectFeatures {
+        @NotNull
+        @Override
+        public DBPDataKind getHexadecimalLiteralDataKind() {
+            return DBPDataKind.NUMERIC;
+        }
+
 
         private static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @NotNull
+        @Override
+        public Set<String> getTypedLiteralPrefixes() {
+            return Set.of("JSON", "NUMERIC", "DECIMAL", "BIGNUMERIC", "BIGDECIMAL", "DATETIME", "RANGE");
+        }
+
+        @NotNull
+        @Override
+        public CollectionConstructorSyntax getCollectionConstructorSyntax() {
+            return CollectionConstructorSyntax.GOOGLESQL;
+        }
 
         /** @see <a href="https://cloud.google.com/bigquery/docs/reference/standard-sql/array_functions#array">GoogleSQL ARRAY function</a> */
         @NotNull

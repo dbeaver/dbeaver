@@ -26,6 +26,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.Trees;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.lsm.LSMAnalyzerParameters;
@@ -34,6 +35,7 @@ import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
+import org.jkiss.dbeaver.model.sql.SQLDialectFeatures.VendorExpressionSyntax;
 import org.jkiss.dbeaver.model.sql.SQLSyntaxManager;
 import org.jkiss.dbeaver.model.stm.LSMInspections;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -391,6 +393,52 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void keepsDottedColumnNamesSeparateFromPostfixMembers() {
+        SQLStandardParser parser = makeParser("""
+            SELECT a.b.c.d., CURRENT_DATE.col, CURRENT_DATE., t.*,
+                   schema.f().call_field, (a.b).nested_field, a.b[1].indexed_field
+            FROM items t
+            """);
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("a.b.c.d.", "CURRENT_DATE.col", "CURRENT_DATE.", "t.*", "a.b", "a.b"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_columnReference).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of(".*"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_tupleRefSuffix).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of(".call_field", ".nested_field", ".indexed_field"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueRefMemberStep).stream()
+                .map(ParseTree::getText).toList(), context);
+    }
+
+    @Test
+    void preservesExpressionHeadPrecedenceWithDottedSuffixes() {
+        SQLStandardParser parser = makeParser("SELECT ARRAY[1].b, VALUE[1].b, @x.a, @x");
+        var tree = parser.sqlQuery();
+        String context = tree.toStringTree(parser);
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), context);
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(), context);
+        Assertions.assertEquals(List.of("ARRAY[1]"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_arrayValueConstructor).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of("VALUE"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_generalValueSpecification).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_columnReference).isEmpty(), context);
+        Assertions.assertEquals(List.of("@x", "@x"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_variableExpression).stream()
+                .map(ParseTree::getText).toList(), context);
+        Assertions.assertEquals(List.of(".b", ".b", ".a"),
+            Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_valueRefMemberStep).stream()
+                .map(ParseTree::getText).toList(), context);
+    }
+
+    @Test
     void acceptsWindowDeclarationsAndKeepsWindowUsableAsAnIdentifier() {
         for (String sql : List.of(
             "SELECT window FROM window window ORDER BY window",
@@ -427,7 +475,7 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         SQLStandardParser parser = makeParser("""
             SELECT (x) DAY, (a, b) = (c, d), (left_ts - right_ts) DAY TO SECOND,
                    ((SELECT x FROM source)), EXTRACT(YEAR FROM ts), extract(x), -x + y * z,
-                   -EXTRACT(DAY FROM ts) + 1, vendor extension(x), -vendor extension(x),
+                   -EXTRACT(DAY FROM ts) + 1,
                    2 DAY + 1 HOUR, 2 * 3 DAY + 1
             FROM items
             """);
@@ -445,8 +493,6 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         Assertions.assertEquals(List.of("-EXTRACT(DAYFROMts)+1"),
             Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_extractExpressionSignedBased).stream().map(ParseTree::getText).toList(),
             context);
-        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyWordsWithPropertyBased).size(), context);
-        Assertions.assertEquals(1, Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyWordsWithPropertySignedBased).size(), context);
         Assertions.assertEquals(List.of("DAY+1HOUR"),
             Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_intervalOperation).stream().map(ParseTree::getText).toList(), context);
         Assertions.assertEquals(List.of("*3DAY+1"),
@@ -713,6 +759,27 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     }
 
     @Test
+    void distinguishesEmitChangesFromAliasesAndTableHints() {
+        var unaliased = parseCompleteSelect("SELECT x FROM stream EMIT CHANGES");
+        assertRuleTexts(unaliased, SQLStandardParser.RULE_emitChangesClause, "EMITCHANGES");
+        assertRuleTexts(unaliased, SQLStandardParser.RULE_correlationSpecification);
+        assertRuleTexts(unaliased, SQLStandardParser.RULE_tableReferenceHints);
+
+        var hinted = parseCompleteSelect("SELECT x emit FROM stream s WITH (NOLOCK) EMIT CHANGES FETCH NEXT (2) ROWS ONLY");
+        assertRuleTexts(hinted, SQLStandardParser.RULE_asClause, "emit");
+        assertRuleTexts(hinted, SQLStandardParser.RULE_correlationSpecification, "s");
+        assertRuleTexts(hinted, SQLStandardParser.RULE_tableReferenceHints, "WITH(NOLOCK)");
+        assertRuleTexts(hinted, SQLStandardParser.RULE_emitChangesClause, "EMITCHANGES");
+        assertRuleTexts(hinted, SQLStandardParser.RULE_fetchClause, "FETCHNEXT(2)ROWSONLY");
+
+        for (String alias : List.of("emit", "AS emit")) {
+            var aliased = parseCompleteSelect("SELECT x FROM stream " + alias);
+            assertRuleTexts(aliased, SQLStandardParser.RULE_correlationSpecification, alias.replace(" ", ""));
+            assertRuleTexts(aliased, SQLStandardParser.RULE_emitChangesClause);
+        }
+    }
+
+    @Test
     void recognizesExtractWithQuotedOrUnquotedField() {
         for (String sql : List.of(
             "SELECT EXTRACT('year' FROM t.created) AS name FROM items t",
@@ -727,6 +794,907 @@ public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
         assertSelectFeature(
             "SELECT -EXTRACT('year' FROM t.created) * 2 AS name FROM items t", SQLStandardParser.RULE_extractExpressionSignedBased);
         assertSelectFeature("SELECT extract('year', t.created) AS name FROM items t", SQLStandardParser.RULE_functionCallExpression);
+    }
+
+    @Test
+    void parsesScalarOperatorsAndValueSuffixes() {
+        var tree = parseCompleteSelect("""
+            SELECT ~t.a DIV t.b ^ t.c, t.a << 2 >> 1, t.a | | t.b,
+                   t.doc -> 'items' ->> 0, t.doc #> '{items}' #>> '{0}', t.doc:items,
+                   t.label COLLATE app.sort_order AS label, t.created AT TIME ZONE 'UTC' AS local_time
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_unaryScalarOperator, "~");
+        assertRuleTexts(tree, SQLStandardParser.RULE_multiplicativeOperation, "DIVt.b", "^t.c");
+        assertRuleTexts(tree, SQLStandardParser.RULE_bitwiseOperation, "<<2", ">>1");
+        assertRuleTexts(tree, SQLStandardParser.RULE_concatenationOperation, "| |t.b");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonNavigationStep, "->'items'", "->>0", "#>'{items}'", "#>>'{0}'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionAttributeSpec, ":items");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionCollation, "COLLATEapp.sort_order");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionTimeZone, "ATTIMEZONE'UTC'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_fromClause, "FROMitemst");
+    }
+
+    @Test
+    void parsesDivWithFunctionOperand() {
+        var tree = parseCompleteSelect("SELECT a DIV abs(b) FROM items");
+
+        assertRuleTexts(tree, SQLStandardParser.RULE_multiplicativeOperation, "DIVabs(b)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "abs(b)");
+    }
+
+    @Test
+    void doesNotConsumeAnUnregisteredMultiwordCall() {
+        var parser = makeParser("vendor extension(x)");
+        var tree = parser.valueExpression();
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors());
+        assertRuleTexts(tree, SQLStandardParser.RULE_columnReference, "vendor");
+        Assertions.assertEquals("extension", parser.getInputStream().LT(1).getText());
+    }
+
+    @Test
+    void distinguishesPairedOperatorsFromBitwiseTokens() {
+        var tree = parseCompleteSelect("SELECT a||b, a| \t\n|b, a|b, a&b, a&&b FROM items");
+        assertRuleTexts(tree, SQLStandardParser.RULE_concatenationOperation, "||b", "| \t\n|b");
+        assertRuleTexts(tree, SQLStandardParser.RULE_bitwiseOperation, "|b", "&b");
+        assertRuleTexts(tree, SQLStandardParser.RULE_compOp, "&&");
+
+        var lexer = new SQLStandardLexer(CharStreams.fromString("& & | /* comment */ |"));
+        Assertions.assertEquals(List.of(SQLStandardLexer.Ampersand, SQLStandardLexer.Ampersand,
+                SQLStandardLexer.VerticalBar, SQLStandardLexer.VerticalBar),
+             lexer.getAllTokens().stream().filter(token -> token.getChannel() == Token.DEFAULT_CHANNEL).map(Token::getType).toList());
+    }
+
+    @Test
+    void parsesMySqlDoubleAmpersandAtLogicalAndPrecedence() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean usesDoubleAmpersandForLogicalAnd() {
+                return true;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("SELECT a = 1 && b = 2 AND c = 3 OR d = 4 FROM items", features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_booleanTerm, "a=1&&b=2ANDc=3", "d=4");
+        assertRuleTexts(tree, SQLStandardParser.RULE_compOp, "=", "=", "=", "=");
+    }
+
+    @Test
+    void parsesPredicateModifiersAndPreservesOrdinaryIdentifiers() {
+        var tree = parseCompleteSelect("""
+            SELECT a BETWEEN SYMMETRIC lo AND hi, a NOT BETWEEN ASYMMETRIC lo AND hi,
+                   a BETWEEN symmetric AND hi, a NOT SIMILAR TO pat ESCAPE esc, a ISNULL, a NOTNULL,
+                   ISNULL(a, b), t.similar, t.symmetric, t.asymmetric
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_betweenPredicate,
+            "BETWEENSYMMETRICloANDhi", "NOTBETWEENASYMMETRICloANDhi", "BETWEENsymmetricANDhi");
+        assertRuleTexts(tree, SQLStandardParser.RULE_likePredicate, "NOTSIMILARTOpatESCAPEesc");
+        assertRuleTexts(tree, SQLStandardParser.RULE_isPredicate, "ISNULL", "NOTNULL");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "ISNULL(a,b)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_columnReference,
+            "a", "lo", "hi", "a", "lo", "hi", "a", "symmetric", "hi", "a", "pat", "esc", "a", "a", "a", "b",
+            "t.similar", "t.symmetric", "t.asymmetric");
+    }
+
+    @Test
+    void sharesAggregateFilterExtensionsWithoutChangingTheirCallShape() {
+        var tree = parseCompleteSelect("""
+            SELECT SUM(x) FILTER (k > 0), SUM(x) FILTER (WHERE k > 0),
+                   COUNT(* WHERE k > 0), COUNT(*), COUNT(x)
+            FROM items
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_filterClause, "FILTER(k>0)", "FILTER(WHEREk>0)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_inCallFilterClause, "WHEREk>0");
+
+        for (var parser : List.of(
+            makeParser("SUM(* WHERE k > 0)"),
+            makeParser("items.COUNT(* WHERE k > 0)"),
+            makeParser("COUNT(x WHERE k > 0)")
+        )) {
+            parser.valueExpression();
+            Assertions.assertTrue(parser.getNumberOfSyntaxErrors() > 0 || parser.getInputStream().LA(1) != Token.EOF,
+                parser.getInputStream().getText());
+        }
+    }
+
+    @Test
+    void parsesWithinDistinctBeforeOrderingAndFiltering() {
+        var tree = parseCompleteSelect(
+            "SELECT LISTAGG(x) WITHIN DISTINCT (k, j) WITHIN GROUP (ORDER BY x) FILTER (WHERE j > 0) FROM items");
+        assertRuleTexts(tree, SQLStandardParser.RULE_withinDistinctClause, "WITHINDISTINCT(k,j)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_withinGroupClause, "WITHINGROUP(ORDERBYx)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_filterClause, "FILTER(WHEREj>0)");
+    }
+
+    @Test
+    void parsesSharedXorAndBangAtTheirOwnPrecedence() {
+        var tree = parseCompleteSelect(
+            "SELECT !a = 1 AND b XOR NOT c OR d, !!f(x) + 2, t.xor FROM items t");
+        assertRuleTexts(tree, SQLStandardParser.RULE_booleanTerm, "!a=1ANDb", "NOTc", "d", "!!f(x)+2", "x", "t.xor");
+        var xor = Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_booleanXorTerm).iterator().next();
+        Assertions.assertEquals("!a=1ANDbXORNOTc", xor.getText());
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionPrimarySignedBased, "!a", "!!f(x)+2");
+        assertRuleTexts(tree, SQLStandardParser.RULE_compOp, "=");
+        var aliases = parseCompleteSelect("SELECT xor, t.xor, a AS xor, b xor FROM items t");
+        assertRuleTexts(aliases, SQLStandardParser.RULE_asClause, "ASxor", "xor");
+        assertRuleTexts(aliases, SQLStandardParser.RULE_columnReference, "xor", "t.xor", "a", "b");
+        var conditional = parseCompleteSelect("SELECT a XOR b ? c XOR d : e, a ? t.xor : e, a ? b > xor : e FROM items t");
+        assertRuleTexts(conditional, SQLStandardParser.RULE_conditionalTail, "?cXORd:e", "?t.xor:e", "?b>xor:e");
+        assertRuleTexts(conditional, SQLStandardParser.RULE_conditionalThenExpression, "cXORd", "t.xor", "b>xor");
+        var shared = parseCompleteSelect("SELECT !a != b, a ^= b, a ^ b FROM items");
+        assertRuleTexts(shared, SQLStandardParser.RULE_unaryScalarOperator, "!");
+        assertRuleTexts(shared, SQLStandardParser.RULE_compOp, "!=", "^=");
+        assertRuleTexts(shared, SQLStandardParser.RULE_multiplicativeOperation, "^b");
+    }
+
+    @Test
+    void sharesRegexComparisonsWithoutLosingNegationOrSubqueryOperands() {
+        var tree = parseCompleteSelect("""
+            SELECT a REGEXP b, a NOT RLIKE b, a NOT REGEXP b, NOT a REGEXP b,
+                   a RLIKE ANY (SELECT p FROM patterns), a REGEXP (SELECT p FROM patterns), t.rlike, a rlike
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_regexCompOp, "REGEXP", "NOTRLIKE", "NOTREGEXP", "REGEXP", "RLIKE", "REGEXP");
+        assertRuleTexts(tree, SQLStandardParser.RULE_quantifiedComparisonPredicate, "ANY(SELECTpFROMpatterns)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_scalarSubquery, "(SELECTpFROMpatterns)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_booleanFactor,
+            "aREGEXPb", "aNOTRLIKEb", "aNOTREGEXPb", "NOTaREGEXPb",
+            "aRLIKEANY(SELECTpFROMpatterns)", "p", "aREGEXP(SELECTpFROMpatterns)", "p", "t.rlike", "a");
+        assertRuleTexts(tree, SQLStandardParser.RULE_asClause, "rlike");
+    }
+
+    @Test
+    void recognizesVendorPredicatesAndPreservesTheirKeywordsAsNames() {
+        var mysql = vendorExpressionFeatures(VendorExpressionSyntax.LIKE_BINARY_MODIFIER);
+        var mysqlTree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT a RLIKE b, a NOT REGEXP pattern, a NOT LIKE BINARY b ESCAPE esc, a LIKE binary,
+                   a MEMBER OF (doc), t.member, t.rlike
+            FROM items t
+            """, mysql));
+        assertRuleTexts(mysqlTree, SQLStandardParser.RULE_regexCompOp, "RLIKE", "NOTREGEXP");
+        assertRuleTexts(mysqlTree, SQLStandardParser.RULE_likePredicate, "NOTLIKEBINARYbESCAPEesc", "LIKEbinary");
+        assertRuleTexts(mysqlTree, SQLStandardParser.RULE_memberOfPredicate, "MEMBEROF(doc)");
+        assertRuleTexts(mysqlTree, SQLStandardParser.RULE_columnReference,
+            "a", "b", "a", "pattern", "a", "b", "esc", "a", "binary", "a", "doc", "t.member", "t.rlike");
+        String binaryPattern = "SELECT a LIKE BINARY(b) FROM items";
+        assertRuleTexts(parseCompleteSelect(binaryPattern), SQLStandardParser.RULE_functionCallExpression, "BINARY(b)");
+        assertRuleTexts(parseCompleteSelect(makeTypedLiteralParser(binaryPattern, mysql)), SQLStandardParser.RULE_functionCallExpression);
+
+        var shared = parseCompleteSelect("""
+            SELECT a MEMBER OF (doc), a GLOBAL IN (SELECT b FROM rhs), a GLOBAL NOT IN (1, 2)
+            FROM items
+            """);
+        assertRuleTexts(shared, SQLStandardParser.RULE_memberOfPredicate, "MEMBEROF(doc)");
+        assertRuleTexts(shared, SQLStandardParser.RULE_inPredicate, "GLOBALIN(SELECTbFROMrhs)", "GLOBALNOTIN(1,2)");
+
+        var salesforceTree = parseCompleteSelect("""
+            SELECT Id FROM Account WHERE Tags INCLUDES ('a;b', 'c') AND Tags EXCLUDES ('d')
+            """);
+        assertRuleTexts(salesforceTree, SQLStandardParser.RULE_multipicklistPredicate, "INCLUDES('a;b','c')", "EXCLUDES('d')");
+
+        assertRuleTexts(parseCompleteSelect("SELECT a REGEXP b, t.match_any, t.includes, t.excludes, t.binary FROM items t"),
+            SQLStandardParser.RULE_regexCompOp, "REGEXP");
+    }
+
+    @Test
+    void sharesMatchPredicatesAndPreservesOperandOwnership() {
+        var tree = parseCompleteSelect("""
+            SELECT a MATCH (SELECT b FROM rhs), a MATCH UNIQUE FULL (SELECT c FROM rhs),
+                   a MATCH PARTIAL (SELECT d FROM rhs), a MATCH ((SELECT e FROM rhs) + 1), a MATCH (SELECT f FROM rhs) + 1,
+                   a MATCH 'a', a MATCH_ANY 'b', a MATCH_ALL 'c', a MATCH_PHRASE 'd',
+                   a MATCH_PHRASE_PREFIX 'e', a MATCH_PHRASE_EDGE 'f', a MATCH_REGEXP 'g', t.match_any
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_matchPredicate, "MATCH(SELECTbFROMrhs)", "MATCHUNIQUEFULL(SELECTcFROMrhs)",
+            "MATCHPARTIAL(SELECTdFROMrhs)", "MATCH((SELECTeFROMrhs)+1)", "MATCH(SELECTfFROMrhs)+1",
+            "MATCH'a'", "MATCH_ANY'b'", "MATCH_ALL'c'",
+            "MATCH_PHRASE'd'", "MATCH_PHRASE_PREFIX'e'", "MATCH_PHRASE_EDGE'f'", "MATCH_REGEXP'g'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_tableSubquery, "(SELECTcFROMrhs)", "(SELECTdFROMrhs)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_scalarSubquery, "(SELECTbFROMrhs)", "(SELECTeFROMrhs)", "(SELECTfFROMrhs)");
+        var matches = List.copyOf(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_matchPredicate));
+        var bare = Assertions.assertInstanceOf(SQLStandardParser.MatchPredicateContext.class, matches.getFirst());
+        Assertions.assertEquals("(SELECTbFROMrhs)", bare.characterValueExpression().getText());
+        var arithmetic = Assertions.assertInstanceOf(SQLStandardParser.MatchPredicateContext.class, matches.get(4));
+        Assertions.assertEquals("(SELECTfFROMrhs)+1", arithmetic.characterValueExpression().getText());
+    }
+
+    @Test
+    void preservesMatchPredicatesWithoutOperandsDuringEditing() {
+        var tree = parseCompleteSelect("SELECT a MATCH, a MATCH UNIQUE, a MATCH_ANY FROM items");
+        assertRuleTexts(tree, SQLStandardParser.RULE_matchPredicate, "MATCH", "MATCHUNIQUE");
+        assertRuleTexts(tree, SQLStandardParser.RULE_asClause, "MATCH_ANY");
+        assertRuleTexts(tree, SQLStandardParser.RULE_fromClause, "FROMitems");
+    }
+
+    @Test
+    void distinguishesEmptyInListsAndClickHouseSetReferences() {
+        var empty = parseCompleteSelect("SELECT a IN (), a NOT IN (), a IN (1, 2) FROM items");
+        assertRuleTexts(empty, SQLStandardParser.RULE_emptyInList, "()", "()");
+        assertRuleTexts(empty, SQLStandardParser.RULE_inPredicate, "IN()", "NOTIN()", "IN(1,2)");
+        assertRuleTexts(makeParser("a IN (").valueExpression(), SQLStandardParser.RULE_emptyInList);
+
+        var clickhouse = vendorExpressionFeatures(VendorExpressionSyntax.BARE_IN_TABLE);
+        var references = parseCompleteSelect(makeTypedLiteralParser(
+            "SELECT a IN db.rhs, a NOT IN rhs, a GLOBAL NOT IN db.rhs FROM items", clickhouse));
+        assertRuleTexts(references, SQLStandardParser.RULE_inPredicateTable, "db.rhs", "rhs", "db.rhs");
+        assertRuleTexts(references, SQLStandardParser.RULE_columnReference, "a", "a", "a");
+        assertRuleTexts(makeParser("a IN db.rhs").valueExpression(), SQLStandardParser.RULE_inPredicateTable);
+    }
+
+    @Test
+    void distinguishesLegacyOuterJoinMarkersFromArithmeticAndCalls() {
+        var oracle = vendorExpressionFeatures(VendorExpressionSyntax.ORACLE_OUTER_JOIN);
+        var oracleTree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT f(+1), a.id FROM alpha a, beta b
+            WHERE a.id = b.id(+) AND a.code( + ) = b.code AND a.id + (+1) = b.id
+            """, oracle));
+        assertRuleTexts(oracleTree, SQLStandardParser.RULE_oracleOuterJoinMarker, "(+)", "(+)");
+        assertRuleTexts(oracleTree, SQLStandardParser.RULE_functionCallExpression, "f(+1)");
+        assertRuleTexts(oracleTree, SQLStandardParser.RULE_compOp, "=", "=", "=");
+        assertRuleTexts(makeParser("a.id = b.id(+)").valueExpression(), SQLStandardParser.RULE_oracleOuterJoinMarker);
+
+        var tsql = vendorExpressionFeatures(VendorExpressionSyntax.LEGACY_TSQL_OUTER_JOIN);
+        var tsqlTree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT a.id FROM alpha a, beta b
+            WHERE a.id *= b.id AND a.code =* b.code AND a.id * 2 = b.id
+            """, tsql));
+        assertRuleTexts(tsqlTree, SQLStandardParser.RULE_compOp, "*=", "=*", "=");
+        Assertions.assertEquals("a.id", makeParser("a.id *= b.id").valueExpression().getText());
+        Assertions.assertEquals("a.id", makeTypedLiteralParser("a.id * = b.id", tsql).valueExpression().getText());
+    }
+
+    @NotNull
+    private static SQLDialectFeatures vendorExpressionFeatures(@NotNull VendorExpressionSyntax... syntax) {
+        return new AbstractSQLDialectFeatures() {
+            @Override
+            @NotNull
+            public Set<VendorExpressionSyntax> getVendorExpressionSyntax() {
+                return Set.of(syntax);
+            }
+        };
+    }
+
+    @Test
+    void recognizesLowercaseExponentsAndPrefixedHexadecimalLiterals() {
+        var tree = parseCompleteSelect("SELECT 1e3, .2e-3, 1E+3, 0xCAFE, 0Xbe, X'CAFE', item.2 FROM items");
+        assertRuleTexts(tree, SQLStandardParser.RULE_unsignedNumericLiteral, "1e3", ".2e-3", "1E+3");
+        assertRuleTexts(tree, SQLStandardParser.RULE_hexadecimalLiteral, "0xCAFE", "0Xbe");
+        assertRuleTexts(tree, SQLStandardParser.RULE_characterStringLiteral, "X'CAFE'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_tupleElementStep, ".2");
+        for (String invalid : List.of("0x", "0xG", "0xfeedZ")) {
+            var token = makeParser(invalid).getInputStream().getTokenSource().nextToken();
+            Assertions.assertEquals(SQLStandardLexer.InvalidHexadecimalLiteral, token.getType(), invalid);
+            Assertions.assertEquals(invalid, token.getText());
+        }
+    }
+
+    @Test
+    void recognizesXmlElementNamesAndJsonKeyDelimiters() {
+        var tree = parseCompleteSelect("""
+            SELECT XMLPARSE(DOCUMENT doc), XMLELEMENT(NAME label, doc, name),
+                   JSON_OBJECTAGG(k:v), JSON_OBJECTAGG((doc:key):(a ? b : c)),
+                   JSON_OBJECTAGG(a ? b : c : v), JSON_OBJECTAGG(doc:key VALUE v), doc:key
+            FROM items
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_xmlElementName, "label");
+        assertRuleTexts(tree, SQLStandardParser.RULE_xmlElementContent, "doc", "name");
+        assertRuleTexts(tree, SQLStandardParser.RULE_specialCallSource, "doc");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonKeyValue,
+            "k:v", "(doc:key):(a?b:c)", "a?b:c:v", "doc:keyVALUEv");
+        assertRuleTexts(tree, SQLStandardParser.RULE_mapValueKey, "k", "(doc:key)", "a?b:c");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionAttributeSpec, ":key", ":key", ":key");
+    }
+
+    @Test
+    void parsesOraclePriorAndContiguousNotEquals() {
+        var features = vendorExpressionFeatures(VendorExpressionSyntax.ORACLE_OPERATORS);
+        var tree = parseCompleteSelect(makeTypedLiteralParser(
+            "SELECT PRIOR t.id + 1 ^= t.parent_id, -PRIOR t.id, t.\"prior\" FROM items t", features
+        ));
+        assertRuleTexts(tree, SQLStandardParser.RULE_unaryScalarOperator, "PRIOR", "-", "PRIOR");
+        assertRuleTexts(tree, SQLStandardParser.RULE_additiveOperation, "+1");
+        assertRuleTexts(tree, SQLStandardParser.RULE_compOp, "^=");
+
+        assertRuleTexts(makeTypedLiteralParser("a ^ = b", features).valueExpression(), SQLStandardParser.RULE_compOp);
+        assertRuleTexts(parseCompleteSelect("SELECT prior, t.prior FROM items t"), SQLStandardParser.RULE_unaryScalarOperator);
+    }
+
+    @Test
+    void recognizesPostgreSqlRangeGeometryTokensAndPreservesShifts() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsPostgreSQLSymbolicOperators() {
+                return true;
+            }
+        };
+        String operators = "&< &> -|- <<| |>> &<| |&> ~=";
+        var tokens = (CommonTokenStream) makeTypedLiteralParser(operators, features).getTokenStream();
+        tokens.fill();
+        Assertions.assertEquals(List.of(operators.split(" ")), tokens.getTokens().stream()
+            .filter(t -> t.getType() == SQLStandardLexer.PostgreSQLRangeGeometryOperator).map(Token::getText).toList());
+        var tree = parseCompleteSelect(makeTypedLiteralParser("SELECT a&<|b, a>>b, B'010'<<1 FROM items", features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_postgreSQLPredicateOperation, "&<|b");
+        assertRuleTexts(tree, SQLStandardParser.RULE_bitwiseOperation, ">>b", "<<1");
+        assertRuleTexts(makeParser("a<<b").valueExpression(), SQLStandardParser.RULE_bitwiseOperation, "<<b");
+        var generic = new SQLStandardLexer(CharStreams.fromString(operators));
+        Assertions.assertEquals(List.of(operators.split(" ")), generic.getAllTokens().stream()
+            .filter(t -> t.getType() == SQLStandardLexer.PostgreSQLRangeGeometryOperator).map(Token::getText).toList());
+    }
+
+    @Test
+    void parsesPostgreSqlSymbolicOperatorsWithoutTakingOtherDialectsVariablePrefixes() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsPostgreSQLSymbolicOperators() {
+                return true;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT a ~ pat, a ~* pat, a !~ pat, a !~* pat, doc @> rhs, lhs <@ doc, a && b, ~n, a < @threshold,
+                   p <-> q + offset_value < 3, v <#> w, v <=> w, v <+> w
+            FROM items
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_compOp, "~", "~*", "!~", "!~*", "@>", "<@", "&&", "<", "<");
+        assertRuleTexts(tree, SQLStandardParser.RULE_distanceOperation, "<->q+offset_value", "<#>w", "<=>w", "<+>w");
+        assertRuleTexts(tree, SQLStandardParser.RULE_unaryScalarOperator, "~");
+        var generic = parseCompleteSelect("""
+            SELECT a<@threshold, !~n, doc @> rhs, a ~* pat, a !~* pat, v <-> w, v <#> w, v <+> w FROM items
+            """);
+        assertRuleTexts(generic, SQLStandardParser.RULE_compOp, "<", "@>", "~*", "!~*");
+        assertRuleTexts(generic, SQLStandardParser.RULE_variableExpression, "@threshold");
+        assertRuleTexts(generic, SQLStandardParser.RULE_unaryScalarOperator, "!", "~");
+        assertRuleTexts(generic, SQLStandardParser.RULE_distanceOperation, "<->w", "<#>w", "<+>w");
+
+        var hashComments = createParameters(SQLDialectFeatures.ProceduralSyntaxFamily.GENERIC, true);
+        var commented = parseCompleteSelect(makeParser("SELECT a<#> line comment\n b FROM items", hashComments));
+        assertRuleTexts(commented, SQLStandardParser.RULE_comparisonPredicate, "<b");
+        assertRuleTexts(commented, SQLStandardParser.RULE_distanceOperation);
+    }
+
+    @Test
+    void distinguishesMySqlNullSafeComparisonFromPostgreSqlDistance() {
+        var mysql = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean usesDoubleAmpersandForLogicalAnd() {
+                return true;
+            }
+        };
+        var comparison = parseCompleteSelect(makeTypedLiteralParser(
+            "SELECT a + 1 <=> b * 2 && c <=> NULL FROM items", mysql));
+        assertRuleTexts(comparison, SQLStandardParser.RULE_comparisonPredicate, "<=>b*2", "<=>NULL");
+        assertRuleTexts(comparison, SQLStandardParser.RULE_distanceOperation);
+
+        var postgresql = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsPostgreSQLSymbolicOperators() {
+                return true;
+            }
+        };
+        var distance = parseCompleteSelect(makeTypedLiteralParser("SELECT a <=> b + 1 < 3 FROM items", postgresql));
+        assertRuleTexts(distance, SQLStandardParser.RULE_distanceOperation, "<=>b+1");
+        assertRuleTexts(distance, SQLStandardParser.RULE_comparisonPredicate, "<3");
+    }
+
+    @Test
+    void distinguishesPostgreSqlQuestionAndTextSearchOperatorsFromTernariesAndParameters() {
+        var dialect = new BasicSQLDialect() {
+            @Override
+            @NotNull
+            public SQLDialectFeatures getDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
+                    @Override
+                    public boolean supportsPostgreSQLSymbolicOperators() {
+                        return true;
+                    }
+                };
+            }
+        };
+        var preferences = new SimplePreferenceStore() {
+            @Override
+            public void save() {
+                // In-memory test preferences.
+            }
+        };
+        preferences.setValue(ModelPreferences.SQL_PARAMETERS_ENABLED, true);
+        preferences.setValue(ModelPreferences.SQL_ANONYMOUS_PARAMETERS_ENABLED, true);
+        var syntaxManager = new SQLSyntaxManager(preferences);
+        syntaxManager.init(dialect, preferences);
+        var params = LSMAnalyzerParameters.forDialect(dialect, syntaxManager);
+
+        var tree = parseCompleteSelect(makeParser("""
+            SELECT doc ? 'key' = TRUE, doc ?| keys, doc ?& keys, text@@query,
+                   flag ? :yes : :no, doc ? ?, ?, doc ? @key, :doc ? 'key'
+            FROM items
+            """, params));
+        assertRuleTexts(tree, SQLStandardParser.RULE_postgreSQLPredicateOperation,
+            "?'key'", "?|keys", "?&keys", "@@query", "??", "?@key", "?'key'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_conditionalTail, "?:yes::no");
+        assertRuleTexts(tree, SQLStandardParser.RULE_anonymouseParameter, "?", "?");
+        assertRuleTexts(tree, SQLStandardParser.RULE_variableExpression, ":yes", ":no", "?", "?", "@key", ":doc");
+
+        var defaultLexer = new SQLStandardLexer(CharStreams.fromString("@@version"));
+        Assertions.assertEquals(List.of(SQLStandardLexer.At, SQLStandardLexer.BatchVariableName),
+            defaultLexer.getAllTokens().stream().map(Token::getType).toList());
+        assertRuleTexts(makeParser("text @@ query").valueExpression(), SQLStandardParser.RULE_postgreSQLPredicateOperation);
+        var generic = parseCompleteSelect("SELECT ?|mask, ?&mask FROM items");
+        assertRuleTexts(generic, SQLStandardParser.RULE_bitwiseOperation, "|mask", "&mask");
+        assertRuleTexts(generic, SQLStandardParser.RULE_postgreSQLPredicateOperation);
+    }
+
+    @Test
+    void parsesMySqlMatchAgainstModesAsDedicatedExpressions() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsMatchAgainst() {
+                return true;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT MATCH(t.title, t.body) AGAINST (@term IN BOOLEAN MODE),
+                   MATCH(t.title) AGAINST ('book' IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION),
+                   MATCH(t.title) AGAINST ('book' WITH QUERY EXPANSION),
+                   MATCH(t.title) AGAINST ('book')
+            FROM items t
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_matchAgainstExpression,
+            "MATCH(t.title,t.body)AGAINST(@termINBOOLEANMODE)",
+            "MATCH(t.title)AGAINST('book'INNATURALLANGUAGEMODEWITHQUERYEXPANSION)",
+            "MATCH(t.title)AGAINST('book'WITHQUERYEXPANSION)", "MATCH(t.title)AGAINST('book')");
+        assertRuleTexts(tree, SQLStandardParser.RULE_matchAgainstMode,
+            "INBOOLEANMODE", "INNATURALLANGUAGEMODEWITHQUERYEXPANSION", "WITHQUERYEXPANSION");
+        assertRuleTexts(tree, SQLStandardParser.RULE_variableExpression, "@term");
+    }
+
+    @Test
+    void contextualExpressionKeywordsRemainUsableAsNames() {
+        var preferences = new SimplePreferenceStore() {
+            @Override
+            public void save() {
+                // In-memory test preferences.
+            }
+        };
+        preferences.setValue(ModelPreferences.SQL_PARAMETERS_ENABLED, true);
+        var dialect = BasicSQLDialect.INSTANCE;
+        var syntaxManager = new SQLSyntaxManager(preferences);
+        syntaxManager.init(dialect, preferences);
+        var parameters = LSMAnalyzerParameters.forDialect(dialect, syntaxManager);
+
+        var lexer = new SQLStandardLexer(CharStreams.fromString("DiV dividend FORMAT formatter"), parameters);
+        Assertions.assertEquals(List.of(SQLStandardLexer.DIV, SQLStandardLexer.Identifier, SQLStandardLexer.FORMAT, SQLStandardLexer.Identifier),
+            lexer.getAllTokens().stream().filter(token -> token.getChannel() == Token.DEFAULT_CHANNEL).map(Token::getType).toList());
+
+        var tree = parseCompleteSelect(makeParser("""
+             SELECT t.format, t.dividend, :format, :date, :window, :precision, :plain,
+                    t.items[:date : :window], t.flag ? :date : t.window,
+                    JSON_OBJECTAGG(:key : :value), t.name, t.xmlparse, t.xmlelement
+            FROM items t
+            """, parameters));
+        assertRuleTexts(tree, SQLStandardParser.RULE_columnReference,
+             "t.format", "t.dividend", "t.items", "t.flag", "t.window", "t.name", "t.xmlparse", "t.xmlelement");
+        assertRuleTexts(tree, SQLStandardParser.RULE_namedParameter,
+             ":format", ":date", ":window", ":precision", ":plain", ":date", ":window", ":date", ":key", ":value");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueRefIndexingStep, "[:date::window]");
+        assertRuleTexts(tree, SQLStandardParser.RULE_conditionalTail, "?:date:t.window");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonKeyValue, ":key::value");
+
+        var predicates = parseCompleteSelect(makeParser(
+            "SELECT flag ? name NOT RLIKE :pat : 0, flag ? name MATCH_ANY :term : 0 FROM items", parameters));
+        assertRuleTexts(predicates, SQLStandardParser.RULE_conditionalTail, "?nameNOTRLIKE:pat:0", "?nameMATCH_ANY:term:0");
+        assertRuleTexts(predicates, SQLStandardParser.RULE_namedParameter, ":pat", ":term");
+    }
+
+    @Test
+    void distinguishesTernaryDelimitersFromBindsAndNestedAttributes() {
+        var tree = parseCompleteSelect("SELECT ?, t.flag ? (t.doc:key) : t.other ? 1 : 0 FROM items t");
+        assertRuleTexts(tree, SQLStandardParser.RULE_conditionalTail, "?(t.doc:key):t.other?1:0", "?1:0");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionAttributeSpec, ":key");
+    }
+
+    @Test
+    void distinguishesReceiverMethodsFromQualifiedCallsAndColumns() {
+        var tree = parseCompleteSelect("""
+            SELECT app.make().render(t.id).result, (t.payload).size(), t.payload[1].size(), app.render(t.id), t.payload
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueRefMethodStep, ".render(t.id)", ".size()", ".size()");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueRefMemberStep, ".result");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "app.make()", "app.render(t.id)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_columnReference, "t.id", "t.payload", "t.payload", "t.id", "t.payload");
+    }
+
+    @Test
+    void distinguishesCastsAndArrayIndexes() {
+        var tree = parseCompleteSelect("""
+            SELECT TRY_CAST(t.raw AS INTEGER), SAFE_CAST(t.raw AS VARCHAR FORMAT 'YYYY-MM-DD'),
+                   INTERPRET(t.raw AS TIMESTAMP), t.raw::INTEGER[][1], t.json
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_castSpecification,
+            "TRY_CAST(t.rawASINTEGER)", "SAFE_CAST(t.rawASVARCHARFORMAT'YYYY-MM-DD')", "INTERPRET(t.rawASTIMESTAMP)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_castFormatClause, "FORMAT'YYYY-MM-DD'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionCastSpec, "::INTEGER[]");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueRefIndexingStep, "[1]");
+    }
+
+    @Test
+    void distinguishesRowConstructorsFromQuotedAndQualifiedRoutines() {
+        var tree = parseCompleteSelect("SELECT ROW(1, 'a'), app.row(2), \"ROW\"(3), ROW(ROW(4))");
+        assertRuleTexts(tree, SQLStandardParser.RULE_explicitRowConstructor, "ROW(1,'a')", "ROW(ROW(4))", "ROW(4)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "app.row(2)", "\"ROW\"(3)");
+    }
+
+    @Test
+    void recognizesGoogleSqlStructAndArrayConstructorShapes() {
+        var features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public CollectionConstructorSyntax getCollectionConstructorSyntax() {
+                return CollectionConstructorSyntax.GOOGLESQL;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT STRUCT(1 AS label, 2), STRUCT<x INT64, STRING>(1, 'a'), app.struct(1),
+                   ARRAY<INT64>[1, 2], [3, 4], t.items[1:3]
+            FROM items t
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_structValueConstructor, "STRUCT(1ASlabel,2)", "STRUCT<xINT64,STRING>(1,'a')");
+        assertRuleTexts(tree, SQLStandardParser.RULE_googleSqlStructField, "xINT64", "STRING");
+        assertRuleTexts(tree, SQLStandardParser.RULE_arrayValueConstructor, "ARRAY<INT64>[1,2]", "[3,4]");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueRefIndexingStep, "[1:3]");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "app.struct(1)");
+        assertRuleTexts(parseCompleteSelect(makeTypedLiteralParser("SELECT STRUCT(1) FETCH FIRST 1 ROW ONLY", features)),
+            SQLStandardParser.RULE_fetchClause, "FETCHFIRST1ROWONLY");
+        assertRuleTexts(parseCompleteSelect("SELECT STRUCT(1), map(1)"), SQLStandardParser.RULE_functionCallExpression,
+            "STRUCT(1)", "map(1)");
+    }
+
+    @Test
+    void distinguishesAdjacentGoogleSqlTypeClosersFromShifts() {
+        var features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public CollectionConstructorSyntax getCollectionConstructorSyntax() {
+                return CollectionConstructorSyntax.GOOGLESQL;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT ARRAY<STRUCT<id INT64, label STRING>>[], STRUCT<a ARRAY<INT64>>(ARRAY<INT64>[1]),
+                   CAST(NULL AS STRUCT<a ARRAY<STRUCT<r RANGE<DATE>>>>), ARRAY<ARRAY<INT64> >[], 8 >> 1
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_googleSqlPairedStructType, "STRUCT<idINT64,labelSTRING>>");
+        assertRuleTexts(tree, SQLStandardParser.RULE_googleSqlPairedArrayType, "ARRAY<INT64>>", "ARRAY<STRUCT<rRANGE<DATE>>>>");
+        assertRuleTexts(tree, SQLStandardParser.RULE_googleSqlPairedRangeType, "RANGE<DATE>>");
+        assertRuleTexts(tree, SQLStandardParser.RULE_bitwiseOperation, ">>1");
+    }
+
+    @Test
+    void parsesStructuredXmlAndLargeObjectTypes() {
+        var tree = parseCompleteSelect("""
+            SELECT CAST(NULL AS XML(DOCUMENT dbo.catalog)), CAST(NULL AS XML(CONTENT dbo.catalog)),
+                   CAST(NULL AS XML(dbo.catalog)), CAST(NULL AS CHARACTER LARGE OBJECT(2M)),
+                   CAST(NULL AS NATIONAL CHAR LARGE OBJECT(8 K)), CAST(NULL AS BINARY LARGE OBJECT(100)),
+                   CAST(NULL AS NCLOB(1G))
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_xmlTypeModifier, "(DOCUMENTdbo.catalog)", "(CONTENTdbo.catalog)", "(dbo.catalog)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_largeObjectTypeName,
+            "CHARACTERLARGEOBJECT", "NATIONALCHARLARGEOBJECT", "BINARYLARGEOBJECT");
+        assertRuleTexts(tree, SQLStandardParser.RULE_largeObjectLength, "(2M)", "(8K)", "(100)", "(1G)");
+    }
+
+    @Test
+    void parsesNationalCharacterTypesAndLengths() {
+        var tree = parseCompleteSelect("""
+            SELECT CAST(NULL AS NATIONAL CHARACTER), CAST(NULL AS NATIONAL CHARACTER(12)),
+                   CAST(NULL AS NATIONAL CHARACTER VARYING(20))
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_dataType,
+            "NATIONALCHARACTER", "NATIONALCHARACTER(12)", "NATIONALCHARACTERVARYING(20)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_typeArguments, "(12)", "(20)");
+    }
+
+    @Test
+    void parsesOracleCharacterLengthUnits() {
+        var tree = parseCompleteSelect("""
+            SELECT CAST(NULL AS VARCHAR2(20 CHAR)), CAST(NULL AS VARCHAR2(20 byte)), CAST(NULL AS VARCHAR2(20))
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_oracleCharacterLength, "(20CHAR)", "(20byte)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_typeArguments, "(20)");
+    }
+
+    @Test
+    void parsesStandaloneGoogleSqlRangeTypes() {
+        var features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public CollectionConstructorSyntax getCollectionConstructorSyntax() {
+                return CollectionConstructorSyntax.GOOGLESQL;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT CAST(NULL AS RANGE<DATE>), CAST(NULL AS RANGE<DATETIME>), CAST(NULL AS RANGE<TIMESTAMP>)
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_dataType, "RANGE<DATE>", "RANGE<DATETIME>", "RANGE<TIMESTAMP>");
+        assertRuleTexts(tree, SQLStandardParser.RULE_rangeLiteralType, "RANGE<DATE>", "RANGE<DATETIME>", "RANGE<TIMESTAMP>");
+    }
+
+    @Test
+    void parsesMySqlArrayCastSuffixOnlyOnParenthesizedCasts() {
+        var tree = parseCompleteSelect("""
+            SELECT CAST(raw AS UNSIGNED ARRAY), raw::INTEGER[][1], raw::UNSIGNED AS ARRAY
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_mysqlCastArraySuffix, "ARRAY");
+        assertRuleTexts(tree, SQLStandardParser.RULE_castTarget, "UNSIGNED", "INTEGER[]", "UNSIGNED");
+        assertRuleTexts(tree, SQLStandardParser.RULE_castArrayDimension, "[]");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueRefIndexingStep, "[1]");
+    }
+
+    @Test
+    void parsesSequenceNextValueRootOperandAndJdbcDatetimeEscapes() {
+        var tree = parseCompleteSelect("""
+            SELECT NEXT VALUE FOR app.seq, CONNECT_BY_ROOT t.id, {d '2026-01-02'}, {t '12:30:01'},
+                   {TS '2026-01-02 12:30:01'}, t.next, t.connect_by_root
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_sequenceNextValue, "NEXTVALUEFORapp.seq");
+        assertRuleTexts(tree, SQLStandardParser.RULE_connectByRootExpression, "CONNECT_BY_ROOTt.id");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jdbcDatetimeEscape,
+            "{d'2026-01-02'}", "{t'12:30:01'}", "{TS'2026-01-02 12:30:01'}");
+        assertRuleTexts(tree, SQLStandardParser.RULE_columnReference, "t.id", "t.next", "t.connect_by_root");
+    }
+
+    @Test
+    void recognizesDuckDbStructAndMapFieldsWithoutConsumingTheColonAsASuffix() {
+        var features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public CollectionConstructorSyntax getCollectionConstructorSyntax() {
+                return CollectionConstructorSyntax.DUCKDB;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT {'a':t.id, field:(t.id + 1)}, MAP{t.key:t.value, 'next':(t.other)}, MAP{}, [1, 2]
+            FROM items t
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_duckDbStructField, "'a':t.id", "field:(t.id+1)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_mapValueEntry, "t.key:t.value", "'next':(t.other)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_mapValueKey, "t.key", "'next'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionAttributeSpec);
+        assertRuleTexts(tree, SQLStandardParser.RULE_arrayValueConstructor, "[1,2]");
+    }
+
+    @Test
+    void recognizesOnlyAllowlistedTypedLiteralPrefixes() {
+        var features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public Set<String> getTypedLiteralPrefixes() {
+                return Set.of("JSON", "NUMERIC", "DECIMAL", "BIGNUMERIC", "BIGDECIMAL", "DATETIME", "RANGE");
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT json '{}', NUMERIC '1.23', DECIMAL '1.0', BIGNUMERIC '2.0', BIGDECIMAL '3.0',
+                   DATETIME '2026-01-01 12:00:00',
+                   RANGE<DATE> '[2026-01-01, 2026-02-01)',
+                   RANGE<DATETIME> '[2026-01-01 00:00:00, UNBOUNDED)',
+                   RANGE<TIMESTAMP> '[2026-01-01 00:00:00+00, UNBOUNDED)',
+                   DATE '2026-01-01', numeric(10,2), t.json, t.datetime
+            FROM items t WHERE datetime < t.ends_at AND numeric > 0
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_typedLiteral,
+            "json'{}'", "NUMERIC'1.23'", "DECIMAL'1.0'", "BIGNUMERIC'2.0'", "BIGDECIMAL'3.0'",
+            "DATETIME'2026-01-01 12:00:00'", "RANGE<DATE>'[2026-01-01, 2026-02-01)'",
+            "RANGE<DATETIME>'[2026-01-01 00:00:00, UNBOUNDED)'",
+            "RANGE<TIMESTAMP>'[2026-01-01 00:00:00+00, UNBOUNDED)'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_rangeLiteralType, "RANGE<DATE>", "RANGE<DATETIME>", "RANGE<TIMESTAMP>");
+        assertRuleTexts(tree, SQLStandardParser.RULE_compOp, "<", ">");
+        assertRuleTexts(tree, SQLStandardParser.RULE_dateLiteral, "DATE'2026-01-01'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "numeric(10,2)");
+
+        for (String sql : List.of("custom_type 'value'", "\"JSON\" 'value'", "app.JSON 'value'", "JSON.app 'value'",
+            "NUMERIC(10,2) 'value'")) {
+            assertRuleTexts(makeTypedLiteralParser(sql, features).valueExpression(), SQLStandardParser.RULE_typedLiteral);
+        }
+        assertRuleTexts(makeParser("JSON 'value'").valueExpression(), SQLStandardParser.RULE_typedLiteral);
+
+        for (var parser : List.of(makeTypedLiteralParser("RANGE 'value'", features),
+            makeTypedLiteralParser("RANGE<TIME> 'value'", features),
+            makeParser("RANGE<DATE> '[2026-01-01, 2026-02-01)'"))) {
+            var expression = parser.valueExpression();
+            Assertions.assertTrue(parser.getNumberOfSyntaxErrors() > 0 || parser.getInputStream().LA(1) != Token.EOF,
+                () -> expression.toStringTree(parser));
+        }
+    }
+
+    @Test
+    void recognizesNamedTypedLiteralsWithoutReusingCastTargetSyntax() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsArbitraryTypedLiteralPrefixes() {
+                return true;
+            }
+        };
+        var tree = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT app."MyType" 'value', numeric(10,2) '1.23',
+                   timestamp(3) with time zone '2026-12-25 12:00:00+00', double precision '1.0',
+                   bit varying(4) '1010', character varying(8) 'value',
+                   app."MyType"(x), t.bit, t.double, t.precision, t.varying FROM items t
+            """, features));
+        assertRuleTexts(tree, SQLStandardParser.RULE_typedLiteral,
+            "app.\"MyType\"'value'", "numeric(10,2)'1.23'", "timestamp(3)withtimezone'2026-12-25 12:00:00+00'",
+            "doubleprecision'1.0'", "bitvarying(4)'1010'", "charactervarying(8)'value'");
+        assertRuleTexts(tree, SQLStandardParser.RULE_typedLiteralDataType,
+            "app.\"MyType\"", "numeric(10,2)", "timestamp(3)withtimezone", "doubleprecision",
+            "bitvarying(4)", "charactervarying(8)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "app.\"MyType\"(x)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_columnReference, "x", "t.bit", "t.double", "t.precision", "t.varying");
+
+        for (String sql : List.of("integer[] '{1,2}'", "app. 'value'", "custom_type(x => 1) 'value'",
+            "custom_type(x ORDER BY x) 'value'", "double varying 'value'", "bit precision 'value'")) {
+            assertRuleTexts(makeTypedLiteralParser(sql, features).valueExpression(), SQLStandardParser.RULE_typedLiteral);
+        }
+    }
+
+    @Test
+    void recognizesMultiwordCastTypesThroughTypeModifiers() {
+        var tree = parseCompleteSelect("""
+            SELECT CAST(a AS DOUBLE PRECISION), CAST(b AS BIT VARYING), CAST(c AS CHARACTER VARYING) FROM items
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_dataType, "DOUBLEPRECISION", "BITVARYING", "CHARACTERVARYING");
+        assertRuleTexts(tree, SQLStandardParser.RULE_typeModifier, "PRECISION", "VARYING", "VARYING");
+    }
+
+    @NotNull
+    private static SQLStandardParser makeTypedLiteralParser(@NotNull String sql, @NotNull SQLDialectFeatures features) {
+        var dialect = new BasicSQLDialect() {
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return features;
+            }
+        };
+        return makeParser(sql, createParameters(dialect));
+    }
+
+    @Test
+    void parsesLambdaArgumentsWithoutChangingJsonOrNamedArrows() {
+        SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
+            @Override
+            @NotNull
+            public Map<String, Set<Integer>> getLambdaCallArgumentPositions() {
+                return Map.of("TRANSFORM", Set.of(2), "ZIP_WITH", Set.of(3));
+            }
+        };
+        var lambda = parseCompleteSelect(makeTypedLiteralParser("""
+            SELECT transform(a, x -> x + 1), zip_with(a, b, (x, y) -> x + y),
+                   f(doc -> 'key', doc -> path, doc ->> 0), transform(doc -> path, x -> y),
+                   f(arg => t.doc -> 'key'), doc -> 0
+            FROM items t
+            """, features));
+        assertRuleTexts(lambda, SQLStandardParser.RULE_lambdaCallArgument, "x->x+1", "(x,y)->x+y", "x->y");
+        assertRuleTexts(lambda, SQLStandardParser.RULE_namedCallArgument, "arg=>t.doc->'key'");
+        assertRuleTexts(lambda, SQLStandardParser.RULE_jsonNavigationStep, "->'key'", "->path", "->>0", "->path", "->'key'", "->0");
+
+        var json = parseCompleteSelect("SELECT f(doc -> 'key', doc -> path, doc ->> 0) FROM items");
+        assertRuleTexts(json, SQLStandardParser.RULE_lambdaCallArgument);
+        assertRuleTexts(json, SQLStandardParser.RULE_jsonNavigationStep, "->'key'", "->path", "->>0");
+    }
+
+    @Test
+    void parsesNamedArgumentsAndJdbcFunctionEscapes() {
+        var tree = parseCompleteSelect("""
+            SELECT app.f(t.id, amount => t.amount + 1, label := t.label), {fn CONCAT(t.label, '!')}
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_namedCallArgument, "amount=>t.amount+1", "label:=t.label");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jdbcFunctionEscape, "{fnCONCAT(t.label,'!')}");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression,
+            "app.f(t.id,amount=>t.amount+1,label:=t.label)", "CONCAT(t.label,'!')");
+    }
+
+    @Test
+    void distinguishesCallGroupsAndTupleOrdinalsFromRegularOperands() {
+        var tree = parseCompleteSelect("""
+            SELECT APPROXIMATE count(x), f(1)(x), f(x).2, t.entry.1.2, t.entries[1].2,
+                   t.doc:(t.key_col), t.entries[lo:(hi)], .2, 2., 2.5, .2E3
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_approximateCallPrefix, "APPROXIMATE");
+        assertRuleTexts(tree, SQLStandardParser.RULE_chainedCallArguments, "(x)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_tupleElementStep, ".2", ".1", ".2", ".2");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionAttributeSpec, ":(t.key_col)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueRefIndexingStepSlice, "lo:(hi)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_decimalValue, ".2", "2.", "2.5");
+        assertRuleTexts(tree, SQLStandardParser.RULE_unsignedNumericLiteral, "1", "1", ".2", "2.", "2.5", ".2E3");
+
+        var incompleteKey = parseCompleteSelect("SELECT t.doc:(t.) FROM items t");
+        assertRuleTexts(incompleteKey, SQLStandardParser.RULE_valueExpressionAttributeSpec, ":(t.)");
+        assertRuleTexts(incompleteKey, SQLStandardParser.RULE_columnReference, "t.doc", "t.");
+    }
+
+    @Test
+    void distinguishesNegativeTupleOrdinalsFromSubtraction() {
+        var tree = parseCompleteSelect("SELECT t.pair.-1, t.pairs[1].-2, t.pairs.2, 1.-2, x - 1 FROM items t");
+        assertRuleTexts(tree, SQLStandardParser.RULE_tupleElementStep, ".-1", ".-2", ".2");
+        assertRuleTexts(tree, SQLStandardParser.RULE_additiveOperation, "-2", "-1");
+    }
+
+    @Test
+    void recognizesCollationOnAStringLiteralWithoutAnAlias() {
+        var tree = parseCompleteSelect("SELECT 'label' COLLATE Latin1_General_CI_AS");
+        assertRuleTexts(tree, SQLStandardParser.RULE_valueExpressionCollation, "COLLATELatin1_General_CI_AS");
+        assertRuleTexts(tree, SQLStandardParser.RULE_asClause);
+    }
+
+    @Test
+    void distinguishesAggregateHavingModesFromOrdinaryNames() {
+        var tree = parseCompleteSelect("""
+            SELECT ANY_VALUE(t.content HAVING MIN t.min), ANY_VALUE(t.document HAVING MAX t.max),
+                   min(t.min), max(t.max), t.content, t.document
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_aggregateHavingClause, "HAVINGMINt.min", "HAVINGMAXt.max");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression,
+            "ANY_VALUE(t.contentHAVINGMINt.min)", "ANY_VALUE(t.documentHAVINGMAXt.max)", "min(t.min)", "max(t.max)");
+    }
+
+    @Test
+    void distinguishesStructuredStringAndXmlCallsFromOrdinaryCalls() {
+        var tree = parseCompleteSelect("""
+            SELECT SUBSTRING(t.label FROM 2 FOR 3), TRIM(BOTH 'x' FROM t.label),
+                   OVERLAY(t.label PLACING 'x' FROM 2 FOR 3), CONVERT(t.label USING utf8),
+                   XMLFOREST(t.id AS item_id, t.label), XMLSERIALIZE(CONTENT t.doc AS VARCHAR(100)),
+                   XMLSERIALIZE(DOCUMENT t.doc AS VARCHAR(100)), substring(t.label, 2)
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_specialStringCall, "SUBSTRING(t.labelFROM2FOR3)",
+            "TRIM(BOTH'x'FROMt.label)", "OVERLAY(t.labelPLACING'x'FROM2FOR3)", "CONVERT(t.labelUSINGutf8)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_sqlXmlCall,
+            "XMLFOREST(t.idASitem_id,t.label)", "XMLSERIALIZE(CONTENTt.docASVARCHAR(100))",
+            "XMLSERIALIZE(DOCUMENTt.docASVARCHAR(100))");
+        assertRuleTexts(tree, SQLStandardParser.RULE_xmlForestItem, "t.idASitem_id", "t.label");
+        assertRuleTexts(tree, SQLStandardParser.RULE_functionCallExpression, "substring(t.label,2)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_fromClause, "FROMitemst");
+    }
+
+    @Test
+    void parsesSqlJsonCallClausesAndConstructors() {
+        var tree = parseCompleteSelect("""
+            SELECT JSON_VALUE(t.doc, '$.id' PASSING t.id AS id RETURNING INTEGER DEFAULT 0 ON EMPTY NULL ON ERROR),
+                   JSON_QUERY(t.doc, '$.items'), JSON_EXISTS(t.doc, '$.id'),
+                   JSON_OBJECT('id' VALUE t.id ABSENT ON NULL), JSON_ARRAY(t.id, t.label NULL ON NULL),
+                   JSON_OBJECTAGG(t.label VALUE t.id), JSON_ARRAYAGG(t.id ORDER BY t.label)
+            FROM items t
+            """);
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonQueryCall,
+            "JSON_VALUE(t.doc,'$.id'PASSINGt.idASidRETURNINGINTEGERDEFAULT0ONEMPTYNULLONERROR)",
+            "JSON_QUERY(t.doc,'$.items')", "JSON_EXISTS(t.doc,'$.id')");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonPassingArgument, "t.idASid");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonReturningClause, "RETURNINGINTEGER");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonBehaviorClause, "DEFAULT0ONEMPTY", "NULLONERROR");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonConstructorCall, "JSON_OBJECT('id'VALUEt.idABSENTONNULL)",
+            "JSON_ARRAY(t.id,t.labelNULLONNULL)", "JSON_OBJECTAGG(t.labelVALUEt.id)", "JSON_ARRAYAGG(t.idORDERBYt.label)");
+        assertRuleTexts(tree, SQLStandardParser.RULE_jsonKeyValue, "'id'VALUEt.id", "t.labelVALUEt.id");
+        assertRuleTexts(tree, SQLStandardParser.RULE_fromClause, "FROMitemst");
+    }
+
+    @NotNull
+    private static SQLStandardParser.SqlQueryContext parseCompleteSelect(@NotNull String sql) {
+        return parseCompleteSelect(makeParser(sql));
+    }
+
+    @NotNull
+    private static SQLStandardParser.SqlQueryContext parseCompleteSelect(@NotNull SQLStandardParser parser) {
+        var tree = parser.sqlQuery();
+        Assertions.assertEquals(0, parser.getNumberOfSyntaxErrors(), () -> tree.toStringTree(parser));
+        Assertions.assertEquals(Token.EOF, parser.getInputStream().LA(1), () -> tree.toStringTree(parser));
+        Assertions.assertTrue(Trees.findAllRuleNodes(tree, SQLStandardParser.RULE_anyUnexpected).isEmpty(),
+            () -> tree.toStringTree(parser));
+        return tree;
+    }
+
+    private static void assertRuleTexts(@NotNull ParseTree tree, int rule, @NotNull String... expected) {
+        Assertions.assertEquals(List.of(expected), Trees.findAllRuleNodes(tree, rule).stream().map(ParseTree::getText).toList(),
+            () -> SQLStandardParser.ruleNames[rule] + " in " + tree.getText());
     }
 
     private static void assertSelectFeature(@NotNull String select, int rule) {

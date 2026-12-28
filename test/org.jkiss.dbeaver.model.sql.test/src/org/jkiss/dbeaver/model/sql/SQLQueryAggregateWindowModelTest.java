@@ -19,19 +19,29 @@ package org.jkiss.dbeaver.model.sql;
 import org.antlr.v4.runtime.misc.Interval;
 import org.antlr.v4.runtime.tree.ErrorNode;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBPDataKind;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolOrigin;
+import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryExprType;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueAggregateCallExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueAggregateCallExpression.Quantifier;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueConstantExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFlattenedExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueListaggOverflowExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueNullTreatmentExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueJsonNavigationExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueOperatorExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueSpecialCallExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueSubqueryExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTupleElementExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueWindowExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryWindowSpecification;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryGroupingModel;
@@ -50,6 +60,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Cross-dialect fixtures for structures documented by at least five database engines.
@@ -57,6 +68,375 @@ import java.util.List;
  * by each server. All statements are recognized with the shared editor dialect and are not executed.
  */
 public class SQLQueryAggregateWindowModelTest extends DBeaverUnitTest {
+
+    @Test
+    void emptyInListsRetainBooleanType() {
+        String sql = "SELECT 1 IN (), 1 NOT IN ()";
+        var model = recognize(sql);
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, selectExpression(model, sql, "1 IN ()").getValueType().getDataKind());
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, selectExpression(model, sql, "1 NOT IN ()").getValueType().getDataKind());
+    }
+
+    @Test
+    void scalarOperatorsKeepPrecedenceAndResolveTheirOperands() {
+        String expression = "1 + 6 DIV 2";
+        String sql = "SELECT " + expression;
+        var addition = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, selectExpression(recognize(sql), sql, expression));
+        Assertions.assertEquals("+", addition.getOperator().getTextContent());
+        var division = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, addition.getOperands().getLast());
+        Assertions.assertEquals("DIV", division.getOperator().getTextContent());
+        Assertions.assertEquals(List.of("6", "2"), texts(division.getOperands()));
+    }
+
+    @Test
+    void distanceIsNumericBeforeComparison() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsPostgreSQLSymbolicOperators() {
+                return true;
+            }
+        };
+        String expression = "x <-> y < 3";
+        String sql = "SELECT " + expression + " FROM (SELECT 1 AS x, 2 AS y) items";
+        var model = recognize(sql, features);
+        var comparison = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, selectExpression(model, sql, expression));
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, comparison.getValueType().getDataKind());
+        var distance = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, comparison.getOperands().getFirst());
+        Assertions.assertEquals(DBPDataKind.NUMERIC, distance.getValueType().getDataKind());
+        Assertions.assertEquals("<->", distance.getOperator().getTextContent());
+        Assertions.assertEquals(List.of("x", "y"), texts(distance.getOperands()));
+    }
+
+    @Test
+    void postgreSqlExistenceKeepsOperandsUnderComparison() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsPostgreSQLSymbolicOperators() {
+                return true;
+            }
+        };
+        String expression = "doc ? 'key' = TRUE";
+        String sql = "SELECT " + expression + " FROM (SELECT '{}' AS doc) items";
+        var model = recognize(sql, features);
+        var comparison = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, selectExpression(model, sql, expression));
+        var exists = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, comparison.getOperands().getFirst());
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, exists.getValueType().getDataKind());
+        Assertions.assertEquals("?", exists.getOperator().getTextContent());
+        Assertions.assertEquals(List.of("doc", "'key'"), texts(exists.getOperands()));
+        assertInputColumn(model, sql, sql.indexOf("doc"), 0);
+    }
+
+    @Test
+    void oraclePriorBindsToItsOperandAndRetainsItsType() {
+        var features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public Set<VendorExpressionSyntax> getVendorExpressionSyntax() {
+                return Set.of(VendorExpressionSyntax.ORACLE_OPERATORS);
+            }
+        };
+        String expression = "PRIOR a + 1 ^= b";
+        String sql = "SELECT " + expression + " FROM (SELECT 2 AS a, 3 AS b) items";
+        var model = recognize(sql, features);
+        var comparison = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, selectExpression(model, sql, expression));
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, comparison.getValueType().getDataKind());
+        Assertions.assertEquals("^=", comparison.getOperator().getTextContent());
+        var addition = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, comparison.getOperands().getFirst());
+        Assertions.assertEquals("+", addition.getOperator().getTextContent());
+        var prior = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, addition.getOperands().getFirst());
+        Assertions.assertEquals(SQLQueryValueOperatorExpression.Kind.PRIOR, prior.getKind());
+        Assertions.assertEquals("PRIOR", prior.getOperator().getTextContent());
+        Assertions.assertEquals(List.of("a"), texts(prior.getOperands()));
+        Assertions.assertEquals(DBPDataKind.NUMERIC, prior.getValueType().getDataKind());
+        assertInputColumn(model, sql, sql.indexOf("a +"), 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+        "CAST('[1,2)' AS int4range) << CAST('[3,4)' AS int4range); <<; UNKNOWN",
+        "CAST('(1,1)' AS point) >> CAST('(0,0)' AS point); >>; UNKNOWN",
+        "CAST('(1,1)' AS point) ~= CAST('(1,1)' AS point); ~=; BOOLEAN",
+        "CAST('(1,1)' AS point) <=> CAST('(1,1)' AS point); <=>; NUMERIC",
+        "CAST('[1,2)' AS int4range) -|- CAST('[2,3)' AS int4range); -|-; BOOLEAN",
+        "4 << 1; <<; NUMERIC",
+        "CAST(4 AS bigint) >> 1; >>; UNKNOWN",
+        "B'010' << 1; <<; BINARY",
+        "CAST('010' AS bit(3)) >> 1; >>; UNKNOWN",
+        "a << b; <<; UNKNOWN",
+        "CAST('[1,2)' AS int4range) << b; <<; UNKNOWN",
+        "4.5 >> 1; >>; UNKNOWN"
+    })
+    void postgreSqlSymbolicOperatorsUseOnlyKnownTypesWithoutMetadata(
+        @NotNull String expression, @NotNull String token, @NotNull DBPDataKind expectedType
+    ) {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsPostgreSQLSymbolicOperators() {
+                return true;
+            }
+        };
+        String sql = "SELECT " + expression + " FROM items";
+        var operator = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class,
+            selectExpression(recognize(sql, features), sql, expression));
+        Assertions.assertEquals(token, operator.getOperator().getTextContent());
+        int tokenStart = expression.indexOf(" " + token + " ");
+        Assertions.assertEquals(List.of(expression.substring(0, tokenStart), expression.substring(tokenStart + token.length() + 2)),
+            texts(operator.getOperands()));
+        Assertions.assertEquals(expectedType, operator.getValueType().getDataKind());
+    }
+
+    @Test
+    void sharedXorGroupsAndBeforeOrAndBangBeforeComparison() {
+        String expression = "!a <=> 1 AND b XOR c OR d";
+        String sql = "SELECT " + expression + " FROM (SELECT 0 AS a, TRUE AS b, FALSE AS c, TRUE AS d) items";
+        var model = recognize(sql);
+        var or = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, selectExpression(model, sql, expression));
+        var xor = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, or.getOperands().getFirst());
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, xor.getValueType().getDataKind());
+        Assertions.assertEquals(List.of("!a <=> 1 AND b", "c"), texts(xor.getOperands()));
+        var and = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, xor.getOperands().getFirst());
+        var comparison = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, and.getOperands().getFirst());
+        Assertions.assertEquals("<=>", comparison.getOperator().getTextContent());
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, comparison.getValueType().getDataKind());
+        var bang = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, comparison.getOperands().getFirst());
+        Assertions.assertEquals("!", bang.getOperator().getTextContent());
+        Assertions.assertEquals(List.of("a"), texts(bang.getOperands()));
+        assertInputColumn(model, sql, sql.indexOf("a <=>"), 0);
+    }
+
+    @Test
+    void sharedInfixRegexRetainsBothInputOperands() {
+        String expression = "a NOT RLIKE pat";
+        String sql = "SELECT " + expression + " FROM (SELECT 'text' AS a, 'pattern' AS pat) items";
+        var model = recognize(sql);
+        var operator = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, selectExpression(model, sql, expression));
+        Assertions.assertEquals("NOT RLIKE", operator.getOperator().getTextContent());
+        Assertions.assertEquals(List.of("a", "pat"), texts(operator.getOperands()));
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, operator.getValueType().getDataKind());
+        assertInputColumn(model, sql, sql.indexOf("a NOT"), 0);
+        assertInputColumn(model, sql, sql.indexOf("pat FROM"), 1);
+    }
+
+    @Test
+    void mysqlMatchScoreAndItsComparisonRemainDistinctUnderLogicalAnd() {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsMatchAgainst() {
+                return true;
+            }
+
+            @Override
+            public boolean usesDoubleAmpersandForLogicalAnd() {
+                return true;
+            }
+        };
+        String matchText = "MATCH(title, body) AGAINST ('book' IN BOOLEAN MODE)";
+        String expression = matchText + " > 0 && id = 1";
+        String sql = "SELECT " + expression + " FROM (SELECT 'title' AS title, 'body' AS body, 1 AS id) items";
+        var model = recognize(sql, features);
+        var and = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, selectExpression(model, sql, expression));
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, and.getValueType().getDataKind());
+        Assertions.assertEquals(List.of(matchText + " > 0", "id = 1"), texts(and.getOperands()));
+        var comparison = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, and.getOperands().getFirst());
+        var match = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, comparison.getOperands().getFirst());
+        Assertions.assertEquals(DBPDataKind.NUMERIC, match.getValueType().getDataKind());
+        Assertions.assertEquals(List.of("title", "body", "'book'"), texts(match.getOperands()));
+        assertInputColumn(model, sql, sql.indexOf("title, body"), 0);
+    }
+
+    @Test
+    void matchPredicatesResolveValueOperandsAndRecoverWithoutThem() {
+        String expression = "body MATCH_ANY pattern";
+        String incomplete = "items.body MATCH";
+        String sql = "SELECT " + expression + ", " + incomplete + " FROM (SELECT 'text' AS body, 'term' AS pattern) items";
+        var model = recognize(sql);
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, selectExpression(model, sql, expression).getValueType().getDataKind());
+        var unfinishedMatch = selectExpression(model, sql, incomplete);
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, unfinishedMatch.getValueType().getDataKind());
+        Assertions.assertEquals(incomplete, unfinishedMatch.getExprContent());
+        assertInputColumn(model, sql, sql.indexOf("pattern,"), 1);
+        assertInputColumn(model, sql, sql.indexOf(incomplete) + "items.".length(), 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "MATCH, false, UNKNOWN, scalarSubquery",
+        "MATCH, true, NUMERIC, scalarSubquery",
+        "MATCH UNIQUE FULL, false, UNKNOWN, tableSubquery",
+        "MATCH UNIQUE FULL, true, UNKNOWN, tableSubquery",
+        "MATCH_ANY, false, NUMERIC, scalarSubquery",
+        "MATCH_ANY, true, NUMERIC, scalarSubquery"
+    })
+    void matchSubqueryUsesDialectSemanticsOnlyWhenDirectAndUnmodified(
+        @NotNull String operator, boolean scalarBareMatch, @NotNull DBPDataKind expectedType, @NotNull String syntaxOwner
+    ) {
+        var features = new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean usesScalarSubqueryForBareMatch() {
+                return scalarBareMatch;
+            }
+        };
+        String nested = "(SELECT term FROM (SELECT 2 AS term) rhs)";
+        String subquery = "(SELECT " + nested + ")";
+        String expression = "body " + operator + " " + subquery;
+        String sql = "SELECT " + expression + " FROM (SELECT 1 AS body) items";
+        var model = recognize(sql, features);
+        var match = selectExpression(model, sql, expression);
+        assertLocation(match, sql, expression);
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, match.getValueType().getDataKind());
+        var operand = Assertions.assertInstanceOf(SQLQueryValueSubqueryExpression.class, model.findNodeContaining(sql.indexOf(subquery)));
+        assertLocation(operand, sql, subquery);
+        Assertions.assertEquals(syntaxOwner, operand.getSyntaxNode().getParentNode().getNodeName());
+        Assertions.assertEquals(expectedType, operand.getValueType().getDataKind());
+        var inner = Assertions.assertInstanceOf(SQLQueryValueSubqueryExpression.class, model.findNodeContaining(sql.indexOf(nested)));
+        Assertions.assertEquals(DBPDataKind.NUMERIC, inner.getValueType().getDataKind());
+        var term = Assertions.assertInstanceOf(SQLQueryValueReferenceExpression.class, model.findNodeContaining(sql.indexOf("term FROM")));
+        Assertions.assertNotNull(term.getColumnIfTrivialExpression());
+    }
+
+    @Test
+    void matchKeepsSubqueryAndArithmeticInTheSameValueOperand() {
+        String expression = "1 MATCH (SELECT 2) + 1";
+        String sql = "SELECT " + expression;
+        var model = recognize(sql);
+        var match = selectExpression(model, sql, expression);
+        assertLocation(match, sql, expression);
+        Assertions.assertEquals(DBPDataKind.BOOLEAN, match.getValueType().getDataKind());
+        var operand = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class, model.findNodeContaining(sql.lastIndexOf("+")));
+        assertLocation(operand, sql, "(SELECT 2) + 1");
+        var subquery = Assertions.assertInstanceOf(SQLQueryValueSubqueryExpression.class, operand.getOperands().getFirst());
+        Assertions.assertEquals(DBPDataKind.NUMERIC, subquery.getValueType().getDataKind());
+    }
+
+    @Test
+    void specialStringCallRetainsOperandRoles() {
+        String expression = "SUBSTRING(s FROM 1 FOR 2)";
+        String sql = "SELECT " + expression + " FROM (SELECT 'text' AS s) items";
+        var model = recognize(sql);
+        var call = Assertions.assertInstanceOf(SQLQueryValueSpecialCallExpression.StringCall.class, selectExpression(model, sql, expression));
+        Assertions.assertEquals(List.of(SQLQueryValueSpecialCallExpression.Role.SOURCE,
+            SQLQueryValueSpecialCallExpression.Role.START, SQLQueryValueSpecialCallExpression.Role.LENGTH),
+            call.getArguments().stream().map(SQLQueryValueSpecialCallExpression.Argument::role).toList());
+        assertInputColumn(model, sql, sql.indexOf("s FROM"), 0);
+    }
+
+    @Test
+    void hexadecimalLiteralRetainsTheDialectTypeAndSpelling() {
+        String expression = "0xCAFE";
+        String sql = "SELECT " + expression;
+        var features = new AbstractSQLDialectFeatures() {
+            @NotNull
+            @Override
+            public DBPDataKind getHexadecimalLiteralDataKind() {
+                return DBPDataKind.BINARY;
+            }
+        };
+        var value = selectExpression(recognize(sql, features), sql, expression);
+        Assertions.assertEquals(DBPDataKind.BINARY, value.getValueType().getDataKind());
+        assertLocation(value, sql, expression);
+        Assertions.assertEquals(DBPDataKind.UNKNOWN, selectExpression(recognize(sql), sql, expression).getValueType().getDataKind());
+    }
+
+    @Test
+    void xmlAndJsonCallsRetainTheirOperandRoles() {
+        String element = "XMLELEMENT(NAME label, v)";
+        String parse = "XMLPARSE(DOCUMENT v)";
+        String json = "JSON_OBJECTAGG(k:v)";
+        String sql = "SELECT " + element + ", " + parse + ", " + json + " FROM (SELECT 'key' AS k, 'text' AS v) items";
+        var model = recognize(sql);
+        var xml = Assertions.assertInstanceOf(SQLQueryValueSpecialCallExpression.XmlCall.class, selectExpression(model, sql, element));
+        var name = xml.getArguments().getFirst();
+        Assertions.assertEquals(SQLQueryValueSpecialCallExpression.Role.XML_ELEMENT_NAME, name.role());
+        Assertions.assertEquals("label", name.label().getTextContent());
+        Assertions.assertNull(name.value());
+        Assertions.assertEquals(List.of("v"), texts(xml.getOperands()));
+        var parsed = Assertions.assertInstanceOf(SQLQueryValueSpecialCallExpression.XmlCall.class, selectExpression(model, sql, parse));
+        Assertions.assertEquals(SQLQueryValueSpecialCallExpression.Role.SOURCE, parsed.getArguments().getFirst().role());
+        var aggregate = Assertions.assertInstanceOf(SQLQueryValueSpecialCallExpression.JsonConstructorCall.class,
+            selectExpression(model, sql, json));
+        Assertions.assertEquals(List.of(SQLQueryValueSpecialCallExpression.Role.KEY, SQLQueryValueSpecialCallExpression.Role.VALUE),
+            aggregate.getArguments().stream().map(SQLQueryValueSpecialCallExpression.Argument::role).toList());
+        Assertions.assertEquals(List.of("k", "v"), texts(aggregate.getOperands()));
+        assertInputColumn(model, sql, sql.indexOf("k:v"), 0);
+        assertInputColumn(model, sql, sql.indexOf("k:v") + 2, 1);
+    }
+
+    @Test
+    void colonNavigationRetainsKeyWithoutAColumnReference() {
+        String expression = "doc:field";
+        String sql = "SELECT " + expression + " FROM (SELECT 'text' AS doc) items";
+        var model = recognize(sql);
+        var navigation = Assertions.assertInstanceOf(SQLQueryValueJsonNavigationExpression.class, selectExpression(model, sql, expression));
+        Assertions.assertEquals("field", navigation.getLiteralKey().getTextContent());
+        Assertions.assertEquals(List.of("doc"), texts(navigation.getOperands()));
+        assertInputColumn(model, sql, sql.indexOf("doc:field"), 0);
+    }
+
+    @Test
+    void parenthesizedColonOperandResolvesAsAnExpression() {
+        String expression = "doc:(field)";
+        String sql = "SELECT " + expression + " FROM (SELECT 'text' AS doc, 'name' AS field) items";
+        var model = recognize(sql);
+        var navigation = Assertions.assertInstanceOf(SQLQueryValueJsonNavigationExpression.class, selectExpression(model, sql, expression));
+        Assertions.assertNull(navigation.getLiteralKey());
+        Assertions.assertEquals(List.of("doc", "field"), texts(navigation.getOperands()));
+        assertInputColumn(model, sql, sql.indexOf("field)"), 1);
+    }
+
+    @Test
+    void tupleOrdinalsKeepTheirReceiverAndSourceRange() {
+        String expression = "entries[1].2.1";
+        String sql = "SELECT " + expression + " FROM (SELECT ARRAY[1] AS entries) items";
+        var model = recognize(sql);
+        var outer = Assertions.assertInstanceOf(SQLQueryValueTupleElementExpression.class, selectExpression(model, sql, expression));
+        var inner = Assertions.assertInstanceOf(SQLQueryValueTupleElementExpression.class, outer.getReceiver());
+        Assertions.assertEquals("1", outer.getOrdinal());
+        Assertions.assertEquals("2", inner.getOrdinal());
+        int receiverStart = sql.indexOf("entries[1]");
+        Assertions.assertEquals(Interval.of(receiverStart, receiverStart + "entries[1]".length() - 1), inner.getReceiver().getInterval());
+        assertLocation(outer, sql, expression);
+        assertLocation(inner, sql, "entries[1].2");
+    }
+
+    @Test
+    void tupleOrdinalResolvesTheSelectedFieldType() {
+        String expression = "ROW(1, 'label').2";
+        String sql = "SELECT " + expression;
+        var element = Assertions.assertInstanceOf(SQLQueryValueTupleElementExpression.class,
+            selectExpression(recognize(sql), sql, expression));
+        Assertions.assertEquals(DBPDataKind.STRING, element.getValueType().getDataKind());
+    }
+
+    @Test
+    void positionalAndOrdinalLookupsUseRowOrderAndRejectInvalidPositions() throws DBException {
+        String expression = "items";
+        String sql = "SELECT items FROM (SELECT 1 AS z, 'label' AS a) items";
+        var type = selectExpression(recognize(sql), sql, expression).getValueType();
+        var monitor = new VoidProgressMonitor();
+        Assertions.assertEquals(DBPDataKind.NUMERIC, type.getPositionalMemberType(monitor, 0).getDataKind());
+        Assertions.assertEquals(DBPDataKind.NUMERIC, type.getOrdinalMemberType(monitor, 1).getDataKind());
+        Assertions.assertEquals(DBPDataKind.STRING, type.getOrdinalMemberType(monitor, -1).getDataKind());
+        Assertions.assertNull(type.getPositionalMemberType(monitor, -1));
+        Assertions.assertNull(type.getOrdinalMemberType(monitor, 0));
+        Assertions.assertNull(type.getOrdinalMemberType(monitor, 3));
+        Assertions.assertNull(type.getOrdinalMemberType(monitor, -3));
+        Assertions.assertNull(SQLQueryExprType.NUMERIC.getPositionalMemberType(monitor, 0));
+        Assertions.assertNull(SQLQueryExprType.NUMERIC.getOrdinalMemberType(monitor, -1));
+    }
+
+    @Test
+    void negativeTupleOrdinalAndArrayProjectionPreserveFieldTypes() throws Exception {
+        String expression = "ROW(1, 'label').-1";
+        String arrayProjection = "ARRAY[ROW(1, 'label')].-1";
+        String sql = "SELECT " + expression + ", " + arrayProjection;
+        var model = recognize(sql);
+        Assertions.assertEquals(DBPDataKind.STRING, selectExpression(model, sql, expression).getValueType().getDataKind());
+        var array = selectExpression(model, sql, arrayProjection).getValueType();
+        Assertions.assertEquals(DBPDataKind.ARRAY, array.getDataKind());
+        var field = array.findIndexedItemType(new VoidProgressMonitor(), 1, null);
+        Assertions.assertNotNull(field);
+        Assertions.assertEquals(DBPDataKind.STRING, field.getDataKind());
+    }
 
     /**
      * Ordinary and star arguments:
@@ -220,6 +600,54 @@ public class SQLQueryAggregateWindowModelTest extends DBeaverUnitTest {
         assertInputColumn(model, sql, sql.indexOf("k > 0"), 1);
     }
 
+    @Test
+    void duckDbFilterShorthandBindsToTheAggregateInput() {
+        String filter = "FILTER (k > 0)";
+        String call = "SUM(x) " + filter;
+        String over = "OVER (PARTITION BY k)";
+        String sql = "SELECT " + call + " " + over + " FROM (SELECT 1 AS x, 2 AS k) items";
+        var model = recognize(sql);
+        var window = assertWindow(model, sql, call + " " + over, over);
+        var aggregate = Assertions.assertInstanceOf(SQLQueryValueAggregateCallExpression.class, window.getCall(), sql);
+        Assertions.assertEquals(List.of("x"), texts(aggregate.getOperands()), sql);
+        assertModifier(aggregate, STMKnownRuleNames.filterClause, filter);
+        assertInputColumn(model, sql, sql.indexOf("k > 0"), 1);
+    }
+
+    @Test
+    void bigQueryCountStarKeepsItsFilterOutsideTheArgumentList() {
+        String call = "COUNT(* WHERE k > 0)";
+        String sql = "SELECT " + call + " FROM (SELECT 2 AS k) items";
+        var model = recognize(sql);
+        var aggregate = assertAggregate(model, sql, call);
+        Assertions.assertTrue(aggregate.isStar(), sql);
+        Assertions.assertEquals(Quantifier.NONE, aggregate.getQuantifier(), sql);
+        Assertions.assertEquals(List.of(), aggregate.getOperands(), sql);
+        assertModifier(aggregate, STMKnownRuleNames.inCallFilterClause, "WHERE k > 0");
+        int whereOffset = sql.indexOf("WHERE");
+        var filterScope = aggregate.getModifiers().getFirst().findLexicalScope(whereOffset);
+        Assertions.assertNotNull(filterScope, sql);
+        Assertions.assertNotSame(aggregate.findLexicalScope(whereOffset), filterScope, sql);
+        assertInputColumn(model, sql, sql.indexOf("k > 0"), 0);
+    }
+
+    @Test
+    void withinDistinctKeysAreSeparateFromArgumentsOrderingAndFilter() {
+        String keys = "WITHIN DISTINCT (k, j)";
+        String order = "WITHIN GROUP (ORDER BY x)";
+        String filter = "FILTER (WHERE j > 0)";
+        String call = "LISTAGG(x) " + keys + " " + order + " " + filter;
+        String sql = "SELECT " + call + " FROM (SELECT 1 AS x, 2 AS k, 3 AS j) items";
+        var model = recognize(sql);
+        var aggregate = assertAggregate(model, sql, call);
+        Assertions.assertEquals(Quantifier.NONE, aggregate.getQuantifier(), sql);
+        Assertions.assertEquals(List.of("x"), texts(aggregate.getOperands()), sql);
+        Assertions.assertEquals(List.of(keys, order, filter), texts(aggregate.getModifiers()), sql);
+        assertModifier(aggregate, STMKnownRuleNames.withinDistinctClause, keys);
+        assertInputColumn(model, sql, sql.indexOf("k, j"), 1);
+        assertInputColumn(model, sql, sql.indexOf("j)"), 2);
+    }
+
     /**
      * Windowed aggregate input filtering:
      * <a href="https://www.postgresql.org/docs/19/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS">PostgreSQL</a>,
@@ -260,6 +688,33 @@ public class SQLQueryAggregateWindowModelTest extends DBeaverUnitTest {
         assertSyntax(window.getSyntaxNode(), STMKnownRuleNames.aggregateOrderByClause, "ORDER BY x");
         assertInputColumn(model, sql, sql.indexOf("k ORDER"), 1);
         assertInputColumn(model, sql, sql.indexOf("x)"), 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"FIRST, FIRST", "last, LAST"})
+    void nthValueRetainsFromModifier(@NotNull String written, @NotNull String expected) {
+        String expression = "NTH_VALUE(x, 2) FROM " + written + " IGNORE NULLS OVER (ORDER BY x)";
+        String sql = "SELECT " + expression + " FROM (SELECT 1 AS x) items";
+        var model = recognize(sql);
+        var window = Assertions.assertInstanceOf(SQLQueryValueWindowExpression.class, selectExpression(model, sql, expression));
+        assertLocation(window, sql, expression);
+        Assertions.assertEquals(SQLQueryValueWindowExpression.From.valueOf(expected), window.getFrom());
+        Assertions.assertEquals(List.of("x", "2"), texts(window.getCall().getOperands()));
+        Assertions.assertEquals(List.of("IGNORE NULLS", "OVER (ORDER BY x)"), texts(window.getModifiers()));
+        assertInputColumn(model, sql, sql.indexOf("x)"), 0);
+    }
+
+    @Test
+    void sparkWindowDistributesAndSortsByInputColumns() {
+        String over = "OVER (DISTRIBUTE BY k SORT BY x DESC NULLS LAST)";
+        String expression = "RANK() " + over;
+        String sql = "SELECT " + expression + " FROM (SELECT 1 AS x, 2 AS k) items";
+        var model = recognize(sql);
+        var window = assertWindow(model, sql, expression, over);
+        var specification = Assertions.assertInstanceOf(SQLQueryWindowSpecification.class, window.getModifiers().getFirst());
+        Assertions.assertNull(specification.getBaseReference());
+        assertInputColumn(model, sql, sql.indexOf("k SORT"), 1);
+        assertInputColumn(model, sql, sql.indexOf("x DESC"), 0);
     }
 
     /**
@@ -643,15 +1098,85 @@ public class SQLQueryAggregateWindowModelTest extends DBeaverUnitTest {
         var clause = Assertions.assertInstanceOf(SQLQueryGroupingModel.class, projection.getGroupByClause(), sql);
         assertLocation(clause, sql, "GROUP BY ALL");
         Assertions.assertEquals(Kind.ALL, clause.getKind(), sql);
+        Assertions.assertFalse(clause.isDistinct(), sql);
         Assertions.assertTrue(clause.getOperands().isEmpty(), sql);
         assertSyntax(clause.getSyntaxNode(), STMKnownRuleNames.groupByAll, "ALL");
         assertSyntax(projection.getSyntaxNode(), STMKnownRuleNames.havingClause, "HAVING SUM(x) > 0");
         assertSyntax(projection.getSyntaxNode(), STMKnownRuleNames.orderByClause, "ORDER BY k");
     }
 
+    @Test
+    void groupByDistinctRetainsGroupingSetsAndKeys() {
+        String sql = "SELECT k, SUM(x) FROM (SELECT 1 AS x, 2 AS k) items GROUP BY DISTINCT GROUPING SETS ((k), ())";
+        var model = recognize(sql);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var clause = Assertions.assertInstanceOf(SQLQueryGroupingModel.class, projection.getGroupByClause());
+        Assertions.assertEquals(Kind.CLAUSE, clause.getKind());
+        Assertions.assertTrue(clause.isDistinct());
+        var sets = Assertions.assertInstanceOf(SQLQueryGroupingModel.class, clause.getOperands().getFirst());
+        Assertions.assertEquals(Kind.GROUPING_SETS, sets.getKind());
+        Assertions.assertFalse(sets.isDistinct());
+        assertInputColumn(model, sql, sql.lastIndexOf("k)"), 1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {"LIMIT 2; 1", "LIMIT 2 OFFSET 1; 2", "LIMIT 1, 2; 2"})
+    void clickHouseLimitByResolvesKeysIndependentlyOfGlobalLimit(@NotNull String limit, int boundsCount) {
+        String perKey = limit + " BY items.k, x + 1";
+        String sql = "SELECT k FROM (SELECT 1 AS x, 2 AS k) items ORDER BY x " + perKey + " LIMIT 10";
+        var model = recognize(sql, new AbstractSQLDialectFeatures() {
+            @Override
+            public boolean supportsLimitBy() {
+                return true;
+            }
+        });
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var limitBy = Assertions.assertInstanceOf(SQLQueryValueFlattenedExpression.class, projection.getLimitByClause());
+        assertLocation(limitBy, sql, perKey);
+        Assertions.assertEquals(boundsCount + 1, limitBy.getOperands().size());
+        Assertions.assertEquals("items.k, x + 1", limitBy.getOperands().getLast().getExprContent());
+        assertSyntax(limitBy.getSyntaxNode(), STMKnownRuleNames.limitByKeys, "items.k, x + 1");
+        Assertions.assertNotNull(projection.getRowLimitClause());
+        assertLocation(projection.getRowLimitClause(), sql, "LIMIT 10");
+        assertInputColumn(model, sql, sql.indexOf("k, x"), 1);
+        assertInputColumn(model, sql, sql.indexOf("x +"), 0);
+    }
+
+    @Test
+    void ksqlDbHoppingWindowAndEmitChangesAreQueryClauses() {
+        String hopping = "WINDOW HOPPING (SIZE 20 SECONDS, ADVANCE BY 5 SECONDS)";
+        String sql = "SELECT k, COUNT(*) FROM (SELECT 1 AS k) events " + hopping +
+            " WHERE k > 0 GROUP BY k EMIT CHANGES LIMIT 5";
+        var model = recognize(sql);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        Assertions.assertNull(projection.getWindowClause());
+        Assertions.assertNotNull(projection.getStreamingWindowClause());
+        assertLocation(projection.getStreamingWindowClause(), sql, hopping);
+        assertSyntax(projection.getSyntaxNode(), STMKnownRuleNames.emitChangesClause, "EMIT CHANGES");
+        Assertions.assertTrue(projection.isEmitChanges());
+        Assertions.assertNotNull(projection.getRowLimitClause());
+        assertLocation(projection.getRowLimitClause(), sql, "LIMIT 5");
+        assertInputColumn(model, sql, sql.indexOf("k >"), 0);
+    }
+
     @NotNull
     private static SQLQueryModel recognize(@NotNull String sql) {
-        var dialect = BasicSQLDialect.INSTANCE;
+        return recognize(sql, BasicSQLDialect.INSTANCE);
+    }
+
+    @NotNull
+    private static SQLQueryModel recognize(@NotNull String sql, @NotNull SQLDialectFeatures features) {
+        return recognize(sql, new BasicSQLDialect() {
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return features;
+            }
+        });
+    }
+
+    @NotNull
+    private static SQLQueryModel recognize(@NotNull String sql, @NotNull SQLDialect dialect) {
         var syntax = new SQLSyntaxManager();
         syntax.init(dialect, DBWorkbench.getPlatform().getPreferenceStore());
         var context = new SQLQueryRecognitionContext(new VoidProgressMonitor(), null, false, false, syntax, dialect);

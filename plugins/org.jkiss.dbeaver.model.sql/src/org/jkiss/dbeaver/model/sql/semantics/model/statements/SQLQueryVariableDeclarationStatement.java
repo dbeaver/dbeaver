@@ -205,7 +205,7 @@ public final class SQLQueryVariableDeclarationStatement extends SQLQueryStatemen
             SQLDialectFeatures.LocalVariableKind kind = "refcursor".equalsIgnoreCase(typeRefString)
                 ? SQLDialectFeatures.LocalVariableKind.CURSOR_VALUE : SQLDialectFeatures.LocalVariableKind.VALUE;
             SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
-                declaration.getName(), kind, declaration.getType(), null, declaration.isParameter());
+                declaration.getName(), kind, declaration.getType(), null, declaration.isParameter(), false);
             SQLQueryLocalVariablesContext next = context.getLocalVariables().withLocalVariable(binding);
             if (next == context.getLocalVariables()) {
                 statistics.appendError(declaration.getName().getSyntaxNode(), "Local variable is already declared in this scope");

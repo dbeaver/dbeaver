@@ -195,7 +195,7 @@ public abstract class SQLQueryTriggerStatementModel extends SQLQueryProgrammatic
                 rows = new AffectedSubsetModel(alias.getSyntaxNode(), this.table);
             }
             SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
-                alias, kind, SQLQueryExprType.UNKNOWN, rows, false);
+                alias, kind, SQLQueryExprType.UNKNOWN, rows, false, false);
             SQLQueryLocalVariablesContext next = bindings.withLocalVariable(binding);
             if (next != bindings) {
                 alias.setDefinition(binding);
@@ -212,7 +212,7 @@ public abstract class SQLQueryTriggerStatementModel extends SQLQueryProgrammatic
                 ? new AffectedSubsetModel(alias.getSyntaxNode(), this.table) : this.table;
             SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
                 alias, transition.table() ? SQLDialectFeatures.LocalVariableKind.ROWSET
-                    : SQLDialectFeatures.LocalVariableKind.ROW_REFERENCE, SQLQueryExprType.UNKNOWN, rows, false);
+                    : SQLDialectFeatures.LocalVariableKind.ROW_REFERENCE, SQLQueryExprType.UNKNOWN, rows, false, false);
             SQLQueryLocalVariablesContext next = bindings.withLocalVariable(binding);
             if (next != bindings) {
                 alias.setDefinition(binding);

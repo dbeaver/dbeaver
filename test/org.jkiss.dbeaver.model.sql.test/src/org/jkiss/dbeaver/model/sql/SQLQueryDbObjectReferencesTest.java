@@ -23,20 +23,34 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataTypeProvider;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContextDefaults;
+import org.jkiss.dbeaver.model.impl.sql.AbstractSQLDialectFeatures;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolByDbObjectDefinition;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolClass;
+import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryExprType;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueCollationExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueMemberCallExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryRoutineStatementModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsProjectionModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQuerySelectionResultColumnSpec;
 import org.jkiss.dbeaver.model.struct.DBSAlias;
+import org.jkiss.dbeaver.model.struct.DBSCollationProvider;
 import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
+import org.jkiss.dbeaver.model.struct.DBSEntityMethod;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.DBSObjectReference;
+import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
+import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableColumn;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -45,12 +59,37 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
+
+    @Test
+    void resolvesClickHouseInSetNamesAsTableReferences() throws Exception {
+        var metadata = new ObjectReferenceMetadata(new BasicSQLDialect() {
+            private final SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
+                @NotNull
+                @Override
+                public Set<VendorExpressionSyntax> getVendorExpressionSyntax() {
+                    return Set.of(VendorExpressionSyntax.BARE_IN_TABLE);
+                }
+            };
+
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return this.features;
+            }
+        });
+        var allowed = metadata.table("ALLOWED");
+        var excluded = metadata.table("EXCLUDED");
+        var model = metadata.recognize("SELECT 1 IN app.allowed, 1 GLOBAL NOT IN app.excluded");
+        var references = model.collectDbObjectReferences(Set.of(DBSTable.class));
+        Assertions.assertEquals(Set.of(allowed, excluded), Set.copyOf(metadata.resolve(references)));
+    }
 
     @Test
     void collectsResolvedObjectsFromCtesAndNestedQueries() throws Exception {
@@ -111,8 +150,59 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
     }
 
     @Test
-    void collectsResolvedCastType() throws Exception {
+    void resolvesNextValueForAsASequenceEvenWhenAColumnHasTheSameName() throws Exception {
         var metadata = new ObjectReferenceMetadata();
+        var sequence = Mockito.mock(DBSSequence.class);
+        Mockito.when(sequence.getName()).thenReturn("ORDER_ID");
+        Mockito.when(sequence.getDataSource()).thenReturn(metadata.source);
+        Mockito.when(sequence.getParentObject()).thenReturn(metadata.schema);
+        Mockito.when(metadata.schema.getChild(metadata.monitor, "ORDER_ID")).thenReturn(sequence);
+        var table = metadata.table("ORDERS");
+        metadata.column(table, "ORDER_ID");
+
+        String sql = "SELECT NEXT VALUE FOR app.order_id FROM app.orders app";
+        var model = metadata.recognize(sql);
+        var value = Assertions.assertInstanceOf(SQLQueryValueReferenceExpression.class, model.findNodeContaining(sql.indexOf("NEXT")));
+        Assertions.assertEquals(SQLQueryExprType.NUMERIC, value.getValueType());
+        var references = model.collectDbObjectReferences(Set.of(DBSSequence.class));
+        Assertions.assertEquals(List.of(sequence), metadata.resolve(references));
+        Assertions.assertEquals(0, model.collectDbObjectReferences(Set.of(DBSTableColumn.class)).length);
+    }
+
+    @Test
+    void resolvesXmlAndLargeObjectTypesThroughTheirBaseNames() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var provider = (DBPDataTypeProvider) metadata.source;
+        var xml = Mockito.mock(DBSDataType.class);
+        Mockito.when(xml.getName()).thenReturn("XML");
+        Mockito.when(xml.getDataKind()).thenReturn(DBPDataKind.CONTENT);
+        Mockito.when(xml.getDataSource()).thenReturn(metadata.source);
+        Mockito.when(provider.resolveDataType(metadata.monitor, "XML")).thenReturn(xml);
+        var lob = Mockito.mock(DBSDataType.class);
+        Mockito.when(lob.getName()).thenReturn("CHARACTER LARGE OBJECT");
+        Mockito.when(lob.getDataKind()).thenReturn(DBPDataKind.CONTENT);
+        Mockito.when(lob.getDataSource()).thenReturn(metadata.source);
+        Mockito.when(provider.resolveDataType(metadata.monitor, "CHARACTER LARGE OBJECT")).thenReturn(lob);
+
+        var model = metadata.recognize("SELECT CAST(NULL AS XML(DOCUMENT app.catalog)), CAST(NULL AS CHARACTER LARGE OBJECT(2M))");
+        var references = model.collectDbObjectReferences(Set.of(DBSDataType.class));
+        Assertions.assertEquals(Set.of(xml, lob), new HashSet<>(metadata.resolve(references)));
+    }
+
+    @Test
+    void collectsResolvedCastType() throws Exception {
+        var metadata = new ObjectReferenceMetadata(new BasicSQLDialect() {
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
+                    @Override
+                    public boolean supportsArbitraryTypedLiteralPrefixes() {
+                        return true;
+                    }
+                };
+            }
+        });
         var type = Mockito.mock(DBSDataType.class);
         Mockito.when(type.getName()).thenReturn("CUSTOM_TYPE");
         Mockito.when(type.getDataKind()).thenReturn(DBPDataKind.STRING);
@@ -122,6 +212,123 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
 
         var references = metadata.recognize("SELECT 1::app.custom_type").collectDbObjectReferences(Set.of(DBSDataType.class));
         Assertions.assertEquals(List.of(type), metadata.resolve(references));
+
+        references = metadata.recognize("SELECT app.custom_type 'value'").collectDbObjectReferences(Set.of(DBSDataType.class));
+        Assertions.assertEquals(List.of(type), metadata.resolve(references));
+
+        references = metadata.recognize("SELECT SUBSTRING(ROW(CAST('text' AS app.custom_type)).1 FROM 1)")
+            .collectDbObjectReferences(Set.of(DBSDataType.class));
+        Assertions.assertEquals(List.of(type), metadata.resolve(references));
+    }
+
+    @Test
+    void resolvesAnUnambiguousReceiverMethodAgainstItsType() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var type = Mockito.mock(DBSDataType.class);
+        var resultType = Mockito.mock(DBSDataType.class);
+        var method = Mockito.mock(DBSEntityMethod.class);
+        Mockito.when(type.getName()).thenReturn("CUSTOM_TYPE");
+        Mockito.when(type.getDataKind()).thenReturn(DBPDataKind.STRUCT);
+        Mockito.when(type.getDataSource()).thenReturn(metadata.source);
+        Mockito.when(type.getParentObject()).thenReturn(metadata.schema);
+        Mockito.when(metadata.schema.getChild(metadata.monitor, "CUSTOM_TYPE")).thenReturn(type);
+        Mockito.when(resultType.getDataKind()).thenReturn(DBPDataKind.STRING);
+        Mockito.when(method.getName()).thenReturn("RENDER");
+        Mockito.when(method.getResultType()).thenReturn(resultType);
+        Mockito.doReturn(List.of(method)).when(type).getMethods(metadata.monitor);
+
+        String sql = "SELECT (CAST(1 AS app.custom_type)).render()";
+        var model = metadata.recognize(sql);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var resultColumn = Assertions.assertInstanceOf(SQLQuerySelectionResultColumnSpec.class, projection.getResult().getSublists().getFirst());
+        var expression = Assertions.assertInstanceOf(SQLQueryValueMemberCallExpression.class,
+            resultColumn.getValueExpression());
+        Assertions.assertEquals(DBPDataKind.STRING, expression.getValueType().getDataKind());
+        var definition = Assertions.assertInstanceOf(SQLQuerySymbolByDbObjectDefinition.class, expression.getMember().getDefinition());
+        Assertions.assertSame(method, definition.getDbObject());
+    }
+
+    @Test
+    void compositeFieldOrdinalUsesMetadataOrderInsteadOfNameLookupOrder() throws DBException {
+        var metadata = new ObjectReferenceMetadata();
+        var monitor = metadata.monitor;
+        var composite = Mockito.mock(DBSDataType.class, Mockito.withSettings().extraInterfaces(DBSEntity.class));
+        Mockito.when(composite.getDataKind()).thenReturn(DBPDataKind.STRUCT);
+        Mockito.when(composite.getDataSource()).thenReturn(metadata.source);
+        var first = Mockito.mock(DBSTableColumn.class);
+        Mockito.when(first.getName()).thenReturn("z");
+        Mockito.when(first.getDataKind()).thenReturn(DBPDataKind.NUMERIC);
+        var last = Mockito.mock(DBSTableColumn.class);
+        Mockito.when(last.getName()).thenReturn("a");
+        Mockito.when(last.getDataKind()).thenReturn(DBPDataKind.STRING);
+        Mockito.doReturn(List.of(first, last)).when((DBSEntity) composite).getAttributes(monitor);
+
+        var type = SQLQueryExprType.forTypedObject(monitor, composite, SQLQuerySymbolClass.TYPE);
+        Assertions.assertEquals(DBPDataKind.NUMERIC, type.getPositionalMemberType(monitor, 0).getDataKind());
+        Assertions.assertEquals(DBPDataKind.STRING, type.getOrdinalMemberType(monitor, -1).getDataKind());
+        Assertions.assertNull(type.getOrdinalMemberType(monitor, 0));
+        String firstName = SQLUtils.identifierToCanonicalForm(BasicSQLDialect.INSTANCE, "z", false, true);
+        Assertions.assertEquals(DBPDataKind.NUMERIC, type.findNamedMemberType(monitor, firstName).getDataKind());
+    }
+
+    @Test
+    void checksCollationNamesUsingTheActiveCatalogProvider() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var catalog = Mockito.mock(DBSCatalog.class, Mockito.withSettings().extraInterfaces(DBSCollationProvider.class));
+        var defaults = Mockito.mock(DBCExecutionContextDefaults.class);
+        Mockito.doReturn(catalog).when(defaults).getDefaultCatalog();
+        Mockito.doReturn(defaults).when(metadata.executionContext).getContextDefaults();
+        Mockito.when(((DBSCollationProvider) catalog).isCollationSupported(metadata.monitor, "Latin1_General_CI_AS")).thenReturn(true);
+
+        String sql = "SELECT items.label COLLATE Latin1_General_CI_AS FROM (SELECT 'text' AS label) items";
+        var model = metadata.recognize(sql);
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var resultColumn = Assertions.assertInstanceOf(SQLQuerySelectionResultColumnSpec.class, projection.getResult().getSublists().getFirst());
+        var expression = Assertions.assertInstanceOf(SQLQueryValueCollationExpression.class,
+            resultColumn.getValueExpression());
+        Assertions.assertEquals("Latin1_General_CI_AS", expression.getCollationName().getTextContent());
+        Assertions.assertEquals(DBPDataKind.STRING, expression.getValueType().getDataKind());
+        var operand = Assertions.assertInstanceOf(SQLQueryValueReferenceExpression.class, expression.getOperand());
+        Assertions.assertNotNull(operand.getColumnIfTrivialExpression());
+        Assertions.assertSame(operand.getValueType(), expression.getValueType());
+        Mockito.verify((DBSCollationProvider) catalog).isCollationSupported(metadata.monitor, "Latin1_General_CI_AS");
+    }
+
+    @Test
+    void postgreSqlShiftUsesResolvedTypesRatherThanCastSpellings() throws DBException {
+        var metadata = new ObjectReferenceMetadata(new BasicSQLDialect() {
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return new AbstractSQLDialectFeatures() {
+                    @Override
+                    public boolean supportsPostgreSQLSymbolicOperators() {
+                        return true;
+                    }
+                };
+            }
+        });
+        var provider = (DBPDataTypeProvider) metadata.source;
+        var integral = Mockito.mock(DBSDataType.class);
+        Mockito.when(integral.getName()).thenReturn("CUSTOM_INTEGRAL");
+        Mockito.when(integral.getTypeID()).thenReturn(Types.INTEGER);
+        Mockito.when(integral.getDataKind()).thenReturn(DBPDataKind.NUMERIC);
+        Mockito.when(integral.getDataSource()).thenReturn(metadata.source);
+        Mockito.when(provider.resolveDataType(metadata.monitor, "CUSTOM_INTEGRAL")).thenReturn(integral);
+        var decimal = Mockito.mock(DBSDataType.class);
+        Mockito.when(decimal.getName()).thenReturn("BIGINT");
+        Mockito.when(decimal.getTypeID()).thenReturn(Types.DECIMAL);
+        Mockito.when(decimal.getDataKind()).thenReturn(DBPDataKind.NUMERIC);
+        Mockito.when(decimal.getDataSource()).thenReturn(metadata.source);
+        Mockito.when(provider.resolveDataType(metadata.monitor, "BIGINT")).thenReturn(decimal);
+
+        var model = metadata.recognize("SELECT CAST(4 AS CUSTOM_INTEGRAL) >> 1, CAST(4 AS BIGINT) >> 1");
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var columns = projection.getResult().getSublists();
+        var accepted = Assertions.assertInstanceOf(SQLQuerySelectionResultColumnSpec.class, columns.get(0));
+        var ambiguous = Assertions.assertInstanceOf(SQLQuerySelectionResultColumnSpec.class, columns.get(1));
+        Assertions.assertEquals(DBPDataKind.NUMERIC, accepted.getValueExpression().getValueType().getDataKind());
+        Assertions.assertEquals(DBPDataKind.UNKNOWN, ambiguous.getValueExpression().getValueType().getDataKind());
     }
 
     @Test
@@ -206,7 +413,7 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
 
     private static final class ObjectReferenceMetadata {
         private final VoidProgressMonitor monitor = new VoidProgressMonitor();
-        private final BasicSQLDialect dialect = BasicSQLDialect.INSTANCE;
+        private final BasicSQLDialect dialect;
         private final DBPDataSource source = Mockito.mock(
             DBPDataSource.class,
             Mockito.withSettings().extraInterfaces(DBSObjectContainer.class, DBPDataTypeProvider.class)
@@ -216,6 +423,11 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
         private final SQLSyntaxManager syntax = new SQLSyntaxManager();
 
         private ObjectReferenceMetadata() throws DBException {
+            this(BasicSQLDialect.INSTANCE);
+        }
+
+        private ObjectReferenceMetadata(@NotNull BasicSQLDialect dialect) throws DBException {
+            this.dialect = dialect;
             var preferences = DBWorkbench.getPlatform().getPreferenceStore();
             var container = Mockito.mock(DBPDataSourceContainer.class);
             Mockito.when(container.getPreferenceStore()).thenReturn(preferences);

@@ -515,7 +515,19 @@ public abstract class SQLServerDialectBase extends JDBCSQLDialect implements TPR
     }
 
     protected static class DialectFeatures extends AbstractSQLDialectFeatures {
+        @NotNull
+        @Override
+        public DBPDataKind getHexadecimalLiteralDataKind() {
+            return DBPDataKind.BINARY;
+        }
+
         private static final DialectFeatures INSTANCE = new DialectFeatures();
+
+        @NotNull
+        @Override
+        public Set<VendorExpressionSyntax> getVendorExpressionSyntax() {
+            return Set.of(VendorExpressionSyntax.LEGACY_TSQL_OUTER_JOIN);
+        }
 
         @NotNull
         @Override

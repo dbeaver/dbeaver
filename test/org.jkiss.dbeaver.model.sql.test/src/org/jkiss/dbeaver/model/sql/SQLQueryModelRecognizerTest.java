@@ -52,6 +52,9 @@ import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueArra
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueConstantExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFunctionExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueMemberExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueOperatorExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueRecordConstructorExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTargetReferenceExpression;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueTypeCastExpression;
@@ -128,6 +131,9 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
             recognizedType("TIMESTAMP(6) WITH TIME ZONE").baseSpelling());
         Assertions.assertEquals("CHARACTER VARYING",
             recognizedType("CHARACTER VARYING(12)").baseSpelling());
+        var national = recognizedType("NATIONAL CHARACTER VARYING(12)");
+        Assertions.assertEquals(List.of("NATIONAL CHARACTER VARYING"), national.nameParts());
+        Assertions.assertEquals("NATIONAL CHARACTER VARYING(12)", national.fullSpelling());
     }
 
     @Test
@@ -933,6 +939,144 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
     }
 
     @Test
+    void recognizesConstructorOperandsAndOrderedFieldTypesWithoutMetadata() throws DBException {
+        var monitor = new VoidProgressMonitor();
+        SQLDialect dialect = constructorDialect(SQLDialectFeatures.CollectionConstructorSyntax.GOOGLESQL);
+        String sql = """
+            SELECT ROW(1, 'a'), STRUCT(1 AS "MixedCase", 'a'), STRUCT<"TypedCase" INT64, STRING>(1, 'a'),
+                   ARRAY<INT64>[1], [1, 2], (STRUCT(1 AS "MixedCase"))."MixedCase"
+            """;
+        var model = SQLQueryModelRecognizer.recognizeQuery(createContext(monitor, dialect), sql);
+        Assertions.assertNotNull(model);
+        var row = Assertions.assertInstanceOf(SQLQueryValueRecordConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("ROW") + 1));
+        Assertions.assertEquals(SQLQueryValueRecordConstructorExpression.Kind.ROW, row.getKind());
+        Assertions.assertEquals(SQLQueryExprType.NUMERIC, row.getValueType().getPositionalMemberType(monitor, 0));
+        Assertions.assertEquals(SQLQueryExprType.STRING, row.getValueType().getPositionalMemberType(monitor, 1));
+        Assertions.assertTrue(row.getValueType().getNamedMembers(monitor).isEmpty());
+
+        var struct = Assertions.assertInstanceOf(SQLQueryValueRecordConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("STRUCT(") + 1));
+        Assertions.assertEquals("\"MixedCase\"", struct.getLabel(0).getRawName());
+        Assertions.assertEquals(SQLQuerySymbolClass.COMPOSITE_FIELD, struct.getLabel(0).getSymbol().getSymbolClass());
+        Assertions.assertEquals(struct.getLabel(0).getName(), struct.getValueType().getNamedMembers(monitor).getFirst().name());
+        Assertions.assertEquals(SQLQueryExprType.NUMERIC, struct.getValueType().findNamedMemberType(monitor, struct.getLabel(0).getName()));
+
+        var typedStruct = Assertions.assertInstanceOf(SQLQueryValueRecordConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("STRUCT<") + 1));
+        Assertions.assertEquals(2, typedStruct.getOperands().size());
+        Assertions.assertEquals("\"TypedCase\"", typedStruct.getLabel(0).getRawName());
+        Assertions.assertEquals(SQLQuerySymbolClass.COMPOSITE_FIELD, typedStruct.getLabel(0).getSymbolClass());
+        Assertions.assertNull(typedStruct.getLabel(1));
+        Assertions.assertEquals("INT64", typedStruct.getValueType().getPositionalMemberType(monitor, 0).getDisplayName());
+        Assertions.assertEquals("STRING", typedStruct.getValueType().getPositionalMemberType(monitor, 1).getDisplayName());
+        Assertions.assertEquals(1, typedStruct.getValueType().getNamedMembers(monitor).size());
+        Assertions.assertEquals(typedStruct.getLabel(0).getName(), typedStruct.getValueType().getNamedMembers(monitor).getFirst().name());
+
+        var typedArray = Assertions.assertInstanceOf(SQLQueryValueArrayConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("ARRAY<") + 1));
+        Assertions.assertEquals("INT64", typedArray.getValueType().findIndexedItemType(monitor, 1, null).getDisplayName());
+        var array = Assertions.assertInstanceOf(SQLQueryValueArrayConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("[1, 2]")));
+        Assertions.assertEquals(SQLQueryExprType.NUMERIC, array.getValueType().findIndexedItemType(monitor, 1, null));
+        var projection = Assertions.assertInstanceOf(SQLQueryRowsProjectionModel.class, model.getQueryModel());
+        var lastColumn = Assertions.assertInstanceOf(SQLQuerySelectionResultColumnSpec.class, projection.getResult().getSublists().getLast());
+        var member = Assertions.assertInstanceOf(SQLQueryValueMemberExpression.class, lastColumn.getValueExpression());
+        Assertions.assertEquals(SQLQueryExprType.NUMERIC, member.getValueType());
+        Assertions.assertEquals(5, model.getAllSymbols().stream()
+            .filter(s -> Set.of("ROW", "STRUCT", "ARRAY").contains(s.getRawName()))
+            .filter(s -> s.getSymbolClass() == SQLQuerySymbolClass.RESERVED).count());
+    }
+
+    @Test
+    void recognizesNestedGoogleSqlTypeSpellingsAndLabels() throws DBException {
+        var monitor = new VoidProgressMonitor();
+        SQLDialect dialect = constructorDialect(SQLDialectFeatures.CollectionConstructorSyntax.GOOGLESQL);
+        String sql = "SELECT ARRAY<STRUCT<x INT64>>[], STRUCT<a ARRAY<INT64>>(ARRAY<INT64>[1])";
+        var model = SQLQueryModelRecognizer.recognizeQuery(createContext(monitor, dialect), sql);
+        Assertions.assertNotNull(model);
+        var array = Assertions.assertInstanceOf(SQLQueryValueArrayConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("ARRAY<")));
+        var element = array.getValueType().findIndexedItemType(monitor, 1, null);
+        Assertions.assertEquals("STRUCT<x INT64>", element.getDisplayName());
+        Assertions.assertEquals("INT64", element.getPositionalMemberType(monitor, 0).getDisplayName());
+        var struct = Assertions.assertInstanceOf(SQLQueryValueRecordConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("STRUCT<a")));
+        Assertions.assertEquals("a", struct.getLabel(0).getRawName());
+        Assertions.assertEquals("ARRAY<INT64>", struct.getValueType().getPositionalMemberType(monitor, 0).getDisplayName());
+    }
+
+    @Test
+    void recognizesMySqlArrayCastSpellingAndElementType() throws DBException {
+        var monitor = new VoidProgressMonitor();
+        String sql = "SELECT CAST(1 AS UNSIGNED ARRAY)";
+        var model = SQLQueryModelRecognizer.recognizeQuery(createContext(monitor, BasicSQLDialect.INSTANCE), sql);
+        Assertions.assertNotNull(model);
+        var cast = Assertions.assertInstanceOf(SQLQueryValueTypeCastExpression.class,
+            model.findNodeContaining(sql.indexOf("CAST") + 1));
+        Assertions.assertEquals("UNSIGNED ARRAY", cast.getTypeRefString());
+        Assertions.assertEquals("UNSIGNED ARRAY", cast.getValueType().getDisplayName());
+        Assertions.assertEquals("UNSIGNED", cast.getValueType().findIndexedItemType(monitor, 1, null).getDisplayName());
+    }
+
+    @Test
+    void resolvesConnectByRootOperandAndJdbcDatetimeConstants() {
+        String sql = """
+            WITH items AS (SELECT 1 AS id)
+            SELECT CONNECT_BY_ROOT t.id, {d '2026-01-02'}, {t '12:30:01'}, {ts '2026-01-02 12:30:01'} FROM items t
+            """;
+        var context = createContext(new VoidProgressMonitor());
+        var model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
+        Assertions.assertNotNull(model);
+        assertColumnBinding(model, sql, "t.id");
+        var root = Assertions.assertInstanceOf(SQLQueryValueOperatorExpression.class,
+            model.findNodeContaining(sql.indexOf("CONNECT_BY_ROOT")));
+        Assertions.assertEquals(SQLQueryExprType.NUMERIC, root.getValueType());
+        for (String escape : List.of("{d", "{t ", "{ts")) {
+            var constant = Assertions.assertInstanceOf(SQLQueryValueConstantExpression.class, model.findNodeContaining(sql.indexOf(escape)));
+            Assertions.assertEquals(SQLQueryExprType.DATETIME, constant.getValueType());
+        }
+        Assertions.assertTrue(context.getProblems().isEmpty(), context.getProblems().toString());
+    }
+
+    @Test
+    void recognizesDuckDbConstructorKeysAndValuesInSourceOrder() throws DBException {
+        var monitor = new VoidProgressMonitor();
+        SQLDialect dialect = constructorDialect(SQLDialectFeatures.CollectionConstructorSyntax.DUCKDB);
+        String sql = "SELECT {'\"first\"': 1, field: 'a'}, MAP{1: 'one', 2: 'two'}";
+        var model = SQLQueryModelRecognizer.recognizeQuery(createContext(monitor, dialect), sql);
+        Assertions.assertNotNull(model);
+        var struct = Assertions.assertInstanceOf(SQLQueryValueRecordConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("{")));
+        Assertions.assertEquals(List.of("\"first\"", struct.getLabel(1).getName()),
+            struct.getValueType().getNamedMembers(monitor).stream().map(SQLQueryExprType.SQLQueryExprTypeMemberInfo::name).toList());
+        var map = Assertions.assertInstanceOf(SQLQueryValueRecordConstructorExpression.class,
+            model.findNodeContaining(sql.indexOf("MAP") + 1));
+        Assertions.assertEquals(SQLQueryValueRecordConstructorExpression.Kind.MAP, map.getKind());
+        Assertions.assertEquals(List.of("1", "'one'", "2", "'two'"),
+            map.getOperands().stream().map(SQLQueryValueExpression::getExprContent).toList());
+    }
+
+    @NotNull
+    private static SQLDialect constructorDialect(@NotNull SQLDialectFeatures.CollectionConstructorSyntax syntax) {
+        return new BasicSQLDialect() {
+            private final SQLDialectFeatures features = new AbstractSQLDialectFeatures() {
+                @NotNull
+                @Override
+                public CollectionConstructorSyntax getCollectionConstructorSyntax() {
+                    return syntax;
+                }
+            };
+
+            @NotNull
+            @Override
+            public SQLDialectFeatures getDialectFeatures() {
+                return this.features;
+            }
+        };
+    }
+
+    @Test
     public void recognizesExplainedDmlAndDdl() {
         SQLQueryModel update = SQLQueryModelRecognizer.recognizeQuery(createContext(new VoidProgressMonitor()),
             "EXPLAIN QUERY PLAN UPDATE Album SET title = 'new'");
@@ -1688,7 +1832,7 @@ public class SQLQueryModelRecognizerTest extends DBeaverUnitTest {
             SQLQuerySymbolEntry declaration = new SQLQuerySymbolEntry(node, name, name, null);
             SQLQueryRowsLocalTableModel rows = new SQLQueryRowsLocalTableModel(node, declaration, List.of());
             current = current.withTemporaryRelation(new SQLQueryLocalVariableInfo(
-                declaration, SQLDialectFeatures.LocalVariableKind.ROWSET, SQLQueryExprType.UNKNOWN, rows, false));
+                declaration, SQLDialectFeatures.LocalVariableKind.ROWSET, SQLQueryExprType.UNKNOWN, rows, false, false));
         }
         SQLQueryRowsSourceContext afterDrop = current.withoutTemporaryRelations(List.of("first", "missing", "first", "second"));
         Assertions.assertSame(afterDrop, afterDrop.withoutTemporaryRelations(List.of("missing", "second")));

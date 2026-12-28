@@ -174,6 +174,33 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
         return null;
     }
 
+    @Nullable
+    @Override
+    public Void visitValueStringCallExpr(@NotNull SQLQueryValueSpecialCallExpression.StringCall call, @Nullable Void arg) {
+        return this.visitValueFunctionExpr(call, arg);
+    }
+
+    @Nullable
+    @Override
+    public Void visitValueXmlCallExpr(@NotNull SQLQueryValueSpecialCallExpression.XmlCall call, @Nullable Void arg) {
+        return this.visitValueFunctionExpr(call, arg);
+    }
+
+    @Nullable
+    @Override
+    public Void visitValueJsonQueryCallExpr(@NotNull SQLQueryValueSpecialCallExpression.JsonQueryCall call, @Nullable Void arg) {
+        return this.visitValueFunctionExpr(call, arg);
+    }
+
+    @Nullable
+    @Override
+    public Void visitValueJsonConstructorCallExpr(
+        @NotNull SQLQueryValueSpecialCallExpression.JsonConstructorCall call,
+        @Nullable Void arg
+    ) {
+        return this.visitValueFunctionExpr(call, arg);
+    }
+
     @Override
     public Void visitValueAggregateCallExpr(@NotNull SQLQueryValueAggregateCallExpression aggregate, @Nullable Void arg) {
         return this.visitValueFunctionExpr(aggregate, arg);
@@ -262,6 +289,36 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
 
     @Override
     public Void visitValueFlatExpr(@NotNull SQLQueryValueFlattenedExpression node, @Nullable Void arg) {
+        return null;
+    }
+
+    @Override
+    public Void visitValueCollationExpr(@NotNull SQLQueryValueCollationExpression node, @Nullable Void arg) {
+        return null;
+    }
+
+    @Override
+    public Void visitValueJsonNavigationExpr(@NotNull SQLQueryValueJsonNavigationExpression node, @Nullable Void arg) {
+        return null;
+    }
+
+    @Override
+    public Void visitValueLambdaExpr(@NotNull SQLQueryValueLambdaExpression node, @Nullable Void arg) {
+        return null;
+    }
+
+    @Override
+    public Void visitValueMemberCallExpr(@NotNull SQLQueryValueMemberCallExpression node, @Nullable Void arg) {
+        return null;
+    }
+
+    @Override
+    public Void visitValueRecordConstructorExpr(@NotNull SQLQueryValueRecordConstructorExpression node, @Nullable Void arg) {
+        return null;
+    }
+
+    @Override
+    public Void visitValueTupleElementExpr(@NotNull SQLQueryValueTupleElementExpression node, @Nullable Void arg) {
         return null;
     }
 

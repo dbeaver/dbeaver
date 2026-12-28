@@ -790,7 +790,7 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
 
         @Nullable
         @Override
-        public Object visitValueFlatExpr(@NotNull SQLQueryValueFlattenedExpression flattenedExpr, @NotNull OutlineQueryNode node) {
+    public Object visitValueFlatExpr(@NotNull SQLQueryValueFlattenedExpression flattenedExpr, @NotNull OutlineQueryNode node) {
             switch (flattenedExpr.getOperands().size()) {
                 case 0 -> {
                 } /* do nothing */
@@ -802,9 +802,86 @@ public class SQLEditorOutlinePage extends ContentOutlinePage implements IContent
 
         @Nullable
         @Override
+        public Object visitValueCollationExpr(@NotNull SQLQueryValueCollationExpression collationExpr, @NotNull OutlineQueryNode node) {
+            collationExpr.getOperand().apply(this, node);
+            return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueJsonNavigationExpr(
+            @NotNull SQLQueryValueJsonNavigationExpression jsonNavigationExpr, @NotNull OutlineQueryNode node
+        ) {
+            return this.visitValueFlatExpr(jsonNavigationExpr, node);
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueLambdaExpr(@NotNull SQLQueryValueLambdaExpression lambdaExpr, @NotNull OutlineQueryNode node) {
+            return this.visitValueFlatExpr(lambdaExpr, node);
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueMemberCallExpr(@NotNull SQLQueryValueMemberCallExpression memberCallExpr, @NotNull OutlineQueryNode node) {
+            return this.visitValueFlatExpr(memberCallExpr, node);
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueRecordConstructorExpr(
+            @NotNull SQLQueryValueRecordConstructorExpression recordConstructorExpr, @NotNull OutlineQueryNode node
+        ) {
+            return this.visitValueFlatExpr(recordConstructorExpr, node);
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueTupleElementExpr(
+            @NotNull SQLQueryValueTupleElementExpression tupleElementExpr, @NotNull OutlineQueryNode node
+        ) {
+            tupleElementExpr.getReceiver().apply(this, node);
+            return null;
+        }
+
+        @Nullable
+        @Override
         public Object visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, @NotNull OutlineQueryNode node) {
             this.makeCallNode(node, funcExpr, funcExpr.getOperands().isEmpty() ? "()" : "(...)");
             return null;
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueStringCallExpr(
+            @NotNull SQLQueryValueSpecialCallExpression.StringCall call,
+            @NotNull OutlineQueryNode node
+        ) {
+            return this.visitValueFunctionExpr(call, node);
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueXmlCallExpr(@NotNull SQLQueryValueSpecialCallExpression.XmlCall call, @NotNull OutlineQueryNode node) {
+            return this.visitValueFunctionExpr(call, node);
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueJsonQueryCallExpr(
+            @NotNull SQLQueryValueSpecialCallExpression.JsonQueryCall call,
+            @NotNull OutlineQueryNode node
+        ) {
+            return this.visitValueFunctionExpr(call, node);
+        }
+
+        @Nullable
+        @Override
+        public Object visitValueJsonConstructorCallExpr(
+            @NotNull SQLQueryValueSpecialCallExpression.JsonConstructorCall call,
+            @NotNull OutlineQueryNode node
+        ) {
+            return this.visitValueFunctionExpr(call, node);
         }
 
         @Nullable

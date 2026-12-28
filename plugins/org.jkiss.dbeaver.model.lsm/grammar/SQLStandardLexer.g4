@@ -51,6 +51,7 @@ lexer grammar SQLStandardLexer;
     private boolean isAnonymousParametersEnabled;
     private boolean isNamedParametersEnabled;
     private boolean hashLineCommentsEnabled = true;
+    private boolean postgreSQLSymbolicOperatorsSupported;
 
     private boolean useCustomAnonymousParamMark;
     private char customAnonymousParamMark;
@@ -67,6 +68,7 @@ lexer grammar SQLStandardLexer;
         this.isAnonymousParametersEnabled = parameters.isAnonymousSqlParametersEnabled();
         this.isNamedParametersEnabled = parameters.isSqlParametersEnabled();
         this.hashLineCommentsEnabled = parameters.hashLineCommentsEnabled();
+        this.postgreSQLSymbolicOperatorsSupported = parameters.supportsPostgreSQLSymbolicOperators();
 
         this.useCustomAnonymousParamMark = parameters.isAnonymousSqlParametersEnabled() && Character.compare(parameters.anonymousParameterMark(), SQLConstants.DEFAULT_PARAMETER_MARK) != 0;
         this.customAnonymousParamMark = parameters.anonymousParameterMark();
@@ -232,7 +234,9 @@ lexer grammar SQLStandardLexer;
                     captured += (char)c;
                 }
             }
-            if (e.getValue().contains(captured)) {
+            // The default prefix already has its own token, also used by SQL expressions.
+            if (e.getValue().contains(captured)
+                && !(captured.length() == 1 && captured.charAt(0) == SQLConstants.DEFAULT_PARAMETER_PREFIX)) {
                 lastNamedParameterPrefixEnd = input.index() + captured.length();
                 return true;
             }
@@ -524,13 +528,77 @@ TOP: T O P ;
 PERCENT: P E R C E N T ;
 TIES: T I E S ;
 
+// Non-reserved words used in type names.
+BIT: B I T;
+DATETIME: D A T E T I M E;
+DOUBLE: D O U B L E;
+PRECISION: P R E C I S I O N;
+VARYING: V A R Y I N G;
+
+// Call modifiers that also remain usable as ordinary identifiers.
+CONTENT: C O N T E N T;
+DOCUMENT: D O C U M E N T;
+CONNECT_BY_ROOT: C O N N E C T '_' B Y '_' R O O T;
+BINARY: B I N A R Y;
+CHAR: C H A R;
+NCHAR: N C H A R;
+NATIONAL: N A T I O N A L;
+LARGE: L A R G E;
+OBJECT: O B J E C T;
+MAX: M A X;
+MIN: M I N;
+
+// Contextual expression keywords are also accepted as identifiers by the parser.
+ABSENT: A B S E N T;
+APPROXIMATE: A P P R O X I M A T E;
+AT: A T;
+BOTH: B O T H;
+COLLATE: C O L L A T E;
+CONVERT: C O N V E R T;
+DIV: D I V;
+EMPTY: E M P T Y;
+FN: F N;
+FORMAT: F O R M A T;
+INTERPRET: I N T E R P R E T;
+JSON_ARRAY: J S O N '_' A R R A Y;
+JSON_ARRAYAGG: J S O N '_' A R R A Y A G G;
+JSON_EXISTS: J S O N '_' E X I S T S;
+JSON_OBJECT: J S O N '_' O B J E C T;
+JSON_OBJECTAGG: J S O N '_' O B J E C T A G G;
+JSON_QUERY: J S O N '_' Q U E R Y;
+JSON_VALUE: J S O N '_' V A L U E;
+LEADING: L E A D I N G;
+OVERLAY: O V E R L A Y;
+PASSING: P A S S I N G;
+PLACING: P L A C I N G;
+RETURNING: R E T U R N I N G;
+SAFE_CAST: S A F E '_' C A S T;
+SUBSTRING: S U B S T R I N G;
+TRAILING: T R A I L I N G;
+TRIM: T R I M;
+TRY_CAST: T R Y '_' C A S T;
+XMLFOREST: X M L F O R E S T;
+XMLPARSE: X M L P A R S E;
+XMLELEMENT: X M L E L E M E N T;
+NAME: N A M E;
+STRUCT: S T R U C T;
+MAP: M A P;
+XMLSERIALIZE: X M L S E R I A L I Z E;
+AGAINST: A G A I N S T;
+ASYMMETRIC: A S Y M M E T R I C;
+BOOLEAN: B O O L E A N;
+EXPANSION: E X P A N S I O N;
+ISNULL: I S N U L L;
+MODE: M O D E;
+SIMILAR: S I M I L A R;
+SYMMETRIC: S Y M M E T R I C;
 
 // symbols
 At: '@';
 DoubleDollar: '$$';
 Dollar: '$';
 EqualsOperator: '=';
-NotEqualsOperator: '<>' | '!=';
+NotEqualsOperator: '<>' | '!=' | '^=';
 RightParen: ')';
 LeftParen: '(';
 SingleQuote: '\'';
@@ -540,9 +608,10 @@ TypeCast: '::';
 Colon: ':';
 Semicolon: ';';
 Ampersand: '&';
+DoubleAmpersand: '&&';
 Asterisk: '*';
 Solidus: '/';
-ConcatenationOperator: '||';
+ConcatenationOperator: '|' OperatorWhitespace* '|';
 Percent: '%';
 Period: '.';
 DoublePeriod: '..';
@@ -562,6 +631,25 @@ Underscore: '_';
 VerticalBar: '|';
 Tilda: '~';
 Hashtag: '#';
+// Keep the competing spellings for "<@name", unary "!~", and "<#..." in other dialects.
+PostgreSQLContainmentOperator: '@>' | {postgreSQLSymbolicOperatorsSupported}? '<@';
+PostgreSQLRegexOperator: '~*' | '!~*' | {postgreSQLSymbolicOperatorsSupported}? '!~';
+PostgreSQLDistanceOperator: '<->' | '<+>' | {!hashLineCommentsEnabled}? '<#>';
+SpaceshipOperator: '<=>';
+// These can start with a bind parameter or a system variable instead.
+PostgreSQLJsonExistenceOperator: {postgreSQLSymbolicOperatorsSupported}? ('?|' | '?&');
+PostgreSQLTextSearchOperator: {postgreSQLSymbolicOperatorsSupported}? '@@';
+PostgreSQLRangeGeometryOperator: '&<' | '&>' | '-|-' | '<<|' | '|>>' | '&<|' | '|&>' | '~=';
+ExclamationMark: '!';
+JsonTextArrow: '->>';
+JsonArrow: '->';
+JsonTextPathArrow: {!hashLineCommentsEnabled}? '#>>';
+JsonPathArrow: {!hashLineCommentsEnabled}? '#>';
+NamedArgumentArrow: '=>';
+ShiftLeft: '<<';
+ShiftRight: '>>';
+Caret: '^';
+fragment OperatorWhitespace: [ \t\r\n];
 
 
 // characters
@@ -577,9 +665,14 @@ fragment Bit: ('0'|'1');
 
 
 // numeric literals
-DecimalLiteral: (UnsignedInteger Period UnsignedInteger)|(UnsignedInteger Period)|(Period UnsignedInteger);
+DecimalLiteral: UnsignedInteger Period UnsignedInteger?;
+DecimalTrailingLiteral: Period UnsignedInteger;
+NegativeTupleOrdinal: Period MinusSign UnsignedInteger;
 UnsignedInteger: (Digit)+;
-ApproximateNumericLiteral: (UnsignedInteger|DecimalLiteral) 'E' SignedInteger;
+ApproximateNumericLiteral: (UnsignedInteger|DecimalLiteral|DecimalTrailingLiteral) E SignedInteger;
+HexadecimalLiteral: '0' X Hexit+;
+// A malformed contiguous literal must not become an integer with an implicit alias.
+InvalidHexadecimalLiteral: '0' X IdentifierPart*;
 fragment SignedInteger: (PlusSign|MinusSign)? UnsignedInteger;
 
 
@@ -596,6 +689,28 @@ Comment: (LineComment | MultilineComment) -> channel (HIDDEN);
 LineComment : LineCommentPrefix ~ [\r\n]*;
 fragment LineCommentPrefix: '--' | {hashLineCommentsEnabled}? '#';
 MultilineComment: ('/*' .*? '*/');
+
+// Contextual expression keywords remain available to identifier rules.
+XOR: X O R;
+RLIKE: R L I K E;
+MEMBER: M E M B E R;
+MATCH_ANY: M A T C H '_' A N Y;
+MATCH_ALL: M A T C H '_' A L L;
+MATCH_PHRASE: M A T C H '_' P H R A S E;
+MATCH_PHRASE_PREFIX: M A T C H '_' P H R A S E '_' P R E F I X;
+MATCH_PHRASE_EDGE: M A T C H '_' P H R A S E '_' E D G E;
+MATCH_REGEXP: M A T C H '_' R E G E X P;
+INCLUDES: I N C L U D E S;
+EXCLUDES: E X C L U D E S;
+
+// Query-specific keywords remain available to identifier rules.
+DISTRIBUTE: D I S T R I B U T E;
+SORT: S O R T;
+HOPPING: H O P P I N G;
+SIZE: S I Z E;
+ADVANCE: A D V A N C E;
+EMIT: E M I T;
+CHANGES: C H A N G E S;
 
 Identifier: IdentifierBody;
 fragment IdentifierBody:  IdentifierStart IdentifierPart*;
@@ -616,5 +731,4 @@ WS: Separator;
 Quotted: Quotted1|Quotted2;
 fragment Quotted1: DoubleQuote ((~["])|(DoubleQuote DoubleQuote))+ DoubleQuote;
 fragment Quotted2: BackQuote ((~[`])|(BackQuote BackQuote))+ BackQuote;
-
 

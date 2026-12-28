@@ -64,6 +64,22 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
     private static class DialectFeatures extends AbstractSQLDialectFeatures {
         static final DialectFeatures INSTANCE = new DialectFeatures();
 
+        @Override
+        public boolean supportsPostgreSQLSymbolicOperators() {
+            return true;
+        }
+
+        @NotNull
+        @Override
+        public DBPDataKind getHexadecimalLiteralDataKind() {
+            return DBPDataKind.NUMERIC;
+        }
+
+        @Override
+        public boolean supportsArbitraryTypedLiteralPrefixes() {
+            return true;
+        }
+
         /** @see <a href="https://www.postgresql.org/docs/current/sql-expressions.html#SQL-SYNTAX-ARRAY-CONSTRUCTORS">PostgreSQL array constructors</a> */
         @NotNull
         @Override
@@ -132,6 +148,18 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
 
     private static final class CockroachDialectFeatures extends DialectFeatures {
         private static final CockroachDialectFeatures INSTANCE = new CockroachDialectFeatures();
+
+        @Override
+        public boolean supportsArbitraryTypedLiteralPrefixes() {
+            // CockroachDB supports bare names but not PostgreSQL's generic name(modifiers) form.
+            return false;
+        }
+
+        @NotNull
+        @Override
+        public Set<String> getTypedLiteralPrefixes() {
+            return Set.of("BOOLEAN", "DECIMAL", "JSON", "JSONB", "NUMERIC", "UUID");
+        }
 
         /** @see <a href="https://www.cockroachlabs.com/docs/stable/scalar-expressions.html#conversion-of-subquery-results-to-an-array">CockroachDB array construction from subquery results</a> */
         @NotNull

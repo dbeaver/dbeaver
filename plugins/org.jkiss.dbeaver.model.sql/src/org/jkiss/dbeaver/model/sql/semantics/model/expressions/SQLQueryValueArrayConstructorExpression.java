@@ -18,7 +18,9 @@ package org.jkiss.dbeaver.model.sql.semantics.model.expressions;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQueryModelRecognizer.TypeReference;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQueryRecognitionContext;
+import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySemanticUtils;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolClass;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryExprType;
@@ -30,16 +32,28 @@ import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import java.util.List;
 
 public class SQLQueryValueArrayConstructorExpression extends SQLQueryValueFlattenedExpression {
-    @NotNull
+    @Nullable
     private final SQLQuerySymbolEntry arrayKeyword;
+    @Nullable
+    private final TypeReference declaredType;
 
     public SQLQueryValueArrayConstructorExpression(
         @NotNull STMTreeNode syntaxNode,
         @NotNull SQLQuerySymbolEntry arrayKeyword,
         @NotNull List<SQLQueryValueExpression> elements
     ) {
+        this(syntaxNode, arrayKeyword, elements, null);
+    }
+
+    public SQLQueryValueArrayConstructorExpression(
+        @NotNull STMTreeNode syntaxNode,
+        @Nullable SQLQuerySymbolEntry arrayKeyword,
+        @NotNull List<SQLQueryValueExpression> elements,
+        @Nullable TypeReference declaredType
+    ) {
         super(syntaxNode, elements);
         this.arrayKeyword = arrayKeyword;
+        this.declaredType = declaredType;
     }
 
     @NotNull
@@ -48,11 +62,14 @@ public class SQLQueryValueArrayConstructorExpression extends SQLQueryValueFlatte
         @NotNull SQLQueryRowsDataContext context,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        // Nested bracket lists share the outer constructor's keyword.
-        if (this.arrayKeyword.getSyntaxNode().getParentNode() == this.getSyntaxNode()) {
+        if (this.arrayKeyword != null && this.arrayKeyword.isNotClassified()) {
             this.arrayKeyword.getSymbol().setSymbolClass(SQLQuerySymbolClass.RESERVED);
         }
-        return SQLQueryExprType.forSynthesizedArray(STMKnownRuleNames.ARRAY_TERM, this.arrayKeyword, this.inferElementType());
+        if (this.declaredType != null) {
+            return SQLQuerySemanticUtils.resolveTypeReference(context.getRowsSources(), statistics, this.declaredType);
+        }
+        return SQLQueryExprType.forSynthesizedArray(STMKnownRuleNames.ARRAY_TERM,
+            this.arrayKeyword == null ? () -> SQLQuerySymbolClass.TYPE : this.arrayKeyword, this.inferElementType());
     }
 
     @NotNull

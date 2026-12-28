@@ -84,12 +84,36 @@ public class SQLQuerySemanticUtils {
         @NotNull SQLQueryRecognitionContext statistics,
         @NotNull SQLQueryModelRecognizer.TypeReference reference
     ) {
-        SQLQueryExprType base = resolveBaseTypeReference(context, statistics, reference);
+        SQLQueryExprType base;
+        if (reference.elementType() != null) {
+            base = SQLQueryExprType.forSynthesizedArray(reference.spelling(), () -> SQLQuerySymbolClass.TYPE,
+                resolveTypeReference(context, statistics, reference.elementType()));
+        } else if (!reference.fields().isEmpty()) {
+            SQLDialect dialect = context.getDialect();
+            List<SQLQueryExprType.ConstructorMember> fields = new ArrayList<>(reference.fields().size());
+            for (var field : reference.fields()) {
+                SQLQuerySymbolEntry label = field.name();
+                if (label != null && label.isNotClassified()) {
+                    label.getSymbol().setSymbolClass(SQLQuerySymbolClass.COMPOSITE_FIELD);
+                }
+                fields.add(new SQLQueryExprType.ConstructorMember(
+                    label == null ? null : label.getName(), resolveTypeReference(context, statistics, field.type())
+                ));
+            }
+            base = SQLQueryExprType.forSynthesizedComposite(reference.spelling(), dialect, () -> SQLQuerySymbolClass.TYPE, fields);
+        } else {
+            base = resolveBaseTypeReference(context, statistics, reference);
+        }
         boolean hasInnerModifiers = reference.modifiers().stream()
             .anyMatch(modifier -> reference.spelling().toUpperCase(java.util.Locale.ROOT).contains(modifier.toUpperCase(java.util.Locale.ROOT)));
-        return hasInnerModifiers || !reference.modifiers().isEmpty() && reference.spelling().contains("(")
+        SQLQueryExprType result = hasInnerModifiers || !reference.modifiers().isEmpty() && reference.spelling().contains("(")
             ? SQLQueryExprType.withModifiers(base, reference.modifiers(), reference.fullSpelling())
             : SQLQueryExprType.withModifiers(base, reference.modifiers());
+        for (int i = 1; i <= reference.arrayDimensions(); i++) {
+            result = SQLQueryExprType.forSynthesizedArray(reference.fullSpelling() + "[]".repeat(i),
+                () -> SQLQuerySymbolClass.TYPE, result);
+        }
+        return result;
     }
 
     @NotNull

@@ -265,7 +265,7 @@ public abstract class SQLQueryRoutineStatementModel extends SQLQueryProgrammatic
             return context;
         }
         SQLQueryLocalVariableInfo binding = new SQLQueryLocalVariableInfo(
-            name, SQLDialectFeatures.LocalVariableKind.VALUE, type, null, true);
+            name, SQLDialectFeatures.LocalVariableKind.VALUE, type, null, true, false);
         SQLQueryLocalVariablesContext next = context.getLocalVariables().withLocalVariable(binding);
         if (next == context.getLocalVariables()) {
             statistics.appendError(name.getSyntaxNode(), "Local variable is already declared in this scope");

@@ -42,11 +42,41 @@ public interface SQLQueryNodeModelVisitor<T, R> {
     @Nullable
     R visitValueFlatExpr(@NotNull SQLQueryValueFlattenedExpression flattenedExpr, T arg);
 
+    @Nullable
+    R visitValueCollationExpr(@NotNull SQLQueryValueCollationExpression collationExpr, T arg);
+
+    @Nullable
+    R visitValueJsonNavigationExpr(@NotNull SQLQueryValueJsonNavigationExpression jsonNavigationExpr, T arg);
+
+    @Nullable
+    R visitValueLambdaExpr(@NotNull SQLQueryValueLambdaExpression lambdaExpr, T arg);
+
+    @Nullable
+    R visitValueMemberCallExpr(@NotNull SQLQueryValueMemberCallExpression memberCallExpr, T arg);
+
+    @Nullable
+    R visitValueRecordConstructorExpr(@NotNull SQLQueryValueRecordConstructorExpression recordConstructorExpr, T arg);
+
+    @Nullable
+    R visitValueTupleElementExpr(@NotNull SQLQueryValueTupleElementExpression tupleElementExpr, T arg);
+
     /**
      * Visit value expressions tree
      */
     @Nullable
     R visitValueFunctionExpr(@NotNull SQLQueryValueFunctionExpression funcExpr, T arg);
+
+    @Nullable
+    R visitValueStringCallExpr(@NotNull SQLQueryValueSpecialCallExpression.StringCall call, @Nullable T arg);
+
+    @Nullable
+    R visitValueXmlCallExpr(@NotNull SQLQueryValueSpecialCallExpression.XmlCall call, @Nullable T arg);
+
+    @Nullable
+    R visitValueJsonQueryCallExpr(@NotNull SQLQueryValueSpecialCallExpression.JsonQueryCall call, @Nullable T arg);
+
+    @Nullable
+    R visitValueJsonConstructorCallExpr(@NotNull SQLQueryValueSpecialCallExpression.JsonConstructorCall call, @Nullable T arg);
 
     @Nullable
     R visitValueAggregateCallExpr(@NotNull SQLQueryValueAggregateCallExpression aggregate, T arg);
