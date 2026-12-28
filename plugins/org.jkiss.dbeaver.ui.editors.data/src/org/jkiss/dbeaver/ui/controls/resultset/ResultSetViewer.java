@@ -1025,7 +1025,7 @@ public class ResultSetViewer extends Viewer
                 for (ResultSetPresentationDescriptor pd : availablePresentations) {
                     VerticalButton item = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.CHECK);
                     item.setImage(DBeaverIcons.getImage(pd.getIcon()));
-                    item.setText(pd.getToolbarLabel());
+                    item.setText(pd.getLabel());
                     item.setToolTipText(NLS.bind(ResultSetMessages.presentation_layout_hint, pd.getLabel()));
                     setAccessibleName(item, pd.getLabel());
                     item.setData(pd);
@@ -1055,8 +1055,7 @@ public class ResultSetViewer extends Viewer
                 } else if (!tooltip.contains(recordAction.getText())) {
                     recordAction.setToolTipText(recordAction.getText() + "\n" + tooltip);
                 }
-                recordModeButton.setAction(recordAction, false);
-                recordModeButton.setText(ResultSetMessages.presentation_toolbar_record);
+                recordModeButton.setAction(recordAction, true);
                 installToolbarMenu(recordModeButton);
                 setAccessibleName(recordModeButton, recordAction.getText());
                 toolbarAppearance().apply(presentationSwitchFolder);

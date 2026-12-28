@@ -45,7 +45,6 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
 
     private final String id;
     private final String label;
-    private final String toolbarLabel;
     private final String description;
     private final ObjectType implClass;
     private final DBPImage icon;
@@ -65,8 +64,6 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
 
         this.id = config.getAttribute("id");
         this.label = config.getAttribute("label");
-        String shortLabel = config.getAttribute("toolbarLabel");
-        this.toolbarLabel = CommonUtils.isEmptyTrimmed(shortLabel) ? label : shortLabel;
         this.description = config.getAttribute("description");
         this.implClass = new ObjectType(config.getAttribute("class"));
         this.icon = iconToImage(config.getAttribute("icon"));
@@ -105,11 +102,6 @@ public class ResultSetPresentationDescriptor extends AbstractContextDescriptor {
 
     public String getLabel() {
         return label;
-    }
-
-    @NotNull
-    public String getToolbarLabel() {
-        return toolbarLabel;
     }
 
     public String getDescription() {

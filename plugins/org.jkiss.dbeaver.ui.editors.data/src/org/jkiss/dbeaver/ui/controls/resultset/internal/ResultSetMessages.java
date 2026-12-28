@@ -32,7 +32,6 @@ public class ResultSetMessages extends NLS {
     public static String presentation_toolbar_labels;
     public static String presentation_toolbar_horizontal;
     public static String presentation_toolbar_vertical;
-    public static String presentation_toolbar_record;
     public static String presentation_layout_hint;
     public static String presentation_open_above;
     public static String presentation_open_below;
