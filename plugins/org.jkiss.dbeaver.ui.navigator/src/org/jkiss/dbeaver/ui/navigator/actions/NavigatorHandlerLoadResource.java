@@ -111,7 +111,7 @@ public class NavigatorHandlerLoadResource extends AbstractHandler implements IEl
             }
             monitor.subTask(srcFile.getFileName() + " (" + ByteNumberFormat.getInstance().format(fileSize) + ")");
 
-            Path targetFilePath = targetPath.resolve(srcFile.getFileName());
+            Path targetFilePath = targetPath.resolve(srcFile.getFileName().toString());
             byte[] buffer = new byte[10000];
             try (InputStream is = Files.newInputStream(srcFile)) {
                 try (OutputStream os = Files.newOutputStream(

@@ -24,11 +24,11 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryResultColumn;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
-import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueExpression;
+import org.jkiss.dbeaver.model.sql.semantics.model.expressions.SQLQueryValueFlattenedExpression;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedList;
 import java.util.List;
 
 /**
@@ -36,22 +36,25 @@ import java.util.List;
  */
 public class SQLQueryRowsTableValueModel extends SQLQueryRowsSourceModel {
     @NotNull
-    private final List<List<SQLQueryValueExpression>> rows;
+    private final List<SQLQueryValueFlattenedExpression> rows;
     private final boolean isIncomplete;
     
     public SQLQueryRowsTableValueModel(
         @NotNull STMTreeNode syntaxNode,
-        @NotNull List<List<SQLQueryValueExpression>> rows,
+        @NotNull List<SQLQueryValueFlattenedExpression> rows,
         boolean isIncomplete
     ) {
-        super(syntaxNode);
+        super(syntaxNode, rows.toArray(SQLQueryValueFlattenedExpression[]::new));
         this.rows = rows;
         this.isIncomplete = isIncomplete;
     }
 
+    /**
+     * Returns one expression per VALUES row, in SQL order.
+     */
     @NotNull
-    public List<SQLQueryValueExpression> getValues() {
-        return this.rows.isEmpty() ? Collections.emptyList() : this.rows.getFirst();
+    public List<SQLQueryValueFlattenedExpression> getValues() {
+        return this.rows;
     }
 
     @Override
@@ -62,38 +65,34 @@ public class SQLQueryRowsTableValueModel extends SQLQueryRowsSourceModel {
         return this.isIncomplete ? context.resetAsUnresolved() : context.reset();
     }
 
+    @NotNull
     @Override
     protected SQLQueryRowsDataContext resolveRowDataImpl(
         @NotNull SQLQueryRowsDataContext context,
         @NotNull SQLQueryRecognitionContext statistics
     ) {
-        LinkedList<SQLQueryResultColumn> resultColumns = new LinkedList<>();
-        SQLQueryRowsDataContext emptyTuple = this.getRowsSources().makeEmptyTuple();
-        int rowIndex = 0;
-        for (List<SQLQueryValueExpression> row : this.rows) {
-            for (SQLQueryValueExpression value : row) {
-                value.resolveRowSources(this.getRowsSources(), statistics);
-                if (!value.tryResolveValueRelations(emptyTuple, statistics)) {
-                    return this.getRowsSources().makeEmptyTuple();
+        SQLQueryRowsSourceContext rowSources = this.getRowsSources();
+        SQLQueryRowsDataContext emptyTuple = rowSources.makeEmptyTuple();
+        boolean firstRowResolved = false;
+        for (SQLQueryValueFlattenedExpression row : this.rows) {
+            row.resolveRowSources(rowSources, statistics);
+            if (!row.tryResolveValueRelations(emptyTuple, statistics)) {
+                if (!firstRowResolved) {
+                    return emptyTuple;
                 }
-                if (rowIndex == 0) {
-                    resultColumns.addLast(
-                        new SQLQueryResultColumn(
-                            resultColumns.size(),
-                            new SQLQuerySymbol("?"),
-                            this,
-                            null,
-                            null,
-                            SQLQueryExprType.UNKNOWN
-                        )
-                    );
-                }
+                break;
             }
-            rowIndex++;
+            firstRowResolved = true;
         }
 
-
-        return this.getRowsSources().makeTuple(this, List.copyOf(resultColumns), Collections.emptyList());
+        int columnCount = this.rows.isEmpty() ? 0 : this.rows.getFirst().getOperands().size();
+        List<SQLQueryResultColumn> resultColumns = new ArrayList<>(columnCount);
+        for (int i = 0; i < columnCount; i++) {
+            resultColumns.add(new SQLQueryResultColumn(
+                i, new SQLQuerySymbol("?"), this, null, null, SQLQueryExprType.UNKNOWN
+            ));
+        }
+        return rowSources.makeTuple(this, List.copyOf(resultColumns), Collections.emptyList());
     }
 
     @Override

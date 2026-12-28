@@ -67,4 +67,10 @@ public class DorisIndexManager extends GenericIndexManager {
         }
         return new DorisIndex(table, null, DBSIndexType.OTHER, null, false);
     }
+
+    @NotNull
+    @Override
+    protected String getDropIndexPattern(@NotNull GenericTableIndex index) {
+        return "DROP INDEX " + PATTERN_ITEM_INDEX_SHORT + " ON " + PATTERN_ITEM_TABLE;
+    }
 }

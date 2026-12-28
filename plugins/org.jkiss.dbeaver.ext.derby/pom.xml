@@ -11,4 +11,18 @@
   <artifactId>org.jkiss.dbeaver.ext.derby</artifactId>
   <version>1.1.279-SNAPSHOT</version>
   <packaging>eclipse-plugin</packaging>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-packaging-plugin</artifactId>
+        <configuration>
+          <archive>
+            <!-- Distinguish this plugin from Apache Derby in dependency scanners. -->
+            <addMavenDescriptor>true</addMavenDescriptor>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

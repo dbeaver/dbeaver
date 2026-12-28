@@ -243,16 +243,28 @@ public class SQLScriptParser {
                     // that block is not preceded by the prefix e.g 'AS', because in many dialects
                     // there's no direct header block terminators
                     // like 'BEGIN ... END' but 'DECLARE ... BEGIN ... END'
+                    String beginTokenText = document.get(tokenOffset, tokenLength);
+                    // CASE is an expression or a searched CASE statement, not the
+                    // executable section. Keep procedural declaration headers
+                    // (dialects with inner block prefixes like AS/IS, e.g. Oracle
+                    // DECLARE/PACKAGE) open so a semicolon inside a cursor or
+                    // assignment does not end the block (issue 43435). Standalone
+                    // headers in other dialects (e.g. Vertica DECLARE CURSOR) must
+                    // still close on CASE. BEGIN and LOOP still close the header.
                     if (curBlock != null && curBlock.isHeader) {
-                        if (curBlock.isPredicateHeaderBlock || !ArrayUtils.containsIgnoreCase(
-                            dialect.getInnerBlockPrefixes(),
+                        String[] innerBlockPrefixes = dialect.getInnerBlockPrefixes();
+                        boolean keepHeaderForCase = SQLConstants.KEYWORD_CASE.equalsIgnoreCase(beginTokenText)
+                            && !curBlock.isPredicateHeaderBlock
+                            && !ArrayUtils.isEmpty(innerBlockPrefixes);
+                        if (!keepHeaderForCase && (curBlock.isPredicateHeaderBlock || !ArrayUtils.containsIgnoreCase(
+                            innerBlockPrefixes,
                             lastKeyword
-                        )) {
+                        ))) {
                             curBlock = curBlock.parent;
                         }
                     }
                     curBlock = new ScriptBlockInfo(curBlock, false);
-                    curBlock.beginToken = document.get(tokenOffset, tokenLength);
+                    curBlock.beginToken = beginTokenText;
                     hasBlocks = true;
                 } else if (tokenType == SQLTokenType.T_BLOCK_END) {
                     if (curBlock != null) {

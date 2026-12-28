@@ -79,6 +79,9 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
         super(syntaxNode, selectListScope, fromSource, fromScope, filterExprs, filterScopes, result, tailScope, distinctOn);
         this.intoKeywordSyntaxNode = intoKeywordSyntaxNode;
         this.targets = targets;
+        if (targets != null) {
+            this.registerSubnode(targets);
+        }
     }
 
     @Nullable
@@ -191,7 +194,7 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
     }
 
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitRowsProjectionInto(this, arg);
     }
 
@@ -352,7 +355,7 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
 
         @Nullable
         @Override
-        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, T arg) {
+        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
             return this.table != null ? this.table.apply(visitor, arg)
                 : this.value != null ? this.value.apply(visitor, arg) : null;
         }
@@ -395,7 +398,7 @@ public class SQLQuerySelectIntoModel extends SQLQueryRowsProjectionModel {
         }
 
         @Override
-        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, T arg) {
+        protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
             return visitor.visitRowsProjectionIntoTargetsList(this, arg);
         }
     }

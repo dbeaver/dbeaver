@@ -383,13 +383,17 @@ public class AIContextSettingsTest extends DBeaverUnitTest {
             DBWorkbench.class, Mockito.withSettings().mockMaker("mock-maker-inline"))) {
             workbench.when(DBWorkbench::getPlatform).thenReturn(platform);
             Assertions.assertNull(settings.getDataReadingAllowed());
+            Assertions.assertTrue(AIContextSettings.isDataReadingAllowedByDefault());
             Assertions.assertTrue(settings.isDataReadingAllowed());
             store.setValue(AIConstants.AI_ALLOW_DATA_READING, false);
             Assertions.assertFalse(settings.isDataReadingAllowed());
+            Assertions.assertNull(settings.getDataReadingAllowed());
             settings.setDataReadingAllowed(true);
+            Assertions.assertFalse(AIContextSettings.isDataReadingAllowedByDefault());
             Assertions.assertTrue(settings.isDataReadingAllowed());
             store.setValue(AIConstants.AI_ALLOW_DATA_READING, true);
             settings.setDataReadingAllowed(false);
+            Assertions.assertTrue(AIContextSettings.isDataReadingAllowedByDefault());
             Assertions.assertFalse(settings.isDataReadingAllowed());
             settings.setDataReadingAllowed(null);
             Assertions.assertTrue(settings.isDataReadingAllowed());

@@ -977,10 +977,14 @@ public class PostgreSchema implements
             @NotNull PostgreTableContainer container,
             @NotNull JDBCResultSet dbResult
         ) throws SQLException, DBException {
-            final String kindString = getDataSource().getServerType().supportsPartitions()
-                                      && CommonUtils.equalObjects(JDBCUtils.safeGetString(dbResult, "relkind"), PostgreClass.RelKind.r.getCode())
-                                      && isPartitionTableRow(dbResult)
-                                      ? PostgreClass.RelKind.R.getCode() : JDBCUtils.safeGetString(dbResult, "relkind");
+            String kindString = JDBCUtils.safeGetString(dbResult, "relkind");
+            // A partition can itself be partitioned, in which case its relkind is 'p'.
+            if (getDataSource().getServerType().supportsPartitions()
+                && (CommonUtils.equalObjects(kindString, PostgreClass.RelKind.r.getCode())
+                    || CommonUtils.equalObjects(kindString, PostgreClass.RelKind.p.getCode()))
+                && isPartitionTableRow(dbResult)) {
+                kindString = PostgreClass.RelKind.R.getCode();
+            }
             
             PostgreClass.RelKind kind = PostgreClass.RelKind.valueOf(kindString);
             return container.getDataSource().getServerType().createRelationOfClass(PostgreSchema.this, kind, dbResult);

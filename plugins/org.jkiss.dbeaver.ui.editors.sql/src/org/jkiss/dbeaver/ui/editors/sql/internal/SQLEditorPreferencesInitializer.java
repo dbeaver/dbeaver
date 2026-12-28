@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.sql.completion.SQLCompletionContext;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils.ProposalActivationKey;
+import org.jkiss.dbeaver.ui.controls.VerticalButtonFolderAppearance;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditor;
 import org.jkiss.dbeaver.ui.editors.sql.SQLEditorCommands;
 import org.jkiss.dbeaver.ui.editors.sql.SQLPreferenceConstants;
@@ -42,6 +43,10 @@ public class SQLEditorPreferencesInitializer extends AbstractPreferenceInitializ
     public void initializeDefaultPreferences() {
         // Init default preferences
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
+
+        String toolbarAppearance = VerticalButtonFolderAppearance.VERTICAL.toJson();
+        PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.EDITOR_TOOLBAR, toolbarAppearance);
+        PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.PLAN_VIEWS_TOOLBAR, toolbarAppearance);
 
         // SQL execution
         PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.SCRIPT_COMMIT_TYPE, SQLScriptCommitType.NO_COMMIT.name());
@@ -65,6 +70,7 @@ public class SQLEditorPreferencesInitializer extends AbstractPreferenceInitializ
             PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.AUTO_SAVE_ON_CLOSE, true);
             PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.AUTO_SAVE_ON_EXECUTE, false);
             PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.AUTO_SAVE_ACTIVE_SCHEMA, true);
+            PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.FORMAT_ON_SAVE, false);
 
             PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.SCRIPT_BIND_EMBEDDED_READ, true);
             PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.SCRIPT_BIND_EMBEDDED_READ_CONFIRM, true);

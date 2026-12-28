@@ -80,4 +80,5 @@ public interface RMConstants {
 
     String APP_PUBLIC_CREDENTIALS_SAVE_ENABLED = "publicCredentialsSaveEnabled";
     String APP_ADMIN_CREDENTIALS_SAVE_ENABLED = "adminCredentialsSaveEnabled";
+    String APP_DB_USER_PASSWORD_CHANGE_ENABLED = "dbUserPasswordChangeEnabled";
 }

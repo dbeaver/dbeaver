@@ -291,7 +291,7 @@ public class FireBirdTableColumnManager extends GenericTableColumnManager
         String charset = column.getPersistedCharset();
         if (charset != null && charset.equalsIgnoreCase(domain.getCharsetName())
             && getEffectiveCollation(charset, column.getPersistedCollation())
-                .equalsIgnoreCase(getEffectiveCollation(charset, domain.getCollationName()))) {
+                .equals(getEffectiveCollation(charset, domain.getCollationName()))) {
             return false;
         }
         throw new DBException("Can't switch column " + column.getName() + " to domain " + column.getDomainName()

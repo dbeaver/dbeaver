@@ -57,7 +57,7 @@ public class SQLQueryDeleteModel extends SQLQueryModelContent {
         @Nullable SQLQueryLexicalScope conditionsScope,
         @Nullable SQLQueryLexicalScope tailScope
     ) {
-        super(syntaxNode.getRealInterval(), syntaxNode, rowsSource);
+        super(syntaxNode.getRealInterval(), syntaxNode, rowsSource, whereClause);
         this.whereClause = whereClause;
         this.rowsSource = rowsSource;
         this.sourceScope = sourceScope;
@@ -171,7 +171,7 @@ public class SQLQueryDeleteModel extends SQLQueryModelContent {
 
     @Nullable
     @Override
-    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @NotNull T arg) {
+    protected <R, T> R applyImpl(@NotNull SQLQueryNodeModelVisitor<T, R> visitor, @Nullable T arg) {
         return visitor.visitTableStatementDelete(this, arg);
     }
 }

@@ -176,6 +176,12 @@ abstract class QueryResultsContainer implements
 
     @Nullable
     @Override
+    public DBCExecutionContext awaitExecutionContext(@NotNull DBRProgressMonitor monitor) throws DBException {
+        return getOwner().awaitExecutionContext(monitor);
+    }
+
+    @Nullable
+    @Override
     public ResultSetViewer getResultSetController() {
         return viewer;
     }

@@ -26,6 +26,9 @@ import org.jkiss.utils.CommonUtils;
 
 public class SQLPreferenceConstants {
 
+    public static final String EDITOR_TOOLBAR = "sql.editor.toolbar";
+    public static final String PLAN_VIEWS_TOOLBAR = "sql.plan.views.toolbar";
+
     public enum MetadataRefreshBehavior {
         ASK(SQLEditorMessages.pref_page_sql_editor_reload_metadata_ask),
         ALWAYS(SQLEditorMessages.pref_page_sql_editor_reload_metadata_always),
@@ -204,6 +207,7 @@ public class SQLPreferenceConstants {
     public static final String AUTO_SAVE_ON_CLOSE                      = "SQLEditor.autoSaveOnClose";
     public static final String AUTO_SAVE_ON_EXECUTE                    = "SQLEditor.autoSaveOnExecute";
     public static final String AUTO_SAVE_ACTIVE_SCHEMA                 = "SQLEditor.autoSaveActiveSchema";
+    public static final String FORMAT_ON_SAVE                          = "SQLEditor.formatOnSave";
 
     // Typing constants
     public static final String SQLEDITOR_CLOSE_SINGLE_QUOTES           = "SQLEditor.closeSingleQuotes";

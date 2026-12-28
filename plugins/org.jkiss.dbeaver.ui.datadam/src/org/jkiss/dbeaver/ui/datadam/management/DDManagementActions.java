@@ -37,6 +37,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.ActionUtils;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.ai.preferences.McpConnectionsPreferencePage;
+import org.jkiss.dbeaver.ui.datadam.DBDamTokenUIManager;
 import org.jkiss.dbeaver.ui.datadam.DDUIUtils;
 import org.jkiss.dbeaver.ui.datadam.internal.DDTrackingUIMessages;
 import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
@@ -116,7 +117,7 @@ public final class DDManagementActions {
                     return;
                 }
                 try {
-                    DBDamTokenManager.getInstance().signIn(monitor);
+                    DBDamTokenUIManager.getInstance().signIn(monitor);
                 } catch (DBException e) {
                     throw new InvocationTargetException(e);
                 }

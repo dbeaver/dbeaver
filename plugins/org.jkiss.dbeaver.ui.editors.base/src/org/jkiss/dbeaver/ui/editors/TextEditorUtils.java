@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,10 +21,12 @@ import org.eclipse.e4.ui.css.swt.theme.IThemeEngine;
 import org.eclipse.swt.events.FocusEvent;
 import org.eclipse.swt.events.FocusListener;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.IWorkbenchPartSite;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.texteditor.AbstractTextEditor;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.Log;
 
 import java.lang.reflect.InvocationTargetException;
@@ -38,6 +40,7 @@ import java.util.Map;
 public class TextEditorUtils {
 
     private static final Log log = Log.getLog(TextEditorUtils.class);
+    private static final String HOST_EDITOR_KEY_BINDINGS_SUPPRESSED = TextEditorUtils.class.getName() + ".hostEditorKeyBindingsSuppressed";
 
     private static Map<String, Integer> ACTION_TRANSLATE_MAP;
 
@@ -78,39 +81,40 @@ public class TextEditorUtils {
         }
     }
 
-    public static void enableHostEditorKeyBindingsSupport(final IWorkbenchPartSite partSite, Control control)
-    {
-        if (!(partSite.getPart() instanceof AbstractTextEditor)) {
+    public static boolean areHostEditorKeyBindingsSuppressed(@NotNull IWorkbenchPart hostEditor) {
+        Display display = Display.getCurrent();
+        Control focusedControl = display == null ? null : display.getFocusControl();
+        return focusedControl != null && focusedControl.getData(HOST_EDITOR_KEY_BINDINGS_SUPPRESSED) == hostEditor;
+    }
+
+    public static void enableHostEditorKeyBindingsSupport(@NotNull IWorkbenchPartSite partSite, @NotNull Control control) {
+        if (!(partSite.getPart() instanceof AbstractTextEditor hostEditor)) {
             return;
         }
 
-        final boolean[] activated = new boolean[] {false};
-        control.addFocusListener(new FocusListener() {
-            @Override
-            public void focusGained(FocusEvent e) {
-                if (!activated[0]) {
-                    enableHostEditorKeyBindings(partSite, false);
-                    activated[0] = true;
-                }
-            }
-            @Override
-            public void focusLost(FocusEvent e) {
-                if (activated[0]) {
-                    if (!PlatformUI.getWorkbench().isClosing()) {
-                        enableHostEditorKeyBindings(partSite, true);
-                    }
-                    activated[0] = false;
-                }
-            }
-        });
-        control.addDisposeListener(e -> {
-            if (activated[0]) {
+        Runnable restoreBindings = () -> {
+            if (control.getData(HOST_EDITOR_KEY_BINDINGS_SUPPRESSED) == hostEditor) {
+                control.setData(HOST_EDITOR_KEY_BINDINGS_SUPPRESSED, null);
                 if (!PlatformUI.getWorkbench().isClosing()) {
                     enableHostEditorKeyBindings(partSite, true);
                 }
-                activated[0] = false;
+            }
+        };
+        control.addFocusListener(new FocusListener() {
+            @Override
+            public void focusGained(@NotNull FocusEvent e) {
+                if (control.getData(HOST_EDITOR_KEY_BINDINGS_SUPPRESSED) == null) {
+                    control.setData(HOST_EDITOR_KEY_BINDINGS_SUPPRESSED, hostEditor);
+                    enableHostEditorKeyBindings(partSite, false);
+                }
+            }
+
+            @Override
+            public void focusLost(@NotNull FocusEvent e) {
+                restoreBindings.run();
             }
         });
+        control.addDisposeListener(_ -> restoreBindings.run());
     }
 
     public static boolean isDarkThemeEnabled() {
