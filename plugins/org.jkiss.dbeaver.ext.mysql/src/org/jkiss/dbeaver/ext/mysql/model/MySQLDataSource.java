@@ -65,7 +65,6 @@ import org.jkiss.dbeaver.model.struct.DBSStructureAssistant;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.CommonUtils;
-import org.jkiss.utils.function.ThrowableFunction;
 import org.osgi.framework.Version;
 
 import java.net.MalformedURLException;
@@ -604,29 +603,10 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         }
     }
 
-    /**
-     * A denied SELECT on mysql.global_priv can roll back a shared editor transaction before we catch the error.
-     * If isolation is required but the connection must be shared, skip the optional lock metadata.
-     */
-    @Nullable
-    static <T> T readGlobalPriv(
-        @NotNull JDBCSession session,
-        @NotNull ThrowableFunction<JDBCSession, T, SQLException> query
-    ) throws DBException, SQLException {
-        JDBCDataSource source = session.getDataSource();
-        DBPDataSourceContainer container = source.getContainer();
-        if (!container.getPreferenceStore().getBoolean(ModelPreferences.QUERY_ROLLBACK_ON_ERROR) || session.getAutoCommit()) {
-            return query.apply(session);
-        }
-        if (container.isForceUseSingleConnection()) {
-            return null;
-        }
-        DBRProgressMonitor monitor = session.getProgressMonitor();
-        String task = session.getTaskTitle();
-        try (DBCExecutionContext context = source.getDefaultInstance().openIsolatedContext(monitor, task, null);
-             JDBCSession isolated = (JDBCSession) context.openSession(monitor, DBCExecutionPurpose.META, task)) {
-            return query.apply(isolated);
-        }
+    // A denied SELECT on mysql.global_priv can roll back a shared editor transaction before we catch the error.
+    static boolean requiresGlobalPrivIsolation(@NotNull JDBCSession session) throws SQLException {
+        return session.getDataSource().getContainer().getPreferenceStore().getBoolean(ModelPreferences.QUERY_ROLLBACK_ON_ERROR)
+            && !session.getAutoCommit();
     }
 
     @NotNull
@@ -649,8 +629,17 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
             if (!isMariaDB() || !supportsAccountLock()) {
                 return readUsers(session, "SELECT * FROM mysql.user ORDER BY user");
             }
-            List<MySQLUser> accounts = readGlobalPriv(session, this::readMariaDBUsers);
-            return accounts != null ? accounts : readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+            if (!requiresGlobalPrivIsolation(session)) {
+                return readMariaDBUsers(session);
+            }
+            if (getContainer().isForceUseSingleConnection()) {
+                return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+            }
+            String task = session.getTaskTitle();
+            try (DBCExecutionContext context = getDefaultInstance().openIsolatedContext(monitor, task, null);
+                 JDBCSession isolated = (JDBCSession) context.openSession(monitor, DBCExecutionPurpose.META, task)) {
+                return readMariaDBUsers(isolated);
+            }
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, this);
         }

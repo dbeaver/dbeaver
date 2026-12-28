@@ -27,6 +27,8 @@ import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBARole;
 import org.jkiss.dbeaver.model.access.DBAUser;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -351,27 +353,42 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         if (!persisted || !dataSource.supportsAccountLock()) {
             return;
         }
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLMessages.task_read_account_lock_state)) {
-            try {
-                Boolean state = dataSource.isMariaDB()
-                    ? MySQLDataSource.readGlobalPriv(session, this::readLockState)
-                    : readLockState(session);
-                locked = CommonUtils.notNull(state, locked);
-            } catch (DBException | SQLException e) {
-                throw new DBCException(e, session.getExecutionContext());
+        String task = MySQLMessages.task_read_account_lock_state;
+        JDBCSession session = DBUtils.openMetaSession(monitor, this, task);
+        try (session) {
+            if (!dataSource.isMariaDB() || !MySQLDataSource.requiresGlobalPrivIsolation(session)) {
+                readLockState(session);
+            } else if (!dataSource.getContainer().isForceUseSingleConnection()) {
+                try (DBCExecutionContext context = dataSource.getDefaultInstance().openIsolatedContext(monitor, task, null);
+                     JDBCSession isolated = (JDBCSession) context.openSession(monitor, DBCExecutionPurpose.META, task)) {
+                    readLockState(isolated);
+                }
             }
+        } catch (DBException | SQLException e) {
+            throw new DBCException(e, session.getExecutionContext());
         }
     }
 
-    @Nullable
-    private Boolean readLockState(@NotNull JDBCSession session) throws SQLException {
+    // Read through the ALTER USER session. The metadata connection may still see an older transaction snapshot.
+    public void refreshLockState(@NotNull JDBCSession session, boolean fallback) {
+        locked = fallback;
+        try {
+            readLockState(session);
+        } catch (SQLException e) {
+            log.debug("Can't read lock state of user " + getName(), e);
+        }
+    }
+
+    private void readLockState(@NotNull JDBCSession session) throws SQLException {
         try (JDBCPreparedStatement statement = session.prepareStatement(
             dataSource.isMariaDB() ? MySQLConstants.QUERY_MARIADB_ACCOUNT_LOCKED : MySQLConstants.QUERY_MYSQL_ACCOUNT_LOCKED
         )) {
             statement.setString(1, userName);
             statement.setString(2, host);
             try (JDBCResultSet result = statement.executeQuery()) {
-                return result.next() ? isLockedFlag(result.getString(1)) : null;
+                if (result.next()) {
+                    locked = isLockedFlag(result.getString(1));
+                }
             }
         }
     }
@@ -388,28 +405,12 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
     @Override
     public DBSObject refreshObject(@NotNull DBRProgressMonitor monitor) throws DBException {
         grants = null;
-        refreshLockState(monitor, locked);
-        return this;
-    }
-
-    // Read through the ALTER USER session. The metadata connection may still see an older transaction snapshot.
-    public void refreshLockState(@NotNull JDBCSession session, boolean fallback) {
-        try {
-            locked = CommonUtils.notNull(readLockState(session), fallback);
-        } catch (SQLException e) {
-            locked = fallback;
-            log.debug("Can't read lock state of user " + getName(), e);
-        }
-    }
-
-    public void refreshLockState(@NotNull DBRProgressMonitor monitor, boolean fallback) {
-        // MariaDB may allow ALTER USER but deny access to mysql.global_priv.
-        locked = fallback;
         try {
             refreshObjectState(monitor);
         } catch (DBCException e) {
             log.debug("Can't read lock state of user " + getName(), e);
         }
+        return this;
     }
 
     @NotNull
