@@ -516,7 +516,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             Point size = sash.getSize();
             e.gc.setBackground(activeObjectPanel.getBackground());
             e.gc.fillRectangle(0, 0, size.x, size.y);
-            paintQueryDivider(e.gc, size.x / 2, size.y);
+            paintDivider(e.gc, size.x / 2, size.y);
         });
         GridData queryData = (GridData) activeObjectPanel.getLayoutData();
         sash.addListener(SWT.Selection, event -> {
@@ -533,7 +533,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         });
     }
 
-    private void paintQueryDivider(@NotNull GC gc, int x, int height) {
+    private void paintDivider(@NotNull GC gc, int x, int height) {
         gc.setForeground(shadowColor);
         gc.drawLine(x, 2, x, height - 4);
     }
@@ -1070,7 +1070,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
                 e.gc.fillRectangle(0, 0, textWidth, size.y);
             }
             if (compactMode) {
-                paintQueryDivider(e.gc, textWidth + QUERY_DIVIDER_WIDTH / 2, size.y);
+                paintDivider(e.gc, textWidth + QUERY_DIVIDER_WIDTH / 2, size.y);
             }
 
             e.gc.setForeground(ResultSetThemeSettings.instance.dataPanelForegroundColor);
@@ -1117,16 +1117,9 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         }
 
         @Override
-        protected void paintPanel(PaintEvent e) {
-            e.gc.setForeground(shadowColor);
-            e.gc.drawLine(
-                    e.x + 2, e.y + 2,
-                    e.x + 2, e.y + e.height - 4);
-            if (hover) {
-                e.gc.drawImage(dropImageE, e.x + 4, e.y + 2);
-            } else {
-                e.gc.drawImage(dropImageD, e.x + 4, e.y + 2);
-            }
+        protected void paintPanel(@NotNull PaintEvent e) {
+            paintDivider(e.gc, 2, getSize().y);
+            e.gc.drawImage(hover ? dropImageE : dropImageD, 4, 2);
         }
 
         private void showFilterHistoryPopup() {
@@ -1371,12 +1364,12 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         }
 
         @Override
-        protected void paintPanel(PaintEvent e) {
-            e.gc.setForeground(shadowColor);
+        protected void paintPanel(@NotNull PaintEvent e) {
+            // During a sash drag the paint event may cover only a strip of the button.
             if (hover) {
-                e.gc.drawImage(filterExpanded ? enabledImageCollapse : enabledImageExpand, e.x, e.y + 2);
+                e.gc.drawImage(filterExpanded ? enabledImageCollapse : enabledImageExpand, 0, 2);
             } else {
-                e.gc.drawImage(filterExpanded ? disabledImageCollapse : disabledImageExpand, e.x, e.y + 2);
+                e.gc.drawImage(filterExpanded ? disabledImageCollapse : disabledImageExpand, 0, 2);
             }
         }
     }
@@ -1420,24 +1413,23 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         }
 
         @Override
-        protected void paintPanel(PaintEvent e) {
-            e.gc.setForeground(shadowColor);
-            int x = e.x;
+        protected void paintPanel(@NotNull PaintEvent e) {
+            int x = 0;
             if ((this.style & SWT.LEFT) == SWT.LEFT) {
                 x += 4;
-                e.gc.drawLine(x, e.y + 2, x, e.y + e.height - 4);
+                paintDivider(e.gc, x, getSize().y);
                 x += 6;
             }
             if (viewer.isRefreshInProgress()) {
-                e.gc.drawImage(DBeaverIcons.getImage(UIIcon.CLOSE), x, e.y + 2);
+                e.gc.drawImage(DBeaverIcons.getImage(UIIcon.CLOSE), x, 2);
             } else if (isItemEnabled()) {
-                e.gc.drawImage(enabledImage, x, e.y + 2);
+                e.gc.drawImage(enabledImage, x, 2);
             } else {
-                e.gc.drawImage(disabledImage, x, e.y + 2);
+                e.gc.drawImage(disabledImage, x, 2);
             }
             if ((this.style & SWT.RIGHT) == SWT.RIGHT) {
                 x += enabledImage.getBounds().width + 4;
-                e.gc.drawLine(x, e.y + 2, x, e.y + e.height - 4);
+                paintDivider(e.gc, x, getSize().y);
             }
         }
 
