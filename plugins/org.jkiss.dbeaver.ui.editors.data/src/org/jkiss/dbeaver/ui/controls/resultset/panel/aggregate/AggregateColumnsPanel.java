@@ -50,6 +50,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelBase;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -58,6 +59,8 @@ import java.util.stream.Collectors;
  * RSV value view panel
  */
 public class AggregateColumnsPanel extends ResultSetPanelBase {
+
+    private static final int MAX_PLAIN_DECIMAL_LENGTH = 10_000;
 
     private static final Log log = Log.getLog(AggregateColumnsPanel.class);
 
@@ -305,10 +308,13 @@ public class AggregateColumnsPanel extends ResultSetPanelBase {
             if (result != null) {
                 TreeItem treeItem = funcMap.get(func);
                 String strValue;
-                if (result instanceof Number) {
+                if (result instanceof BigDecimal decimal
+                    && exceedsPlainDecimalLength(decimal)) {
+                    strValue = decimal.toString();
+                } else if (result instanceof Number number) {
                     strValue = useNativeFormatter ?
-                        DBValueFormatting.convertNumberToNativeString((Number) result, formatSettings.isUseScientificNumericFormat()) :
-                        numberFormatter.formatValue(result);
+                        DBValueFormatting.convertNumberToNativeString(number, formatSettings.isUseScientificNumericFormat()) :
+                        numberFormatter.formatValue(number);
                 } else {
                     strValue = result.toString();
                 }
@@ -317,6 +323,24 @@ public class AggregateColumnsPanel extends ResultSetPanelBase {
                 }
             }
         }
+    }
+
+    private static boolean exceedsPlainDecimalLength(@NotNull BigDecimal decimal) {
+        long scale = decimal.scale();
+        long precision = decimal.precision();
+
+        long length;
+        if (scale <= 0) {
+            length = decimal.signum() == 0 ? 1 : precision - scale;
+        } else {
+            length = Math.max(precision + 1, scale + 2);
+        }
+
+        if (decimal.signum() < 0) {
+            length++;
+        }
+
+        return length > MAX_PLAIN_DECIMAL_LENGTH;
     }
 
     @NotNull
