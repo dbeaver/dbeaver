@@ -176,6 +176,9 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
                 case "flow" -> actual.setAuthProperty("flow", "interactive");
                 case "type" -> actual.setAuthProperty("vendor.setting", "other");
                 case "model" -> actual.setAuthModelId("changed");
+                default -> {
+                    // Ordinary tokens leave the connection settings unchanged.
+                }
             }
             return null;
         }).when(model).provideCredentials(Mockito.eq(source), Mockito.any(), Mockito.any());
