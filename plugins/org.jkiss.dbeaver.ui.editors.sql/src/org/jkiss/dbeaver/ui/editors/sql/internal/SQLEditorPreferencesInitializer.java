@@ -46,7 +46,6 @@ public class SQLEditorPreferencesInitializer extends AbstractPreferenceInitializ
 
         VerticalButtonFolderAppearance.VERTICAL.setDefault(store, SQLPreferenceConstants.EDITOR_TOOLBAR);
         VerticalButtonFolderAppearance.VERTICAL.setDefault(store, SQLPreferenceConstants.PLAN_VIEWS_TOOLBAR);
-        VerticalButtonFolderAppearance.VERTICAL.setDefault(store, SQLPreferenceConstants.PLAN_ACTIONS_TOOLBAR);
 
         // SQL execution
         PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.SCRIPT_COMMIT_TYPE, SQLScriptCommitType.NO_COMMIT.name());

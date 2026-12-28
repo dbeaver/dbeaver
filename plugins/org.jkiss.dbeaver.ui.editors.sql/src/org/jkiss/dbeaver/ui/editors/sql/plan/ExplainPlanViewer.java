@@ -20,7 +20,6 @@ import org.eclipse.core.runtime.IAdaptable;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IContributionManager;
 import org.eclipse.jface.dialogs.IDialogSettings;
-import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.Viewer;
@@ -109,8 +108,7 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
     private final IWorkbenchPart workbenchPart;
     private final DBPContextProvider contextProvider;
     private final ProgressControl planPresentationContainer;
-    private final VerticalFolder tabViewFolder;
-    private final VerticalFolder actionFolder;
+    private final VerticalFolder planToolbar;
     private final Composite planViewComposite;
 
     private PlanViewInfo activeViewInfo;
@@ -140,16 +138,9 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
         this.planPresentationContainer.getLayout().numColumns = 2;
         this.planPresentationContainer.setLayoutData(new GridData(GridData.FILL_BOTH));
 
-        var folderComposite = new Composite(planPresentationContainer, SWT.NONE);
-        folderComposite.setLayout(GridLayoutFactory.fillDefaults().create());
-        folderComposite.setLayoutData(new GridData(SWT.FILL, SWT.FILL, false, true));
-
         {
-            tabViewFolder = new VerticalFolder(folderComposite, SWT.LEFT, SQLPreferenceConstants.PLAN_VIEWS_TOOLBAR);
-            tabViewFolder.setLayoutData(new GridData(SWT.BEGINNING, SWT.BEGINNING, false, true));
-
-            actionFolder = new VerticalFolder(folderComposite, SWT.LEFT, SQLPreferenceConstants.PLAN_ACTIONS_TOOLBAR);
-            actionFolder.setLayoutData(new GridData(SWT.BEGINNING, SWT.END, false, true));
+            planToolbar = new VerticalFolder(planPresentationContainer, SWT.LEFT, SQLPreferenceConstants.PLAN_VIEWS_TOOLBAR);
+            planToolbar.setLayoutData(new GridData(GridData.FILL_VERTICAL));
 
             DBPDataSource currentDataSource = null;
             if (this.contextProvider.getExecutionContext() != null) {
@@ -161,7 +152,7 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
                 if (viewDesc.isDataSourceSpecific() && !viewDesc.supportedBy(currentDataSource)) {
                     continue;
                 }
-                VerticalButton treeViewButton = new VerticalButton(tabViewFolder, SWT.LEFT | SWT.RADIO);
+                VerticalButton treeViewButton = new VerticalButton(planToolbar, SWT.LEFT | SWT.RADIO);
                 treeViewButton.setText(viewDesc.getLabel());
                 if (!CommonUtils.isEmpty(viewDesc.getDescription())) {
                     treeViewButton.setToolTipText(viewDesc.getDescription());
@@ -170,15 +161,12 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
                     }
                 }
                 treeViewButton.setData(new PlanViewInfo(viewDesc));
-                treeViewButton.setLayoutData(new GridData(GridData.VERTICAL_ALIGN_BEGINNING));
             }
             List<SQLPlanActionDescriptor> actionDescriptors = registry.getActionDescriptors();
             if (!actionDescriptors.isEmpty()) {
-//                UIUtils.createEmptyLabel(tabViewFolder, 1, 1)
-//                    .setLayoutData(new GridData(GridData.FILL_VERTICAL));
-
+                planToolbar.addVerticalGap();
                 for (SQLPlanActionDescriptor actionDescriptor : actionDescriptors) {
-                    VerticalButton button = new VerticalButton(actionFolder, SWT.LEFT | SWT.PUSH);
+                    VerticalButton button = new VerticalButton(planToolbar, SWT.LEFT | SWT.PUSH);
                     button.setText(actionDescriptor.getLabel());
                     button.setToolTipText(actionDescriptor.getDescription());
                     if (actionDescriptor.getIcon() != null) {
@@ -216,7 +204,7 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
                     if (evaluationService != null && enabledWhen != null) {
                         IPropertyChangeListener listener = event -> {
                             button.setVisible(CommonUtils.toBoolean(event.getNewValue()));
-                            folderComposite.layout(true, true);
+                            planToolbar.layout(true, true);
                         };
                         final IEvaluationReference reference = evaluationService.addEvaluationListener(
                             enabledWhen,
@@ -228,9 +216,9 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
                 }
             }
 
-            tabViewFolder.addListener(SWT.Selection, event -> {
+            planToolbar.addListener(SWT.Selection, event -> {
                 try {
-                    VerticalButton button = tabViewFolder.getSelection();
+                    VerticalButton button = planToolbar.getSelection();
                     if (button.getData() instanceof PlanViewInfo viewInfo) {
                         changeActiveView(viewInfo);
                     }
@@ -257,7 +245,7 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
         IDialogSettings settings = getPlanViewSettings();
         VerticalButton curItem = null;
         String activeViewId = settings.get("activeView");
-        for (VerticalButton item : tabViewFolder.getItems()) {
+        for (VerticalButton item : planToolbar.getItems()) {
             if (item.getData() instanceof PlanViewInfo viewInfo) {
                 if (curItem == null) {
                     curItem = item;
@@ -266,7 +254,7 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
                 }
             }
         }
-        tabViewFolder.setSelection(curItem);
+        planToolbar.setSelection(curItem);
     }
 
     @NotNull
@@ -329,7 +317,7 @@ public class ExplainPlanViewer extends Viewer implements IAdaptable {
 
     @NotNull
     private PlanViewInfo[] getPlanViews() {
-        return Arrays.stream(tabViewFolder.getItems())
+        return Arrays.stream(planToolbar.getItems())
             .filter(i -> i.getData() instanceof PlanViewInfo)
             .map(i -> (PlanViewInfo)i.getData()).toArray(PlanViewInfo[]::new);
     }
