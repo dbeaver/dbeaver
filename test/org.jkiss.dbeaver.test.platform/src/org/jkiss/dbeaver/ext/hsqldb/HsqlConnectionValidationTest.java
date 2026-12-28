@@ -58,12 +58,12 @@ public class HsqlConnectionValidationTest {
     }
 
     @Test
-    public void allowsNetworkModes() throws DBCException {
+    public void allowsNetworkModes() {
         for (String protocol : List.of("hsql", "hsqls", "http", "https")) {
             String url = "jdbc:hsqldb:" + protocol + "://db.example:9001/catalog;readonly=true";
-            validator.validateConnectionProperties(url, new Properties());
+            Assertions.assertDoesNotThrow(() -> validator.validateConnectionProperties(url, new Properties()), protocol);
         }
-        validator.validateConnectionProperties("jdbc:hsqldb:HSQL://[::1]/", new Properties());
+        Assertions.assertDoesNotThrow(() -> validator.validateConnectionProperties("jdbc:hsqldb:HSQL://[::1]/", new Properties()));
     }
 
     @Test
@@ -96,8 +96,8 @@ public class HsqlConnectionValidationTest {
     }
 
     @Test
-    public void preservesStandaloneConnections() throws DBCException {
+    public void preservesStandaloneConnections() {
         Mockito.when(platform.getApplication().isMultiuser()).thenReturn(false);
-        validator.validateConnectionProperties("jdbc:hsqldb:mem:test", new Properties());
+        Assertions.assertDoesNotThrow(() -> validator.validateConnectionProperties("jdbc:hsqldb:mem:test", new Properties()));
     }
 }
