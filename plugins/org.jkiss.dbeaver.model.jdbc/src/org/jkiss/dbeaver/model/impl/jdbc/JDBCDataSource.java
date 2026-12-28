@@ -232,6 +232,10 @@ public abstract class JDBCDataSource extends AbstractDataSource
                     // Refresh credentials
                     authModel.refreshCredentials(monitor, container, connectionInfo, credentials);
                 }
+                if (remote && AuthModelDatabaseNative.ID.equals(authModelDescriptor.getId())) {
+                    // Compare against the submitted native credentials even when the driver has login defaults.
+                    authModel.collectConnectionProperties(container, credentials, connectionInfo, initialProperties, true);
+                }
                 final String host = connectionInfo.getHostName();
                 final String port = connectionInfo.getHostPort();
                 final String database = connectionInfo.getDatabaseName();

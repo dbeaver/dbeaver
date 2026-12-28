@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.model.impl.jdbc;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.DBConstants;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.access.DBAAuthCredentials;
 import org.jkiss.dbeaver.model.access.DBAAuthModel;
@@ -27,6 +28,7 @@ import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
@@ -62,6 +64,33 @@ public class JDBCConnectionValidationTest {
         Mockito.when(authDescriptor.getInstance()).thenReturn(authModel);
         dataSource = Mockito.mock(TestDataSource.class, Mockito.withSettings()
             .useConstructor(container, Mockito.mock(SQLDialect.class)).defaultAnswer(Mockito.CALLS_REAL_METHODS));
+    }
+
+    @Test
+    public void remoteNativeCredentialsOverrideDriverLoginProperties() throws Exception {
+        configuration.setRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS, true);
+        configuration.setProperty(DBConstants.DATA_SOURCE_PROPERTY_USER, "configured-user");
+        configuration.setProperty(DBConstants.DATA_SOURCE_PROPERTY_PASSWORD, "configured-password");
+        configuration.setProperty("vendor.route", "configured");
+        configuration.setUserName("submitted-user");
+        configuration.setUserPassword("submitted-password");
+        var descriptor = driver.getDataSourceProvider().detectConnectionAuthModel(driver, configuration);
+        Mockito.when(descriptor.getId()).thenReturn(AuthModelDatabaseNative.ID);
+        Mockito.doReturn(AuthModelDatabaseNative.INSTANCE).when(descriptor).getInstance();
+        Mockito.when(driver.getMainPropertyDescriptors()).thenReturn(new DBPPropertyDescriptor[0]);
+        Mockito.doAnswer(call -> {
+            Properties properties = call.getArgument(1);
+            Assertions.assertEquals("submitted-user", properties.getProperty(DBConstants.DATA_SOURCE_PROPERTY_USER));
+            Assertions.assertEquals("submitted-password", properties.getProperty(DBConstants.DATA_SOURCE_PROPERTY_PASSWORD));
+            Assertions.assertEquals("configured", properties.getProperty("vendor.route"));
+            throw new DBCException("Reached validation");
+        }).when(dataSource).validateConnectionProperties(Mockito.anyString(), Mockito.any());
+
+        var failure = Assertions.assertThrows(DBCException.class,
+            () -> dataSource.openConnection(monitor, null, configuration, "test"));
+        Assertions.assertEquals("Reached validation", failure.getMessage());
+        Assertions.assertEquals("configured-user", configuration.getProperty(DBConstants.DATA_SOURCE_PROPERTY_USER));
+        Assertions.assertEquals("configured-password", configuration.getProperty(DBConstants.DATA_SOURCE_PROPERTY_PASSWORD));
     }
 
     @Test
