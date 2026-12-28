@@ -307,7 +307,52 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     @Test
     void waitsForRollbackOnTheSameContext() throws Exception {
         var transactions = useStatefulManager(DBCTransactionStateProvider.State.IDLE);
-        var second = otherSource(results.getExecutionContext());
+
+        assertWaitsForRollback(transactions, otherSource(results.getExecutionContext()));
+
+        Mockito.verify(transactions, Mockito.times(2)).rollback(Mockito.any(), Mockito.isNull());
+    }
+
+    @Test
+    void serializesRowCountSavepointsOnManualConnections() throws Exception {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        var second = otherSource(useTransaction(manager));
+        var point = Mockito.mock(DBCSavepoint.class);
+        Mockito.when(manager.supportsSavepoints()).thenReturn(true);
+        Mockito.when(manager.setSavepoint(Mockito.any(), Mockito.anyString())).thenReturn(point);
+        Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
+        Mockito.when(second.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
+
+        assertWaitsForRollback(manager, second);
+
+        var order = Mockito.inOrder(manager);
+        for (int i = 0; i < 2; i++) {
+            order.verify(manager).setSavepoint(Mockito.any(), Mockito.anyString());
+            order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+            order.verify(manager).releaseSavepoint(Mockito.any(), Mockito.same(point));
+        }
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+    }
+
+    @Test
+    void autoCommitRowCountsCanRunConcurrentlyWithoutReadTransactions() throws DBException {
+        var manager = Mockito.mock(DBCTransactionManager.class);
+        var second = otherSource(useTransaction(manager));
+        Mockito.when(manager.isAutoCommit()).thenReturn(true);
+        Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
+        Mockito.when(second.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
+        Mockito.when(results.countData(Mockito.any(), Mockito.any(), Mockito.isNull(), Mockito.anyLong())).thenAnswer(invocation -> {
+            Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2), () -> exportOther(second, new VoidProgressMonitor()));
+            return 0L;
+        });
+
+        export();
+
+        Mockito.verify(second).countData(Mockito.any(), Mockito.any(), Mockito.isNull(), Mockito.anyLong());
+        Mockito.verify(manager, Mockito.never()).setSavepoint(Mockito.any(), Mockito.anyString());
+    }
+
+    private void assertWaitsForRollback(@NotNull DBCTransactionManager transactions, @NotNull QueryResults second) throws Exception {
         var rollingBack = new CountDownLatch(1);
         try (var executor = Executors.newSingleThreadExecutor()) {
             var next = executor.submit(() -> {
@@ -320,7 +365,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
                 Mockito.verify(second, Mockito.timeout(1000)).getExecutionContext();
                 Assertions.assertThrows(TimeoutException.class, () -> next.get(200, TimeUnit.MILLISECONDS));
                 return null;
-            }).doNothing().when(transactions).rollback(Mockito.any(), Mockito.isNull());
+            }).doNothing().when(transactions).rollback(Mockito.any(), Mockito.any());
 
             try {
                 export();
@@ -329,7 +374,6 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
                 next.cancel(true);
             }
         }
-        Mockito.verify(transactions, Mockito.times(2)).rollback(Mockito.any(), Mockito.isNull());
     }
 
     @Test

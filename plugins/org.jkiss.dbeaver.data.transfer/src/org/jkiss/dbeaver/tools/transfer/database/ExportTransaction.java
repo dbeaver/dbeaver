@@ -51,10 +51,18 @@ record ExportTransaction(
     @Nullable
     static DBPCloseableObject lockSharedRead(
         @NotNull DBRProgressMonitor monitor,
-        @NotNull DBCExecutionContext context
-    ) throws DBInterruptedException {
+        @NotNull DBCExecutionContext context,
+        boolean countRows
+    ) throws DBInterruptedException, DBCException {
         if (!requiresReadTransaction(context)) {
-            return null;
+            // A row count in manual mode can create a named savepoint shared by competing producers.
+            if (!countRows) {
+                return null;
+            }
+            var manager = DBUtils.getTransactionManager(context);
+            if (manager != null && (!manager.isSupportsTransactions() || manager.isAutoCommit())) {
+                return null;
+            }
         }
         var lock = READ_LOCKS.computeIfAbsent(context, key -> new ReentrantLock(true));
         try {
@@ -75,18 +83,14 @@ record ExportTransaction(
     }
 
     @Nullable
-    static ExportTransaction open(@NotNull DBCSession session, boolean isolated, boolean countRows) throws DBCException {
+    static ExportTransaction open(@NotNull DBCSession session, boolean isolated) throws DBCException {
         DBCExecutionContext context = session.getExecutionContext();
-        boolean requiresTransaction = isolated || requiresReadTransaction(context);
-        if (!requiresTransaction && !countRows) {
-            return null;
-        }
         DBCTransactionManager manager = DBUtils.getTransactionManager(context);
         if (manager == null || !manager.isSupportsTransactions()) {
             return null;
         }
         boolean autoCommit = manager.isAutoCommit();
-        if (autoCommit && !requiresTransaction) {
+        if (!isolated && autoCommit && !requiresReadTransaction(context)) {
             return null;
         }
         if (!isolated && manager instanceof DBCTransactionStateProvider provider) {

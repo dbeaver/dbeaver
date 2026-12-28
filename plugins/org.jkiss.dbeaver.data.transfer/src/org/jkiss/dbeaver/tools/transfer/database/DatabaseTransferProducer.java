@@ -241,11 +241,12 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
             if (context == null) {
                 throw new DBCException("Can't retrieve execution context from data container " + dataContainer);
             }
+            boolean countRows = settings.isQueryRowCount() && dataContainer.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT);
             try (
                 DBCExecutionContext isolated = newConnection
                     ? DBUtils.getObjectOwnerInstance(databaseObject).openIsolatedContext(monitor, "Data transfer producer", context)
                     : null;
-                var readLock = newConnection || selectiveExportFromUI ? null : ExportTransaction.lockSharedRead(monitor, context)
+                var readLock = newConnection || selectiveExportFromUI ? null : ExportTransaction.lockSharedRead(monitor, context, countRows)
             ) {
                 checkCanceled(monitor);
                 if (isolated != null) {
@@ -256,10 +257,9 @@ public class DatabaseTransferProducer implements IDataTransferProducer<DatabaseP
                     DBTaskUtils.initFromContext(monitor, task, context);
                 }
 
-                boolean countRows = settings.isQueryRowCount() && dataContainer.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT);
                 try (
                     DBCSession session = context.openSession(monitor, DBCExecutionPurpose.UTIL, contextTask);
-                    var transaction = selectiveExportFromUI ? null : ExportTransaction.open(session, isolated != null, countRows)
+                    var transaction = isolated != null || readLock != null ? ExportTransaction.open(session, newConnection) : null
                 ) {
                     TransferExecutionSource transferSource = new TransferExecutionSource(dataContainer, context, consumer);
                     long totalRows = 0;
