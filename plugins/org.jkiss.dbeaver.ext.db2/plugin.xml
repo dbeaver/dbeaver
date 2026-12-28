@@ -138,7 +138,9 @@
                               </folder>
                            </items>
                        </folder>
+                        <!-- The type lets the navigator look inside this folder when it resolves search results -->
                         <folder label="%tree.appobjects.node.name" icon="#appobjects" id="applicationObjects"
+                                type="org.jkiss.dbeaver.ext.db2.model.DB2Object"
                                 description="Application Objects">
                           <folder id="functions" type="org.jkiss.dbeaver.ext.db2.model.DB2Routine" label="%tree.functions.node.name" icon="icons/udf.svg" description="Functions">
                              <items label="%tree.function.node.name" path="UDF" property="UDFs" icon="#procedure">
