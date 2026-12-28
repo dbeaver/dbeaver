@@ -17,9 +17,12 @@
 package org.jkiss.dbeaver.ext.hsqldb;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.dbeaver.ext.hsqldb.model.HSQLServerConnectionValidator;
+import org.jkiss.dbeaver.ext.hsqldb.model.HSQLDataSource;
+import org.jkiss.dbeaver.ext.hsqldb.model.HsqlServerConnectionValidator;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCConnectionValidator;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -36,8 +39,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Properties;
 
-public class HSQLConnectionValidationTest {
-    private final HSQLServerConnectionValidator validator = new HSQLServerConnectionValidator();
+public class HsqlConnectionValidationTest {
+    private final HsqlServerConnectionValidator validator = new HsqlServerConnectionValidator();
 
     private final DBPPlatform platform = Mockito.mock(DBPPlatform.class, Mockito.RETURNS_DEEP_STUBS);
     private MockedStatic<DBWorkbench> workbench;
@@ -79,6 +82,17 @@ public class HSQLConnectionValidationTest {
         try (var files = Files.list(directory)) {
             Assertions.assertTrue(files.findAny().isEmpty());
         }
+    }
+
+    @Test
+    public void providesFallbackOnlyForNonEmbeddedDrivers() {
+        var container = Mockito.mock(DBPDataSourceContainer.class, Mockito.RETURNS_DEEP_STUBS);
+        var dataSource = Mockito.mock(HSQLDataSource.class, Mockito.CALLS_REAL_METHODS);
+        Mockito.doReturn(container).when(dataSource).getContainer();
+        Assertions.assertInstanceOf(HsqlServerConnectionValidator.class, dataSource.getAdapter(JDBCConnectionValidator.class));
+
+        Mockito.when(container.getDriver().isEmbedded()).thenReturn(true);
+        Assertions.assertNull(dataSource.getAdapter(JDBCConnectionValidator.class));
     }
 
     @Test

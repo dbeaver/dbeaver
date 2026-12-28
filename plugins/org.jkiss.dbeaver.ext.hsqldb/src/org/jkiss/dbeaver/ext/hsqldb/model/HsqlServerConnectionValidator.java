@@ -25,7 +25,7 @@ import org.jkiss.dbeaver.runtime.DBWorkbench;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
-public final class HSQLServerConnectionValidator implements JDBCConnectionValidator {
+public final class HsqlServerConnectionValidator implements JDBCConnectionValidator {
     private static final Pattern REMOTE_URL = Pattern.compile(
         "jdbc:hsqldb:(?:hsqls?|https?)://[^/;\\s]+(?:[/;].*)?", Pattern.CASE_INSENSITIVE
     );

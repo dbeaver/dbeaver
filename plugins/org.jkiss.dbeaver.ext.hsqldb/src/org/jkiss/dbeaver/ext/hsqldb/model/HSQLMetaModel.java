@@ -55,7 +55,10 @@ public class HSQLMetaModel extends GenericMetaModel
 
     @NotNull
     @Override
-    public GenericDataSource createDataSourceImpl(@NotNull DBRProgressMonitor monitor, @NotNull DBPDataSourceContainer container) throws DBException {
+    public GenericDataSource createDataSourceImpl(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull DBPDataSourceContainer container
+    ) throws DBException {
         return new HSQLDataSource(monitor, container, this);
     }
 
