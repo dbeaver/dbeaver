@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.ext.h2.model.H2DataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
@@ -47,6 +48,7 @@ public class H2ConnectionValidationTest {
     private final ServiceRegistry services = Mockito.mock(ServiceRegistry.class);
     private final UIServiceConnectionInit confirmation = Mockito.mock(UIServiceConnectionInit.class);
     private final DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+    private final DBPDriver driver = Mockito.mock(DBPDriver.class);
     private final TestDataSource dataSource = Mockito.mock(TestDataSource.class, Mockito.CALLS_REAL_METHODS);
     private final VoidProgressMonitor monitor = new VoidProgressMonitor();
     private final DBPConnectionConfiguration configuration = new DBPConnectionConfiguration();
@@ -58,6 +60,7 @@ public class H2ConnectionValidationTest {
         workbench = new StaticFieldOverride(DBWorkbench.class, "platform", platform);
         registry = new StaticFieldOverride(ServiceRegistry.class, "instance", services);
         Mockito.doReturn(container).when(dataSource).getContainer();
+        Mockito.when(container.getDriver()).thenReturn(driver);
         Mockito.when(container.getActualConnectionConfiguration()).thenReturn(configuration);
         Mockito.when(services.getService(UIServiceConnectionInit.class)).thenReturn(confirmation);
     }
@@ -92,12 +95,36 @@ public class H2ConnectionValidationTest {
     }
 
     @Test
+    public void requiresRemoteURLForServerDriverInMultiuserMode() throws DBCException {
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+        for (String url : new String[] {null, "", "jdbc:h2:mem:test", "jdbc:h2:file:./test", "jdbc:h2:~/test"}) {
+            Assertions.assertThrows(DBCException.class, () ->
+                dataSource.validateConnectionParameters(monitor, url, new Properties()), url);
+        }
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:tcp://db/test", new Properties());
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:ssl://db/test", new Properties());
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    @Test
+    public void allowsLocalURLForEmbeddedDriverButStillChecksInitInMultiuserMode() throws DBCException {
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+        Mockito.when(driver.isEmbedded()).thenReturn(true);
+
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:mem:test", new Properties());
+        dataSource.validateConnectionParameters(monitor, "jdbc:h2:file:./test", new Properties());
+        Assertions.assertThrows(DBCException.class, () ->
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:mem:test;INIT=CALL 1", new Properties()));
+        Mockito.verifyNoInteractions(services, confirmation);
+    }
+
+    @Test
     public void rejectsInitInMultiuserApplicationEvenWithApprovingService() {
         Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
         Mockito.when(confirmation.confirmInitScript(Mockito.any(), Mockito.anyString(), Mockito.anyString())).thenReturn(true);
 
         Assertions.assertThrows(DBCException.class, () ->
-            dataSource.validateConnectionParameters(monitor, "jdbc:h2:mem:test;INIT=CALL 1", new Properties()));
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:tcp://db/test;INIT=CALL 1", new Properties()));
 
         Mockito.verifyNoInteractions(services, confirmation);
     }
@@ -143,7 +170,7 @@ public class H2ConnectionValidationTest {
         Mockito.when(confirmation.confirmInitScript(Mockito.any(), Mockito.anyString(), Mockito.anyString())).thenReturn(true);
         Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
         Assertions.assertThrows(DBCException.class, () ->
-            dataSource.validateConnectionParameters(monitor, "jdbc:h2:mem:test", new Properties()));
+            dataSource.validateConnectionParameters(monitor, "jdbc:h2:ssl://db/test", new Properties()));
         Mockito.verifyNoInteractions(confirmation);
     }
 

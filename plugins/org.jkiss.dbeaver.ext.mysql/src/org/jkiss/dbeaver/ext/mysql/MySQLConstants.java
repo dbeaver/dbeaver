@@ -247,7 +247,11 @@ public class MySQLConstants {
     public static final String PRIVILEGE_EVENT_NAME = "Event";
 
     // https://dev.mysql.com/doc/mysql-errors/8.4/en/server-error-reference.html
+    public static final int ER_DBACCESS_DENIED_ERROR = 1044;
     public static final int ER_ACCESS_DENIED_ERROR = 1045;
+    public static final int ER_TABLEACCESS_DENIED_ERROR = 1142;
+    public static final int ER_COLUMNACCESS_DENIED_ERROR = 1143;
+    public static final int ER_SPECIFIC_ACCESS_DENIED_ERROR = 1227;
     public static final int ER_MUST_CHANGE_PASSWORD_LOGIN = 1862;
 
     // https://mariadb.com/kb/en/e1820/
