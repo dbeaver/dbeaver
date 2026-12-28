@@ -27,6 +27,7 @@ import org.eclipse.equinox.internal.security.storage.SecurePreferencesRoot;
 import org.eclipse.equinox.security.storage.ISecurePreferences;
 import org.eclipse.equinox.security.storage.provider.IProviderHints;
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.model.security.DBKeychainException;
 import org.jkiss.dbeaver.model.security.DBSecurityProviders;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -45,6 +46,39 @@ import javax.crypto.spec.PBEKeySpec;
 class LinuxPasswordMigrationTest extends DBeaverUnitTest {
     private static final String VERIFICATION_NODE = "/org.eclipse.equinox.secure.storage/verification";
     private static final String TEST_PASSWORD = "keyring-test-key";
+
+    @Test
+    void missingKeyCanBeResetBeforeRetryingEncryptedWrite(@NotNull @TempDir Path directory) throws Exception {
+        String id = DBSecurityProviders.LINUX_KEYRING;
+        var module = new PasswordProviderModuleExt(new LinuxPasswordProvider(), id.toLowerCase(Locale.ROOT), null);
+        var selector = Mockito.mock(PasswordProviderSelector.class);
+        Mockito.when(selector.findStorageModule(id)).thenReturn(module);
+        Mockito.when(selector.findStorageModule(id.toLowerCase(Locale.ROOT))).thenReturn(module);
+        try (
+            var keyring = Mockito.mockStatic(LinuxKeyring.class, Mockito.withSettings().mockMaker("mock-maker-inline"));
+            var wallet = Mockito.mockStatic(KWallet.class, Mockito.withSettings().mockMaker("mock-maker-inline"));
+            var providers = Mockito.mockStatic(PasswordProviderSelector.class, Mockito.withSettings().mockMaker("mock-maker-inline"))
+        ) {
+            providers.when(PasswordProviderSelector::getInstance).thenReturn(selector);
+            keyring.when(LinuxKeyring::getPassword).thenReturn(TEST_PASSWORD.getBytes(StandardCharsets.US_ASCII));
+            var location = directory.resolve("secure_storage").toUri().toURL();
+            var original = preferences(new SecurePreferencesRoot(location)).node("datadam");
+            original.put("token", "old", true);
+            original.flush();
+
+            keyring.when(LinuxKeyring::getPassword).thenReturn(null);
+            var node = preferences(new SecurePreferencesRoot(location)).node("datadam");
+            var failure = Assertions.assertThrows(DBKeychainException.class, () -> node.put("token", "new", true));
+            Assertions.assertTrue(node.isEncrypted("token"));
+            Assertions.assertNotNull(failure.getReset());
+            failure.getReset().backupAndReset();
+            keyring.when(() -> LinuxKeyring.addPassword(Mockito.any())).thenAnswer(invocation -> invocation.getArgument(0));
+            node.put("token", "new", true);
+            node.flush();
+            Assertions.assertTrue(node.isEncrypted("token"));
+            Assertions.assertEquals("new", node.get("token", null));
+        }
+    }
 
     @Test
     void compatibilityRegistrationReusesExistingProviderWithoutAffectingNewWrites() {

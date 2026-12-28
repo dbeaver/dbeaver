@@ -350,6 +350,22 @@ class DBDamSessionServiceTest {
     }
 
     @Test
+    void onlyInteractiveSignInEnablesNewRegistration() throws DBException {
+        try (var lifecycle = lifecycle(sessionTokens)) {
+            lifecycle.start();
+            var listener = tokenListener(sessionTokens);
+            Mockito.verify(channel).start();
+            Mockito.verify(channel, Mockito.never()).startAfterSignIn();
+            listener.accessChanging();
+            listener.signedIn();
+            Mockito.verify(channel).startAfterSignIn();
+            service.setConnectionEnabled(false);
+            listener.signedIn();
+            Mockito.verify(channel).startAfterSignIn();
+        }
+    }
+
+    @Test
     void pausesAndResumesTheChannel() {
         service.start();
         Mockito.verify(channel).start();

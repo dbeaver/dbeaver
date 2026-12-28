@@ -17,15 +17,22 @@
 package org.jkiss.dbeaver.model.datadam.auth;
 
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamHandshakeRequest;
+import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamRegistrationRequest;
 import com.dbeaver.datadam.dam.remote.api.model.DDRemoteDamSecret;
+import com.dbeaver.datadam.sso.api.DDSsoConstants;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.UUID;
 
 public final class DBDamSecretStore {
     private static final String SECRET_ID = "datadam.desktop.dam-secret";
+    private static final String REGISTRATION_ID = "datadam.desktop.dam-registration.";
     private static final int SECRET_BYTES = 32;
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -42,12 +49,74 @@ public final class DBDamSecretStore {
     }
 
     @NotNull
+    public synchronized DDRemoteDamRegistrationRequest.Hello getRegistration(
+        @NotNull DDRemoteDamHandshakeRequest hello, @NotNull String token, boolean registerNew
+    ) throws DBException {
+        // The original ID still scopes the desktop token and project keys. A new Dam only changes
+        // the registration used by this SSO user in this workspace.
+        String original = hello.clientDamId();
+        String key = registrationKey(token);
+        String id = original;
+        if (registerNew) {
+            if (key == null) {
+                throw new DBException("Missing DataDam user identity");
+            }
+            id = UUID.randomUUID().toString();
+        } else if (key != null) {
+            String saved = storage.getEncryptedSecretValue(key, original);
+            if (saved != null) {
+                try {
+                    id = UUID.fromString(saved).toString();
+                } catch (IllegalArgumentException e) {
+                    throw new DBException("Invalid saved DataDam registration");
+                }
+                if (!id.equals(saved)) {
+                    throw new DBException("Invalid saved DataDam registration");
+                }
+            }
+        }
+        var secret = new DDRemoteDamSecret(getOrCreate(id));
+        if (registerNew) {
+            // Persist before sending Hello: a lost response must not create another Dam on reconnect.
+            storage.setEncryptedSecretValue(key, original, id);
+            storage.flushChanges();
+            if (!id.equals(storage.getEncryptedSecretValue(key, original))) {
+                throw new DBException("Could not verify the saved DataDam registration");
+            }
+        }
+        if (!id.equals(original)) {
+            hello = new DDRemoteDamHandshakeRequest(
+                hello.appDeploymentId(), hello.appInstanceId(), hello.workspaceId(), id,
+                hello.product(), hello.version(), hello.suggestedName(), hello.protocolVersion());
+        }
+        return new DDRemoteDamRegistrationRequest.Hello(hello, secret);
+    }
+
+    @Nullable
+    private static String registrationKey(@NotNull String token) {
+        // Claims only select a local storage key. Authentication remains the server's responsibility.
+        var claims = JSONUtils.parseJwtClaims(token);
+        if (claims == null) {
+            return null;
+        }
+        var issuer = claims.get(DDSsoConstants.CLAIM_ISSUER);
+        var subject = claims.get(DDSsoConstants.CLAIM_SUBJECT);
+        if (issuer == null || !issuer.isJsonPrimitive() || issuer.getAsString().isBlank()
+            || subject == null || !subject.isJsonPrimitive() || subject.getAsString().isBlank()) {
+            return null;
+        }
+        String identity = issuer.getAsString() + '\0' + claims.get(DDSsoConstants.CLAIM_SOURCE) + '\0' + subject.getAsString();
+        return REGISTRATION_ID + UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @NotNull
     public synchronized String getOrCreate(@NotNull String clientDamId) throws DBException {
         if (!DDRemoteDamHandshakeRequest.isValidClientDamId(clientDamId)) {
             throw new DBException("Invalid client Dam ID");
         }
         String secret = storage.getEncryptedSecretValue(SECRET_ID, clientDamId);
-        if (secret == null) {
+        boolean created = secret == null;
+        if (created) {
             byte[] bytes = new byte[SECRET_BYTES];
             RANDOM.nextBytes(bytes);
             secret = ENCODER.encodeToString(bytes);
@@ -60,6 +129,9 @@ public final class DBDamSecretStore {
             }
         }
         storage.flushChanges();
+        if (created && !secret.equals(storage.getEncryptedSecretValue(SECRET_ID, clientDamId))) {
+            throw new DBException("Could not verify the saved Dam secret");
+        }
         return secret;
     }
 

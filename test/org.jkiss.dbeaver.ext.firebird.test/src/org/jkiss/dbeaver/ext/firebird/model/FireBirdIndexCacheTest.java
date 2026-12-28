@@ -134,9 +134,13 @@ public class FireBirdIndexCacheTest extends DBeaverUnitTest {
 
             // Read an index per table first. The bulk query only encounters cached indexes.
             cache.clearCache();
+            Mockito.clearInvocations(tables);
             Mockito.when(result.next()).thenReturn(true, false, true, false);
             Mockito.when(result.getString("RDB$RELATION_NAME")).thenReturn("T2");
             FireBirdTableIndex existing = (FireBirdTableIndex) second.getIndexes(monitor).getFirst();
+            var order = Mockito.inOrder(tables, statement);
+            order.verify(tables).loadChildren(monitor, source, second);
+            order.verify(statement).executeStatement();
             Assertions.assertEquals(List.of(existing), source.getIndexes(monitor));
             Assertions.assertTrue(cache.isFullyCached());
             Assertions.assertSame(existing, cache.getCachedObject("IX_UPPER"));

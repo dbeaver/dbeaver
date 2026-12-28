@@ -44,6 +44,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Date;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -371,7 +372,7 @@ public class DataExporterCSV extends StreamExporterAbstract implements IAppendab
         boolean isNeedQuote = isQuote;
         String preparedValue = value;
         if (CommonUtils.isNotEmpty(lineFeedEscapeString) && LINE_BREAK_REGEX.matcher(value).find()) {
-            preparedValue = LINE_BREAK_REGEX.matcher(value).replaceAll(lineFeedEscapeString);
+            preparedValue = LINE_BREAK_REGEX.matcher(value).replaceAll(Matcher.quoteReplacement(lineFeedEscapeString));
             isNeedQuote = true;
         }
 

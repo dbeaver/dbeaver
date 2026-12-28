@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,12 +17,17 @@
 
 package org.jkiss.dbeaver.ext.informix;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.ext.generic.model.GenericCatalog;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
 import org.jkiss.dbeaver.ext.generic.model.GenericProcedure;
+import org.jkiss.dbeaver.ext.generic.model.GenericSchema;
 import org.jkiss.dbeaver.ext.generic.model.GenericTableBase;
 import org.jkiss.dbeaver.ext.generic.model.GenericTrigger;
+import org.jkiss.dbeaver.ext.informix.model.InformixProcedure;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
@@ -39,11 +44,29 @@ public class InformixUtils {
 
     static final Log log = Log.getLog(InformixUtils.class);
 
-    public static List<String> getSource(DBRProgressMonitor monitor,
-                                          String sqlStatement, String dbObjectName,
-                                          GenericDataSource datasource) throws DBException {
+    @NotNull
+    public static List<String> getSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String sqlStatement,
+        @NotNull String dbObjectName,
+        @NotNull GenericDataSource datasource
+    ) throws DBException {
+        return getSource(monitor, sqlStatement, dbObjectName, datasource, new Object[0]);
+    }
+
+    @NotNull
+    private static List<String> getSource(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull String sqlStatement,
+        @NotNull String dbObjectName,
+        @NotNull GenericDataSource datasource,
+        @NotNull Object... parameters
+    ) throws DBException {
         try (JDBCSession session = DBUtils.openMetaSession(monitor, datasource, "Load source code")) {
             try (JDBCPreparedStatement dbStat = session.prepareStatement(sqlStatement)) {
+                for (int i = 0; i < parameters.length; i++) {
+                    dbStat.setObject(i + 1, parameters[i]);
+                }
                 List<String> result = new ArrayList<>();
                 try (JDBCResultSet dbResult = dbStat.executeQuery()) {
                     boolean firstPart = true;
@@ -74,15 +97,31 @@ public class InformixUtils {
         return sbResult.toString();
     }
 
-    public static String getProcedureSource(DBRProgressMonitor monitor, GenericProcedure procedure) throws DBException {
-        String sqlProcedure = String.format("select b.data "
-            + "from sysprocbody b "
-            + "join sysprocedures p on b.procid=p.procid "
-            + "where datakey='T' and p.procname = '%s'"
-            + "order by b.procid, b.seqno", procedure.getName());
-        return listToString(
-            getSource(monitor, sqlProcedure, procedure.getName(),
-                procedure.getDataSource()), null);
+    @NotNull
+    public static String getProcedureSource(@NotNull DBRProgressMonitor monitor, @NotNull GenericProcedure procedure) throws DBException {
+        String catalogPrefix = getSystemTablePrefix(procedure.getCatalog());
+        String sql = "SELECT b.data FROM " + catalogPrefix + "sysprocbody b ";
+        Object[] parameters;
+        if (procedure instanceof InformixProcedure overload) {
+            sql += "WHERE b.datakey = 'T' AND b.procid = ?";
+            parameters = new Object[] {overload.getProcid()};
+        } else {
+            sql += "JOIN " + catalogPrefix + "sysprocedures p ON p.procid = b.procid WHERE b.datakey = 'T' AND p.procname = ?";
+            GenericSchema schema = procedure.getSchema();
+            if (schema != null && !DBUtils.isVirtualObject(schema)) {
+                sql += " AND p.owner = ?";
+                parameters = new Object[] {procedure.getName(), schema.getName()};
+            } else {
+                parameters = new Object[] {procedure.getName()};
+            }
+        }
+        return listToString(getSource(monitor, sql + " ORDER BY b.procid, b.seqno", procedure.getName(),
+            procedure.getDataSource(), parameters), null);
+    }
+
+    @NotNull
+    public static String getSystemTablePrefix(@Nullable GenericCatalog catalog) {
+        return catalog == null ? "informix." : DBUtils.getQuotedIdentifier(catalog) + ":informix.";
     }
 
     public static String getViewSource(DBRProgressMonitor monitor,

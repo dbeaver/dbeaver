@@ -61,6 +61,9 @@ public abstract class AbstractProjectEventJob extends AbstractJob {
             }
             return perform(monitor);
         } catch (DBException e) {
+            if (!uiManager.isProjectSyncReady()) {
+                return Status.CANCEL_STATUS;
+            }
             showError(e);
             return Status.error(failureMessage, e);
         }

@@ -101,6 +101,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
     private static final int MIN_FILTER_TEXT_WIDTH = 50;
     private static final int MIN_FILTER_TEXT_HEIGHT = 20;
+    private static final int QUERY_DIVIDER_WIDTH = 7;
     private static final int MAX_HISTORY_PANEL_HEIGHT = 200;
 
     private final FindReplaceOverlay.EventListener findReplaceOverlayListener = new FindReplaceOverlay.EventListener() {
@@ -142,6 +143,8 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     private ToolItem historyBackButton;
     private ToolItem historyForwardButton;
     private ToolItem openFindReplaceButton;
+    @Nullable
+    private FindReplaceOverlay activeFindReplaceOverlay;
 
     private final Composite filterComposite;
 
@@ -171,7 +174,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             this.filterComposite = new Composite(this, SWT.NONE);
             CSSUtils.setExcludeFromStyling(this.filterComposite);
 
-            gl = new GridLayout(compactMode ? 4 : 5, false);
+            gl = new GridLayout(compactMode ? 4 : 6, false);
             gl.marginHeight = 2;
             gl.marginWidth = 2;
             gl.horizontalSpacing = 0;
@@ -183,9 +186,9 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
             this.activeObjectPanel = new ActiveObjectPanel(filterComposite, compactMode);
             if (!compactMode) {
+                createQuerySash();
                 this.filterExpandPanel = new FilterExpandPanel(filterComposite);
             } else {
-                //this.activeObjectPanel = null;
                 this.filterExpandPanel = null;
             }
 
@@ -414,10 +417,15 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     }
 
     void resultsetPresentationChanged(@NotNull IResultSetPresentation activePresentation) {
-        FindReplaceOverlay findReplaceOverlay = activePresentation.getFindReplaceOverlay();
-        if (findReplaceOverlay != null) {
-            findReplaceOverlay.addEventListener(this.findReplaceOverlayListener);
-            this.setFindReplaceButtonSelection(findReplaceOverlay);
+        if (activeFindReplaceOverlay != null) {
+            activeFindReplaceOverlay.removeEventListener(findReplaceOverlayListener);
+        }
+        activeFindReplaceOverlay = activePresentation.getFindReplaceOverlay();
+        if (activeFindReplaceOverlay != null) {
+            activeFindReplaceOverlay.addEventListener(findReplaceOverlayListener);
+            setFindReplaceButtonSelection(activeFindReplaceOverlay);
+        } else if (openFindReplaceButton != null && !openFindReplaceButton.isDisposed()) {
+            openFindReplaceButton.setSelection(false);
         }
     }
 
@@ -496,6 +504,45 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
         filterComposite.layout();
         redrawPanels();
+    }
+
+    private void createQuerySash() {
+        Sash sash = new Sash(filterComposite, SWT.VERTICAL | SWT.SMOOTH);
+        GridData sashData = new GridData(SWT.CENTER, SWT.FILL, false, false);
+        sashData.widthHint = QUERY_DIVIDER_WIDTH;
+        sashData.heightHint = MIN_FILTER_TEXT_HEIGHT;
+        sash.setLayoutData(sashData);
+        sash.addPaintListener(e -> {
+            Point size = sash.getSize();
+            e.gc.setBackground(activeObjectPanel.getBackground());
+            e.gc.fillRectangle(0, 0, size.x, size.y);
+            paintQueryDivider(e.gc, size.x / 2, size.y);
+        });
+        GridData queryData = (GridData) activeObjectPanel.getLayoutData();
+        sash.addListener(SWT.Selection, event -> {
+            int width = activeObjectPanel.getSize().x + event.x - sash.getLocation().x;
+            queryData.widthHint = Math.clamp(width, MIN_FILTER_TEXT_WIDTH, getMaxQueryWidth(sash));
+            filterComposite.layout();
+            event.x = sash.getLocation().x;
+        });
+        filterComposite.addListener(SWT.Resize, event -> {
+            if (queryData.widthHint != SWT.DEFAULT) {
+                queryData.widthHint = Math.min(queryData.widthHint, getMaxQueryWidth(sash));
+                filterComposite.layout();
+            }
+        });
+    }
+
+    private void paintQueryDivider(@NotNull GC gc, int x, int height) {
+        gc.setForeground(shadowColor);
+        gc.drawLine(x, 2, x, height - 4);
+    }
+
+    private int getMaxQueryWidth(@NotNull Sash sash) {
+        GridLayout layout = (GridLayout) filterComposite.getLayout();
+        int available = filterComposite.getClientArea().width - 2 * layout.marginWidth
+            - filterExpandPanel.getSize().x - sash.getSize().x - executePanel.getSize().x - historyPanel.getSize().x;
+        return Math.max(MIN_FILTER_TEXT_WIDTH, available - MIN_FILTER_TEXT_WIDTH);
     }
 
     public void updateActiveQueryDisplayText(String displayName) {
@@ -1001,17 +1048,17 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             if (textSize.x < maxFilterTextWidth) {
                 maxFilterTextWidth = textSize.x;
             }
+            int padding = 3 + (compactMode ? QUERY_DIVIDER_WIDTH : 0);
             return new Point(
-                Math.max(maxFilterTextWidth, Math.min(textSize.x + 10, maxWidth)),
+                wHint == SWT.DEFAULT ? Math.max(maxFilterTextWidth, Math.min(textSize.x + padding, maxWidth)) : wHint,
                 filterExpanded ? filtersText.getSize().y : Math.min(textSize.y + 6, MIN_FILTER_TEXT_HEIGHT));
         }
 
         @Override
         protected void paintPanel(PaintEvent e) {
-            Point hintSize = computeSize(SWT.DEFAULT, SWT.DEFAULT);
-            int panelHeight = hintSize.y;
+            Point size = getSize();
+            int textWidth = size.x - (compactMode ? QUERY_DIVIDER_WIDTH : 0);
             e.gc.setFont(BaseThemeSettings.instance.baseFont);
-            e.gc.setForeground(shadowColor);
             if (hover) {
                 Color background = e.gc.getBackground();
                 boolean isDarkBG = UIUtils.isDark(background.getRGB());
@@ -1020,29 +1067,25 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
                 Color hoverBgColor = UIUtils.getSharedTextColors().getColor(hoverRgb);
 
                 e.gc.setBackground(hoverBgColor);
-                e.gc.fillRectangle(e.x, e.y, e.width - 3, panelHeight);
-                e.gc.drawLine(
-                    e.x + e.width - 4, e.y + 2,
-                    e.x + e.width - 4, e.y + e.height - 4);
-            } else {
-                e.gc.drawLine(
-                    e.x + e.width - 4, e.y + 2,
-                    e.x + e.width - 4, e.y + e.height - 4);
+                e.gc.fillRectangle(0, 0, textWidth, size.y);
+            }
+            if (compactMode) {
+                paintQueryDivider(e.gc, textWidth + QUERY_DIVIDER_WIDTH / 2, size.y);
             }
 
             e.gc.setForeground(ResultSetThemeSettings.instance.dataPanelForegroundColor);
-            e.gc.setClipping(e.x, e.y, e.width - 8, e.height);
+            e.gc.setClipping(0, 0, textWidth - 1, size.y);
 
             int textOffset = 2;
             DBPImage activeObjectImage = getActiveObjectImage();
             if (activeObjectImage != null) {
                 Image icon = DBeaverIcons.getImage(activeObjectImage);
                 Rectangle iconBounds = icon.getBounds();
-                e.gc.drawImage(icon, 2, (e.height - iconBounds.height) / 2);
+                e.gc.drawImage(icon, 2, (size.y - iconBounds.height) / 2);
                 textOffset += iconBounds.width + 2;
             }
             int textHeight = e.gc.getFontMetrics().getHeight();
-            e.gc.drawText(activeDisplayName, textOffset, (e.height - textHeight) / 2);
+            e.gc.drawText(activeDisplayName, textOffset, (size.y - textHeight) / 2);
             e.gc.setClipping((Rectangle) null);
         }
     }

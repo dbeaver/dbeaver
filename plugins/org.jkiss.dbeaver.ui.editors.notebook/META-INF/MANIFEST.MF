@@ -1,0 +1,23 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Vendor: DBeaver Corp
+Bundle-Name: DBeaver Notebook Editor
+Bundle-Localization: OSGI-INF/l10n/bundle
+Bundle-SymbolicName: org.jkiss.dbeaver.ui.editors.notebook;singleton:=true
+Bundle-Version: 1.0.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-25
+Bundle-ActivationPolicy: lazy
+Require-Bundle: org.jkiss.dbeaver.ui.editors.data,
+ org.eclipse.e4.core.services,
+ org.eclipse.jface.text,
+ org.jkiss.dbeaver.ui.editors.sql,
+ org.osgi.service.event,
+ org.jkiss.dbeaver.ui,
+ org.jkiss.dbeaver.ui.editors.base,
+ org.jkiss.dbeaver.ui.navigator,
+ org.jkiss.dbeaver.model.sql,
+ org.eclipse.ui.ide,
+ org.eclipse.core.filesystem,
+ com.google.gson
+Automatic-Module-Name: org.jkiss.dbeaver.ui.editors.notebook
+Export-Package: org.jkiss.dbeaver.ui.editors.notebook
