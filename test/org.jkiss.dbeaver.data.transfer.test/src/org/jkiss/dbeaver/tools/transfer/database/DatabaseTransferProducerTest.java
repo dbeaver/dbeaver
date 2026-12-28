@@ -144,6 +144,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
         export();
 
+        Mockito.verify(manager, Mockito.never()).getServerTransactionState();
         Mockito.verify(manager).createOperationSavepoint();
         Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
         Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());

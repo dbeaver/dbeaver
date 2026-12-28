@@ -89,11 +89,12 @@ final class ExportTransaction implements DBPCloseableObject {
         this.session = session;
         this.manager = manager;
         // An explicit BEGIN can leave JDBC auto-commit on.
-        var state = isolated ? null : manager.getServerTransactionState();
+        boolean autoCommit = manager.isAutoCommit();
+        var state = isolated || !autoCommit ? null : manager.getServerTransactionState();
         if (state == TransactionState.FAILED) {
             throw new DBCException("Cannot export from an aborted transaction");
         }
-        restoreAutoCommit = (state == null || state == TransactionState.IDLE) && manager.isAutoCommit();
+        restoreAutoCommit = autoCommit && (state == null || state == TransactionState.IDLE);
         boolean owned = isolated || restoreAutoCommit;
         savepoint = owned || state == TransactionState.UNKNOWN ? null : manager.createOperationSavepoint();
         // A null savepoint means a full rollback, which is safe only for our own transaction.

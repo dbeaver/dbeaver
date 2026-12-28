@@ -24,7 +24,7 @@ import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCSavepoint;
 import org.jkiss.dbeaver.model.exec.DBCTransactionListener;
-import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
+import org.jkiss.dbeaver.model.exec.DBCTransactionManager.TransactionState;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -36,23 +36,12 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 import java.util.List;
 
 public class PostgreExecutionContextTest extends DBeaverUnitTest {
-    /** Exposes the pgJDBC state accessor without a compile-time dependency on the driver. */
-    public interface PostgreConnection extends Connection {
-        @NotNull
-        TransactionState getTransactionState();
-    }
-
-    public enum TransactionState {
-        IDLE, OPEN, FAILED
-    }
-
     @Mock
     private PostgreDataSource dataSource;
     @Mock
@@ -97,28 +86,37 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
             ArgumentMatchers.eq(monitor), ArgumentMatchers.eq(DBCExecutionPurpose.META), ArgumentMatchers.anyString());
     }
 
-    @Test
-    public void readsServerStateIndependentlyOfJdbcAutoCommit() {
-        var connection = Mockito.mock(PostgreConnection.class);
-        Mockito.doReturn(connection).when(context).getConnectionOrNull();
-        Mockito.when(connection.getTransactionState())
-            .thenReturn(TransactionState.OPEN, TransactionState.FAILED, TransactionState.IDLE);
-
-        Assertions.assertEquals(DBCTransactionManager.TransactionState.OPEN, context.getServerTransactionState());
-        Assertions.assertEquals(DBCTransactionManager.TransactionState.FAILED, context.getServerTransactionState());
-        Assertions.assertEquals(DBCTransactionManager.TransactionState.IDLE, context.getServerTransactionState());
+    private void usePostgreConnection() {
+        Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerPostgreSQL(dataSource));
+        Mockito.doReturn(session).when(context).getConnectionOrNull();
     }
 
     @Test
-    public void missingDriverStateDoesNotImplyIdle() {
-        Mockito.doReturn(Mockito.mock(Connection.class)).when(context).getConnectionOrNull();
-        Assertions.assertEquals(DBCTransactionManager.TransactionState.UNKNOWN, context.getServerTransactionState());
+    public void onlyDistinctTransactionStartTimesIndicateIdle() throws SQLException {
+        usePostgreConnection();
+        Mockito.when(session.prepareStatement("SELECT CURRENT_TIMESTAMP::text")).thenReturn(defaultsStatement);
+        Mockito.when(defaultsResults.next()).thenReturn(true, true, true, true, true, false);
+        Mockito.when(defaultsResults.getString(1)).thenReturn("10:00", "10:00", "10:01", "10:02", "10:03");
+
+        Assertions.assertEquals(TransactionState.OPEN, context.getServerTransactionState());
+        Assertions.assertEquals(TransactionState.IDLE, context.getServerTransactionState());
+        Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
+        Mockito.verify(session, Mockito.never()).setAutoCommit(ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    public void failedStateQueryNeverImpliesIdle() throws SQLException {
+        usePostgreConnection();
+        Mockito.when(session.prepareStatement("SELECT CURRENT_TIMESTAMP::text"))
+            .thenThrow(new SQLException("Aborted", "25P02"), new SQLException("Disconnected"));
+
+        Assertions.assertEquals(TransactionState.FAILED, context.getServerTransactionState());
+        Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
     }
 
     @NotNull
     private DBCSavepoint createSavepoint() throws DBCException {
-        Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerPostgreSQL(dataSource));
-        Mockito.doReturn(session).when(context).getConnectionOrNull();
+        usePostgreConnection();
         var savepoint = context.createOperationSavepoint();
         Assertions.assertNotNull(savepoint);
         Assertions.assertSame(context, savepoint.getContext());
@@ -193,7 +191,10 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
     @Test
     public void skipsPostgreSqlSavepointOnRedshift() throws Exception {
         Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerRedshift(dataSource));
+        Mockito.doReturn(session).when(context).getConnectionOrNull();
+        Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
         Assertions.assertNull(context.createOperationSavepoint());
+        Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.anyString());
     }
 
     @Test

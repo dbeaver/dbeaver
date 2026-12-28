@@ -66,15 +66,23 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
     @Override
     public TransactionState getServerTransactionState() {
         Connection connection = getConnectionOrNull();
-        if (connection == null) {
+        if (connection == null || !(getDataSource().getServerType() instanceof PostgreServerPostgreSQL)) {
             return TransactionState.UNKNOWN;
         }
         try {
-            // pgJDBC tracks the server state even when BEGIN was executed with JDBC auto-commit on.
-            Object state = connection.getClass().getMethod("getTransactionState").invoke(connection);
-            return state instanceof Enum<?> value
-                ? CommonUtils.valueOf(TransactionState.class, value.name(), TransactionState.UNKNOWN) : TransactionState.UNKNOWN;
-        } catch (ReflectiveOperationException | SecurityException e) {
+            // CURRENT_TIMESTAMP stays fixed across statements in a transaction, including BEGIN READ ONLY.
+            // Comparing two separate statements avoids treating a timestamp collision as an idle connection.
+            String sql = "SELECT CURRENT_TIMESTAMP::text";
+            String first = JDBCUtils.queryString(connection, sql);
+            String second = JDBCUtils.queryString(connection, sql);
+            if (first == null || second == null) {
+                return TransactionState.UNKNOWN;
+            }
+            return first.equals(second) ? TransactionState.OPEN : TransactionState.IDLE;
+        } catch (SQLException e) {
+            if (PostgreConstants.ERROR_TRANSACTION_ABORTED.equals(e.getSQLState())) {
+                return TransactionState.FAILED;
+            }
             log.debug("Cannot determine PostgreSQL transaction state", e);
             return TransactionState.UNKNOWN;
         }
