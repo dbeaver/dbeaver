@@ -55,6 +55,18 @@ public class DDTrackingUIMessages extends NLS {
     public static String sync_preference_page_mcp_enabled;
     public static String sync_preference_page_mcp_hint;
     public static String sync_preference_page_mcp_connections_info;
+    public static String mcp_apps_title;
+    public static String mcp_apps_chatgpt;
+    public static String mcp_apps_claude;
+    public static String mcp_apps_other;
+    public static String mcp_apps_open_plugin;
+    public static String mcp_apps_open_connectors;
+    public static String mcp_apps_get_url;
+    public static String mcp_apps_setup_guide;
+    public static String mcp_apps_sign_in;
+    public static String mcp_apps_enable;
+    public static String mcp_apps_apply;
+    public static String mcp_apps_apply_integration;
     public static String sync_preference_page_mcp_unavailable;
     public static String sync_preference_page_mcp_globally_disabled;
     public static String sync_preference_page_mcp_settings_link;

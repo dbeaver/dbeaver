@@ -59,6 +59,7 @@ import org.jkiss.dbeaver.ui.datadam.project.keys.DDProjectKeyUIManager;
 import org.jkiss.dbeaver.ui.forms.UIAlignX;
 import org.jkiss.dbeaver.ui.forms.UIGrowX;
 import org.jkiss.dbeaver.ui.forms.UIObservable;
+import org.jkiss.dbeaver.ui.forms.UIObservables;
 import org.jkiss.dbeaver.ui.forms.UIPanelBuilder;
 import org.jkiss.dbeaver.ui.preferences.AbstractPrefPage;
 
@@ -93,6 +94,8 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
     private final UIObservable<Boolean> mcpGloballyDisabled = UIObservable.of(false);
     private final UIObservable<Boolean> mcpVisible = UIObservable.of(false);
     private final UIObservable<Boolean> mcpConnectionsInfoVisible = UIObservable.of(false);
+    private final UIObservable<Boolean> mcpAppLinksVisible = UIObservable.of(false);
+    private final UIObservable<String> mcpAppHint = UIObservable.of("");
     @Nullable
     private AbstractJob damNameJob;
     private final DDAccountStatus accountStatus = DDAccountStatus.getInstance();
@@ -170,6 +173,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                 refresh();
             } else {
                 settingsEnableState = ControlEnableState.disable(settingsForm);
+                updateMcpAppLinks();
             }
         }));
         Label description = DDUIUtils.create(
@@ -192,6 +196,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
             .row(rb -> rb.control(this::createAuthenticationGroup, cb -> cb.align(UIAlignX.FILL).grow(UIGrowX.ALWAYS)))
             .row(rb -> rb.titledPanel(DDTrackingUIMessages.sync_preference_page_ai_integration_group, panel -> panel
                     .margins(0, 0)
+                    .align(UIAlignX.FILL).grow(UIGrowX.ALWAYS)
                     .row(row -> row.visible(mcpGloballyDisabled).control(this::createMcpInfo))
                     .row(row -> row.visible(mcpVisible).control(this::createMcpCheck))
                     .row(row -> row.visible(mcpConnectionsInfoVisible).control(p -> UIUtils.createPreferenceLink(
@@ -200,6 +205,11 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                         McpConnectionsPreferencePage.PAGE_ID,
                         getContainer() instanceof IWorkbenchPreferenceContainer container ? container : null,
                         null)))
+                    .indent(group -> group
+                        .row(row -> row.visible(mcpAppLinksVisible).control(DDMcpAppLinks::create,
+                            cb -> cb.align(UIAlignX.FILL).grow(UIGrowX.ALWAYS)))
+                        .row(row -> row.visible(UIObservables.predicate(() -> !mcpAppHint.get().isEmpty()))
+                            .label(lb -> lb.text(mcpAppHint).wrap().align(UIAlignX.FILL).grow(UIGrowX.ALWAYS))))
                     .row(row -> row.control(p -> UIUtils.createInfoLink(p,
                         "<a>" + DDTrackingUIMessages.sync_preference_page_mcp_docs_link + "</a>",
                         () -> UIUtils.openWebBrowser(DDUIUtils.getDocumentationUrl("DataDam-MCP")))))
@@ -247,6 +257,23 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         DDRemoteDamSettings settings = settingsStore.getSettings();
         mcpConnectionsInfoVisible.set(mcpVisible.get() && mcpCheck.getSelection()
             && settings != null && settings.isEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true, false));
+        updateMcpAppLinks();
+    }
+
+    private void updateMcpAppLinks() {
+        boolean enabled = integrationCheck.getSelection() && DDProductConfig.isIntegrationEnabled();
+        boolean canConnect = enabled && damReady && !damRegistrationWarning.getVisible()
+            && accountStatus.hasPermission(DDPermissionIds.OAUTH_CLIENT_MANAGE);
+        mcpAppLinksVisible.set(canConnect && mcpConnectionsInfoVisible.get());
+        if (!enabled && integrationCheck.getSelection()) {
+            mcpAppHint.set(DDTrackingUIMessages.mcp_apps_apply_integration);
+        } else if (enabled && !mcpVisible.get()) {
+            mcpAppHint.set(DDTrackingUIMessages.mcp_apps_sign_in);
+        } else if (canConnect && !mcpConnectionsInfoVisible.get() && mcpCheck.getEnabled()) {
+            mcpAppHint.set(mcpCheck.getSelection() ? DDTrackingUIMessages.mcp_apps_apply : DDTrackingUIMessages.mcp_apps_enable);
+        } else {
+            mcpAppHint.set("");
+        }
     }
 
     @NotNull
@@ -455,6 +482,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         boolean enabled = DDProductConfig.isIntegrationEnabled();
         DBDamTokenManager.Status status = tokens.getStatus();
         boolean signedIn = status == DBDamTokenManager.Status.SIGNED_IN;
+        mcpVisible.set(enabled && signedIn);
         String userName = signedIn ? getUserName() : null;
         userText.setText(!signedIn ? DDTrackingUIMessages.sync_preference_page_account_not_signed_in
             : userName == null ? DDTrackingUIMessages.sync_preference_page_account_signed_in
@@ -468,7 +496,6 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         // Apply after the dialog's initial CSS pass, which otherwise resets the background.
         UIUtils.asyncExec(this::updateAccountActionBackground);
         accountActionButton.setEnabled(enabled);
-        mcpVisible.set(enabled && signedIn);
         showDamNameRow(enabled && signedIn && isServerReady());
         if (serverStatus != null) {
             serverStatus.setActive(enabled && signedIn);
@@ -530,6 +557,7 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
                         }
                     }
                     damReady = ready;
+                    updateMcpAppLinks();
                     showDamNameRow(ready);
                     if (reloadDam) {
                         loadDamName();
@@ -804,12 +832,12 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         boolean accountEnabled = settings != null && settings.isAccountEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, true);
         mcpCheck.setSelection(accountEnabled && (pendingMcpEnabled != null
             ? pendingMcpEnabled : settings.isDamEnabled(DDRemoteDamSettingKeys.MCP_ENABLED, false)));
-        updateMcpConnectionsInfo();
         mcpCheck.setEnabled(DDProductConfig.isIntegrationEnabled() && accountEnabled
             && (accountStatus.isLoadingPermissions() || accountStatus.hasPermission(DDPermissionIds.SETTINGS_MANAGE)));
-        mcpUnavailable.set(settings == null
-            || !accountStatus.isLoadingPermissions() && !accountStatus.arePermissionsLoaded());
-        mcpGloballyDisabled.set(settings != null && !accountEnabled);
+        updateMcpConnectionsInfo();
+        mcpUnavailable.set(mcpVisible.get() && (settings == null
+            || !accountStatus.isLoadingPermissions() && !accountStatus.arePermissionsLoaded()));
+        mcpGloballyDisabled.set(mcpVisible.get() && settings != null && !accountEnabled);
         keepSettingsDisabled();
         content.layout(true, true);
     }
