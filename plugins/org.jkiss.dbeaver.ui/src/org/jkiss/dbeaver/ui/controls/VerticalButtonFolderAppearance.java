@@ -53,8 +53,9 @@ public record VerticalButtonFolderAppearance(@NotNull Labels labels, boolean ico
         return !showLabels() || icons;
     }
 
-    public void setDefault(@NotNull DBPPreferenceStore store, @NotNull String key) {
-        PrefUtils.setDefaultPreferenceValue(store, key, JSONUtils.GSON.toJson(this));
+    @NotNull
+    public String toJson() {
+        return JSONUtils.GSON.toJson(this);
     }
 
     @NotNull
@@ -92,7 +93,7 @@ public record VerticalButtonFolderAppearance(@NotNull Labels labels, boolean ico
         if (equals(readDefault(store, key))) {
             store.setToDefault(key);
         } else {
-            store.setValue(key, JSONUtils.GSON.toJson(this));
+            store.setValue(key, toJson());
         }
     }
 

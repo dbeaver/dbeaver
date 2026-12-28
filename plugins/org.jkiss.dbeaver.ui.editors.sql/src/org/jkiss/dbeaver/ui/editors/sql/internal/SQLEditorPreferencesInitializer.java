@@ -44,8 +44,9 @@ public class SQLEditorPreferencesInitializer extends AbstractPreferenceInitializ
         // Init default preferences
         DBPPreferenceStore store = DBWorkbench.getPlatform().getPreferenceStore();
 
-        VerticalButtonFolderAppearance.VERTICAL.setDefault(store, SQLPreferenceConstants.EDITOR_TOOLBAR);
-        VerticalButtonFolderAppearance.VERTICAL.setDefault(store, SQLPreferenceConstants.PLAN_VIEWS_TOOLBAR);
+        String toolbarAppearance = VerticalButtonFolderAppearance.VERTICAL.toJson();
+        PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.EDITOR_TOOLBAR, toolbarAppearance);
+        PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.PLAN_VIEWS_TOOLBAR, toolbarAppearance);
 
         // SQL execution
         PrefUtils.setDefaultPreferenceValue(store, SQLPreferenceConstants.SCRIPT_COMMIT_TYPE, SQLScriptCommitType.NO_COMMIT.name());
