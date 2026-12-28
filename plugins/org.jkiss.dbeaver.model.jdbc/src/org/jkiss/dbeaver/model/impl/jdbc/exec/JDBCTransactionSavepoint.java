@@ -20,12 +20,12 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.exec.DBCException;
-import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
+import org.jkiss.dbeaver.model.exec.DBCSavepoint;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 
 /**
@@ -33,46 +33,53 @@ import java.sql.Savepoint;
  */
 public class JDBCTransactionSavepoint implements AutoCloseable {
     private static final Log log = Log.getLog(JDBCTransactionSavepoint.class);
+
     private static final String SQL_SAVEPOINT = "dbeaver_operation";
 
     private final Connection connection;
     @Nullable
     private final Savepoint savepoint;
+    private final boolean sqlSavepoint;
 
     public JDBCTransactionSavepoint(@NotNull Connection connection) throws SQLException {
+        this(connection, false);
+    }
+
+    private JDBCTransactionSavepoint(@NotNull Connection connection, boolean active) throws SQLException {
         this.connection = connection;
         if (connection.getAutoCommit()) {
             savepoint = null;
+            if (active) {
+                JDBCUtils.executeSQL(connection, "SAVEPOINT " + SQL_SAVEPOINT);
+            }
         } else {
             savepoint = connection.setSavepoint();
             if (savepoint == null) {
                 throw new SQLException("Unable to create JDBC savepoint");
             }
         }
+        sqlSavepoint = active && savepoint == null;
     }
 
-    /**
-     * For drivers that support SQL savepoints inside an explicit transaction with JDBC auto-commit on.
-     * The caller must first verify that the transaction is open in that mode.
-     */
+    /** The caller must verify that a transaction is open when JDBC auto-commit is enabled. */
     @NotNull
-    public static DBCTransactionManager.OperationSavepoint forActiveTransaction(@NotNull Connection connection) throws DBCException {
+    public static DBCSavepoint forActiveTransaction(@NotNull JDBCExecutionContext context) throws DBCException {
+        Connection connection = context.getConnectionOrNull();
+        if (connection == null) {
+            throw new DBCException("Disconnected");
+        }
         try {
-            var jdbc = new JDBCTransactionSavepoint(connection);
-            if (jdbc.savepoint != null) {
-                return new Operation(jdbc::rollback, jdbc::release);
-            }
-            JDBCUtils.executeSQL(connection, "SAVEPOINT " + SQL_SAVEPOINT);
-            return new Operation(
-                () -> JDBCUtils.executeSQL(connection, "ROLLBACK TO SAVEPOINT " + SQL_SAVEPOINT),
-                () -> JDBCUtils.executeSQL(connection, "RELEASE SAVEPOINT " + SQL_SAVEPOINT)
-            );
+            return new InternalSavepoint(context, connection);
         } catch (SQLException e) {
             throw new DBCException("Cannot create savepoint", e);
         }
     }
 
     public void rollback() throws SQLException {
+        if (sqlSavepoint) {
+            JDBCUtils.executeSQL(connection, "ROLLBACK TO SAVEPOINT " + SQL_SAVEPOINT);
+            return;
+        }
         if (savepoint == null) {
             return;
         }
@@ -87,8 +94,10 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         }
     }
 
-    private void release() throws SQLException {
-        if (savepoint != null) {
+    public void release() throws SQLException {
+        if (sqlSavepoint) {
+            JDBCUtils.executeSQL(connection, "RELEASE SAVEPOINT " + SQL_SAVEPOINT);
+        } else if (savepoint != null) {
             connection.releaseSavepoint(savepoint);
         }
     }
@@ -102,31 +111,34 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         }
     }
 
-    @FunctionalInterface
-    private interface SavepointAction {
-        void run() throws SQLException;
-    }
+    private static final class InternalSavepoint extends JDBCTransactionSavepoint implements DBCSavepoint {
+        private final JDBCExecutionContext context;
 
-    private record Operation(@NotNull SavepointAction rollbackAction, @NotNull SavepointAction releaseAction)
-        implements DBCTransactionManager.OperationSavepoint {
-        @Override
-        public void rollback() throws DBCException {
-            try {
-                rollbackAction.run();
-            } catch (SQLException e) {
-                throw new DBCException("Cannot roll back to savepoint", e);
-            }
+        private InternalSavepoint(@NotNull JDBCExecutionContext context, @NotNull Connection connection) throws SQLException {
+            super(connection, true);
+            this.context = context;
         }
 
         @Override
-        public void close() throws DBCException {
+        public int getId() {
             try {
-                releaseAction.run();
-            } catch (SQLFeatureNotSupportedException e) {
-                log.debug("Driver does not support savepoint release", e);
+                return super.savepoint == null ? 0 : super.savepoint.getSavepointId();
             } catch (SQLException e) {
-                throw new DBCException("Cannot release savepoint", e);
+                log.debug("Cannot read savepoint ID", e);
+                return 0;
             }
+        }
+
+        @Nullable
+        @Override
+        public String getName() {
+            return super.sqlSavepoint ? SQL_SAVEPOINT : null;
+        }
+
+        @NotNull
+        @Override
+        public JDBCExecutionContext getContext() {
+            return context;
         }
     }
 }

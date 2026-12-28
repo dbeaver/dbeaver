@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.tools.transfer.database;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPCloseableObject;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
@@ -37,9 +38,9 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 record ExportTransaction(
     @NotNull DBCSession session,
-    @Nullable DBCTransactionManager owner,
+    @Nullable DBCTransactionManager manager,
     boolean restoreAutoCommit,
-    @Nullable DBCTransactionManager.OperationSavepoint savepoint
+    @Nullable DBCSavepoint savepoint
 ) implements AutoCloseable {
     private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -99,7 +100,9 @@ record ExportTransaction(
                 return new ExportTransaction(session, null, false, null);
             }
             if (state == DBCTransactionManager.TransactionState.OPEN || !autoCommit) {
-                return new ExportTransaction(session, null, false, manager.createOperationSavepoint());
+                DBCSavepoint savepoint = manager.createOperationSavepoint();
+                // Passing null to rollback would discard the entire user transaction.
+                return new ExportTransaction(session, savepoint == null ? null : manager, false, savepoint);
             }
         }
         if (autoCommit) {
@@ -109,24 +112,26 @@ record ExportTransaction(
     }
 
     boolean rollback() throws DBCException {
-        if (savepoint != null) {
-            savepoint.rollback();
-        } else if (owner != null) {
-            owner.rollback(session, null);
-        } else {
+        if (manager == null) {
             return false;
         }
+        manager.rollback(session, savepoint);
         return true;
     }
 
     @Override
-    public void close() throws DBCException {
-        try (savepoint) {
+    public void close() throws DBException {
+        if (manager == null) {
+            return;
+        }
+        try (
+            DBPCloseableObject release = savepoint == null ? null : () -> manager.releaseSavepoint(session.getProgressMonitor(), savepoint)
+        ) {
             rollback();
         }
         // Switching back to auto-commit after a failed rollback could commit pending changes.
-        if (restoreAutoCommit && owner != null) {
-            owner.setAutoCommit(session.getProgressMonitor(), true);
+        if (restoreAutoCommit) {
+            manager.setAutoCommit(session.getProgressMonitor(), true);
         }
     }
 }

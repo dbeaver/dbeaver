@@ -82,15 +82,11 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
 
     @Nullable
     @Override
-    public OperationSavepoint createOperationSavepoint() throws DBCException {
+    public DBCSavepoint createOperationSavepoint() throws DBCException {
         if (!(getDataSource().getServerType() instanceof PostgreServerPostgreSQL)) {
             return null;
         }
-        Connection connection = getConnectionOrNull();
-        if (connection == null) {
-            throw new DBCException("Disconnected");
-        }
-        return JDBCTransactionSavepoint.forActiveTransaction(connection);
+        return JDBCTransactionSavepoint.forActiveTransaction(this);
     }
 
     @Nullable

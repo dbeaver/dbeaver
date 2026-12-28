@@ -17,7 +17,6 @@
 package org.jkiss.dbeaver.tools.transfer.database;
 
 import org.jkiss.code.NotNull;
-import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPAdaptable;
 import org.jkiss.dbeaver.model.DBPContextProvider;
@@ -25,6 +24,7 @@ import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCSavepoint;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
@@ -118,21 +118,21 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     @Test
     void repeatedExportInsideExplicitBeginPreservesAutoCommitAndUserTransaction() throws DBException {
         var manager = useManagerWithState(DBCTransactionManager.TransactionState.OPEN);
-        var point = Mockito.mock(DBCTransactionManager.OperationSavepoint.class);
+        var point = Mockito.mock(DBCSavepoint.class);
         Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
 
         export();
         export();
 
-        var order = Mockito.inOrder(manager, point, results);
+        var order = Mockito.inOrder(manager, results);
         for (int i = 0; i < 2; i++) {
             order.verify(manager).createOperationSavepoint();
             order.verify(results).readData(Mockito.any(), Mockito.any(), Mockito.same(consumer), Mockito.isNull(),
                 Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
-            order.verify(point).rollback();
-            order.verify(point).close();
+            order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+            order.verify(manager).releaseSavepoint(monitor, point);
         }
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
         Mockito.verify(manager, Mockito.never()).setAutoCommit(Mockito.any(), Mockito.anyBoolean());
     }
 
@@ -183,40 +183,55 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     void failedCountRollsBackToSavepointAndContinuesReading() throws DBException {
         var manager = useManagerWithState(DBCTransactionManager.TransactionState.OPEN);
         Mockito.when(manager.isAutoCommit()).thenReturn(false);
-        var point = Mockito.mock(DBCTransactionManager.OperationSavepoint.class);
+        var point = Mockito.mock(DBCSavepoint.class);
         Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
         failCount();
 
         export();
 
-        var order = Mockito.inOrder(point, results);
-        order.verify(point).rollback();
+        var order = Mockito.inOrder(manager, results);
+        order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
         order.verify(results).readData(Mockito.any(), Mockito.any(), Mockito.same(consumer), Mockito.isNull(),
             Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt());
-        order.verify(point).rollback();
-        order.verify(point).close();
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+        order.verify(manager).releaseSavepoint(monitor, point);
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
     }
 
     @Test
     void failedSavepointReleaseDoesNotFallBackToFullRollback() throws DBException {
         var manager = useManagerWithState(DBCTransactionManager.TransactionState.OPEN);
-        var point = Mockito.mock(DBCTransactionManager.OperationSavepoint.class);
+        var point = Mockito.mock(DBCSavepoint.class);
         Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
         var failure = new DBCException("Release failed");
-        Mockito.doThrow(failure).when(point).close();
+        Mockito.doThrow(failure).when(manager).releaseSavepoint(monitor, point);
 
         Assertions.assertSame(failure, Assertions.assertThrows(DBCException.class, this::export));
 
-        Mockito.verify(point).rollback();
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
+    }
+
+    @Test
+    void failedSavepointRollbackRemainsThePrimaryErrorIfReleaseAlsoFails() throws DBException {
+        var manager = useManagerWithState(DBCTransactionManager.TransactionState.OPEN);
+        var point = Mockito.mock(DBCSavepoint.class);
+        Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
+        var rollback = new DBCException("Rollback failed");
+        var release = new DBCException("Release failed");
+        Mockito.doThrow(rollback).when(manager).rollback(Mockito.any(), Mockito.same(point));
+        Mockito.doThrow(release).when(manager).releaseSavepoint(monitor, point);
+
+        Assertions.assertSame(rollback, Assertions.assertThrows(DBCException.class, this::export));
+        Assertions.assertArrayEquals(new Throwable[] {release}, rollback.getSuppressed());
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
     }
 
     @Test
     void cancellationDuringReadOnlyRollsBackToSavepoint() throws DBException {
         var manager = useManagerWithState(DBCTransactionManager.TransactionState.OPEN);
         Mockito.when(manager.isAutoCommit()).thenReturn(false);
-        var point = Mockito.mock(DBCTransactionManager.OperationSavepoint.class);
+        var point = Mockito.mock(DBCSavepoint.class);
         Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
         Mockito.when(results.readData(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
             Mockito.anyLong(), Mockito.anyLong(), Mockito.anyLong(), Mockito.anyInt()))
@@ -224,9 +239,9 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
         Assertions.assertThrows(DBInterruptedException.class, this::export);
 
-        Mockito.verify(point).rollback();
-        Mockito.verify(point).close();
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+        Mockito.verify(manager).releaseSavepoint(monitor, point);
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
     }
 
     @Test
@@ -309,7 +324,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     void waitsForRollbackOnTheSameContext() throws Exception {
         var transactions = useManagerWithState(DBCTransactionManager.TransactionState.IDLE);
 
-        assertWaitsForRollback(transactions, null, otherSource(results.getExecutionContext()));
+        assertWaitsForRollback(transactions, otherSource(results.getExecutionContext()));
 
         Mockito.verify(transactions, Mockito.times(2)).rollback(Mockito.any(), Mockito.isNull());
     }
@@ -318,21 +333,21 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
     void serializesRowCountSavepointsOnManualConnections() throws Exception {
         var manager = Mockito.mock(DBCTransactionManager.class);
         var second = otherSource(useTransaction(manager));
-        var point = Mockito.mock(DBCTransactionManager.OperationSavepoint.class);
+        var point = Mockito.mock(DBCSavepoint.class);
         Mockito.when(manager.getServerTransactionState()).thenReturn(DBCTransactionManager.TransactionState.OPEN);
         Mockito.when(manager.createOperationSavepoint()).thenReturn(point);
         Mockito.when(results.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
         Mockito.when(second.isFeatureSupported(DBSDataContainer.FEATURE_DATA_COUNT)).thenReturn(true);
 
-        assertWaitsForRollback(manager, point, second);
+        assertWaitsForRollback(manager, second);
 
-        var order = Mockito.inOrder(manager, point);
+        var order = Mockito.inOrder(manager);
         for (int i = 0; i < 2; i++) {
             order.verify(manager).createOperationSavepoint();
-            order.verify(point).rollback();
-            order.verify(point).close();
+            order.verify(manager).rollback(Mockito.any(), Mockito.same(point));
+            order.verify(manager).releaseSavepoint(Mockito.any(), Mockito.same(point));
         }
-        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.any());
+        Mockito.verify(manager, Mockito.never()).rollback(Mockito.any(), Mockito.isNull());
     }
 
     @Test
@@ -355,7 +370,6 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
 
     private void assertWaitsForRollback(
         @NotNull DBCTransactionManager transactions,
-        @Nullable DBCTransactionManager.OperationSavepoint point,
         @NotNull QueryResults second
     ) throws Exception {
         var rollingBack = new CountDownLatch(1);
@@ -365,17 +379,12 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
                 exportOther(second, new VoidProgressMonitor());
                 return null;
             });
-            var rollback = Mockito.doAnswer(invocation -> {
+            Mockito.doAnswer(invocation -> {
                 rollingBack.countDown();
                 Mockito.verify(second, Mockito.timeout(1000)).getExecutionContext();
                 Assertions.assertThrows(TimeoutException.class, () -> next.get(200, TimeUnit.MILLISECONDS));
                 return null;
-            }).doNothing();
-            if (point == null) {
-                rollback.when(transactions).rollback(Mockito.any(), Mockito.any());
-            } else {
-                rollback.when(point).rollback();
-            }
+            }).doNothing().when(transactions).rollback(Mockito.any(), Mockito.any());
 
             try {
                 export();

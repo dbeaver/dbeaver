@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.exec.*;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.impl.AbstractExecutionContext;
 import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCSavepointImpl;
+import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCTransactionSavepoint;
 import org.jkiss.dbeaver.model.impl.jdbc.internal.JDBCModelMessages;
 import org.jkiss.dbeaver.model.qm.QMUtils;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
@@ -444,8 +445,17 @@ public class JDBCExecutionContext extends AbstractExecutionContext<JDBCDataSourc
     }
 
     @Override
-    public void releaseSavepoint(@NotNull DBRProgressMonitor monitor, @NotNull DBCSavepoint savepoint)
-        throws DBCException {
+    public void releaseSavepoint(@NotNull DBRProgressMonitor monitor, @NotNull DBCSavepoint savepoint) throws DBCException {
+        if (savepoint instanceof JDBCTransactionSavepoint internal) {
+            try {
+                internal.release();
+            } catch (SQLFeatureNotSupportedException e) {
+                log.debug("Driver does not support savepoint release", e);
+            } catch (SQLException e) {
+                throw new DBCException("Cannot release savepoint", e);
+            }
+            return;
+        }
         try {
             Connection dbCon = getConnection();
             if (savepoint instanceof JDBCSavepointImpl) {
@@ -476,8 +486,16 @@ public class JDBCExecutionContext extends AbstractExecutionContext<JDBCDataSourc
     }
 
     @Override
-    public void rollback(@NotNull DBCSession session, DBCSavepoint savepoint)
-        throws DBCException {
+    public void rollback(@NotNull DBCSession session, @Nullable DBCSavepoint savepoint) throws DBCException {
+        // Internal rollback must not signal a user transaction change to the query manager or listeners.
+        if (savepoint instanceof JDBCTransactionSavepoint internal) {
+            try {
+                internal.rollback();
+            } catch (SQLException e) {
+                throw new DBCException("Cannot roll back to savepoint", e);
+            }
+            return;
+        }
         try {
             Connection dbCon = getConnection();
             if (savepoint != null) {

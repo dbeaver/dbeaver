@@ -51,16 +51,8 @@ public interface DBCTransactionManager {
 
     /** Creates a savepoint without changing the commit mode, or returns null if unsupported. */
     @Nullable
-    default OperationSavepoint createOperationSavepoint() throws DBCException {
+    default DBCSavepoint createOperationSavepoint() throws DBCException {
         return null;
-    }
-
-    /** A savepoint scoped to one operation. Closing it releases the savepoint without rolling back. */
-    interface OperationSavepoint extends AutoCloseable {
-        void rollback() throws DBCException;
-
-        @Override
-        void close() throws DBCException;
     }
 
     boolean supportsSavepoints();

@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.ext.postgresql.model.impls.redshift.PostgreServerRedshi
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
+import org.jkiss.dbeaver.model.exec.DBCTransactionListener;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
@@ -119,10 +120,12 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         Mockito.doReturn(session).when(context).getConnectionOrNull();
         Mockito.when(session.getAutoCommit()).thenReturn(true);
 
-        try (var savepoint = context.createOperationSavepoint()) {
-            Assertions.assertNotNull(savepoint);
-            savepoint.rollback();
-        }
+        var savepoint = context.createOperationSavepoint();
+        Assertions.assertNotNull(savepoint);
+        Assertions.assertSame(context, savepoint.getContext());
+        Assertions.assertEquals("dbeaver_operation", savepoint.getName());
+        context.rollback(session, savepoint);
+        context.releaseSavepoint(monitor, savepoint);
 
         var order = Mockito.inOrder(session);
         order.verify(session).prepareStatement("SAVEPOINT dbeaver_operation");
@@ -139,16 +142,22 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         Mockito.doReturn(session).when(context).getConnectionOrNull();
         var point = Mockito.mock(Savepoint.class);
         Mockito.when(session.setSavepoint()).thenReturn(point);
+        Mockito.when(point.getSavepointId()).thenReturn(42);
+        var listener = Mockito.mock(DBCTransactionListener.class);
+        context.addTransactionListener(listener);
 
-        try (var savepoint = context.createOperationSavepoint()) {
-            Assertions.assertNotNull(savepoint);
-            savepoint.rollback();
-        }
+        var savepoint = context.createOperationSavepoint();
+        Assertions.assertNotNull(savepoint);
+        Assertions.assertSame(context, savepoint.getContext());
+        Assertions.assertEquals(42, savepoint.getId());
+        context.rollback(session, savepoint);
+        context.releaseSavepoint(monitor, savepoint);
 
         var order = Mockito.inOrder(session);
         order.verify(session).setSavepoint();
         order.verify(session).rollback(point);
         order.verify(session).releaseSavepoint(point);
+        Mockito.verifyNoInteractions(listener);
         Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.anyString());
         Mockito.verify(session, Mockito.never()).rollback();
         Mockito.verify(session, Mockito.never()).setAutoCommit(ArgumentMatchers.anyBoolean());
@@ -165,10 +174,11 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
 
         var first = context.createOperationSavepoint();
         Assertions.assertNotNull(first);
-        Assertions.assertDoesNotThrow(first::close);
+        Assertions.assertDoesNotThrow(() -> context.releaseSavepoint(monitor, first));
         var second = context.createOperationSavepoint();
         Assertions.assertNotNull(second);
-        Assertions.assertSame(failure, Assertions.assertThrows(DBCException.class, second::close).getCause());
+        var error = Assertions.assertThrows(DBCException.class, () -> context.releaseSavepoint(monitor, second));
+        Assertions.assertSame(failure, error.getCause());
     }
 
     @Test
