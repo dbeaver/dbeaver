@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.DBPCloseableObject;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.*;
+import org.jkiss.dbeaver.model.exec.DBCTransactionManager.TransactionState;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBInterruptedException;
 
@@ -36,13 +37,15 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * Limits export rollback to a transaction started by the exporter or a savepoint in the user's transaction.
  */
-record ExportTransaction(
-    @NotNull DBCSession session,
-    @Nullable DBCTransactionManager manager,
-    boolean restoreAutoCommit,
-    @Nullable DBCSavepoint savepoint
-) implements AutoCloseable {
+final class ExportTransaction implements DBPCloseableObject {
     private static final Map<DBCExecutionContext, ReentrantLock> READ_LOCKS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private final DBCSession session;
+    private final DBCTransactionManager manager;
+    private final boolean restoreAutoCommit;
+    @Nullable
+    private final DBCSavepoint savepoint;
+    private boolean canRollback;
 
     // Even rollback to a savepoint can close another producer's cursor on the same connection.
     @Nullable
@@ -53,11 +56,8 @@ record ExportTransaction(
     ) throws DBInterruptedException, DBCException {
         if (!requiresReadTransaction(context)) {
             // A failed row count may need to roll back to the export's savepoint.
-            if (!countRows) {
-                return null;
-            }
-            var manager = DBUtils.getTransactionManager(context);
-            if (manager != null && (!manager.isSupportsTransactions() || manager.isAutoCommit())) {
+            var manager = countRows ? DBUtils.getTransactionManager(context) : null;
+            if (manager == null || !manager.isSupportsTransactions() || manager.isAutoCommit()) {
                 return null;
             }
         }
@@ -81,56 +81,46 @@ record ExportTransaction(
 
     @Nullable
     static ExportTransaction open(@NotNull DBCSession session, boolean isolated) throws DBCException {
-        DBCExecutionContext context = session.getExecutionContext();
-        DBCTransactionManager manager = DBUtils.getTransactionManager(context);
-        if (manager == null || !manager.isSupportsTransactions()) {
-            return null;
+        var manager = DBUtils.getTransactionManager(session.getExecutionContext());
+        return manager != null && manager.isSupportsTransactions() ? new ExportTransaction(session, manager, isolated) : null;
+    }
+
+    private ExportTransaction(@NotNull DBCSession session, @NotNull DBCTransactionManager manager, boolean isolated) throws DBCException {
+        this.session = session;
+        this.manager = manager;
+        // An explicit BEGIN can leave JDBC auto-commit on.
+        var state = isolated ? null : manager.getServerTransactionState();
+        if (state == TransactionState.FAILED) {
+            throw new DBCException("Cannot export from an aborted transaction");
         }
-        boolean autoCommit = manager.isAutoCommit();
-        if (!isolated && autoCommit && !requiresReadTransaction(context)) {
-            return null;
-        }
-        if (!isolated) {
-            // An explicit BEGIN can leave the JDBC auto-commit flag set.
-            var state = manager.getServerTransactionState();
-            if (state == DBCTransactionManager.TransactionState.FAILED) {
-                throw new DBCException("Cannot export from an aborted transaction");
-            }
-            if (state == DBCTransactionManager.TransactionState.UNKNOWN) {
-                return new ExportTransaction(session, null, false, null);
-            }
-            if (state == DBCTransactionManager.TransactionState.OPEN || !autoCommit) {
-                DBCSavepoint savepoint = manager.createOperationSavepoint();
-                // Passing null to rollback would discard the entire user transaction.
-                return new ExportTransaction(session, savepoint == null ? null : manager, false, savepoint);
-            }
-        }
-        if (autoCommit) {
+        restoreAutoCommit = (state == null || state == TransactionState.IDLE) && manager.isAutoCommit();
+        boolean owned = isolated || restoreAutoCommit;
+        savepoint = owned || state == TransactionState.UNKNOWN ? null : manager.createOperationSavepoint();
+        // A null savepoint means a full rollback, which is safe only for our own transaction.
+        canRollback = owned || savepoint != null;
+        if (restoreAutoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), false);
         }
-        return new ExportTransaction(session, manager, autoCommit, null);
     }
 
     boolean rollback() throws DBCException {
-        if (manager == null) {
+        if (!canRollback) {
             return false;
         }
+        // Do not retry a failed count rollback or re-enable auto-commit after it fails.
+        canRollback = false;
         manager.rollback(session, savepoint);
+        canRollback = true;
         return true;
     }
 
     @Override
     public void close() throws DBException {
-        if (manager == null) {
-            return;
-        }
-        try (
-            DBPCloseableObject release = savepoint == null ? null : () -> manager.releaseSavepoint(session.getProgressMonitor(), savepoint)
-        ) {
-            rollback();
-        }
-        // Switching back to auto-commit after a failed rollback could commit pending changes.
-        if (restoreAutoCommit) {
+        if (savepoint != null) {
+            try (DBPCloseableObject release = () -> manager.releaseSavepoint(session.getProgressMonitor(), savepoint)) {
+                rollback();
+            }
+        } else if (rollback() && restoreAutoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), true);
         }
     }

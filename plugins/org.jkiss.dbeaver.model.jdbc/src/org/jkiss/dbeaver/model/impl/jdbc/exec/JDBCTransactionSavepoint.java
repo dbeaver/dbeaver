@@ -26,12 +26,13 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCUtils;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 
 /**
  * Protects a fallible JDBC operation inside an existing transaction.
  */
-public class JDBCTransactionSavepoint implements AutoCloseable {
+public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
     private static final Log log = Log.getLog(JDBCTransactionSavepoint.class);
 
     private static final String SQL_SAVEPOINT = "dbeaver_operation";
@@ -39,26 +40,18 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
     private final Connection connection;
     @Nullable
     private final Savepoint savepoint;
-    private final boolean sqlSavepoint;
+    private boolean sqlSavepoint;
 
     public JDBCTransactionSavepoint(@NotNull Connection connection) throws SQLException {
-        this(connection, false);
-    }
-
-    private JDBCTransactionSavepoint(@NotNull Connection connection, boolean active) throws SQLException {
         this.connection = connection;
         if (connection.getAutoCommit()) {
             savepoint = null;
-            if (active) {
-                JDBCUtils.executeSQL(connection, "SAVEPOINT " + SQL_SAVEPOINT);
-            }
         } else {
             savepoint = connection.setSavepoint();
             if (savepoint == null) {
                 throw new SQLException("Unable to create JDBC savepoint");
             }
         }
-        sqlSavepoint = active && savepoint == null;
     }
 
     /** The caller must verify that a transaction is open when JDBC auto-commit is enabled. */
@@ -69,7 +62,12 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
             throw new DBCException("Disconnected");
         }
         try {
-            return new InternalSavepoint(context, connection);
+            var point = new JDBCTransactionSavepoint(connection);
+            if (point.savepoint == null) {
+                JDBCUtils.executeSQL(connection, "SAVEPOINT " + SQL_SAVEPOINT);
+                point.sqlSavepoint = true;
+            }
+            return new JDBCSavepointImpl(context, point);
         } catch (SQLException e) {
             throw new DBCException("Cannot create savepoint", e);
         }
@@ -98,7 +96,11 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         if (sqlSavepoint) {
             JDBCUtils.executeSQL(connection, "RELEASE SAVEPOINT " + SQL_SAVEPOINT);
         } else if (savepoint != null) {
-            connection.releaseSavepoint(savepoint);
+            try {
+                connection.releaseSavepoint(savepoint);
+            } catch (SQLFeatureNotSupportedException e) {
+                log.debug("Driver does not support savepoint release", e);
+            }
         }
     }
 
@@ -111,34 +113,14 @@ public class JDBCTransactionSavepoint implements AutoCloseable {
         }
     }
 
-    private static final class InternalSavepoint extends JDBCTransactionSavepoint implements DBCSavepoint {
-        private final JDBCExecutionContext context;
+    @Override
+    public int getSavepointId() throws SQLException {
+        return savepoint == null ? 0 : savepoint.getSavepointId();
+    }
 
-        private InternalSavepoint(@NotNull JDBCExecutionContext context, @NotNull Connection connection) throws SQLException {
-            super(connection, true);
-            this.context = context;
-        }
-
-        @Override
-        public int getId() {
-            try {
-                return super.savepoint == null ? 0 : super.savepoint.getSavepointId();
-            } catch (SQLException e) {
-                log.debug("Cannot read savepoint ID", e);
-                return 0;
-            }
-        }
-
-        @Nullable
-        @Override
-        public String getName() {
-            return super.sqlSavepoint ? SQL_SAVEPOINT : null;
-        }
-
-        @NotNull
-        @Override
-        public JDBCExecutionContext getContext() {
-            return context;
-        }
+    @Nullable
+    @Override
+    public String getSavepointName() {
+        return sqlSavepoint ? SQL_SAVEPOINT : null;
     }
 }

@@ -444,26 +444,23 @@ public class JDBCExecutionContext extends AbstractExecutionContext<JDBCDataSourc
         return getDataSource().getInfo().supportsSavepoints();
     }
 
+    @NotNull
+    private static Savepoint unwrapSavepoint(@NotNull DBCSavepoint savepoint) throws SQLException {
+        return switch (savepoint) {
+            case JDBCSavepointImpl jdbc -> jdbc.getOriginal();
+            case Savepoint point -> point;
+            default -> throw new SQLFeatureNotSupportedException(JDBCModelMessages.model_jdbc_exception_bad_savepoint_object);
+        };
+    }
+
     @Override
     public void releaseSavepoint(@NotNull DBRProgressMonitor monitor, @NotNull DBCSavepoint savepoint) throws DBCException {
-        if (savepoint instanceof JDBCTransactionSavepoint internal) {
-            try {
-                internal.release();
-            } catch (SQLFeatureNotSupportedException e) {
-                log.debug("Driver does not support savepoint release", e);
-            } catch (SQLException e) {
-                throw new DBCException("Cannot release savepoint", e);
-            }
-            return;
-        }
         try {
-            Connection dbCon = getConnection();
-            if (savepoint instanceof JDBCSavepointImpl) {
-                dbCon.releaseSavepoint(((JDBCSavepointImpl) savepoint).getOriginal());
-            } else if (savepoint instanceof Savepoint) {
-                dbCon.releaseSavepoint((Savepoint) savepoint);
+            var point = unwrapSavepoint(savepoint);
+            if (point instanceof JDBCTransactionSavepoint internal) {
+                internal.release();
             } else {
-                throw new SQLFeatureNotSupportedException(JDBCModelMessages.model_jdbc_exception_bad_savepoint_object);
+                getConnection().releaseSavepoint(point);
             }
         } catch (SQLException e) {
             throw new JDBCException(e, this);
@@ -487,36 +484,27 @@ public class JDBCExecutionContext extends AbstractExecutionContext<JDBCDataSourc
 
     @Override
     public void rollback(@NotNull DBCSession session, @Nullable DBCSavepoint savepoint) throws DBCException {
-        // Internal rollback must not signal a user transaction change to the query manager or listeners.
-        if (savepoint instanceof JDBCTransactionSavepoint internal) {
-            try {
-                internal.rollback();
-            } catch (SQLException e) {
-                throw new DBCException("Cannot roll back to savepoint", e);
-            }
-            return;
-        }
+        Savepoint point = null;
         try {
-            Connection dbCon = getConnection();
-            if (savepoint != null) {
-                if (savepoint instanceof JDBCSavepointImpl) {
-                    dbCon.rollback(((JDBCSavepointImpl) savepoint).getOriginal());
-                } else if (savepoint instanceof Savepoint) {
-                    dbCon.rollback((Savepoint) savepoint);
-                } else {
-                    throw new SQLFeatureNotSupportedException(JDBCModelMessages.model_jdbc_exception_bad_savepoint_object);
-                }
+            if (savepoint == null) {
+                getConnection().rollback();
             } else {
-                dbCon.rollback();
+                point = unwrapSavepoint(savepoint);
+                if (point instanceof JDBCTransactionSavepoint internal) {
+                    // These savepoints never enter the user transaction log.
+                    internal.rollback();
+                    return;
+                }
+                getConnection().rollback(point);
             }
         } catch (SQLException e) {
-            if (JDBCUtils.isRollbackWarning(e)) {
+            if (!(point instanceof JDBCTransactionSavepoint) && JDBCUtils.isRollbackWarning(e)) {
                 log.debug("Rollback warning: " + e.getMessage());
             } else {
                 throw new JDBCException(e, this);
             }
         } finally {
-            if (session.isLoggingEnabled()) {
+            if (!(point instanceof JDBCTransactionSavepoint) && session.isLoggingEnabled()) {
                 QMUtils.getDefaultHandler().handleTransactionRollback(this, savepoint);
             }
         }
