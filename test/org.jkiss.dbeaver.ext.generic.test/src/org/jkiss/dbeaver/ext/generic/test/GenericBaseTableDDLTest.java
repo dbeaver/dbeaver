@@ -20,6 +20,7 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.model.*;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.DBPScriptObject;
 import org.jkiss.dbeaver.model.edit.DBEObjectMaker;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.DBCTransactionManager;
@@ -29,6 +30,7 @@ import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.model.struct.DBStructUtils;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -39,6 +41,7 @@ import org.mockito.Mockito;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 public class GenericBaseTableDDLTest extends DBeaverUnitTest {
 
@@ -71,6 +74,27 @@ public class GenericBaseTableDDLTest extends DBeaverUnitTest {
 
     private DBEObjectMaker getManagerForClass(Class<?> objectClass) {
         return DBWorkbench.getPlatform().getEditorsRegistry().getObjectManager(objectClass, DBEObjectMaker.class);
+    }
+
+    @Test
+    public void emitsSharedDependenciesOncePerTableList() throws DBException {
+        List<GenericTable> tables = List.of(Mockito.mock(GenericTable.class), Mockito.mock(GenericTable.class));
+        for (int i = 0; i < tables.size(); i++) {
+            GenericTable table = tables.get(i);
+            String ddl = "CREATE TABLE S.T" + i + " (ID INT)";
+            Mockito.when(table.getDataSource()).thenReturn(dataSource);
+            Mockito.when(table.getObjectDefinitionText(Mockito.any(), Mockito.anyMap())).thenAnswer(call ->
+                DBStructUtils.includeDDLDependency(call.getArgument(1), table, "S") ? "CREATE SCHEMA S;\n" + ddl : ddl);
+        }
+        Map<String, Object> options = Map.of(DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS, true);
+        for (int i = 0; i < 2; i++) {
+            StringBuilder sql = new StringBuilder();
+            DBStructUtils.generateTableListDDL(monitor, sql, tables, options, false);
+            Assertions.assertEquals(
+                List.of("CREATE SCHEMA S;", "CREATE TABLE S.T0 (ID INT);", "CREATE TABLE S.T1 (ID INT);"),
+                sql.toString().lines().filter(line -> line.startsWith("CREATE")).toList()
+            );
+        }
     }
 
     @Test

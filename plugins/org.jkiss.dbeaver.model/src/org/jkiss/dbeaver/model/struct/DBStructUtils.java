@@ -56,6 +56,7 @@ public final class DBStructUtils {
 
     private static final Log log = Log.getLog(DBStructUtils.class);
 
+    private static final String OPTION_DDL_CONTEXT = "ddl.context";
     private static final String INT_DATA_TYPE = "int";
     private static final String INTEGER_DATA_TYPE = "integer";
     private static final String FLOAT_DATA_TYPE = "float";
@@ -191,6 +192,16 @@ public final class DBStructUtils {
         return generateTableDDL(monitor, table, options, addComments, filter);
     }
 
+    private static final class DDLContext {
+        private final Map<DBPDataSource, Set<Object>> dependencies = new HashMap<>();
+    }
+
+    /** Include a shared definition once per data source and script. Standalone definitions are self-contained. */
+    public static boolean includeDDLDependency(@NotNull Map<String, Object> options, @NotNull DBSObject owner, @NotNull Object key) {
+        return !(options.get(OPTION_DDL_CONTEXT) instanceof DDLContext context)
+            || context.dependencies.computeIfAbsent(owner.getDataSource(), ds -> new HashSet<>()).add(key);
+    }
+
     public static <T extends DBSEntity> void generateTableListDDL(
         @NotNull DBRProgressMonitor monitor,
         @NotNull StringBuilder sql,
@@ -220,6 +231,11 @@ public final class DBStructUtils {
             }
         }
         DBStructUtils.sortTableList(monitor, includedTables, goodTableList, cycleTableList, viewList);
+
+        if (includedTables.size() > 1 && CommonUtils.getOption(options, DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS)) {
+            options = new HashMap<>(options);
+            options.put(OPTION_DDL_CONTEXT, new DDLContext());
+        }
 
         // Good tables: generate full DDL
         for (T table : goodTableList) {
