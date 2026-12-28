@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.ext.mysql.MySQLDataSourceProvider;
+import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
 import org.jkiss.dbeaver.ext.mysql.model.plan.MySQLPlanAnalyser;
 import org.jkiss.dbeaver.ext.mysql.model.session.MySQLSessionManager;
 import org.jkiss.dbeaver.model.*;
@@ -35,6 +36,7 @@ import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
 import org.jkiss.dbeaver.model.exec.jdbc.*;
@@ -63,6 +65,7 @@ import org.jkiss.dbeaver.model.struct.DBSStructureAssistant;
 import org.jkiss.dbeaver.model.struct.rdb.DBSIndexType;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.utils.CommonUtils;
+import org.jkiss.utils.function.ThrowableFunction;
 import org.osgi.framework.Version;
 
 import java.net.MalformedURLException;
@@ -601,22 +604,53 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         }
     }
 
+    /**
+     * A denied SELECT on mysql.global_priv can roll back a shared editor transaction before we catch the error.
+     * If isolation is required but the connection must be shared, skip the optional lock metadata.
+     */
+    @Nullable
+    static <T> T readGlobalPriv(
+        @NotNull JDBCSession session,
+        @NotNull ThrowableFunction<JDBCSession, T, SQLException> query
+    ) throws DBException, SQLException {
+        JDBCDataSource source = session.getDataSource();
+        DBPDataSourceContainer container = source.getContainer();
+        if (!container.getPreferenceStore().getBoolean(ModelPreferences.QUERY_ROLLBACK_ON_ERROR) || session.getAutoCommit()) {
+            return query.apply(session);
+        }
+        if (container.isForceUseSingleConnection()) {
+            return null;
+        }
+        DBRProgressMonitor monitor = session.getProgressMonitor();
+        String task = session.getTaskTitle();
+        try (DBCExecutionContext context = source.getDefaultInstance().openIsolatedContext(monitor, task, null);
+             JDBCSession isolated = (JDBCSession) context.openSession(monitor, DBCExecutionPurpose.META, task)) {
+            return query.apply(isolated);
+        }
+    }
+
+    @NotNull
+    private List<MySQLUser> readMariaDBUsers(@NotNull JDBCSession session) throws SQLException {
+        try {
+            return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS);
+        } catch (SQLException e) {
+            // MariaDB can grant access to the mysql.user view without access to its underlying table.
+            if (!isAccessDenied(e)) {
+                throw e;
+            }
+            log.debug("Can't read account lock states from mysql.global_priv", e);
+            return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+        }
+    }
+
     @NotNull
     private List<MySQLUser> loadUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load users")) {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLMessages.task_load_users)) {
             if (!isMariaDB() || !supportsAccountLock()) {
                 return readUsers(session, "SELECT * FROM mysql.user ORDER BY user");
             }
-            try {
-                return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS);
-            } catch (SQLException e) {
-                // MariaDB can grant access to the mysql.user view without access to its underlying table.
-                if (!isAccessDenied(e)) {
-                    throw e;
-                }
-                log.debug("Can't read account lock states from mysql.global_priv", e);
-                return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
-            }
+            List<MySQLUser> accounts = readGlobalPriv(session, this::readMariaDBUsers);
+            return accounts != null ? accounts : readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, this);
         }

@@ -18,16 +18,22 @@ package org.jkiss.dbeaver.ext.mysql.model;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
+import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
+import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
+import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.model.struct.DBSObjectState;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
@@ -113,6 +119,46 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
     }
 
     @Test
+    public void lockChangeReadsBackOnTheDdlSession() throws SQLException {
+        MySQLDataSource source = mockDataSource();
+        MySQLUser user = new MySQLUser(source, Mockito.mock(ResultSet.class));
+        user.setUserName("app");
+        user.setHost("%");
+        JDBCSession ddl = Mockito.mock(JDBCSession.class);
+        JDBCPreparedStatement query = Mockito.mock(JDBCPreparedStatement.class);
+        JDBCResultSet result = Mockito.mock(JDBCResultSet.class);
+        Mockito.when(ddl.prepareStatement(MySQLConstants.QUERY_MYSQL_ACCOUNT_LOCKED)).thenReturn(query);
+        Mockito.when(query.executeQuery()).thenReturn(result);
+        Mockito.when(result.next()).thenReturn(true);
+        Mockito.when(result.getString(1)).thenReturn("Y");
+
+        user.refreshLockState(ddl, false);
+
+        Assertions.assertTrue(user.isLocked());
+        Mockito.verify(query).setString(1, "app");
+        Mockito.verify(query).setString(2, "%");
+        Mockito.verify(query).close();
+        Mockito.verify(result).close();
+        Mockito.verify(ddl, Mockito.never()).close();
+    }
+
+    @Test
+    public void lockChangeKeepsSuccessfulResultWhenReadBackIsDenied() throws SQLException {
+        MySQLDataSource source = mockDataSource();
+        Mockito.when(source.isMariaDB()).thenReturn(true);
+        MySQLUser user = new MySQLUser(source, Mockito.mock(ResultSet.class));
+        JDBCSession ddl = Mockito.mock(JDBCSession.class);
+        Mockito.when(ddl.prepareStatement(MySQLConstants.QUERY_MARIADB_ACCOUNT_LOCKED))
+            .thenThrow(new SQLException("SELECT denied", "42000", MySQLConstants.ER_TABLEACCESS_DENIED_ERROR));
+
+        user.refreshLockState(ddl, true);
+        Assertions.assertTrue(user.isLocked());
+        user.refreshLockState(ddl, false);
+        Assertions.assertFalse(user.isLocked());
+        Mockito.verify(ddl, Mockito.never()).close();
+    }
+
+    @Test
     public void accountLockStatement() {
         Assertions.assertEquals("ALTER USER `app`@`%` ACCOUNT LOCK", user("app", "%").getAccountLockStatement(true));
         Assertions.assertEquals("ALTER USER `app`@`localhost` ACCOUNT UNLOCK", user("app", "localhost").getAccountLockStatement(false));
@@ -171,7 +217,8 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @Test
     public void mariaDBLoadsUsersAndLockStatesInOneQuery() throws Exception {
-        JDBCSession session = Mockito.mock(JDBCSession.class);
+        JDBCSession session = mariaDBSession(true, false);
+        Mockito.when(session.getAutoCommit()).thenReturn(true);
         JDBCResultSet rows = mockUsers(session, MySQLConstants.QUERY_MARIADB_USERS);
         Mockito.when(rows.next()).thenReturn(true, true, false);
         Mockito.when(rows.getString("host")).thenReturn("localhost", "%");
@@ -191,7 +238,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @Test
     public void mariaDBFallsBackToUserViewWhenGlobalPrivIsDenied() throws Exception {
-        JDBCSession session = Mockito.mock(JDBCSession.class);
+        JDBCSession session = mariaDBSession(false, false);
         JDBCPreparedStatement joined = Mockito.mock(JDBCPreparedStatement.class);
         Mockito.when(session.prepareStatement(MySQLConstants.QUERY_MARIADB_USERS)).thenReturn(joined);
         Mockito.when(joined.executeQuery()).thenThrow(
@@ -209,7 +256,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @Test
     public void mariaDBDoesNotRetryUnrelatedErrors() throws SQLException {
-        JDBCSession session = Mockito.mock(JDBCSession.class);
+        JDBCSession session = mariaDBSession(false, false);
         SQLException failure = new SQLException("Syntax error", "42000", 1064);
         Mockito.when(session.prepareStatement(MySQLConstants.QUERY_MARIADB_USERS)).thenThrow(failure);
 
@@ -217,6 +264,101 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
         Assertions.assertSame(failure, error.getCause());
         Mockito.verify(session).prepareStatement(Mockito.anyString());
+    }
+
+    @NotNull
+    private JDBCSession mariaDBSession(boolean rollbackOnError, boolean singleConnection) {
+        JDBCSession session = Mockito.mock(JDBCSession.class);
+        MySQLDataSource source = mockDataSource();
+        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+        DBPPreferenceStore preferences = Mockito.mock(DBPPreferenceStore.class);
+        Mockito.when(session.getDataSource()).thenReturn(source);
+        Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
+        Mockito.when(session.getTaskTitle()).thenReturn(MySQLMessages.task_load_users);
+        Mockito.when(source.getContainer()).thenReturn(container);
+        Mockito.when(container.getPreferenceStore()).thenReturn(preferences);
+        Mockito.when(container.isForceUseSingleConnection()).thenReturn(singleConnection);
+        Mockito.when(preferences.getBoolean(ModelPreferences.QUERY_ROLLBACK_ON_ERROR)).thenReturn(rollbackOnError);
+        return session;
+    }
+
+    @NotNull
+    private JDBCSession isolatedSession(@NotNull JDBCSession main, @NotNull DBCExecutionContext context) throws DBException {
+        JDBCRemoteInstance instance = Mockito.mock(JDBCRemoteInstance.class);
+        JDBCSession isolated = Mockito.mock(JDBCSession.class);
+        Mockito.when(main.getDataSource().getDefaultInstance()).thenReturn(instance);
+        String task = main.getTaskTitle();
+        Mockito.when(instance.openIsolatedContext(monitor, task, null)).thenReturn(context);
+        Mockito.when(context.openSession(monitor, DBCExecutionPurpose.META, task)).thenReturn(isolated);
+        return isolated;
+    }
+
+    @Test
+    public void mariaDBIsolatesDeniedJoinFromManualTransaction() throws Exception {
+        JDBCSession main = mariaDBSession(true, false);
+        DBCExecutionContext context = Mockito.mock(DBCExecutionContext.class);
+        JDBCSession isolated = isolatedSession(main, context);
+        JDBCPreparedStatement joined = Mockito.mock(JDBCPreparedStatement.class);
+        Mockito.when(isolated.prepareStatement(MySQLConstants.QUERY_MARIADB_USERS)).thenReturn(joined);
+        Mockito.when(joined.executeQuery()).thenThrow(
+            new SQLException("SELECT denied", "42000", MySQLConstants.ER_TABLEACCESS_DENIED_ERROR));
+        mockUsers(isolated, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+
+        Assertions.assertEquals("app@localhost", loadUsers(main, true, true).getFirst().getName());
+
+        Mockito.verify(main, Mockito.never()).prepareStatement(Mockito.anyString());
+        Mockito.verify(joined).close();
+        Mockito.verify(isolated).close();
+        Mockito.verify(context).close();
+    }
+
+    @Test
+    public void mariaDBClosesIsolatedContextIfBothTablesAreDenied() throws Exception {
+        JDBCSession main = mariaDBSession(true, false);
+        DBCExecutionContext context = Mockito.mock(DBCExecutionContext.class);
+        JDBCSession isolated = isolatedSession(main, context);
+        SQLException denied = new SQLException("SELECT denied", "42000", MySQLConstants.ER_TABLEACCESS_DENIED_ERROR);
+        Mockito.when(isolated.prepareStatement(Mockito.anyString())).thenThrow(denied);
+
+        DBException error = Assertions.assertThrows(DBException.class, () -> loadUsers(main, true, true));
+
+        Assertions.assertSame(denied, error.getCause());
+        Mockito.verify(isolated).prepareStatement(MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+        Mockito.verify(main, Mockito.never()).prepareStatement(Mockito.anyString());
+        Mockito.verify(isolated).close();
+        Mockito.verify(context).close();
+    }
+
+    @Test
+    public void mariaDBSkipsUnsafeProbeWhenOnlyOneConnectionIsAllowed() throws Exception {
+        JDBCSession main = mariaDBSession(true, true);
+        mockUsers(main, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+
+        Assertions.assertEquals("app@localhost", loadUsers(main, true, true).getFirst().getName());
+        Mockito.verify(main).prepareStatement(Mockito.anyString());
+        Mockito.verify(main.getDataSource(), Mockito.never()).getDefaultInstance();
+    }
+
+    @Test
+    public void mariaDBRefreshReadsLockStateOutsideManualTransaction() throws Exception {
+        JDBCSession main = mariaDBSession(true, false);
+        Mockito.when(main.getTaskTitle()).thenReturn(MySQLMessages.task_read_account_lock_state);
+        MySQLDataSource source = (MySQLDataSource) main.getDataSource();
+        Mockito.when(source.isMariaDB()).thenReturn(true);
+        Mockito.when(source.supportsAccountLock()).thenReturn(true);
+        MySQLUser user = new MySQLUser(source, Mockito.mock(ResultSet.class));
+        DBCExecutionContext context = Mockito.mock(DBCExecutionContext.class);
+        JDBCSession isolated = isolatedSession(main, context);
+        mockQuery(isolated, MySQLConstants.QUERY_MARIADB_ACCOUNT_LOCKED, "1");
+
+        try (var scope = Mockito.mockStatic(DBUtils.class, Mockito.withSettings().mockMaker(MockMakers.INLINE))) {
+            scope.when(() -> DBUtils.openMetaSession(monitor, user, MySQLMessages.task_read_account_lock_state)).thenReturn(main);
+            user.refreshObjectState(monitor);
+        }
+
+        Assertions.assertTrue(user.isLocked());
+        Mockito.verify(main, Mockito.never()).prepareStatement(Mockito.anyString());
+        Mockito.verify(context).close();
     }
 
     @Test
@@ -241,7 +383,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
 
     @NotNull
     private List<MySQLUser> loadUsers(@NotNull JDBCSession session, boolean mariaDB, boolean supportsLock) throws DBException {
-        MySQLDataSource source = mockDataSource();
+        MySQLDataSource source = session.getDataSource() instanceof MySQLDataSource mysql ? mysql : mockDataSource();
         Mockito.when(source.isMariaDB()).thenReturn(mariaDB);
         Mockito.when(source.supportsAccountLock()).thenReturn(supportsLock);
         Mockito.when(source.getUsers(monitor)).thenCallRealMethod();

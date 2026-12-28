@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
+import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBARole;
 import org.jkiss.dbeaver.model.access.DBAUser;
@@ -350,19 +351,27 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         if (!persisted || !dataSource.supportsAccountLock()) {
             return;
         }
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read account lock state")) {
-            try (JDBCPreparedStatement dbStat = session.prepareStatement(
-                dataSource.isMariaDB() ? MySQLConstants.QUERY_MARIADB_ACCOUNT_LOCKED : MySQLConstants.QUERY_MYSQL_ACCOUNT_LOCKED
-            )) {
-                dbStat.setString(1, userName);
-                dbStat.setString(2, host);
-                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                    if (dbResult.next()) {
-                        locked = isLockedFlag(JDBCUtils.safeGetString(dbResult, 1));
-                    }
-                }
-            } catch (SQLException e) {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLMessages.task_read_account_lock_state)) {
+            try {
+                Boolean state = dataSource.isMariaDB()
+                    ? MySQLDataSource.readGlobalPriv(session, this::readLockState)
+                    : readLockState(session);
+                locked = CommonUtils.notNull(state, locked);
+            } catch (DBException | SQLException e) {
                 throw new DBCException(e, session.getExecutionContext());
+            }
+        }
+    }
+
+    @Nullable
+    private Boolean readLockState(@NotNull JDBCSession session) throws SQLException {
+        try (JDBCPreparedStatement statement = session.prepareStatement(
+            dataSource.isMariaDB() ? MySQLConstants.QUERY_MARIADB_ACCOUNT_LOCKED : MySQLConstants.QUERY_MYSQL_ACCOUNT_LOCKED
+        )) {
+            statement.setString(1, userName);
+            statement.setString(2, host);
+            try (JDBCResultSet result = statement.executeQuery()) {
+                return result.next() ? isLockedFlag(result.getString(1)) : null;
             }
         }
     }
@@ -381,6 +390,16 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         grants = null;
         refreshLockState(monitor, locked);
         return this;
+    }
+
+    // Read through the ALTER USER session. The metadata connection may still see an older transaction snapshot.
+    public void refreshLockState(@NotNull JDBCSession session, boolean fallback) {
+        try {
+            locked = CommonUtils.notNull(readLockState(session), fallback);
+        } catch (SQLException e) {
+            locked = fallback;
+            log.debug("Can't read lock state of user " + getName(), e);
+        }
     }
 
     public void refreshLockState(@NotNull DBRProgressMonitor monitor, boolean fallback) {

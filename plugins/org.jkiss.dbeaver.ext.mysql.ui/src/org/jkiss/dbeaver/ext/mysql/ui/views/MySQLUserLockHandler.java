@@ -36,9 +36,9 @@ import org.jkiss.dbeaver.ext.mysql.ui.internal.MySQLUIMessages;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
-import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBCStatement;
 import org.jkiss.dbeaver.model.exec.DBCStatementType;
+import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.navigator.DBNDatabaseNode;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -148,7 +148,8 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
     ) throws DBException {
         Map<MySQLDataSource, List<MySQLUser>> bySource = users.stream()
             .collect(Collectors.groupingBy(MySQLUser::getDataSource, LinkedHashMap::new, Collectors.toList()));
-        monitor.beginTask(lock ? MySQLUIMessages.user_lock_confirm_title : MySQLUIMessages.user_unlock_confirm_title, users.size());
+        String task = lock ? MySQLUIMessages.user_lock_confirm_title : MySQLUIMessages.user_unlock_confirm_title;
+        monitor.beginTask(task, users.size());
         try {
             for (var entry : bySource.entrySet()) {
                 if (monitor.isCanceled()) {
@@ -156,9 +157,8 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
                 }
                 MySQLDataSource source = entry.getKey();
                 // ALTER USER implicitly commits, so never run it on a connection shared with an editor.
-                String task = "Change account locks";
                 try (DBCExecutionContext context = source.getDefaultInstance().openIsolatedContext(monitor, task, null);
-                     DBCSession session = context.openSession(monitor, DBCExecutionPurpose.UTIL, task)) {
+                     JDBCSession session = (JDBCSession) context.openSession(monitor, DBCExecutionPurpose.UTIL, task)) {
                     changeLockState(monitor, session, entry.getValue(), lock);
                 }
             }
@@ -169,7 +169,7 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
 
     private static void changeLockState(
         @NotNull DBRProgressMonitor monitor,
-        @NotNull DBCSession session,
+        @NotNull JDBCSession session,
         @NotNull List<MySQLUser> users,
         boolean lock
     ) throws DBException {
@@ -184,7 +184,7 @@ public class MySQLUserLockHandler extends AbstractHandler implements IElementUpd
                 )) {
                     statement.executeStatement();
                 }
-                user.refreshLockState(monitor, lock);
+                user.refreshLockState(session, lock);
                 DBUtils.fireObjectUpdate(user);
             }
             monitor.worked(1);
