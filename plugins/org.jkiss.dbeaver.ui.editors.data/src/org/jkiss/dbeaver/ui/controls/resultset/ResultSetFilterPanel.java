@@ -143,6 +143,8 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     private ToolItem historyBackButton;
     private ToolItem historyForwardButton;
     private ToolItem openFindReplaceButton;
+    @Nullable
+    private FindReplaceOverlay activeFindReplaceOverlay;
 
     private final Composite filterComposite;
 
@@ -415,10 +417,15 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     }
 
     void resultsetPresentationChanged(@NotNull IResultSetPresentation activePresentation) {
-        FindReplaceOverlay findReplaceOverlay = activePresentation.getFindReplaceOverlay();
-        if (findReplaceOverlay != null) {
-            findReplaceOverlay.addEventListener(this.findReplaceOverlayListener);
-            this.setFindReplaceButtonSelection(findReplaceOverlay);
+        if (activeFindReplaceOverlay != null) {
+            activeFindReplaceOverlay.removeEventListener(findReplaceOverlayListener);
+        }
+        activeFindReplaceOverlay = activePresentation.getFindReplaceOverlay();
+        if (activeFindReplaceOverlay != null) {
+            activeFindReplaceOverlay.addEventListener(findReplaceOverlayListener);
+            setFindReplaceButtonSelection(activeFindReplaceOverlay);
+        } else if (openFindReplaceButton != null && !openFindReplaceButton.isDisposed()) {
+            openFindReplaceButton.setSelection(false);
         }
     }
 
