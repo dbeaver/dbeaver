@@ -78,15 +78,15 @@ record DDMcpCredentialForm(@NotNull String modelId, @NotNull Authentication auth
         }
         boolean missingRequiredInput = false;
         List<Field> fields = new ArrayList<>();
-        for (var property : DBAuthUtils.getRemoteCredentialFields(descriptor.getInstance(), properties)) {
+        for (var property : DBAuthUtils.getRemoteCredentialFields(descriptor.getInstance(), configuration, properties)) {
             boolean password = property.isPassword();
             boolean required = nativeModel
                 ? !password || !source.getDriver().isAllowsEmptyPassword()
-                : property.isRequired() || password && !property.isOptional();
+                : DBAuthUtils.isRemoteCredentialRequired(property, credentials);
             // A saved auth mode alone can make the secret store report saved credentials.
-            if (!nativeModel && required && password) {
+            if (!nativeModel && required) {
                 var value = property.readValue(credentials, null, false);
-                missingRequiredInput |= value == null || "".equals(value);
+                missingRequiredInput |= value == null || value instanceof String text && (password ? text.isEmpty() : text.isBlank());
             }
             var id = property.getId();
             String label = nativeModel ? null : property.getDisplayName();

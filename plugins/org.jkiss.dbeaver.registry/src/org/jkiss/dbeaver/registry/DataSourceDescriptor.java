@@ -1174,7 +1174,7 @@ public class DataSourceDescriptor
         source.collectProperties(false);
         var mode = readAuthMode(source, credentials);
         try {
-            var fields = DBAuthUtils.getRemoteCredentialFields(model, source);
+            var fields = DBAuthUtils.getRemoteCredentialFields(model, resolvedConnectionInfo, source);
             var values = input.getProperties();
             if (fields.isEmpty() || fields.size() != values.size()
                 || fields.stream().anyMatch(field -> !values.containsKey(field.getId()))) {
@@ -1182,8 +1182,11 @@ public class DataSourceDescriptor
             }
             for (var field : fields) {
                 String value = values.get(field.getId());
-                if (value.isEmpty() && !field.isRequired() && !field.isPassword()) {
-                    continue; // Preserve configured optional properties when no override was supplied.
+                if (!field.isPassword() && value.isBlank()) {
+                    if (DBAuthUtils.isRemoteCredentialRequired(field, credentials)) {
+                        throw new DBException("Missing required database credential");
+                    }
+                    continue; // Preserve configured properties when no override was supplied.
                 }
                 Object typed = value;
                 if (field.isBoolean()) {

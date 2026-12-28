@@ -84,16 +84,32 @@ public class DBAuthUtils {
     @NotNull
     public static List<ObjectPropertyDescriptor> getRemoteCredentialFields(
         @NotNull DBAAuthModel<?> model,
+        @NotNull DBPConnectionConfiguration configuration,
         @NotNull DBPPropertySource properties
     ) throws ReflectiveOperationException {
         var conditions = conditionValues(properties);
         List<ObjectPropertyDescriptor> fields = new ArrayList<>();
         for (var field : properties.getProperties()) {
-            if (field instanceof ObjectPropertyDescriptor property && isCredentialInput(property, model, conditions)) {
+            if (field instanceof ObjectPropertyDescriptor property
+                && isCredentialInput(property, model, configuration, conditions)) {
                 fields.add(property);
             }
         }
         return fields;
+    }
+
+    /** A required text property can be supplied by the connection without disclosing it in the form. */
+    public static boolean isRemoteCredentialRequired(
+        @NotNull ObjectPropertyDescriptor property,
+        @NotNull DBAAuthCredentials credentials
+    ) throws ReflectiveOperationException {
+        if (property.isPassword()) {
+            return property.isRequired() || !property.isOptional();
+        }
+        if (!property.isRequired() || property.getDataType() != String.class || property.hasListValueProvider()) {
+            return property.isRequired();
+        }
+        return !(property.readValue(credentials, null, false) instanceof String value) || value.isBlank();
     }
 
     @NotNull
@@ -111,7 +127,10 @@ public class DBAuthUtils {
     }
 
     private static boolean isCredentialInput(
-        @NotNull ObjectPropertyDescriptor property, @NotNull DBAAuthModel<?> model, @NotNull Map<String, Object> conditions
+        @NotNull ObjectPropertyDescriptor property,
+        @NotNull DBAAuthModel<?> model,
+        @NotNull DBPConnectionConfiguration configuration,
+        @NotNull Map<String, Object> conditions
     ) {
         if (property.isAuthMode() || property.hasFeature("file") || property.isHidden() || property.isDesktop()
             || property.isNonSecuredProperty() || property.isExpensive() || property.isLazy() || property.getParent() != null) {
@@ -124,7 +143,8 @@ public class DBAuthUtils {
         var id = property.getId();
         if (model instanceof AuthModelDatabaseNative<?> nativeModel) {
             if (AuthModelDatabaseNativeCredentials.PROP_USER_NAME.equals(id) && !nativeModel.isUserNameApplicable()
-                || AuthModelDatabaseNativeCredentials.PROP_USER_PASSWORD.equals(id) && !nativeModel.isUserPasswordApplicable()) {
+                || AuthModelDatabaseNativeCredentials.PROP_USER_PASSWORD.equals(id)
+                    && !nativeModel.isUserPasswordApplicable(configuration)) {
                 return false;
             }
         }

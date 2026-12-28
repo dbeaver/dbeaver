@@ -154,6 +154,7 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
             DBPConnectionConfiguration current = call.getArgument(1);
             var credentials = new TokenCredentials();
             credentials.setStrategy(current.getAuthProperties().getOrDefault("vendor.setting", "default"));
+            credentials.setIssuer(current.getAuthProperties().getOrDefault("issuer", ""));
             return credentials;
         });
         Mockito.doAnswer(call -> {
@@ -226,11 +227,18 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         Assertions.assertEquals(Boolean.TRUE, actual.getRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS));
         Assertions.assertTrue(source.disconnect(monitor));
         Assertions.assertSame(saved, source.getActualConnectionConfiguration());
+
+        var noOverride = new DBPAuthInfo.Model("example", Map.of("token", "value", "issuer", ""));
+        Assertions.assertThrows(DBException.class, () -> source.connectWithCredentials(monitor, noOverride, id));
+        saved.setAuthProperty("issuer", "configured");
+        Assertions.assertTrue(source.connectWithCredentials(monitor, noOverride, id));
+        Assertions.assertEquals("configured", source.getActualConnectionConfiguration().getAuthProperty("issuer"));
+        Assertions.assertTrue(source.disconnect(monitor));
     }
 
     public static class TokenCredentials implements DBAAuthCredentials {
         private String token = "";
-        private String issuer = "configured";
+        private String issuer = "";
         private String strategy = "default";
 
         @NotNull
@@ -244,7 +252,7 @@ public class DataSourceDescriptorTest extends DBeaverUnitTest {
         }
 
         @NotNull
-        @Property
+        @Property(required = true)
         public String getIssuer() {
             return issuer;
         }

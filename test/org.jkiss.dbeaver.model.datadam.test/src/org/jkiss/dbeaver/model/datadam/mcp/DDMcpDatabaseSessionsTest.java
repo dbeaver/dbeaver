@@ -35,6 +35,7 @@ import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.connection.DBPDriverLoader;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
+import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNativeCredentials;
 import org.jkiss.dbeaver.model.meta.Property;
 import org.jkiss.dbeaver.runtime.properties.PropertyCollector;
 import org.junit.jupiter.api.Assertions;
@@ -213,14 +214,14 @@ class DDMcpDatabaseSessionsTest {
         }
     }
 
-    @Test
-    void derivesAndRevalidatesTheManualFormWithoutExposingSavedSecrets() throws Exception {
+    @NotNull
+    private static DBPDataSourceContainer manualSource(
+        @NotNull DBPAuthModelDescriptor descriptor,
+        @NotNull DBPConnectionConfiguration configuration
+    ) {
         var source = Mockito.mock(DBPDataSourceContainer.class);
         var driver = Mockito.mock(DBPDriver.class);
         var provider = Mockito.mock(DBPDataSourceProvider.class);
-        var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
-        var model = Mockito.mock(DBAAuthModel.class);
-        var configuration = new DBPConnectionConfiguration();
         configuration.setAuthModelId("example");
         configuration.setRuntimeAttribute("cached", "private");
         Mockito.when(source.getId()).thenReturn("source");
@@ -234,18 +235,76 @@ class DDMcpDatabaseSessionsTest {
         Mockito.when(provider.detectConnectionAuthModel(driver, configuration)).thenReturn(descriptor);
         Mockito.when(descriptor.getId()).thenReturn("example");
         Mockito.when(descriptor.isApplicableTo(driver)).thenReturn(true);
+        return source;
+    }
+
+    @Test
+    void tokenOnlySignInIgnoresTheDatabasePassword() {
+        var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
+        var configuration = new DBPConnectionConfiguration();
+        var source = manualSource(descriptor, configuration);
+        var model = new AuthModelDatabaseNative<TokenCredentials>() {
+            @Override
+            public boolean isUserPasswordApplicable(@NotNull DBPConnectionConfiguration config) {
+                return !"automatic".equals(config.getAuthProperty("login"));
+            }
+        };
+        Mockito.doReturn(model).when(descriptor).getInstance();
+        var credentials = new TokenCredentials();
+        credentials.setUserName("configured");
+        var properties = new PropertyCollector(credentials, false);
+        properties.collectProperties(false);
+        Mockito.when(descriptor.createCredentialsSource(Mockito.eq(source), Mockito.any())).thenReturn(properties);
+
+        configuration.setAuthProperty("login", "automatic");
+        var prompt = DDMcpCredentialForm.describe(source);
+        Assertions.assertTrue(prompt.missingRequiredInput());
+        Assertions.assertTrue(prompt.authentication().accepts(Map.of("userName", "", "token", "value")));
+        Assertions.assertFalse(prompt.authentication().accepts(Map.of("userName", "", "token", "value", "userPassword", "")));
+        credentials.setToken("saved");
+        Assertions.assertFalse(DDMcpCredentialForm.describe(source).missingRequiredInput());
+        configuration.setAuthProperty("login", "password");
+        Assertions.assertTrue(DDMcpCredentialForm.describe(source).missingRequiredInput());
+    }
+
+    public static class TokenCredentials extends AuthModelDatabaseNativeCredentials {
+        private String token;
+
+        @Nullable
+        @Property(password = true)
+        public String getToken() {
+            return token;
+        }
+
+        public void setToken(@Nullable String token) {
+            this.token = token;
+        }
+    }
+
+    @Test
+    void derivesAndRevalidatesTheManualFormWithoutExposingSavedSecrets() throws Exception {
+        var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
+        var configuration = new DBPConnectionConfiguration();
+        var source = manualSource(descriptor, configuration);
+        var model = Mockito.mock(DBAAuthModel.class);
         Mockito.when(descriptor.getInstance()).thenReturn(model);
         Mockito.when(model.supportsManualSignIn(configuration)).thenReturn(true);
         Mockito.when(descriptor.createCredentialsSource(Mockito.eq(source), Mockito.any())).thenAnswer(call -> {
             DBPConnectionConfiguration copy = call.getArgument(1);
             Assertions.assertNotSame(configuration, copy);
             Assertions.assertTrue(copy.getRuntimeAttribute().isEmpty());
-            var properties = new PropertyCollector(new ClientCredentials(copy.getAuthProperty("secret")), false);
+            var credentials = new ClientCredentials(copy.getAuthProperty("id"), copy.getAuthProperty("secret"));
+            var properties = new PropertyCollector(credentials, false);
             properties.collectProperties();
             return properties;
         });
         Assertions.assertTrue(DDMcpCredentialForm.describe(source).missingRequiredInput());
         configuration.setAuthProperty("secret", "private-secret");
+        var incomplete = DDMcpCredentialForm.describe(source);
+        Assertions.assertTrue(incomplete.missingRequiredInput());
+        Assertions.assertFalse(incomplete.authentication().fields().getFirst().accepts(" "));
+        configuration.setAuthProperty("id", "private-id");
+        Assertions.assertTrue(DDMcpCredentialForm.describe(source).authentication().fields().getFirst().accepts(""));
         Assertions.assertFalse(DDMcpCredentialForm.describe(source).missingRequiredInput());
         var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
         Mockito.when(catalog.getAllowedConnection("project", "source")).thenReturn(
@@ -286,9 +345,11 @@ class DDMcpDatabaseSessionsTest {
     }
 
     public static class ClientCredentials implements DBAAuthCredentials {
+        private final String id;
         private final String secret;
 
-        ClientCredentials(@Nullable String secret) {
+        ClientCredentials(@Nullable String id, @Nullable String secret) {
+            this.id = id;
             this.secret = secret;
         }
 
@@ -302,10 +363,10 @@ class DDMcpDatabaseSessionsTest {
             }
         }
 
-        @NotNull
-        @Property(name = "Client ID", order = 1)
+        @Nullable
+        @Property(name = "Client ID", order = 1, required = true)
         public String getApplicationIdentity() {
-            return "private-id";
+            return id;
         }
 
         @Nullable
