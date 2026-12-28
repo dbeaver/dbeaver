@@ -182,7 +182,7 @@ public class ResultSetViewer extends Viewer
     private IResultSetFilterManager filterManager;
     @NotNull
     private final IWorkbenchPartSite site;
-    private final ConComposite mainPanel;
+    private final Composite mainPanel;
     private final Composite viewerPanel;
     private final IResultSetDecorator decorator;
     @Nullable
@@ -302,9 +302,14 @@ public class ResultSetViewer extends Viewer
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
 
-        this.mainPanel = new ConComposite(parent);
-        this.mainPanel.setGridLayout(supportsPanels ? 3 : 2);
-        ((GridLayout) this.mainPanel.getLayout()).verticalSpacing = 0;
+        if (parent instanceof CTabFolder) {
+            // Match the theme's Composite page rules instead of showing the tab strip background.
+            this.mainPanel = new Composite(parent, SWT.NONE);
+            CSSUtils.markConnectionTypeColor(mainPanel);
+        } else {
+            this.mainPanel = new ConComposite(parent);
+        }
+        GridLayoutFactory.fillDefaults().numColumns(supportsPanels ? 3 : 2).spacing(0, 0).applyTo(mainPanel);
 
         this.autoRefreshControl = new AutoRefreshControl(
             this.mainPanel, ResultSetViewer.class.getSimpleName(), monitor -> refreshData(null));
