@@ -20,16 +20,11 @@ import org.eclipse.core.expressions.PropertyTester;
 import org.eclipse.ui.internal.Workbench;
 import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.ui.ActionUtils;
-import org.jkiss.dbeaver.ui.UIUtils;
 
 public class AIPropertyTester extends PropertyTester {
 
     public static final String NAMESPACE = "org.jkiss.dbeaver.ui.ai";
     public static final String PROP_IS_DISABLED = "isDisabled";
-
-    public AIPropertyTester() {
-        AISettingsManager.getInstance().addChangedListener(s -> UIUtils.asyncExec(() -> firePropertyChange(PROP_IS_DISABLED)));
-    }
 
     @Override
     public boolean test(Object receiver, String property, Object[] args, Object expectedValue) {
@@ -38,7 +33,8 @@ public class AIPropertyTester extends PropertyTester {
             return false;
         }
         if (property.equals(PROP_IS_DISABLED)) {
-            return AISettingsManager.getInstance().getSettings().isAiDisabled();
+            AISettingsManager.Availability availability = AISettingsManager.getInstance().getAvailability();
+            return availability == null || availability.aiDisabled();
         }
         return false;
     }

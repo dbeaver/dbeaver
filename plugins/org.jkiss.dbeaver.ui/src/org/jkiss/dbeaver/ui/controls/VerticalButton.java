@@ -96,14 +96,14 @@ public class VerticalButton extends Canvas {
         this.addMouseListener(new MouseAdapter() {
             public void mouseDown(MouseEvent e) {
                 isHover = true;
-                hit = true;
+                hit = e.button == 1;
                 redraw();
             }
 
             public void mouseUp(MouseEvent e) {
                 isHover = true;
                 redraw();
-                if (hit) {
+                if (hit && e.button == 1) {
                     Event event = new Event();
                     event.widget = event.item = VerticalButton.this;
                     runAction(event);
@@ -111,6 +111,7 @@ public class VerticalButton extends Canvas {
                 hit = false;
             }
         });
+        addListener(SWT.MenuDetect, event -> hit = false);
         this.addKeyListener(new KeyAdapter() {
             public void keyPressed(KeyEvent e) {
                 if (e.keyCode == '\r' || e.character == ' ') {

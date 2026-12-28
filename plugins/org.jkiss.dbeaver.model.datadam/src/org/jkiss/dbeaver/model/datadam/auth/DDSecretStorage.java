@@ -66,8 +66,11 @@ public final class DDSecretStorage implements DBSSecretController {
 
     /** Checks the secure-storage index without decrypting a value. */
     public static boolean hasStoredSecret(@NotNull String secretId) throws DBException {
-        String scopedId = INSTANCE.currentDamSecretId(secretId);
-        return INSTANCE.defaultController.listSecrets(null).stream().anyMatch(secret -> scopedId.equals(secret.getName()));
+        return INSTANCE.hasEntry(INSTANCE.currentDamSecretId(secretId));
+    }
+
+    private boolean hasEntry(@NotNull String scopedId) throws DBException {
+        return defaultController.listSecrets(null).stream().anyMatch(secret -> scopedId.equals(secret.getName()));
     }
 
     @Nullable
@@ -80,6 +83,9 @@ public final class DDSecretStorage implements DBSSecretController {
     String getEncryptedSecretValue(@NotNull String secretId, @NotNull String damId) throws DBException {
         String scopedId = scopedSecretId(secretId, damId);
         String value = defaultController.getPrivateSecretValue(scopedId);
+        if (value == null && hasEntry(scopedId)) {
+            throw new DBException("Cannot read the stored Dam secret");
+        }
         if (value != null && !defaultController.isPrivateSecretEncrypted(scopedId)) {
             throw new DBException("Stored Dam secret is not encrypted");
         }

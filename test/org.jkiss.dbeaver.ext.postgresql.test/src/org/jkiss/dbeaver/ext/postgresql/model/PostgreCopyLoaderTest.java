@@ -30,6 +30,8 @@ import org.mockito.Mockito;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.math.BigDecimal;
+import java.sql.Types;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -61,6 +63,36 @@ public class PostgreCopyLoaderTest {
             Arguments.of("a\nb", "\"a\nb\""),
             Arguments.of("a\rb", "\"a\rb\""),
             Arguments.of("a\r\nb", "\"a\r\nb\"")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("numericCells")
+    public void formatsNumericCellsForTargetColumn(@NotNull Number value, int targetType, @NotNull String expected) {
+        Assertions.assertEquals(expected, PostgreCopyLoader.convertNumberValueToCell(value, targetType));
+    }
+
+    @NotNull
+    private static Stream<Arguments> numericCells() {
+        return Stream.of(
+            Arguments.of(new BigDecimal("1.0"), Types.INTEGER, "1"),
+            Arguments.of(new BigDecimal("-12.00"), Types.SMALLINT, "-12"),
+            Arguments.of(new BigDecimal("1E+3"), Types.INTEGER, "1000"),
+            Arguments.of(new BigDecimal("9223372036854775807.0"), Types.BIGINT, "9223372036854775807"),
+            Arguments.of(new BigDecimal("1.5"), Types.INTEGER, "1.5"),
+            Arguments.of(new BigDecimal("9223372036854775808.0"), Types.BIGINT, "9223372036854775808.0"),
+            Arguments.of(new BigDecimal("1.0"), Types.NUMERIC, "1.0"),
+            Arguments.of(12L, Types.BIGINT, "12"),
+            Arguments.of(1.0d, Types.INTEGER, "1"),
+            Arguments.of(-2.0f, Types.SMALLINT, "-2"),
+            Arguments.of(-0.0d, Types.INTEGER, "0"),
+            Arguments.of(1.5d, Types.INTEGER, "1.5"),
+            Arguments.of(1.0d, Types.NUMERIC, "1.0"),
+            Arguments.of(-0x1.0p63, Types.BIGINT, "-9223372036854775808"),
+            Arguments.of(Math.nextDown(0x1.0p63), Types.BIGINT, "9223372036854774784"),
+            Arguments.of(0x1.0p63, Types.BIGINT, Double.toString(0x1.0p63)),
+            Arguments.of(Double.NaN, Types.INTEGER, "NaN"),
+            Arguments.of(Double.POSITIVE_INFINITY, Types.INTEGER, "Infinity")
         );
     }
 

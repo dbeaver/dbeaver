@@ -150,6 +150,9 @@
                 icon="icons/panel_metadata.svg"
                 default="false"
                 class="org.jkiss.dbeaver.ui.controls.resultset.panel.metadata.MetaDataPanel">
+            <supports type="columns"/>
+            <supports type="document"/>
+            <supports type="custom"/>
         </panel>
         <panel
                 id="results-grouping"

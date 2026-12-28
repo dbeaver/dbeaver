@@ -196,8 +196,13 @@ public class ResultsetFindReplaceOverlay extends FindReplaceOverlay {
         }
 
         private void applyFilterAction(@Nullable SearchQuickFilterInfo quickFilter) {
-            resultsetPresentation.getController().getModel().setQuickFilter(quickFilter);
-            resultsetPresentation.refreshData(false, false, false);
+            var controller = resultsetPresentation.getController();
+            controller.getModel().setQuickFilter(quickFilter);
+            if (controller instanceof ResultSetViewer viewer) {
+                viewer.refreshPresentations(false, false, false);
+            } else {
+                resultsetPresentation.refreshData(false, false, false);
+            }
             this.setExtrasVisibility(quickFilter != null);
         }
 

@@ -17,28 +17,39 @@
 package org.jkiss.dbeaver.ext.postgresql.edit;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.postgresql.PostgreTestUtils;
 import org.jkiss.dbeaver.ext.postgresql.model.*;
+import org.jkiss.dbeaver.model.DBConstants;
+import org.jkiss.dbeaver.model.edit.DBEPersistAction;
+import org.jkiss.dbeaver.model.exec.DBExecUtils;
 import org.jkiss.dbeaver.model.impl.edit.DBECommandAbstract;
+import org.jkiss.dbeaver.model.impl.edit.TestCommandContext;
 import org.jkiss.dbeaver.model.struct.DBSEntityConstraintType;
+import org.jkiss.dbeaver.runtime.properties.PropertySourceEditable;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 
 import java.util.Collections;
+import java.util.List;
 
 public class PostgreConstraintManagerTest extends DBeaverUnitTest {
 
     private PostgreTableRegular table;
     private PostgreTableColumn column;
+    private PostgreExecutionContext executionContext;
 
     @BeforeEach
     public void setUp() throws Exception {
         PostgreDataSource dataSource = new PostgreDataSource(configureTestContainer("postgresql"), "PG Test", "postgres");
         PostgreRole user = new PostgreRole(null, "tester", "test", true);
         PostgreDatabase database = dataSource.createDatabaseImpl(monitor, "testdb", user, null, null, null);
+        executionContext = new PostgreExecutionContext(database, "Test");
         PostgreSchema schema = new PostgreSchema(database, "test_schema", user);
         table = new PostgreTableRegular(schema);
         table.setName("test_table");
@@ -94,6 +105,43 @@ public class PostgreConstraintManagerTest extends DBeaverUnitTest {
         constraint.setSource("id > 0");
 
         Assertions.assertEquals("CONSTRAINT id_positive CHECK (id > 0)", generateDeclaration(constraint));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    public void clearsConstraintComment(@Nullable String comment) throws DBException {
+        Assertions.assertEquals(
+            List.of("COMMENT ON CONSTRAINT table_pk ON test_schema.test_table IS NULL"),
+            generateCommentChangeScripts(comment)
+        );
+    }
+
+    @Test
+    public void quotesNewConstraintComment() throws DBException {
+        Assertions.assertEquals(
+            List.of("COMMENT ON CONSTRAINT table_pk ON test_schema.test_table IS 'it''s a key'"),
+            generateCommentChangeScripts("it's a key")
+        );
+    }
+
+    @Test
+    public void skipsUnchangedConstraintComment() throws DBException {
+        Assertions.assertEquals(List.of(), generateCommentChangeScripts("Old comment"));
+    }
+
+    @NotNull
+    private List<String> generateCommentChangeScripts(@Nullable String comment) throws DBException {
+        PostgreTableConstraint constraint = createConstraint("table_pk", DBSEntityConstraintType.PRIMARY_KEY);
+        constraint.setDescription("Old comment");
+        constraint.setPersisted(true);
+        TestCommandContext commandContext = new TestCommandContext(executionContext, false);
+        PropertySourceEditable properties = new PropertySourceEditable(commandContext, constraint, constraint);
+        properties.collectProperties();
+        properties.setPropertyValue(monitor, DBConstants.PROP_ID_DESCRIPTION, comment);
+        return DBExecUtils.getActionsListFromCommandContext(monitor, commandContext, executionContext, Collections.emptyMap(), null)
+            .stream()
+            .map(DBEPersistAction::getScript)
+            .toList();
     }
 
     @NotNull

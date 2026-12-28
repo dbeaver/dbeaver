@@ -29,7 +29,7 @@ import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.BaseThemeSettings;
 
 /**
- * A composite with a title label above its client.
+ * A composite with a title and an optional right-aligned control above its client.
  * <p>
  * Example usage:
  * <pre>{@code
@@ -39,7 +39,7 @@ import org.jkiss.dbeaver.ui.BaseThemeSettings;
  * Composite client = new Composite(titledComposite, SWT.NONE);
  * // ... add controls to client composite
  *
- * titledComposite.setContent(client);
+ * titledComposite.setClient(client);
  * }</pre>
  *
  * <dl>
@@ -47,11 +47,21 @@ import org.jkiss.dbeaver.ui.BaseThemeSettings;
  * </dl>
  */
 public final class TitledComposite extends Composite {
+    private static final int DEFAULT_CLIENT_INDENT = 7;
+    static final int HEADER_SPACING = 6;
+
     final Label title;
+    final int clientIndent;
+    private Control headerControl;
     Control client;
 
     public TitledComposite(@NotNull Composite parent, int style) {
+        this(parent, style, DEFAULT_CLIENT_INDENT);
+    }
+
+    public TitledComposite(@NotNull Composite parent, int style, int clientIndent) {
         super(parent, checkStyle(style));
+        this.clientIndent = Math.max(0, clientIndent);
         super.setLayout(new TitledCompositeLayout());
 
         title = new Label(this, SWT.NONE);
@@ -108,6 +118,34 @@ public final class TitledComposite extends Composite {
         title.setCursor(string == null || string.isEmpty() ? null : getDisplay().getSystemCursor(SWT.CURSOR_HELP));
     }
 
+    @Nullable
+    public Control getHeaderControl() {
+        return headerControl == null || headerControl.isDisposed() ? null : headerControl;
+    }
+
+    /**
+     * Places a child control, such as a toolbar, to the right of the title.
+     * Replacing or clearing the control hides the previous one without disposing it.
+     */
+    public void setHeaderControl(@Nullable Control control) {
+        checkWidget();
+        if (control != null && control.getParent() != this) {
+            SWT.error(SWT.ERROR_INVALID_PARENT);
+        }
+        Control previous = getHeaderControl();
+        if (previous == control) {
+            return;
+        }
+        if (previous != null) {
+            previous.setVisible(false);
+        }
+        headerControl = control;
+        if (control != null) {
+            control.setVisible(true);
+        }
+        requestLayout();
+    }
+
     /**
      * Gets the client control.
      *
@@ -132,15 +170,14 @@ public final class TitledComposite extends Composite {
     }
 
     private void paintSeparator(@NotNull GC gc) {
-        Rectangle bounds = getBounds();
         Rectangle label = title.getBounds();
-
-        gc.setForeground(gc.getDevice().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-        gc.drawLine(
-            label.x + label.width + 6,
-            label.y + label.height / 2,
-            bounds.width,
-            label.y + label.height / 2
-        );
+        Control header = getHeaderControl();
+        int start = label.x + label.width + HEADER_SPACING;
+        int end = header == null ? getClientArea().width : header.getBounds().x - HEADER_SPACING;
+        if (start < end) {
+            int y = label.y + label.height / 2;
+            gc.setForeground(gc.getDevice().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
+            gc.drawLine(start, y, end, y);
+        }
     }
 }

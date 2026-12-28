@@ -891,6 +891,7 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
 
     public PostgreDialect() {
         super("PostgreSQL", "postgresql");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_LOWER, PostgreConstants.CATALOG_SCHEMA_NAME);
     }
 
     public void addExtraKeywords(String... keywords) {
