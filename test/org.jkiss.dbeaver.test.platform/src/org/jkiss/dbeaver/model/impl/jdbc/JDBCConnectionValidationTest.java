@@ -22,39 +22,78 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.access.DBAAuthCredentials;
 import org.jkiss.dbeaver.model.access.DBAAuthModel;
+import org.jkiss.dbeaver.model.access.DBAuthUtils;
 import org.jkiss.dbeaver.model.connection.DBPAuthModelDescriptor;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
+import org.jkiss.dbeaver.model.preferences.DBPPropertyDescriptor;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.sql.Connection;
 import java.sql.Driver;
+import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 
 public class JDBCConnectionValidationTest {
-    @Test
-    public void rejectsBeforeDriverConnectAndFinishesAuthentication() throws Exception {
-        DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class, Mockito.RETURNS_DEEP_STUBS);
+    private final DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class, Mockito.RETURNS_DEEP_STUBS);
+    private final DBPDriver driver = container.getDriver();
+    private final DBPConnectionConfiguration configuration = new DBPConnectionConfiguration();
+    @SuppressWarnings("unchecked")
+    private final DBAAuthModel<DBAAuthCredentials> authModel = Mockito.mock(DBAAuthModel.class);
+    private final VoidProgressMonitor monitor = new VoidProgressMonitor();
+    private TestDataSource dataSource;
+
+    @BeforeEach
+    public void setUp() {
         Mockito.when(container.getDataSource()).thenReturn(null);
         Mockito.when(container.getDriverSubstitution()).thenReturn(null);
-        DBPDriver driver = container.getDriver();
-        DBPConnectionConfiguration configuration = new DBPConnectionConfiguration();
         configuration.setUrl("jdbc:h2:mem:test");
         DBPAuthModelDescriptor authDescriptor = Mockito.mock(DBPAuthModelDescriptor.class);
         Mockito.when(driver.getDataSourceProvider().detectConnectionAuthModel(driver, configuration)).thenReturn(authDescriptor);
         Mockito.when(authDescriptor.isApplicableTo(driver)).thenReturn(true);
-        @SuppressWarnings("unchecked")
-        DBAAuthModel<DBAAuthCredentials> authModel = Mockito.mock(DBAAuthModel.class);
         Mockito.when(authDescriptor.getInstance()).thenReturn(authModel);
-        TestDataSource dataSource = Mockito.mock(TestDataSource.class, Mockito.withSettings()
+        dataSource = Mockito.mock(TestDataSource.class, Mockito.withSettings()
             .useConstructor(container, Mockito.mock(SQLDialect.class)).defaultAnswer(Mockito.CALLS_REAL_METHODS));
-        VoidProgressMonitor monitor = new VoidProgressMonitor();
+    }
+
+    @Test
+    public void remoteSignInPreservesDriverSettingsAndAllowsNewCredentials() throws Exception {
+        configuration.setRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS, true);
+        configuration.setProperty("vendor.route", "configured");
+        Mockito.when(driver.getConnectionProperties()).thenReturn(Map.of("cluster", "configured"));
+        Mockito.when(driver.getDefaultConnectionProperties()).thenReturn(Map.of("region", "default"));
+        var main = Mockito.mock(DBPPropertyDescriptor.class);
+        Mockito.when(main.getId()).thenReturn("instance");
+        Mockito.when(driver.getMainPropertyDescriptors()).thenReturn(new DBPPropertyDescriptor[] { main });
+        Mockito.doThrow(new DBCException("Reached validation")).when(dataSource)
+            .validateConnectionProperties(Mockito.anyString(), Mockito.any());
+        for (String key : List.of("vendor.route", "cluster", "CLUSTER", "region", "instance", "token")) {
+            Mockito.doAnswer(invocation -> {
+                Properties properties = invocation.getArgument(4);
+                properties.setProperty(key, "new");
+                return null;
+            }).when(authModel).initAuthentication(Mockito.eq(monitor), Mockito.eq(dataSource), Mockito.any(),
+                Mockito.eq(configuration), Mockito.any());
+
+            var failure = Assertions.assertThrows(DBCException.class,
+                () -> dataSource.openConnection(monitor, null, configuration, "test"));
+            Assertions.assertEquals("token".equals(key) ? "Reached validation" : "Database connection settings changed",
+                failure.getMessage(), key);
+        }
+        Mockito.verify(authModel, Mockito.times(6)).endAuthentication(Mockito.eq(container), Mockito.eq(configuration), Mockito.any());
+        Mockito.verify(dataSource, Mockito.never()).createDriverInstance(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    public void rejectsBeforeDriverConnectAndFinishesAuthentication() throws Exception {
         Driver jdbcDriver = Mockito.mock(Driver.class);
         Mockito.doReturn(jdbcDriver).when(dataSource).createDriverInstance(monitor, driver);
         Mockito.doAnswer(invocation -> {

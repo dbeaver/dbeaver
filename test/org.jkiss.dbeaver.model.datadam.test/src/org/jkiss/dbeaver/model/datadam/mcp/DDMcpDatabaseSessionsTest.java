@@ -19,10 +19,13 @@ package org.jkiss.dbeaver.model.datadam.mcp;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication;
 import com.dbeaver.datadam.mcp.api.model.DDMcpDatabaseAuthentication.Request;
 import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPDataSourceProvider;
 import org.jkiss.dbeaver.model.DBPEvent;
+import org.jkiss.dbeaver.model.access.DBAAuthCredentials;
+import org.jkiss.dbeaver.model.access.DBAAuthModel;
 import org.jkiss.dbeaver.model.app.DBPDataSourceRegistry;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
@@ -32,6 +35,8 @@ import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
 import org.jkiss.dbeaver.model.connection.DBPDriverLoader;
 import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
+import org.jkiss.dbeaver.model.meta.Property;
+import org.jkiss.dbeaver.runtime.properties.PropertyCollector;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -81,6 +86,8 @@ class DDMcpDatabaseSessionsTest {
         var provider = Mockito.mock(DBPDataSourceProvider.class);
         Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
         var authModel = original.getAuthModelDescriptor();
+        Mockito.when(authModel.isApplicableTo(driver)).thenReturn(true);
+        Mockito.doReturn(AuthModelDatabaseNative.INSTANCE).when(authModel).getInstance();
         Mockito.when(provider.detectConnectionAuthModel(driver, original)).thenReturn(authModel);
         Mockito.when(source.getDriver()).thenReturn(driver);
         var loader = Mockito.mock(DBPDriverLoader.class);
@@ -207,7 +214,203 @@ class DDMcpDatabaseSessionsTest {
     }
 
     @Test
-    void offersBrowserSignInOnlyForHostBasedNativeConnections() {
+    void derivesAndRevalidatesTheManualFormWithoutExposingSavedSecrets() throws Exception {
+        var source = Mockito.mock(DBPDataSourceContainer.class);
+        var driver = Mockito.mock(DBPDriver.class);
+        var provider = Mockito.mock(DBPDataSourceProvider.class);
+        var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
+        var model = Mockito.mock(DBAAuthModel.class);
+        var configuration = new DBPConnectionConfiguration();
+        configuration.setAuthModelId("example");
+        configuration.setRuntimeAttribute("cached", "private");
+        Mockito.when(source.getId()).thenReturn("source");
+        Mockito.when(source.getDriver()).thenReturn(driver);
+        Mockito.when(source.getRegistry()).thenReturn(Mockito.mock(DBPDataSourceRegistry.class));
+        Mockito.when(source.getConnectionConfiguration()).thenReturn(configuration);
+        var loader = Mockito.mock(DBPDriverLoader.class);
+        Mockito.when(driver.getDriverLoader(source)).thenReturn(loader);
+        Mockito.when(loader.isDriverInstalled()).thenReturn(true);
+        Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
+        Mockito.when(provider.detectConnectionAuthModel(driver, configuration)).thenReturn(descriptor);
+        Mockito.when(descriptor.getId()).thenReturn("example");
+        Mockito.when(descriptor.isApplicableTo(driver)).thenReturn(true);
+        Mockito.when(descriptor.getInstance()).thenReturn(model);
+        Mockito.when(model.supportsManualSignIn(configuration)).thenReturn(true);
+        Mockito.when(descriptor.createCredentialsSource(Mockito.eq(source), Mockito.any())).thenAnswer(call -> {
+            DBPConnectionConfiguration copy = call.getArgument(1);
+            Assertions.assertNotSame(configuration, copy);
+            Assertions.assertTrue(copy.getRuntimeAttribute().isEmpty());
+            var properties = new PropertyCollector(new ClientCredentials(copy.getAuthProperty("secret")), false);
+            properties.collectProperties();
+            return properties;
+        });
+        Assertions.assertTrue(DDMcpCredentialForm.describe(source).missingRequiredInput());
+        configuration.setAuthProperty("secret", "private-secret");
+        Assertions.assertFalse(DDMcpCredentialForm.describe(source).missingRequiredInput());
+        var catalog = Mockito.mock(DDMcpConnectionCatalog.class);
+        Mockito.when(catalog.getAllowedConnection("project", "source")).thenReturn(
+            new DDMcpConnectionCatalog.AvailableConnection(Mockito.mock(DBPProject.class), source, true));
+        try (var sessions = new DDMcpDatabaseSessions(new DDMcpDatabaseSessions.BrowserSignIns())) {
+            var id = sessions.request("client", "query", "project", source);
+            var response = sessions.authenticate(Request.describe("query", id), catalog);
+            var form = response.authentication();
+            Assertions.assertEquals("properties:example", form.modelId());
+            Assertions.assertEquals(List.of("applicationIdentity", "clientSecret", "flag", "httpPath", "issuer", "mode", "host"),
+                form.fields().stream().map(DDMcpDatabaseAuthentication.Field::id).toList());
+            Assertions.assertFalse(response.toString().contains("private"));
+            Assertions.assertEquals("private", configuration.getRuntimeAttribute("cached"));
+            var values = Map.of(
+                "applicationIdentity", "app", "clientSecret", "new-secret", "httpPath", "/warehouse",
+                "issuer", "custom", "flag", "true", "mode", "WEST", "host", "identity"
+            );
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(
+                Request.submit("query", id, "properties:other", values), catalog).status());
+            for (String setting : List.of(
+                "hostName", "port", "database", "url", "strategy", "authType", "mechanism", "alias", "tenantId", "readOnly", "hidden"
+            )) {
+                var invalid = new java.util.HashMap<>(values);
+                invalid.put(setting, "INTERACTIVE");
+                Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(
+                    Request.submit("query", id, form.modelId(), invalid), catalog).status(), setting);
+            }
+            Mockito.verify(source, Mockito.never()).connectWithCredentials(Mockito.any(), Mockito.any(), Mockito.any());
+
+            var submit = Request.submit("query", id, form.modelId(), values);
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.FAILED, sessions.authenticate(submit, catalog).status());
+            Mockito.verify(source).connectWithCredentials(Mockito.any(), Mockito.argThat(input ->
+                input instanceof DBPAuthInfo.Model properties && properties.getModelId().equals("example")
+                    && properties.getProperties().equals(values)), Mockito.eq(id));
+            Mockito.when(model.supportsManualSignIn(configuration)).thenReturn(false);
+            Assertions.assertEquals(DDMcpDatabaseAuthentication.Status.EXPIRED, sessions.authenticate(submit, catalog).status());
+        }
+    }
+
+    public static class ClientCredentials implements DBAAuthCredentials {
+        private final String secret;
+
+        ClientCredentials(@Nullable String secret) {
+            this.secret = secret;
+        }
+
+        public enum Mode {
+            FIRST, INTERACTIVE;
+
+            @NotNull
+            @Override
+            public String toString() {
+                return "Localized mode";
+            }
+        }
+
+        @NotNull
+        @Property(name = "Client ID", order = 1)
+        public String getApplicationIdentity() {
+            return "private-id";
+        }
+
+        @Nullable
+        @Property(name = "Client secret", order = 2, password = true, hideExpr = "object.strategy != 'FIRST'")
+        public String getClientSecret() {
+            return secret;
+        }
+
+        @NotNull
+        @Property(name = "Sign-in method", order = 3, authMode = true)
+        public Mode getStrategy() {
+            return Mode.FIRST;
+        }
+
+        @Property(name = "Flag", order = 4)
+        public boolean isFlag() {
+            return false;
+        }
+
+        @NotNull
+        @Property(name = "HTTP path", order = 5)
+        public String getHttpPath() {
+            return "private-path";
+        }
+
+        @NotNull
+        @Property(name = "Tenant", nonSecuredProperty = true)
+        public String getTenantId() {
+            return "private-tenant";
+        }
+
+        @NotNull
+        @Property(name = "Read only", readOnlyExpr = "object.strategy == 'FIRST'")
+        public String getReadOnly() {
+            return "private-setting";
+        }
+
+        @NotNull
+        @Property(name = "Issuer", order = 6)
+        public String getIssuer() {
+            return "private-issuer";
+        }
+
+        public enum Region { EAST, WEST }
+
+        @NotNull
+        @Property(name = "Region", order = 7)
+        public Region getMode() {
+            return Region.EAST;
+        }
+
+        @NotNull
+        @Property(name = "Identity provider", order = 8, keyName = "hostName")
+        public String getHost() {
+            return "private-identity";
+        }
+
+        @NotNull
+        @Property(name = "Protected", authMode = true)
+        public String getAuthType() {
+            return "configured";
+        }
+
+        @NotNull
+        @Property(name = "Protected", authMode = true)
+        public String getMechanism() {
+            return "configured";
+        }
+
+        @NotNull
+        @Property(name = "Hidden", password = true, hidden = true)
+        public String getHidden() {
+            return "private-hidden";
+        }
+
+        @Override
+        public boolean isComplete() {
+            return true;
+        }
+    }
+
+    @Test
+    void excludesDesktopOnlyAndExternallyManagedModelsBeforeCreatingTheForm() {
+        var source = Mockito.mock(DBPDataSourceContainer.class);
+        var driver = Mockito.mock(DBPDriver.class);
+        var provider = Mockito.mock(DBPDataSourceProvider.class);
+        var configuration = new DBPConnectionConfiguration();
+        var descriptor = Mockito.mock(DBPAuthModelDescriptor.class);
+        Mockito.when(source.getConnectionConfiguration()).thenReturn(configuration);
+        Mockito.when(source.getRegistry()).thenReturn(Mockito.mock(DBPDataSourceRegistry.class));
+        Mockito.when(source.getDriver()).thenReturn(driver);
+        Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
+        Mockito.when(provider.detectConnectionAuthModel(driver, configuration)).thenReturn(descriptor);
+        Mockito.when(descriptor.isApplicableTo(driver)).thenReturn(true);
+        Mockito.when(descriptor.isDesktopModel()).thenReturn(true);
+        Assertions.assertNull(DDMcpCredentialForm.describe(source));
+        Mockito.when(descriptor.isDesktopModel()).thenReturn(false);
+        Mockito.when(source.getRequiredExternalAuth()).thenReturn("external");
+        Assertions.assertNull(DDMcpCredentialForm.describe(source));
+        Mockito.verify(descriptor, Mockito.never()).getInstance();
+        Mockito.verify(descriptor, Mockito.never()).createCredentialsSource(Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void offersNativeBrowserSignInOnlyForHostBasedConnections() {
         var source = Mockito.mock(DBPDataSourceContainer.class);
         var registry = Mockito.mock(DBPDataSourceRegistry.class);
         var driver = Mockito.mock(DBPDriver.class);
@@ -218,17 +421,22 @@ class DDMcpDatabaseSessionsTest {
         Mockito.when(source.getDriver()).thenReturn(driver);
         Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
         var authModel = configuration.getAuthModelDescriptor();
+        Mockito.when(authModel.isApplicableTo(driver)).thenReturn(true);
+        Mockito.doReturn(AuthModelDatabaseNative.INSTANCE).when(authModel).getInstance();
         Mockito.when(provider.detectConnectionAuthModel(driver, configuration)).thenReturn(authModel);
 
-        Assertions.assertTrue(DDMcpDatabaseSessions.supportsAuthentication(source));
+        Assertions.assertNotNull(DDMcpCredentialForm.describe(source));
         configuration.setConfigurationType(DBPDriverConfigurationType.URL);
-        Assertions.assertFalse(DDMcpDatabaseSessions.supportsAuthentication(source));
+        Assertions.assertNull(DDMcpCredentialForm.describe(source));
     }
 
     @NotNull
     private static DBPConnectionConfiguration nativeConfiguration() {
         var model = Mockito.mock(DBPAuthModelDescriptor.class);
         Mockito.when(model.getId()).thenReturn(AuthModelDatabaseNative.ID);
+        var properties = new PropertyCollector(AuthModelDatabaseNative.INSTANCE.createCredentials(), false);
+        properties.collectProperties();
+        Mockito.when(model.createCredentialsSource(null, null)).thenReturn(properties);
         var configuration = Mockito.spy(new DBPConnectionConfiguration());
         Mockito.doReturn(model).when(configuration).getAuthModelDescriptor();
         return configuration;

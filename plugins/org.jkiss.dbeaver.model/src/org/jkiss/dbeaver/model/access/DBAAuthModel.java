@@ -36,6 +36,11 @@ public interface DBAAuthModel<CREDENTIALS extends DBAAuthCredentials> {
         return true;
     }
 
+    /** Whether the configured flow can sign in with form credentials alone, without interactive authorization. */
+    default boolean supportsManualSignIn(@NotNull DBPConnectionConfiguration configuration) {
+        return isCredentialsPromptRequired();
+    }
+
     @NotNull
     CREDENTIALS createCredentials();
 

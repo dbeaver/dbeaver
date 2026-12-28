@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBAAuthCredentials;
 import org.jkiss.dbeaver.model.access.DBAAuthModel;
+import org.jkiss.dbeaver.model.access.DBAuthUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.connection.*;
 import org.jkiss.dbeaver.model.exec.*;
@@ -207,6 +208,11 @@ public abstract class JDBCDataSource extends AbstractDataSource
 
         DBAAuthModel<DBAAuthCredentials> authModel = authModelDescriptor.getInstance();
 
+        // A remote sign-in may add credentials but must preserve the effective driver and connection settings.
+        boolean remote = Boolean.TRUE.equals(connectionInfo.getRuntimeAttribute(DBAuthUtils.RUNTIME_ATTR_REMOTE_CREDENTIALS));
+        var target = remote ? new DBPConnectionConfiguration(connectionInfo) : null;
+        var initialProperties = remote ? (Properties) connectProps.clone() : null;
+
         // Obtain connection
         try {
             if (connectionConfigurer != null) {
@@ -230,9 +236,9 @@ public abstract class JDBCDataSource extends AbstractDataSource
                 final String port = connectionInfo.getHostPort();
                 final String database = connectionInfo.getDatabaseName();
                 authResult = authModel.initAuthentication(monitor, this, credentials, connectionInfo, connectProps);
-                if (!CommonUtils.equalObjects(host, connectionInfo.getHostName()) ||
+                if (!remote && (!CommonUtils.equalObjects(host, connectionInfo.getHostName()) ||
                     !CommonUtils.equalObjects(port, connectionInfo.getHostPort()) ||
-                    !CommonUtils.equalObjects(database, connectionInfo.getDatabaseName())) {
+                    !CommonUtils.equalObjects(database, connectionInfo.getDatabaseName()))) {
                     url = getConnectionURL(connectionInfo);
                     log.debug("Configuration info was changed after auth initialization. Connection URL was updated to: " + url);
                 }
@@ -243,6 +249,10 @@ public abstract class JDBCDataSource extends AbstractDataSource
             JDBCConnectionOpener connectTask = null;
             boolean openTaskFinished;
             try {
+                if (remote && (!DBAuthUtils.hasSameRemoteTarget(target, connectionInfo)
+                    || !preservesDriverProperties(driver, initialProperties, connectProps))) {
+                    throw new DBCException("Database connection settings changed");
+                }
                 try {
                     this.fixupConnectionProperties(monitor, connectionInfo, url, connectProps);
                 } catch (DBException e) {
@@ -326,6 +336,25 @@ public abstract class JDBCDataSource extends AbstractDataSource
         catch (Throwable e) {
             throw new DBCConnectException("Unexpected driver error occurred while connecting to the database", e);
         }
+    }
+
+    private static boolean preservesDriverProperties(@NotNull DBPDriver driver, @NotNull Properties before, @NotNull Properties after) {
+        if (!after.entrySet().containsAll(before.entrySet())) {
+            return false;
+        }
+        // Drivers may match keys case-insensitively. A differently cased key must not override an existing setting.
+        var settings = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        settings.addAll(before.stringPropertyNames());
+        settings.addAll(driver.getDefaultConnectionProperties().keySet());
+        for (var property : driver.getMainPropertyDescriptors()) {
+            settings.add(property.getId());
+        }
+        for (var key : after.stringPropertyNames()) {
+            if (!before.containsKey(key) && settings.contains(key)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     protected void validateConnectionParameters(

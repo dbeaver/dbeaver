@@ -168,11 +168,7 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                 throw new DDMcpFunctionException(DDMcpFunctionErrorCode.ACCESS_DENIED,
                     "Restore the protected Dam route and retry this database request");
             }
-            boolean canRequestAuthentication = binding != null && DDMcpDatabaseSessions.supportsAuthentication(source);
             boolean signInRequired = binding != null && databaseSessions.requiresBrowserSignIn(binding, projectId, datasourceId);
-            if (signInRequired && !canRequestAuthentication) {
-                throw authenticatedSessionUnavailable();
-            }
             // A remote tool call cannot interact with the desktop driver download dialog.
             boolean needsConnection = !source.isConnected() && !source.isConnecting();
             if ((signInRequired || needsConnection) && !DDMcpDatabaseSessions.isDriverInstalled(source)) {
@@ -182,22 +178,28 @@ public class DDMcpDesktopFunctionService implements DDMcpFunctionService, AutoCl
                     true);
             }
             if (signInRequired) {
-                if (source.isConnected()) {
+                if (source.isConnected() || DDMcpCredentialForm.describe(source) == null) {
                     throw authenticatedSessionUnavailable();
                 }
                 return authenticationRequired(binding, call.functionId(), projectId, source);
             }
             AIDatabaseContext context;
+            DDMcpCredentialForm form = null;
             try {
-                if (canRequestAuthentication && needsConnection && !source.isCredentialsSaved()) {
-                    return authenticationRequired(binding, call.functionId(), projectId, source);
+                if (binding != null && needsConnection && DDMcpCredentialForm.isCandidate(source)) {
+                    // Resolve stored settings before determining the active authentication mode.
+                    boolean saved = source.isCredentialsSaved();
+                    form = DDMcpCredentialForm.describe(source);
+                    if (form != null && (!saved || form.missingRequiredInput())) {
+                        return authenticationRequired(binding, call.functionId(), projectId, source);
+                    }
                 }
                 context = createDatabaseContext(source, null, monitor);
             } catch (DBException e) {
                 if (isMasterPasswordRequired(e)) {
                     throw masterPasswordRequired();
                 }
-                if (canRequestAuthentication && isAuthenticationFailure(source, e)) {
+                if (form != null && isAuthenticationFailure(source, e)) {
                     return authenticationRequired(binding, call.functionId(), projectId, source);
                 }
                 throw e;

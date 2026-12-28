@@ -164,6 +164,11 @@ public @interface Property
      */
     boolean nonSecuredProperty() default false;
 
+    /**
+     * Selects the authentication mode. Remote sign-in must preserve the configured value.
+     */
+    boolean authMode() default false;
+
     boolean required() default false;
 
     /**

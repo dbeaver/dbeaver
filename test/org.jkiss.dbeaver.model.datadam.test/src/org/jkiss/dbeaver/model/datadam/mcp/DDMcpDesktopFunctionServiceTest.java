@@ -53,6 +53,7 @@ import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.net.DBWHandlerConfiguration;
 import org.jkiss.dbeaver.model.net.DBWHandlerDescriptor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
+import org.jkiss.dbeaver.runtime.properties.PropertyCollector;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -162,6 +163,11 @@ class DDMcpDesktopFunctionServiceTest {
         Mockito.when(loader.isDriverInstalled()).thenReturn(installed);
         Mockito.when(driver.getDataSourceProvider()).thenReturn(provider);
         Mockito.when(auth.getId()).thenReturn(AuthModelDatabaseNative.ID);
+        Mockito.when(auth.isApplicableTo(driver)).thenReturn(true);
+        Mockito.doReturn(AuthModelDatabaseNative.INSTANCE).when(auth).getInstance();
+        var properties = new PropertyCollector(AuthModelDatabaseNative.INSTANCE.createCredentials(), false);
+        properties.collectProperties();
+        Mockito.when(auth.createCredentialsSource(null, null)).thenReturn(properties);
         Mockito.when(provider.detectConnectionAuthModel(driver, configuration)).thenReturn(auth);
         Mockito.when(source.isCredentialsSaved()).thenAnswer(call -> {
             if (storageLocked) {

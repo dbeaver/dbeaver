@@ -25,12 +25,8 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.DBPEvent;
 import org.jkiss.dbeaver.model.DBPEventListener;
-import org.jkiss.dbeaver.model.access.DBACredentialsProvider;
-import org.jkiss.dbeaver.model.access.DBAUserCredentialsProvider;
 import org.jkiss.dbeaver.model.connection.DBPAuthInfo;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
-import org.jkiss.dbeaver.model.connection.DBPDriverConfigurationType;
-import org.jkiss.dbeaver.model.impl.auth.AuthModelDatabaseNative;
 import org.jkiss.dbeaver.model.runtime.VoidProgressMonitor;
 import org.jkiss.dbeaver.model.secret.DBSSecretPromptContext;
 
@@ -73,16 +69,6 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     static boolean isDriverInstalled(@NotNull DBPDataSourceContainer source) {
         var loader = source.getDriver().getDriverLoader(source);
         return loader.isDriverInstalled() && !loader.needsExternalDependencies();
-    }
-
-    static boolean supportsAuthentication(@NotNull DBPDataSourceContainer source) {
-        var configuration = source.getConnectionConfiguration();
-        var driver = source.getDriver();
-        return configuration.getConfigurationType() == DBPDriverConfigurationType.MANUAL
-            && !source.isSharedCredentials() && !driver.isAnonymousAccess()
-            && !(source.getOrigin() instanceof DBACredentialsProvider)
-            && source.getRegistry().getAuthCredentialsProvider() == null
-            && AuthModelDatabaseNative.ID.equals(driver.getDataSourceProvider().detectConnectionAuthModel(driver, configuration).getId());
     }
 
     @Nullable
@@ -156,7 +142,12 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 return expired();
             }
             var source = catalog.getAllowedConnection(session.signIn.projectId(), session.signIn.sourceId()).connection();
-            if (source != session.source || !supportsAuthentication(source) || !session.hasCurrentConfiguration()) {
+            if (source != session.source || !session.hasCurrentConfiguration()) {
+                remove(session);
+                return expired();
+            }
+            var form = DDMcpCredentialForm.describe(source);
+            if (form == null) {
                 remove(session);
                 return expired();
             }
@@ -174,22 +165,19 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             if (session.attempts >= MAX_ATTEMPTS) {
                 return expired();
             }
-            boolean passwordRequired = !source.getDriver().isAllowsEmptyPassword();
             if (request.operation() == DDMcpDatabaseAuthentication.Operation.DESCRIBE) {
-                return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.PENDING, source.getName(),
-                    DDMcpDatabaseAuthentication.Authentication.nativeForm(suggestedUsername(source), passwordRequired));
+                return new DDMcpDatabaseAuthentication.Response(
+                    DDMcpDatabaseAuthentication.Status.PENDING, source.getName(), form.authentication());
             }
-            if (!AuthModelDatabaseNative.ID.equals(request.authModel())) {
+            if (!form.authentication().modelId().equals(request.authModel())) {
                 return expired();
             }
-            var credentials = request.credentials();
             // The driver may have been removed while the browser form was open.
             if (!isDriverInstalled(source)) {
                 remove(session);
                 return expired();
             }
-            var password = credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_PASSWORD);
-            if (passwordRequired && password.isEmpty()) {
+            if (!form.authentication().accepts(request.credentials())) {
                 return response(DDMcpDatabaseAuthentication.Status.FAILED, source);
             }
             synchronized (this) {
@@ -207,7 +195,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
                 session.attempts++;
                 scheduleExpiry(session, remaining);
             }
-            boolean opened = open(session, credentials.get(DDMcpDatabaseAuthentication.NATIVE_USER_NAME), password);
+            boolean opened = open(session, new DBPAuthInfo.Model(form.modelId(), request.credentials()));
             synchronized (this) {
                 if (closed || sessions.get(session.id) != session) {
                     return expired();
@@ -247,7 +235,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
         return started + TimeUnit.MILLISECONDS.toNanos(timeout);
     }
 
-    private static boolean open(@NotNull AuthSession session, @NotNull String username, @NotNull String password) {
+    private static boolean open(@NotNull AuthSession session, @NotNull DBPAuthInfo credentials) {
         var worker = Thread.currentThread();
         var monitor = new VoidProgressMonitor() {
             @Override
@@ -256,7 +244,7 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
             }
         };
         try (DBSSecretPromptContext.Scope ignored = DBSSecretPromptContext.disablePrompts()) {
-            return session.source.connectWithCredentials(monitor, new DBPAuthInfo(username, password, false), session.id);
+            return session.source.connectWithCredentials(monitor, credentials, session.id);
         } catch (DBException | RuntimeException error) {
             // Driver errors may contain submitted credentials.
             return false;
@@ -295,20 +283,6 @@ final class DDMcpDatabaseSessions implements AutoCloseable {
     @NotNull
     private static DDMcpDatabaseAuthentication.Response expired() {
         return new DDMcpDatabaseAuthentication.Response(DDMcpDatabaseAuthentication.Status.EXPIRED, null);
-    }
-
-    @Nullable
-    private static String suggestedUsername(@NotNull DBPDataSourceContainer source) {
-        var driver = source.getDriver();
-        var configuration = source.getConnectionConfiguration();
-        // Follow native authentication's username lookup without loading the password.
-        String username = driver.getDataSourceProvider() instanceof DBAUserCredentialsProvider provider
-            ? provider.getConnectionUserName(configuration) : configuration.getUserName();
-        if (username == null || username.isBlank()) {
-            username = driver.getDefaultUser();
-        }
-        return username == null || username.isBlank() || username.length() > 1024
-            || username.contains("\r") || username.contains("\n") ? null : username;
     }
 
     @NotNull
