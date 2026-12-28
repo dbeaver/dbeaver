@@ -362,7 +362,7 @@ public class ResultSetViewer extends Viewer
         CSSUtils.setCSSClass(this.viewerPanel, CSS_CLASS_RESULT_SET_VIEWER);
 
         if (supportsPanels) {
-            this.panelSwitchFolder = new VerticalFolder(mainPanel, SWT.RIGHT, ResultSetPreferences.RESULT_SET_PANELS_TOOLBAR);
+            this.panelSwitchFolder = new VerticalFolder(mainPanel, SWT.RIGHT);
             this.panelSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
             CSSUtils.markConnectionTypeColor(this.panelSwitchFolder);
         } else {
@@ -1180,7 +1180,6 @@ public class ResultSetViewer extends Viewer
                     gd.verticalIndent = 2;
                     panelButton.setLayoutData(gd);
                     panelButton.setData(panel);
-                    panelButton.setText(panel.getLabel());
                     panelButton.setImage(DBeaverIcons.getImage(panel.getIcon()));
                     panelButton.setToolTipText(panel.getLabel());
                     String toolTip = ActionUtils.findCommandDescription(
@@ -1202,7 +1201,7 @@ public class ResultSetViewer extends Viewer
                     panelButton.setChecked(panelsVisible && isPanelVisible(panel.getId()));
                 }
 
-                panelSwitchFolder.addVerticalGap();
+                UIUtils.createEmptyLabel(panelSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
                 panelLayoutSwitch = new SashFormLayoutSwitch(
                     panelSwitchFolder, SWT.RIGHT, viewerSash, () -> !activePanels.isEmpty());
                 panelLayoutSwitch.setCommand(site, IResultSetCommands.CMD_TOGGLE_LAYOUT);
