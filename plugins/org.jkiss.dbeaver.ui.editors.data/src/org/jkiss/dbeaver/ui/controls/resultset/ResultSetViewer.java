@@ -341,7 +341,7 @@ public class ResultSetViewer extends Viewer
             this.presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
             presentationSwitchFolder.setPreferencePage(PrefPageResultSetPresentation.PAGE_ID);
             presentationSwitchFolder.setButtonMenu((button, manager) -> {
-                if (button.getData() instanceof ResultSetPresentationDescriptor pd) {
+                if (button.getData() instanceof ResultSetPresentationDescriptor pd && hasPresentationActions(pd)) {
                     var header = ActionUtils.makeContribution(pd.getLabel());
                     header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
                     manager.add(header);
@@ -1276,6 +1276,11 @@ public class ResultSetViewer extends Viewer
         if (layout != null) {
             changePresentationLayout(layout.selectOnly(descriptor.getId()), descriptor);
         }
+    }
+
+    private boolean hasPresentationActions(@NotNull ResultSetPresentationDescriptor descriptor) {
+        var layout = presentationManager.getLayout();
+        return layout != null && !descriptor.getId().equals(layout.id());
     }
 
     private void fillPresentationMenu(@NotNull IMenuManager menu, @NotNull ResultSetPresentationDescriptor descriptor) {
@@ -3760,6 +3765,9 @@ public class ResultSetViewer extends Viewer
             layoutMenu.add(ActionUtils.makeCommandContribution(site, IResultSetCommands.CMD_SWITCH_PRESENTATION));
             layoutMenu.add(new Separator());
             for (ResultSetPresentationDescriptor pd : getAvailablePresentations()) {
+                if (!hasPresentationActions(pd)) {
+                    continue;
+                }
                 String label = presentationManager.isOpen(pd) ? pd.getLabel() + OPEN_PRESENTATION_MARK : pd.getLabel();
                 MenuManager menu = new MenuManager(label, DBeaverIcons.getImageDescriptor(pd.getIcon()), pd.getId());
                 menu.setRemoveAllWhenShown(true);
