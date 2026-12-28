@@ -118,11 +118,6 @@ public class OracleView extends OracleTableBase implements OracleSourceObject, D
     }
 
     @Override
-    public boolean isInsertSupported() {
-        return insertSupported;
-    }
-
-    @Override
     public boolean isView() {
         return true;
     }

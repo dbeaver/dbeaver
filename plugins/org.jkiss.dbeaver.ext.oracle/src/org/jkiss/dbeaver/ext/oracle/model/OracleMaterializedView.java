@@ -37,7 +37,6 @@ import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectLazy;
 import org.jkiss.dbeaver.model.struct.DBSObjectState;
-import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 import org.jkiss.utils.CommonUtils;
 
 import java.sql.ResultSet;
@@ -49,7 +48,8 @@ import java.util.Map;
 /**
  * Oracle materialized view
  */
-public class OracleMaterializedView extends OracleTableBase implements OracleSourceObject, DBSObjectLazy<OracleDataSource>, DBSView {
+public class OracleMaterializedView extends OracleTableBase implements OracleSourceObject, DBSObjectLazy<OracleDataSource>
+{
     private static final Log log = Log.getLog(OracleMaterializedView.class);
 
     public static class AdditionalInfo extends TableAdditionalInfo {
@@ -285,11 +285,6 @@ public class OracleMaterializedView extends OracleTableBase implements OracleSou
     public Object getLazyReference(Object propertyId)
     {
         return additionalInfo.container;
-    }
-
-    @Override
-    public boolean isInsertSupported() {
-        return insertSupported;
     }
 
     @Override
