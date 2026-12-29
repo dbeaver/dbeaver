@@ -27,6 +27,7 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.jface.dialogs.ControlEnableState;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.ScrolledComposite;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -220,6 +221,17 @@ public class DDSyncPreferencePage extends AbstractPrefPage implements IWorkbench
         GridData formLayout = new GridData(SWT.FILL, SWT.BEGINNING, true, false);
         formLayout.verticalIndent = 16;
         settingsForm.setLayoutData(formLayout);
+        // JFace caches the page size before account details and MCP settings have loaded.
+        ScrolledComposite scroller = UIUtils.getParentOfType(parent, ScrolledComposite.class);
+        if (scroller != null) {
+            Listener updateScrollHeight = event -> UIUtils.asyncExec(() -> {
+                if (!parent.isDisposed() && parent.isVisible()) {
+                    scroller.setMinHeight(parent.computeSize(parent.getSize().x, SWT.DEFAULT).y);
+                }
+            });
+            parent.addListener(SWT.Show, updateScrollHeight);
+            settingsForm.addListener(SWT.Resize, updateScrollHeight);
+        }
         if (!integrationCheck.getSelection()) {
             settingsEnableState = ControlEnableState.disable(settingsForm);
         }
