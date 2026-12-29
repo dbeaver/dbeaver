@@ -127,7 +127,7 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
 
     @NotNull
     private static SQLQueryRowsSourceModel translateTableReferenceList(
-        @NotNull STMTreeNode node, @NotNull List<SQLQueryRowsSourceModel> children, @NotNull SQLQueryModelRecognizer recognizer
+        @NotNull STMTreeNode node, @NotNull List<SQLQueryRowsSourceModel> children
     ) {
         if (children.isEmpty()) {
             return makeEmptyRowsModel(node);
@@ -149,7 +149,7 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
 
     @NotNull
     private static SQLQueryRowsSourceModel translateFromGroup(
-        @NotNull STMTreeNode node, @NotNull List<SQLQueryRowsSourceModel> children, @NotNull SQLQueryModelRecognizer recognizer
+        @NotNull STMTreeNode node, @NotNull List<SQLQueryRowsSourceModel> children
     ) {
         List<STMTreeNode> terms = node.findChildrenOfName(STMKnownRuleNames.groupedFromTerm);
         if (terms.isEmpty() || children.isEmpty()) {
@@ -353,9 +353,9 @@ public class SQLQueryExpressionMapper extends SQLQueryTreeMapper<SQLQueryRowsSou
             }
          }),
         Map.entry(STMKnownRuleNames.fromFirstQuery, (n, cc, r) -> cc.isEmpty() ? makeEmptyRowsModel(n) : cc.getFirst()),
-        Map.entry(STMKnownRuleNames.fromClause, SQLQueryExpressionMapper::translateTableReferenceList),
-        Map.entry(STMKnownRuleNames.parenthesizedFromGroup, SQLQueryExpressionMapper::translateFromGroup),
-        Map.entry(STMKnownRuleNames.deleteUsingClause, SQLQueryExpressionMapper::translateTableReferenceList),
+        Map.entry(STMKnownRuleNames.fromClause, (n, cc, r) -> translateTableReferenceList(n, cc)),
+        Map.entry(STMKnownRuleNames.parenthesizedFromGroup, (n, cc, r) -> translateFromGroup(n, cc)),
+        Map.entry(STMKnownRuleNames.deleteUsingClause, (n, cc, r) -> translateTableReferenceList(n, cc)),
         Map.entry(STMKnownRuleNames.querySpecification, (n, cc, r) -> {
             return SQLQueryRowsProjectionModel.recognize(n, cc, r);
         }),

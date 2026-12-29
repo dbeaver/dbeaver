@@ -458,7 +458,7 @@ public class SQLQueryUpdateModel extends SQLQueryModelContent implements SQLQuer
         // The context keeps one entry per alias. Check the FROM items for other declarations of this name.
         Deque<SQLQueryRowsSourceModel> pending = new ArrayDeque<>();
         pending.push(from);
-        String aliasName = name.stringParts.getFirst().toLowerCase();
+        String aliasName = name.stringParts.getFirst();
         boolean found = false;
         while (!pending.isEmpty()) {
             SQLQueryRowsSourceModel source = pending.pop();
@@ -469,7 +469,7 @@ public class SQLQueryUpdateModel extends SQLQueryModelContent implements SQLQuer
                     pending.push(right);
                 }
             } else if (source instanceof SQLQueryRowsCorrelatedSourceModel aliased
-                && aliased.getAlias().getName().toLowerCase().equals(aliasName)) {
+                && aliased.getAlias().getName().equalsIgnoreCase(aliasName)) {
                 if (source != target.source || found) {
                     return null;
                 }
