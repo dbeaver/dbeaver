@@ -452,8 +452,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     ) throws DBException {
         SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
         String[] parts = identifiers.splitIdentifier(name);
-        String objectName = DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1]);
-        boolean exactName = identifiers.isQuoted(parts[parts.length - 1]) || !coversNamespace(context, namespace);
+        String identifier = parts[parts.length - 1];
+        String objectName = DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), identifier);
+        boolean exactName = identifiers.isQuoted(identifier) || !coversNamespace(context, namespace);
         // Drivers may expose views as tables or as separate entities.
         Class<? extends DBSObject> objectClass = type == RelationalObjectType.TYPE_TABLE || type == RelationalObjectType.TYPE_VIEW
             ? DBSEntity.class : type.getTypeClass();

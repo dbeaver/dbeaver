@@ -47,7 +47,8 @@ public class RelationalObjectType extends AbstractObjectType {
     public static final DBSObjectType TYPE_PACKAGE = new RelationalObjectType("Package", "Package", DBIcon.TREE_PACKAGE, DBSPackage.class);
     public static final DBSObjectType TYPE_SYNONYM = new RelationalObjectType("Synonym", "Synonym", DBIcon.TREE_SYNONYM, DBSAlias.class);
 
-    public static final DBSObjectType TYPE_UNKNOWN = new RelationalObjectType("Unknown", "Unknown object type", DBIcon.TYPE_OBJECT, DBSObject.class);
+    public static final DBSObjectType TYPE_UNKNOWN =
+        new RelationalObjectType("Unknown", "Unknown object type", DBIcon.TYPE_OBJECT, DBSObject.class);
 
     private RelationalObjectType(
         @NotNull String typeName,

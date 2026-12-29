@@ -246,18 +246,18 @@ public final class DB2GranteeAuthCache extends JDBCObjectCache<DB2Grantee, DB2Au
                 JDBCUtils.safeGetStringTrimmed(resultSet, "USAGEAUTH"));
 
             switch (routineType) {
-            case F:
-                DB2Routine db2Udf = DB2Utils.findUDFBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
-                return new DB2AuthUDF(monitor, db2Grantee, db2Udf, resultSet);
-            case M:
-                DB2Routine db2Method = DB2Utils.findMethodBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
-                return new DB2AuthMethod(monitor, db2Grantee, db2Method, resultSet);
-            case P:
-                DB2Routine db2Procedure = DB2Utils.findProcedureBySchemaNameAndName(monitor, db2DataSource, objectSchemaName,
-                    objectName);
-                return new DB2AuthProcedure(monitor, db2Grantee, db2Procedure, resultSet);
-            default:
-                throw new DBException(routineType + " is not a valid DB2RoutineType");
+                case F:
+                    DB2Routine db2Udf = DB2Utils.findUDFBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
+                    return new DB2AuthUDF(monitor, db2Grantee, db2Udf, resultSet);
+                case M:
+                    DB2Routine db2Method = DB2Utils.findMethodBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
+                    return new DB2AuthMethod(monitor, db2Grantee, db2Method, resultSet);
+                case P:
+                    DB2Routine db2Procedure = DB2Utils.findProcedureBySchemaNameAndName(monitor, db2DataSource, objectSchemaName,
+                        objectName);
+                    return new DB2AuthProcedure(monitor, db2Grantee, db2Procedure, resultSet);
+                default:
+                    throw new DBException(routineType + " is not a valid DB2RoutineType");
             }
         } else if (objectType == DB2ObjectType.SCHEMA) {
             DB2Schema db2Schema = db2DataSource.getSchema(monitor, objectName);
