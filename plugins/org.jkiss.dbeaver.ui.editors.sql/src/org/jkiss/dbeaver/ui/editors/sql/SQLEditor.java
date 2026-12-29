@@ -1609,17 +1609,7 @@ public class SQLEditor extends SQLEditorBase implements
     }
 
     private void createResultTabs() {
-        resultTabs = new CTabFolder(resultsSash, SWT.TOP | SWT.FLAT) {
-            // prevent eclipse from overriding this CTabFolder's css class
-            @Override
-            public void setBackground(Color color) {
-                if (resultTabs != null && !resultTabs.isDisposed()) {
-                    UIUtils.asyncExec(() -> CSSUtils.markConnectionTypeColor(resultTabs));
-                } else {
-                    super.setBackground(color);
-                }
-            }
-        };
+        resultTabs = new CTabFolder(resultsSash, SWT.TOP | SWT.FLAT);
         CSSUtils.markConnectionTypeColor(resultTabs);
         resultTabsReorder = new TabFolderReorder(resultTabs);
         resultTabs.setLayoutData(new GridData(GridData.FILL_BOTH));
@@ -3811,8 +3801,9 @@ public class SQLEditor extends SQLEditorBase implements
         if (sqlEditorPanel != null) {
             DatabaseEditorUtils.setPartBackground(this, sqlEditorPanel);
         }
-        if (resultTabs != null) {
-            DatabaseEditorUtils.setPartBackground(this, resultTabs);
+        if (resultTabs != null && !resultTabs.isDisposed()) {
+            // The folder inherits the datasource from resultsSash. Only the tab renderer needs a refresh.
+            resultTabs.redraw();
         }
         // Native toolbar items must be restyled after the datasource marker is set.
         if (topBarMan != null && topBarMan.getControl() instanceof ToolBar topBar) {

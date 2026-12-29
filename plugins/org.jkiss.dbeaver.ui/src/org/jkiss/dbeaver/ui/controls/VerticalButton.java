@@ -34,6 +34,7 @@ import org.eclipse.ui.services.IServiceLocator;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.ui.ActionUtils;
+import org.jkiss.dbeaver.ui.UIColors;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.utils.CommonUtils;
@@ -47,6 +48,10 @@ public class VerticalButton extends Canvas {
     private static final Insets TEXT_MARGIN = new Insets(4, 0, 4, 0);
     private static final int TEXT_SPACING = TEXT_MARGIN.bottom;
     private static final int MAX_HORIZONTAL_WIDTH = 80;
+    private static final int BACKGROUND_ARC_SIZE = 10;
+    private static final int MIN_SELECTION_GREY_DIFFERENCE = 20;
+    private static final int SELECTION_TINT_PERCENT = 15;
+    private static final int HOVER_BLEND_PERCENT = 50;
     private static final String ELLIPSIS = "…"; //$NON-NLS-1$
 
     private boolean hit = false;
@@ -272,8 +277,8 @@ public class VerticalButton extends Canvas {
     private void paint(@NotNull PaintEvent e) {
         boolean selected = isSelected();
         Point size = getSize();
-        Color curBackground = e.gc.getBackground();
-        boolean isDarkBG = UIUtils.isDark(curBackground.getRGB());
+        RGB background = e.gc.getBackground().getRGB();
+        boolean isDarkBG = UIUtils.isDark(background);
 
         boolean enabled = isEnabled();
         if (enabled && getFolder().isCheckCommandEnablement()) {
@@ -283,29 +288,19 @@ public class VerticalButton extends Canvas {
                 enabled = ActionUtils.isCommandEnabled(commandId, serviceLocator);
             }
         }
+        e.gc.setAntialias(SWT.ON);
         if (enabled && (selected || isHover)) {
-
-            RGB blendRGB = isDarkBG ? new RGB(255, 255, 255) : new RGB(0, 0, 0);
-
-            // Make bg a bit darker
-            if (isHover) {
-                RGB buttonHoverRGB = UIUtils.blend(curBackground.getRGB(), blendRGB, 90);
-                Color buttonHoverColor = UIUtils.getSharedTextColors().getColor(buttonHoverRGB);
-                e.gc.setBackground(buttonHoverColor);
-                e.gc.fillRectangle(0, 0, size.x, size.y);
+            RGB fill = UIUtils.getColorRegistry().getRGB(isDarkBG ? UIColors.DARK_BACKGROUND : UIColors.SECONDARY_BACKGROUND);
+            // The light theme can use the same background for the part sash and the button.
+            if (fill == null || Math.abs(UIUtils.greyLevel(fill) - UIUtils.greyLevel(background)) < MIN_SELECTION_GREY_DIFFERENCE) {
+                Color tint = isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.COLOR_BLACK;
+                fill = UIUtils.blend(tint.getRGB(), background, SELECTION_TINT_PERCENT);
             }
-            if (selected) {
-                if (!isHover) {
-                    RGB selectedBackRGB = UIUtils.blend(curBackground.getRGB(), blendRGB, 95);
-                    Color selectedBackColor = UIUtils.getSharedTextColors().getColor(selectedBackRGB);
-                    e.gc.setBackground(selectedBackColor);
-                    e.gc.fillRectangle(0, 0, size.x, size.y);
-                }
-                if ((getStyle() & SWT.FLAT) == 0) {
-                    e.gc.setForeground(getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW));
-                    e.gc.drawRectangle(0, 0, size.x - 1, size.y - 1);
-                }
+            if (!selected) {
+                fill = UIUtils.blend(fill, background, HOVER_BLEND_PERCENT);
             }
+            e.gc.setBackground(UIUtils.getSharedColor(fill));
+            e.gc.fillRoundRectangle(0, 0, size.x, size.y, BACKGROUND_ARC_SIZE, BACKGROUND_ARC_SIZE);
         }
 
         int offset = BASE_MARGIN.top;
@@ -347,14 +342,16 @@ public class VerticalButton extends Canvas {
         }
 
         if (hasText()) {
-            e.gc.setAntialias(SWT.ON);
-            Color foreground = isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
-            e.gc.setForeground(enabled ? foreground : getDisplay().getSystemColor(SWT.COLOR_WIDGET_DISABLED_FOREGROUND));
+            if (!enabled) {
+                e.gc.setForeground(e.display.getSystemColor(SWT.COLOR_WIDGET_DISABLED_FOREGROUND));
+            } else {
+                e.gc.setForeground(isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground());
+            }
             if (isHorizontal()) {
                 String label = fitLabel(e.gc, text, size.x - BASE_MARGIN.left - BASE_MARGIN.right);
-                e.gc.drawString(label, (size.x - e.gc.stringExtent(label).x) / 2, offset);
+                e.gc.drawString(label, (size.x - e.gc.stringExtent(label).x) / 2, offset, true);
             } else {
-                e.gc.drawString(text, offset, (size.x - e.gc.stringExtent(text).y) / 2);
+                e.gc.drawString(text, offset, (size.x - e.gc.stringExtent(text).y) / 2, true);
             }
         }
 
