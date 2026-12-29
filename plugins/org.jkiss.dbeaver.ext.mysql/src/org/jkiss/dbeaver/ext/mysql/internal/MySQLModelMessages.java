@@ -18,8 +18,8 @@ package org.jkiss.dbeaver.ext.mysql.internal;
 
 import org.eclipse.osgi.util.NLS;
 
-public class MySQLMessages extends NLS {
-    private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.mysql.internal.MySQLMessages"; //$NON-NLS-1$
+public class MySQLModelMessages extends NLS {
+    private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages"; //$NON-NLS-1$
 
     public static String create_foreign_key_title;
     public static String create_foreign_key_myisam_error;
@@ -31,10 +31,10 @@ public class MySQLMessages extends NLS {
     public static String task_read_account_lock_state;
 
     static {
-        NLS.initializeMessages(BUNDLE_NAME, MySQLMessages.class);
+        NLS.initializeMessages(BUNDLE_NAME, MySQLModelMessages.class);
     }
 
-    protected MySQLMessages() {
+    protected MySQLModelMessages() {
     }
 
 }

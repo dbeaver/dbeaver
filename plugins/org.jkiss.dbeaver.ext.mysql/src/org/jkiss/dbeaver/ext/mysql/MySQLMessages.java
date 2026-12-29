@@ -16,13 +16,15 @@
  */
 package org.jkiss.dbeaver.ext.mysql;
 
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
+
 /**
  * Keeps the original class name for compiled plug-ins.
  *
  * @deprecated MySQL messages are internal to the driver.
  */
 @Deprecated
-public class MySQLMessages extends org.jkiss.dbeaver.ext.mysql.internal.MySQLMessages {
-    private MySQLMessages() {
+public class MySQLMessages extends MySQLModelMessages {
+    protected MySQLMessages() {
     }
 }

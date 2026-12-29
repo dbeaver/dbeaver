@@ -20,7 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
-import org.jkiss.dbeaver.ext.mysql.internal.MySQLMessages;
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBPDataSourceInfo;
@@ -316,7 +316,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         DBPPreferenceStore preferences = Mockito.mock(DBPPreferenceStore.class);
         Mockito.when(session.getDataSource()).thenReturn(source);
         Mockito.when(session.getProgressMonitor()).thenReturn(monitor);
-        Mockito.when(session.getTaskTitle()).thenReturn(MySQLMessages.task_load_users);
+        Mockito.when(session.getTaskTitle()).thenReturn(MySQLModelMessages.task_load_users);
         Mockito.when(source.getContainer()).thenReturn(container);
         Mockito.when(container.getPreferenceStore()).thenReturn(preferences);
         Mockito.when(container.isForceUseSingleConnection()).thenReturn(singleConnection);
@@ -384,7 +384,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
     @Test
     public void mariaDBRefreshReadsLockStateOutsideManualTransaction() throws Exception {
         JDBCSession main = mariaDBSession(true, false);
-        Mockito.when(main.getTaskTitle()).thenReturn(MySQLMessages.task_read_account_lock_state);
+        Mockito.when(main.getTaskTitle()).thenReturn(MySQLModelMessages.task_read_account_lock_state);
         MySQLDataSource source = (MySQLDataSource) main.getDataSource();
         Mockito.when(source.isMariaDB()).thenReturn(true);
         Mockito.when(source.supportsAccountLock()).thenReturn(true);
@@ -394,7 +394,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         mockQuery(isolated, MySQLConstants.QUERY_MARIADB_ACCOUNT_LOCKED, "1");
 
         try (var scope = Mockito.mockStatic(DBUtils.class, Mockito.withSettings().mockMaker(MockMakers.INLINE))) {
-            scope.when(() -> DBUtils.openMetaSession(monitor, user, MySQLMessages.task_read_account_lock_state)).thenReturn(main);
+            scope.when(() -> DBUtils.openMetaSession(monitor, user, MySQLModelMessages.task_read_account_lock_state)).thenReturn(main);
             user.refreshObjectState(monitor);
         }
 
@@ -414,7 +414,7 @@ public class MySQLUserAccountTest extends DBeaverUnitTest {
         user.setLocked(true);
 
         try (var scope = Mockito.mockStatic(DBUtils.class, Mockito.withSettings().mockMaker(MockMakers.INLINE))) {
-            scope.when(() -> DBUtils.openMetaSession(monitor, user, MySQLMessages.task_read_account_lock_state)).thenReturn(main);
+            scope.when(() -> DBUtils.openMetaSession(monitor, user, MySQLModelMessages.task_read_account_lock_state)).thenReturn(main);
             user.refreshObjectState(monitor);
         }
 

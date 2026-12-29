@@ -19,7 +19,7 @@ package org.jkiss.dbeaver.ext.mysql.edit;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.ext.mysql.internal.MySQLMessages;
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLEngine;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLTable;
 import org.jkiss.dbeaver.ext.mysql.model.MySQLTableConstraint;
@@ -61,7 +61,10 @@ public class MySQLForeignKeyManager extends SQLForeignKeyManager<MySQLTableForei
         MySQLTable table = (MySQLTable) container;
         try {
             if (MySQLEngine.MYISAM.equalsIgnoreCase(table.getAdditionalInfo(monitor).getEngine().getName())) {
-                DBWorkbench.getPlatformUI().showError(MySQLMessages.create_foreign_key_title, MySQLMessages.create_foreign_key_myisam_error);
+                DBWorkbench.getPlatformUI().showError(
+                    MySQLModelMessages.create_foreign_key_title,
+                    MySQLModelMessages.create_foreign_key_myisam_error
+                );
                 return null;
             }
         } catch (DBCException e) {

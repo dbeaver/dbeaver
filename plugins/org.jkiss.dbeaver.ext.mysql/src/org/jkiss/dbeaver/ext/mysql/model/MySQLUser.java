@@ -22,7 +22,7 @@ import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
-import org.jkiss.dbeaver.ext.mysql.internal.MySQLMessages;
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
 import org.jkiss.dbeaver.model.*;
 import org.jkiss.dbeaver.model.access.DBARole;
 import org.jkiss.dbeaver.model.access.DBAUser;
@@ -355,7 +355,7 @@ public class MySQLUser implements DBAUser, DBARole, DBPRefreshableObject, DBPSav
         if (!persisted || role || !dataSource.supportsAccountLock()) {
             return;
         }
-        String task = MySQLMessages.task_read_account_lock_state;
+        String task = MySQLModelMessages.task_read_account_lock_state;
         JDBCSession session = DBUtils.openMetaSession(monitor, this, task);
         try (session) {
             if (!dataSource.isMariaDB() || !MySQLDataSource.requiresGlobalPrivIsolation(session)) {

@@ -24,7 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.ext.mysql.MySQLDataSourceProvider;
-import org.jkiss.dbeaver.ext.mysql.internal.MySQLMessages;
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
 import org.jkiss.dbeaver.ext.mysql.model.plan.MySQLPlanAnalyser;
 import org.jkiss.dbeaver.ext.mysql.model.session.MySQLSessionManager;
 import org.jkiss.dbeaver.model.*;
@@ -625,7 +625,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
 
     @NotNull
     private List<MySQLUser> loadUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLMessages.task_load_users)) {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLModelMessages.task_load_users)) {
             if (!isMariaDB() || !supportsAccountLock()) {
                 return readUsers(session, "SELECT * FROM mysql.user ORDER BY user");
             }
