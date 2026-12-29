@@ -213,8 +213,9 @@ public class VerticalButton extends Canvas {
         return !CommonUtils.isEmpty(text) && (getFolder().getAppearance().showLabels() || image == null);
     }
 
+    @NotNull
     @Override
-    public Point computeSize(int wHint, int hHint, boolean changed) {
+    public Point computeSize(int widthHint, int heightHint, boolean changed) {
         GC gc = new GC(this);
         try {
             return computeSize(gc);
