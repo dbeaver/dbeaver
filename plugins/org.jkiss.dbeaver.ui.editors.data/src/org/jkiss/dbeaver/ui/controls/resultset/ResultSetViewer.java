@@ -31,6 +31,8 @@ import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.jface.viewers.*;
 import org.eclipse.osgi.util.NLS;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.accessibility.AccessibleAdapter;
+import org.eclipse.swt.accessibility.AccessibleEvent;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.CTabFolder2Adapter;
 import org.eclipse.swt.custom.CTabFolderEvent;
@@ -66,6 +68,8 @@ import org.jkiss.dbeaver.model.data.order.OrderingPolicy;
 import org.jkiss.dbeaver.model.data.order.OrderingStrategy;
 import org.jkiss.dbeaver.model.data.order.OrderingUtils;
 import org.jkiss.dbeaver.model.data.resultset.DBDDataUpdateListener;
+import org.jkiss.dbeaver.model.data.resultset.ResultSetPresentationLayout;
+import org.jkiss.dbeaver.model.data.resultset.ResultSetPresentationLayout.Edge;
 import org.jkiss.dbeaver.model.data.resultset.ResultSetSaveSettings;
 import org.jkiss.dbeaver.model.edit.DBEPersistAction;
 import org.jkiss.dbeaver.model.exec.*;
@@ -115,6 +119,7 @@ import org.jkiss.dbeaver.ui.data.IValueController;
 import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
 import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetMain;
+import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetPresentation;
 import org.jkiss.dbeaver.ui.editors.text.DynamicFindReplaceTarget;
 import org.jkiss.dbeaver.ui.navigator.NavigatorCommands;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -147,6 +152,7 @@ public class ResultSetViewer extends Viewer
     private static final String TOOLBAR_GROUP_ADDITIONS = IWorkbenchActionConstants.MB_ADDITIONS;
 
     private static final String SETTINGS_SECTION_PRESENTATIONS = "presentations";
+    private static final String OPEN_PRESENTATION_MARK = "  ✓";
 
     private static final String TOOLBAR_EDIT_CONTRIBUTION_ID = "toolbar:org.jkiss.dbeaver.ui.controls.resultset.status.editCmds";
     private static final String TOOLBAR_NAVIGATION_CONTRIBUTION_ID = "toolbar:org.jkiss.dbeaver.ui.controls.resultset.status.navCmds";
@@ -156,7 +162,10 @@ public class ResultSetViewer extends Viewer
 
     private static final String CONFIRM_SERVER_SIDE_ORDERING_UNAVAILABLE = "org.jkiss.dbeaver.sql.resultset.serverSideOrderingUnavailable";
 
+    private static final int MIN_PANEL_TOOLBAR_HEIGHT = 28;
     private static final int THEME_UPDATE_DELAY_MS = 250;
+    static final int PANEL_MARGIN = 4;
+    private static final int VERTICAL_BUTTON_SPACING = 2;
 
     public static final String EMPTY_TRANSFORMER_NAME = "Default";
     public static final String CONTROL_ID = ResultSetViewer.class.getSimpleName();
@@ -168,6 +177,7 @@ public class ResultSetViewer extends Viewer
 
     private static final IResultSetListener[] EMPTY_LISTENERS = new IResultSetListener[0];
     private static final String CSS_CLASS_RESULT_SET_VIEWER = "ResultSetViewer";
+    private static final String CSS_CLASS_FETCH_SIZE = "resultSetFetchSize";
 
     // Cached policy value (policy check is expensive)
     public static final boolean DATA_EDIT_DISABLED = ApplicationPolicyProvider.getInstance().isPolicyEnabled(
@@ -176,7 +186,7 @@ public class ResultSetViewer extends Viewer
     private IResultSetFilterManager filterManager;
     @NotNull
     private final IWorkbenchPartSite site;
-    private final ConComposite mainPanel;
+    private final Composite mainPanel;
     private final Composite viewerPanel;
     private final IResultSetDecorator decorator;
     @Nullable
@@ -192,6 +202,7 @@ public class ResultSetViewer extends Viewer
     private SashFormLayoutSwitch panelLayoutSwitch;
     private CTabFolder panelFolder;
 
+    @Nullable
     private final VerticalFolder presentationSwitchFolder;
     private final Composite presentationPanel;
 
@@ -205,6 +216,10 @@ public class ResultSetViewer extends Viewer
     private final DynamicFindReplaceTarget findReplaceTarget;
 
     // Presentation
+    private final ResultSetPresentationManager presentationManager;
+    private final AtomicBoolean pendingEditRefresh = new AtomicBoolean();
+    @Nullable
+    private ResultSetPresentationManager.Pane panelOwner;
     private IResultSetPresentation activePresentation;
     private ResultSetPresentationDescriptor activePresentationDescriptor;
     private List<ResultSetPresentationDescriptor> availablePresentations;
@@ -246,9 +261,6 @@ public class ResultSetViewer extends Viewer
     private boolean actionsDisabled;
     private volatile boolean isUIUpdateRunning;
 
-    private final boolean isDarkHighContrast;
-    private final Color defaultBackground;
-    private final Color defaultForeground;
     private VerticalButton recordModeButton;
 
     // Theme listener
@@ -285,15 +297,17 @@ public class ResultSetViewer extends Viewer
         }
 
         loadPresentationSettings();
-        isDarkHighContrast = UIStyles.isDarkHighContrastTheme();
-        this.defaultBackground = isDarkHighContrast ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
-        this.defaultForeground = isDarkHighContrast ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
 
-        this.mainPanel = new ConComposite(parent);
-        this.mainPanel.setGridLayout(supportsPanels ? 3 : 2);
-        ((GridLayout) this.mainPanel.getLayout()).verticalSpacing = 0;
+        if (parent instanceof CTabFolder) {
+            // Match the theme's Composite page rules instead of showing the tab strip background.
+            this.mainPanel = new Composite(parent, SWT.NONE);
+            CSSUtils.markConnectionTypeColor(mainPanel);
+        } else {
+            this.mainPanel = new ConComposite(parent);
+        }
+        GridLayoutFactory.fillDefaults().numColumns(supportsPanels ? 3 : 2).spacing(0, 0).applyTo(mainPanel);
 
         this.autoRefreshControl = new AutoRefreshControl(
             this.mainPanel, ResultSetViewer.class.getSimpleName(), monitor -> refreshData(null));
@@ -326,9 +340,17 @@ public class ResultSetViewer extends Viewer
         }
 
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PRESENTATIONS)) {
-            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT);
-            this.presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
-            CSSUtils.markConnectionTypeColor(this.presentationSwitchFolder);
+            this.presentationSwitchFolder = createSwitchFolder(SWT.LEFT, ResultSetPreferences.RESULT_SET_TOOLBAR);
+            presentationSwitchFolder.setPreferencePage(PrefPageResultSetPresentation.PAGE_ID);
+            presentationSwitchFolder.setButtonMenu((button, manager) -> {
+                if (button.getData() instanceof ResultSetPresentationDescriptor pd && hasPresentationActions(pd)) {
+                    var header = ActionUtils.makeContribution(pd.getLabel());
+                    header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
+                    manager.add(header);
+                    manager.add(new Separator());
+                    fillPresentationMenu(manager, pd);
+                }
+            });
         } else {
             this.presentationSwitchFolder = null;
         }
@@ -340,13 +362,7 @@ public class ResultSetViewer extends Viewer
         this.viewerPanel.setRedraw(false);
         CSSUtils.setCSSClass(this.viewerPanel, CSS_CLASS_RESULT_SET_VIEWER);
 
-        if (supportsPanels) {
-            this.panelSwitchFolder = new VerticalFolder(mainPanel, SWT.RIGHT);
-            this.panelSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
-            CSSUtils.markConnectionTypeColor(this.panelSwitchFolder);
-        } else {
-            panelSwitchFolder = null;
-        }
+        this.panelSwitchFolder = supportsPanels ? createSwitchFolder(SWT.RIGHT, null) : null;
 
         try {
             this.findReplaceTarget = new DynamicFindReplaceTarget();
@@ -358,6 +374,8 @@ public class ResultSetViewer extends Viewer
 
             this.presentationPanel = UIUtils.createPlaceholder(this.viewerSash, 1);
             this.presentationPanel.setLayoutData(new GridData(GridData.FILL_BOTH));
+            this.presentationManager = new ResultSetPresentationManager(
+                this, presentationPanel, ResultSetUtils.getViewerSettings(SETTINGS_SECTION_PRESENTATIONS));
 
             if (supportsPanels) {
                 this.panelFolder = new CTabFolder(this.viewerSash, SWT.FLAT | SWT.TOP);
@@ -563,9 +581,22 @@ public class ResultSetViewer extends Viewer
         UIUtils.applyMainFont(presentationSwitchFolder);
         UIUtils.applyMainFont(panelSwitchFolder);
 
-        if (activePresentation instanceof AbstractPresentation abstractPresentation) {
-            abstractPresentation.applyThemeSettings(UIUtils.getCurrentTheme());
+        for (var presentation : presentationManager.instances()) {
+            if (presentation instanceof AbstractPresentation abstractPresentation) {
+                abstractPresentation.applyThemeSettings(UIUtils.getCurrentTheme());
+            }
         }
+    }
+
+    @NotNull
+    private VerticalFolder createSwitchFolder(int side, @Nullable String preferenceKey) {
+        VerticalFolder folder = new VerticalFolder(mainPanel, side, preferenceKey);
+        GridLayout layout = (GridLayout) folder.getLayout();
+        layout.marginWidth = PANEL_MARGIN;
+        layout.verticalSpacing = VERTICAL_BUTTON_SPACING;
+        folder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
+        CSSUtils.markConnectionTypeColor(folder);
+        return folder;
     }
 
     private void scheduleThemeUpdate() {
@@ -614,9 +645,7 @@ public class ResultSetViewer extends Viewer
     }
 
     private boolean supportsPanels() {
-        return supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS) &&
-            activePresentationDescriptor != null &&
-            activePresentationDescriptor.supportsPanels();
+        return supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS) && panelOwner != null;
     }
 
     public boolean supportsStatusBar() {
@@ -823,7 +852,7 @@ public class ResultSetViewer extends Viewer
             } else {
                 fireResultSetRefresh();
                 model.setDataFilter(dataFilter);
-                activePresentation.refreshData(true, false, true);
+                refreshPresentations(true, false, true);
                 updateFiltersText();
             }
         }
@@ -849,19 +878,13 @@ public class ResultSetViewer extends Viewer
     @NotNull
     @Override
     public Color getDefaultBackground() {
-        if (filtersPanel == null) {
-            return defaultBackground;
-        }
-        return isDarkHighContrast ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
+        return UIStyles.isDarkHighContrastTheme() ? UIStyles.getDefaultWidgetBackground() : UIStyles.getDefaultTextBackground();
     }
 
     @NotNull
     @Override
     public Color getDefaultForeground() {
-        if (filtersPanel == null) {
-            return defaultForeground;
-        }
-        return UIStyles.getDefaultTextForeground();
+        return UIStyles.isDarkHighContrastTheme() ? UIStyles.COLOR_WHITE : UIStyles.getDefaultTextForeground();
     }
 
     public void persistConfig() {
@@ -887,14 +910,12 @@ public class ResultSetViewer extends Viewer
 
     @Override
     public void showEmptyPresentation() {
-        activePresentationDescriptor = null;
-        setActivePresentation(new EmptyPresentation());
+        presentationManager.showSpecial(new EmptyPresentation());
         updatePresentationInToolbar();
     }
 
     private void showErrorPresentation(String sqlText, String message, Throwable error) {
-        activePresentationDescriptor = null;
-        setActivePresentation(new ErrorPresentation(sqlText, GeneralUtils.makeErrorStatus(message, error), container));
+        presentationManager.showSpecial(new ErrorPresentation(sqlText, GeneralUtils.makeErrorStatus(message, error), container));
         updatePresentationInToolbar();
         fireQueryExecuted(sqlText, null, error.getMessage());
     }
@@ -912,8 +933,7 @@ public class ResultSetViewer extends Viewer
                     UIUtils.setControlVisible(statusBar.getParent(), false);
                 }
                 availablePresentations = Collections.emptyList();
-                setActivePresentation(new StatisticsPresentation());
-                activePresentationDescriptor = null;
+                presentationManager.showSpecial(new StatisticsPresentation());
                 updateFilterPanelVisibility();
                 changed = true;
             } else {
@@ -941,36 +961,22 @@ public class ResultSetViewer extends Viewer
                 changed = CommonUtils.isEmpty(this.availablePresentations) || !newPresentations.equals(this.availablePresentations);
                 this.availablePresentations = newPresentations;
                 if (!this.availablePresentations.isEmpty()) {
-                    if (activePresentationDescriptor != null && (!metadataChanged || activePresentationDescriptor.getPresentationType().isPersistent())) {
-                        if (this.availablePresentations.contains(activePresentationDescriptor)) {
-                            // Keep the same presentation
-                            updateFilterPanelVisibility();
-                            fireResultSetModelPrepared();
-                            return;
-                        }
+                    if (activePresentationDescriptor != null && !changed && (!metadataChanged || presentationManager.canReuseAll())) {
+                        updateFilterPanelVisibility();
+                        fireResultSetModelPrepared();
+                        return;
                     }
-                    String defaultPresentationId = getPreferenceStore().getString(ResultSetPreferences.RESULT_SET_PRESENTATION);
-                    ResultSetPresentationDescriptor newPresentation = null;
-                    if (!CommonUtils.isEmpty(defaultPresentationId)) {
-                        for (ResultSetPresentationDescriptor pd : this.availablePresentations) {
-                            if (pd.getId().equals(defaultPresentationId)) {
-                                newPresentation = pd;
-                                break;
-                            }
-                        }
+                    String defaultId = getPreferenceStore().getString(ResultSetPreferences.RESULT_SET_PRESENTATION);
+                    var fallback = newPresentations.stream()
+                        .filter(pd -> pd.getId().equals(defaultId))
+                        .findFirst().orElse(newPresentations.getFirst());
+                    if (activePresentationDescriptor != null && newPresentations.contains(activePresentationDescriptor) &&
+                        (!metadataChanged || activePresentationDescriptor.getPresentationType().isPersistent())) {
+                        fallback = activePresentationDescriptor;
                     }
+                    boolean allowSplit = presentationSwitchFolder != null && CommonUtils.isEmpty(preferredPresentationId);
+                    presentationManager.restore(fallback, allowSplit, metadataChanged);
                     changed = true;
-                    if (newPresentation == null) {
-                        newPresentation = this.availablePresentations.getFirst();
-                    }
-                    try {
-                        IResultSetPresentation instance = newPresentation.createInstance();
-                        activePresentationDescriptor = newPresentation;
-                        setActivePresentation(instance);
-                    } catch (Throwable e) {
-                        DBWorkbench.getPlatformUI().showError(ResultSetMessages.error_activate_presentation_title,
-                            NLS.bind(ResultSetMessages.error_instantiate_presentation, newPresentation.getLabel()), e);
-                    }
                 } else {
                     log.debug("No presentations for result set [" + resultSet.getClass().getSimpleName() + "]");
                     showEmptyPresentation();
@@ -991,7 +997,6 @@ public class ResultSetViewer extends Viewer
         if (presentationSwitchFolder == null) {
             return;
         }
-        // Update combo
         mainPanel.setRedraw(false);
         try {
             boolean pVisible = activePresentationDescriptor != null;
@@ -1005,23 +1010,26 @@ public class ResultSetViewer extends Viewer
                     item.dispose();
                 }
                 for (ResultSetPresentationDescriptor pd : availablePresentations) {
-                    VerticalButton item = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.RADIO);
+                    VerticalButton item = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.CHECK);
                     item.setImage(DBeaverIcons.getImage(pd.getIcon()));
                     item.setText(pd.getLabel());
-                    item.setToolTipText(pd.getDescription());
+                    item.setToolTipText(NLS.bind(ResultSetMessages.presentation_layout_hint, pd.getLabel()));
+                    setAccessibleName(item, pd.getLabel());
                     item.setData(pd);
-                    if (pd == activePresentationDescriptor) {
-                        presentationSwitchFolder.setSelection(item);
-                    }
-                    item.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                            if (e.widget != null && e.widget.getData() != null) {
-                                e.doit = switchPresentation((ResultSetPresentationDescriptor) e.widget.getData());
-                            }
-                        }));
+                    item.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> selectOnlyPresentation(pd)));
                 }
-                UIUtils.createEmptyLabel(presentationSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
+                presentationSwitchFolder.addVerticalGap();
                 recordModeButton = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.CHECK);
-                recordModeButton.setAction(new ToggleModeAction(this), true);
+                var recordAction = new ToggleModeAction(this);
+                String tooltip = recordAction.getToolTipText();
+                if (CommonUtils.isEmpty(tooltip)) {
+                    recordAction.setToolTipText(recordAction.getText());
+                } else if (!tooltip.contains(recordAction.getText())) {
+                    recordAction.setToolTipText(recordAction.getText() + "\n" + tooltip);
+                }
+                recordModeButton.setAction(recordAction, true);
+                setAccessibleName(recordModeButton, recordAction.getText());
+                updatePresentationButtons();
             }
             mainPanel.layout(true, true);
         } catch (Exception e) {
@@ -1032,14 +1040,69 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private void setActivePresentation(@NotNull IResultSetPresentation presentation) {
-        boolean focusInPresentation = UIUtils.isParent(presentationPanel, viewerPanel.getDisplay().getFocusControl());
+    private static void setAccessibleName(@NotNull VerticalButton button, @NotNull String name) {
+        button.getAccessible().addAccessibleListener(new AccessibleAdapter() {
+            @Override
+            public void getName(@NotNull AccessibleEvent event) {
+                event.result = name;
+            }
+        });
+    }
 
-        // Dispose previous presentation and panels
-        if (activePresentation != null) {
-            activePresentation.dispose();
+    private void updatePresentationButtons() {
+        if (presentationSwitchFolder == null || recordModeButton == null || recordModeButton.isDisposed()) {
+            return;
         }
-        UIUtils.disposeChildControls(presentationPanel);
+        for (VerticalButton button : presentationSwitchFolder.getItems()) {
+            if (button.getData() instanceof ResultSetPresentationDescriptor descriptor) {
+                boolean open = presentationManager.isOpen(descriptor);
+                if (button.isChecked() != open) {
+                    button.setChecked(open);
+                    button.redraw();
+                }
+                button.setVisible(open || !recordMode || descriptor.supportsRecordMode());
+            }
+        }
+        boolean recordSupported = presentationManager.supportsRecordMode();
+        if (recordModeButton.getEnabled() != recordSupported) {
+            recordModeButton.setEnabled(recordSupported);
+            recordModeButton.redraw();
+        }
+    }
+
+    void activatePresentation(@NotNull ResultSetPresentationManager.Pane pane) {
+        final boolean changed = activePresentation != pane.presentation();
+        activePresentation = pane.presentation();
+        activePresentationDescriptor = pane.descriptor();
+        var owner = presentationManager.panelOwner(pane, panelOwner);
+        boolean keepDirtyPanel = owner != panelOwner && panelOwner != null && presentationManager.isOpen(panelOwner.descriptor()) &&
+            activePanels.values().stream().anyMatch(info -> info.panel.isDirty());
+        if (!keepDirtyPanel && (owner != panelOwner || activePresentationDescriptor == null)) {
+            bindPanels(owner);
+        }
+        updatePresentationButtons();
+        if (changed) {
+            findReplaceTarget.setTarget(activePresentation instanceof IAdaptable adaptable
+                ? adaptable.getAdapter(IFindReplaceTarget.class) : null);
+            for (ToolBarManager tb : toolbarList) {
+                tb.update(true);
+            }
+            if (filtersPanel != null) {
+                filtersPanel.resultsetPresentationChanged(activePresentation);
+            }
+            if (!isUIUpdateRunning && activePresentationDescriptor != null) {
+                if (activePresentation instanceof AbstractPresentation base) {
+                    base.onPresentationFocus();
+                }
+                updateStatusMessage();
+                fireResultSetSelectionChange(new SelectionChangedEvent(this, getSelection()));
+            }
+            updateToolbar();
+        }
+        mainPanel.layout(true, true);
+    }
+
+    private void bindPanels(@Nullable ResultSetPresentationManager.Pane owner) {
         if (panelFolder != null) {
             CTabItem curItem = panelFolder.getSelection();
             for (CTabItem panelItem : panelFolder.getItems()) {
@@ -1052,21 +1115,20 @@ public class ResultSetViewer extends Viewer
             }
         }
 
-        // Set new presentation
-        activePresentation = presentation;
+        panelOwner = owner;
         availablePanels.clear();
         activePanels.clear();
 
         IResultSetContext context = new ResultSetContextImpl(this, null);
-        if (activePresentationDescriptor != null) {
+        if (owner != null && owner.descriptor() != null) {
+            var descriptor = owner.descriptor();
             availablePanels.addAll(ResultSetPresentationRegistry.getInstance().getSupportedPanels(
-                context, getDataSource(), activePresentationDescriptor.getId(), activePresentationDescriptor.getPresentationType()));
+                context, getDataSource(), descriptor.getId(), descriptor.getPresentationType()));
         } else if (activePresentation instanceof StatisticsPresentation) {
             // Stats presentation
             availablePanels.addAll(ResultSetPresentationRegistry.getInstance().getSupportedPanels(
                 context, getDataSource(), null, IResultSetPresentation.PresentationType.COLUMNS));
         }
-        activePresentation.createPresentation(this, presentationPanel);
 
         // Clear panels toolbar
         if (panelSwitchFolder != null) {
@@ -1153,54 +1215,13 @@ public class ResultSetViewer extends Viewer
                 viewerSash.setMaximizedControl(viewerSash.getChildren()[0]);
             }
         }
-
-        mainPanel.layout(true, true);
-        if (recordModeButton != null) {
-            recordModeButton.setVisible(activePresentationDescriptor != null && activePresentationDescriptor.supportsRecordMode());
-        }
-
-        // Update dynamic find/replace target
-        {
-            IFindReplaceTarget nested = null;
-            if (presentation instanceof IAdaptable) {
-                nested = ((IAdaptable) presentation).getAdapter(IFindReplaceTarget.class);
-            }
-            findReplaceTarget.setTarget(nested);
-        }
-
-        if (!toolbarList.isEmpty()) {
-            for (ToolBarManager tb : toolbarList) {
-                tb.update(true);
-            }
-        }
-
-        // Listen presentation selection change
-        if (presentation instanceof ISelectionProvider) {
-            ((ISelectionProvider) presentation).addSelectionChangedListener(this::fireResultSetSelectionChange);
-        }
-
-
-        // Set focus in presentation control
-        // Use async exec to avoid focus switch after user UI interaction (e.g. combo)
-        if (focusInPresentation) {
-            UIUtils.asyncExec(() -> {
-                Control control = activePresentation.getControl();
-                if (control != null && !control.isDisposed()) {
-                    control.setFocus();
-                }
-            });
-        }
-
-        if (this.filtersPanel != null) {
-            this.filtersPanel.resultsetPresentationChanged(activePresentation);
-        }
     }
 
-    private void trackPresentationStatistics() {
+    private void trackPresentationStatistics(@NotNull ResultSetPresentationDescriptor descriptor) {
         DBPDataSource dataSource = getDataSource();
-        if (activePresentationDescriptor != null && dataSource != null) {
+        if (dataSource != null) {
             DataEditorFeatures.RESULT_SET_PRESENTATION_SELECTED.use(Map.of(
-                "presentationId", activePresentationDescriptor.getId(),
+                "presentationId", descriptor.getId(),
                 "driver", dataSource.getContainer().getDriver().getPreconfiguredId()
             ));
         }
@@ -1231,53 +1252,111 @@ public class ResultSetViewer extends Viewer
             return;
         }
         int index = availablePresentations.indexOf(activePresentationDescriptor);
-        if (index < availablePresentations.size() - 1) {
-            index++;
-        } else {
-            index = 0;
+        for (int i = 1; i < availablePresentations.size(); i++) {
+            var next = availablePresentations.get((index + i) % availablePresentations.size());
+            if (!recordMode || next.supportsRecordMode()) {
+                switchPresentation(next);
+                break;
+            }
         }
-        switchPresentation(availablePresentations.get(index));
     }
 
-    public boolean switchPresentation(@NotNull ResultSetPresentationDescriptor selectedPresentation) {
-        if (selectedPresentation == activePresentationDescriptor) {
+    public boolean switchPresentation(@Nullable ResultSetPresentationDescriptor selectedPresentation) {
+        if (selectedPresentation == null || selectedPresentation == activePresentationDescriptor) {
             return false;
         }
+        if (presentationManager.isOpen(selectedPresentation)) {
+            return presentationManager.focus(selectedPresentation);
+        }
+        return changePresentationLayout(new ResultSetPresentationLayout(selectedPresentation.getId()), selectedPresentation);
+    }
+
+    private void selectOnlyPresentation(@NotNull ResultSetPresentationDescriptor descriptor) {
+        var layout = presentationManager.getLayout();
+        if (layout != null) {
+            changePresentationLayout(layout.selectOnly(descriptor.getId()), descriptor);
+        }
+    }
+
+    private boolean hasPresentationActions(@NotNull ResultSetPresentationDescriptor descriptor) {
+        var layout = presentationManager.getLayout();
+        return layout != null && !descriptor.getId().equals(layout.id());
+    }
+
+    private void fillPresentationMenu(@NotNull IMenuManager menu, @NotNull ResultSetPresentationDescriptor descriptor) {
+        var layout = presentationManager.getLayout();
+        if (layout == null) {
+            return;
+        }
+        String id = descriptor.getId();
+        boolean open = layout.contains(id);
+        for (Edge edge : Edge.values()) {
+            String label = switch (edge) {
+                case TOP -> open ? ResultSetMessages.presentation_move_up : ResultSetMessages.presentation_open_above;
+                case BOTTOM -> open ? ResultSetMessages.presentation_move_down : ResultSetMessages.presentation_open_below;
+                case LEFT -> open ? ResultSetMessages.presentation_move_left : ResultSetMessages.presentation_open_left;
+                case RIGHT -> open ? ResultSetMessages.presentation_move_right : ResultSetMessages.presentation_open_right;
+            };
+            DBPImage icon = switch (edge) {
+                case TOP -> UIIcon.ARROW_UP;
+                case BOTTOM -> UIIcon.ARROW_DOWN;
+                case LEFT -> UIIcon.ARROW_LEFT;
+                case RIGHT -> UIIcon.ARROW_RIGHT;
+            };
+            addLayoutItem(menu, label, icon, descriptor, open ? layout.move(id, edge) : layout.open(id, edge));
+        }
+        menu.add(new Separator());
+        String selectLabel = open ? ResultSetMessages.presentation_keep_only : ResultSetMessages.presentation_open_only;
+        addLayoutItem(menu, NLS.bind(selectLabel, descriptor.getLabel()), descriptor.getIcon(), descriptor, layout.selectOnly(id));
+        if (open) {
+            addLayoutItem(menu, IDialogConstants.CLOSE_LABEL, UIIcon.CLOSE, descriptor, layout.close(id));
+        }
+    }
+
+    private void addLayoutItem(
+        @NotNull IMenuManager menu,
+        @NotNull String label,
+        @NotNull DBPImage icon,
+        @NotNull ResultSetPresentationDescriptor descriptor,
+        @NotNull ResultSetPresentationLayout next
+    ) {
+        var item = ActionUtils.makeContribution(label, icon, event -> changePresentationLayout(next, descriptor));
+        item.getAction().setEnabled(!next.equals(presentationManager.getLayout()));
+        menu.add(item);
+    }
+
+    private boolean changePresentationLayout(
+        @NotNull ResultSetPresentationLayout next,
+        @NotNull ResultSetPresentationDescriptor descriptor
+    ) {
         try {
-            IResultSetPresentation instance = selectedPresentation.createInstance();
-            if (!instance.canShowPresentation(this)) {
+            if (next.equals(presentationManager.getLayout())) {
                 return false;
             }
-
-            activePresentationDescriptor = selectedPresentation;
-            setActivePresentation(instance);
-            instance.refreshData(true, false, false);
-            updateStatusMessage();
-
-            if (presentationSwitchFolder != null) {
-                for (VerticalButton item : presentationSwitchFolder.getItems()) {
-                    if (item.getData() == activePresentationDescriptor) {
-                        presentationSwitchFolder.setSelection(item);
-                        break;
-                    }
-                }
+            if (panelOwner != null && !next.contains(panelOwner.descriptor().getId()) && !confirmPanelsReset()) {
+                return false;
             }
-
-            // Save in global preferences
-            if (activePresentationDescriptor.getPresentationType().isPersistent()) {
-                // Save current presentation (only if it is persistent)
+            final boolean opening = !presentationManager.isOpen(descriptor);
+            if (!presentationManager.change(next, descriptor)) {
+                return false;
+            }
+            if (recordMode && !presentationManager.supportsRecordMode()) {
+                changeMode(false);
+                updatePresentationButtons();
+            }
+            if (next.id() != null && activePresentationDescriptor.getPresentationType().isPersistent()) {
                 DBWorkbench.getPlatform().getPreferenceStore().setValue(
                     ResultSetPreferences.RESULT_SET_PRESENTATION, activePresentationDescriptor.getId());
             }
-
-            trackPresentationStatistics();
+            if (opening) {
+                trackPresentationStatistics(descriptor);
+            }
             savePresentationSettings();
             return true;
-        } catch (Throwable e1) {
+        } catch (Throwable e) {
             DBWorkbench.getPlatformUI().showError(
                 ResultSetMessages.error_switch_presentation_title,
-                ResultSetMessages.error_switch_presentation_message,
-                e1);
+                ResultSetMessages.error_switch_presentation_message, e);
             return false;
         }
     }
@@ -1307,11 +1386,12 @@ public class ResultSetViewer extends Viewer
     }
 
     private PresentationSettings getPresentationSettings() {
-        PresentationSettings settings = this.presentationSettings.get(activePresentationDescriptor);
+        var descriptor = panelOwner == null ? activePresentationDescriptor : panelOwner.descriptor();
+        PresentationSettings settings = this.presentationSettings.get(descriptor);
         if (settings == null) {
             settings = new PresentationSettings();
-            settings.panelsVisible = activePresentationDescriptor != null && activePresentationDescriptor.showPanelsByDefault();
-            this.presentationSettings.put(activePresentationDescriptor, settings);
+            settings.panelsVisible = descriptor != null && descriptor.showPanelsByDefault();
+            this.presentationSettings.put(descriptor, settings);
         }
         return settings;
     }
@@ -1409,7 +1489,18 @@ public class ResultSetViewer extends Viewer
             layout.marginWidth = 0;
             layout.marginHeight = 0;
             layout.verticalSpacing = 0;
-            Composite trControl = new ConComposite(panelComposite, SWT.NONE);
+            Composite trControl = new ConComposite(panelComposite, SWT.NONE) {
+                @NotNull
+                @Override
+                public Point computeSize(int widthHint, int heightHint, boolean changed) {
+                    Point size = super.computeSize(widthHint, heightHint, changed);
+                    // SWT gives toolbars with drop-down actions more height than simple toolbars.
+                    if (heightHint == SWT.DEFAULT) {
+                        size.y = Math.max(size.y, MIN_PANEL_TOOLBAR_HEIGHT);
+                    }
+                    return size;
+                }
+            };
             trControl.setLayout(layout);
             trControl.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
             if (panel.needsSeparator()) {
@@ -1421,7 +1512,7 @@ public class ResultSetViewer extends Viewer
             panelPH.setLayoutData(new GridData(GridData.FILL_BOTH));
             panelPH.setLayout(new FillLayout());
 
-            panel.createContents(activePresentation, panelPH);
+            panel.createContents(panelOwner.presentation(), panelPH);
 
             boolean firstPanel = panelFolder.getItemCount() == 0;
             CTabItem panelTab = new CTabItem(panelFolder, SWT.CLOSE);
@@ -1443,7 +1534,7 @@ public class ResultSetViewer extends Viewer
                 panelInfo.actionToolBar = new ToolBarManager(SWT.HORIZONTAL | SWT.RIGHT | SWT.FLAT);
                 panel.contributeActions(panelInfo.actionToolBar);
                 ToolBar toolBar = panelInfo.actionToolBar.createControl(trControl);
-                toolBar.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
+                toolBar.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, true));
             }
             {
                 ToolBarManager panelToolBar = new ToolBarManager(SWT.HORIZONTAL | SWT.RIGHT | SWT.FLAT);
@@ -1572,7 +1663,8 @@ public class ResultSetViewer extends Viewer
             activePresentation.updateValueView();
 
             // Set focus to panel
-            if (activePanelTab != null && !activePanelTab.getControl().isDisposed() && UIUtils.hasFocus(activePresentation.getControl())) {
+            if (showDefaults && activePanelTab != null && !activePanelTab.getControl().isDisposed() &&
+                UIUtils.hasFocus(activePresentation.getControl())) {
                 activePanelTab.getControl().setFocus();
             }
             // Make sure focus cell is visible
@@ -1591,7 +1683,7 @@ public class ResultSetViewer extends Viewer
     public void togglePanelsFocus() {
         boolean panelsActive = UIUtils.hasFocus(panelFolder);
         if (panelsActive) {
-            presentationPanel.setFocus();
+            activePresentation.getControl().setFocus();
         } else if (panelFolder != null) {
             CTabItem activePanelTab = panelFolder.getSelection();
             if (activePanelTab != null && activePanelTab.getControl() != null) {
@@ -1804,14 +1896,7 @@ public class ResultSetViewer extends Viewer
     public void updateEditControls() {
         fireResultSetChange();
         updateToolbar();
-        if (presentationSwitchFolder != null) {
-            // Enable presentations
-            for (VerticalButton pb : presentationSwitchFolder.getItems()) {
-                if (pb.getData() instanceof ResultSetPresentationDescriptor descriptor) {
-                    pb.setVisible(!recordMode || descriptor.supportsRecordMode());
-                }
-            }
-        }
+        updatePresentationButtons();
         UIUtils.asyncExec(() -> UIStyles.fixToolBarForeground(toolbarList));
     }
 
@@ -1883,6 +1968,59 @@ public class ResultSetViewer extends Viewer
         return model.getSingleSource();
     }
 
+    void refreshLoadedPresentations(boolean metadataChanged, int rowCount) {
+        Boolean automatic = getDecorator().getAutoRecordMode();
+        boolean switchByRowCount = automatic != null ||
+            (metadataChanged && getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_SET_AUTO_SWITCH_MODE));
+        boolean useRecord = presentationManager.supportsRecordMode() &&
+            (switchByRowCount ? rowCount <= 1 && !Boolean.FALSE.equals(automatic) : recordMode);
+        if (useRecord != recordMode && (!useRecord || presentationManager.activateForRecordMode())) {
+            applyRecordMode(useRecord);
+            updateEditControls();
+        } else {
+            refreshPresentations(true, false, !metadataChanged);
+        }
+    }
+
+    void refreshPresentations(boolean metadata, boolean append, boolean keepState) {
+        pendingEditRefresh.set(false);
+        for (var presentation : presentationManager.visibleInstances()) {
+            refreshPresentation(presentation, metadata, append, keepState);
+        }
+    }
+
+    private void refreshPresentation(
+        @NotNull IResultSetPresentation presentation,
+        boolean metadata,
+        boolean append,
+        boolean keepState
+    ) {
+        try {
+            presentation.refreshData(metadata, append, keepState);
+        } catch (RuntimeException e) {
+            if (presentationManager.visibleInstances().size() == 1) {
+                throw e;
+            }
+            log.error("Error refreshing result presentation " + presentation.getClass().getName(), e);
+        }
+    }
+
+    private void refreshAfterEdit() {
+        if (presentationManager.visibleInstances().size() > 1 && pendingEditRefresh.compareAndSet(false, true)) {
+            var source = activePresentation;
+            UIUtils.asyncExec(() -> {
+                if (pendingEditRefresh.getAndSet(false) && !viewerPanel.isDisposed()) {
+                    for (var presentation : presentationManager.visibleInstances()) {
+                        if (!presentation.isDirty() && (presentation != source || !(source instanceof IResultSetEditor))) {
+                            refreshPresentation(presentation, false, false, true);
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    @Override
     public void redrawData(boolean attributesChanged, boolean rowsChanged) {
         if (viewerPanel.isDisposed()) {
             return;
@@ -1900,7 +2038,7 @@ public class ResultSetViewer extends Viewer
             }
         }
         model.refreshValueHandlersConfiguration();
-        activePresentation.refreshData(attributesChanged || (rowsChanged && recordMode), false, true);
+        refreshPresentations(attributesChanged || (rowsChanged && recordMode), false, true);
         //this.updateStatusMessage();
     }
 
@@ -1914,6 +2052,9 @@ public class ResultSetViewer extends Viewer
         boolean refreshHints
     ) throws DBException {
         boolean updated = undoRedoManager.updateCellValue(attr, row, rowIndexes, valuePath, value);
+        if (updated) {
+            refreshAfterEdit();
+        }
         if (updated && refreshHints) {
             refreshHintCache(
                 Collections.singletonList(attr),
@@ -1933,6 +2074,7 @@ public class ResultSetViewer extends Viewer
         if (!undoRedoManager.resetCellValue(attr, row, rowIndexes, valuePath)) {
             return;
         }
+        refreshAfterEdit();
         refreshHintCache(
             Collections.singletonList(attr),
             Collections.singletonList(row),
@@ -2203,6 +2345,7 @@ public class ResultSetViewer extends Viewer
             final int fontHeight = UIUtils.getFontHeight(statusBar);
 
             resultSetSize = new Text(statusBar, SWT.BORDER);
+            CSSUtils.setCSSClass(resultSetSize, CSS_CLASS_FETCH_SIZE);
             resultSetSize.setLayoutData(new RowData(5 * fontHeight, SWT.DEFAULT));
             resultSetSize.setToolTipText(DataEditorsMessages.resultset_segment_size);
             resultSetSize.addFocusListener(new FocusAdapter() {
@@ -2346,16 +2489,14 @@ public class ResultSetViewer extends Viewer
     public void toggleMode()
     {
         changeMode(!recordMode);
-        if (recordModeButton != null) {
-            recordModeButton.redraw();
-        }
-
         updateEditControls();
     }
 
     private void changeMode(boolean recordMode)
     {
-        //Object state = savePresentationState();
+        if (recordMode && !presentationManager.activateForRecordMode()) {
+            return;
+        }
         List<ResultSetRow> selectedRows = getSelectedRows();
         if (selectedRows.isEmpty()) {
             if (model.getRowCount() > 0) {
@@ -2372,10 +2513,18 @@ public class ResultSetViewer extends Viewer
             curRow = null;
         }
 
+        applyRecordMode(recordMode);
+        updateStatusMessage();
+    }
+
+    private void applyRecordMode(boolean recordMode) {
         this.recordMode = recordMode;
-        //redrawData(false);
-        activePresentation.refreshData(true, false, false);
-        activePresentation.changeMode(recordMode);
+        presentationManager.updateRecordMode();
+        refreshPresentations(true, false, false);
+        presentationManager.visibleInstances().forEach(presentation -> presentation.changeMode(recordMode));
+        if (recordModeButton != null && !recordModeButton.isDisposed()) {
+            recordModeButton.redraw();
+        }
         if (recordMode) {
             DBPDataSource dataSource = getDataSource();
             if (dataSource != null) {
@@ -2384,9 +2533,6 @@ public class ResultSetViewer extends Viewer
                 );
             }
         }
-        updateStatusMessage();
-
-        //restorePresentationState(state);
     }
 
     ////////////////////////////////////////////////////////////
@@ -2408,9 +2554,7 @@ public class ResultSetViewer extends Viewer
         DBWorkbench.getPlatform().getDataSourceProviderRegistry().getGlobalDataSourcePreferenceStore().removePropertyChangeListener(dataPropertyListener);
         DBWorkbench.getPlatform().getPreferenceStore().removePropertyChangeListener(dataPropertyListener);
 
-        if (activePresentation != null) {
-            activePresentation.dispose();
-        }
+        presentationManager.dispose();
         savePresentationSettings();
         clearData(true);
 
@@ -2470,22 +2614,27 @@ public class ResultSetViewer extends Viewer
         return null;
     }
 
-    private Object savePresentationState() {
-        Object[] state = new Object[1];
-        if (activePresentation instanceof IStatefulControl) {
-            UIUtils.syncExec(() ->
-                state[0] =  ((IStatefulControl) activePresentation).saveState());
-        }
-        return state[0];
+    @NotNull
+    private Map<IStatefulControl, Object> savePresentationState() {
+        Map<IStatefulControl, Object> states = new IdentityHashMap<>();
+        UIUtils.syncExec(() -> {
+            for (var presentation : presentationManager.instances()) {
+                if (presentation instanceof IStatefulControl control) {
+                    states.put(control, control.saveState());
+                }
+            }
+        });
+        return states;
     }
 
-    private boolean restorePresentationState(Object state) {
-        if (activePresentation instanceof IStatefulControl) {
-            UIUtils.syncExec(() ->
-                ((IStatefulControl) activePresentation).restoreState(state));
-            return true;
-        }
-        return false;
+    private void restorePresentationState(@NotNull Map<IStatefulControl, Object> states) {
+        UIUtils.syncExec(() -> {
+            for (var presentation : presentationManager.instances()) {
+                if (presentation instanceof IStatefulControl control && states.containsKey(control)) {
+                    control.restoreState(states.get(control));
+                }
+            }
+        });
     }
 
     ///////////////////////////////////////
@@ -2832,7 +2981,7 @@ public class ResultSetViewer extends Viewer
     {
         this.rejectChanges();
         this.getModel().resetOrdering(columnElement);
-        this.getActivePresentation().refreshData(false, false, true);
+        refreshPresentations(false, false, true);
         this.updateFiltersText();
     }
 
@@ -2854,7 +3003,7 @@ public class ResultSetViewer extends Viewer
         fireResultSetRefresh();
         UIUtils.syncExec(undoRedoManager::clear);
         model.setMetaData(resultSet, attributes, properties);
-        activePresentation.clearMetaData();
+        presentationManager.instances().forEach(IResultSetPresentation::clearMetaData);
     }
 
     void setData(@NotNull DBRProgressMonitor monitor, List<Object[]> rows, int focusRow)
@@ -2876,28 +3025,6 @@ public class ResultSetViewer extends Viewer
             }
         } else {
             this.selectedRecords = this.curRow == null ? new int[0] : new int[]{curRow.getVisualNumber()};
-        }
-
-        {
-
-            Boolean autoRecordMode = getDecorator().getAutoRecordMode();
-            if (autoRecordMode != null ||
-                (model.isMetadataChanged() && getPreferenceStore().getBoolean(ResultSetPreferences.RESULT_SET_AUTO_SWITCH_MODE)))
-            {
-                boolean newRecordMode;
-                if (autoRecordMode != null) {
-                    if (rows.size() <= 1) {
-                        newRecordMode = autoRecordMode;
-                    } else {
-                        newRecordMode = false;
-                    }
-                } else {
-                    newRecordMode = (rows.size() <= 1);
-                }
-                if (newRecordMode != recordMode) {
-                    UIUtils.asyncExec(this::toggleMode);
-                }
-            }
         }
     }
 
@@ -2955,7 +3082,7 @@ public class ResultSetViewer extends Viewer
     @Override
     public boolean isDirty()
     {
-        return model.isDirty() || (activePresentation != null && activePresentation.isDirty());
+        return model.isDirty() || presentationManager.instances().stream().anyMatch(IResultSetPresentation::isDirty);
     }
 
     @Override
@@ -3642,34 +3769,22 @@ public class ResultSetViewer extends Viewer
         }
     }
 
-    private void fillLayoutMenu(IMenuManager layoutMenu, DBDAttributeBinding attr) {
-        if (activePresentationDescriptor != null && activePresentationDescriptor.supportsRecordMode()) {
+    private void fillLayoutMenu(@NotNull IMenuManager layoutMenu, @Nullable DBDAttributeBinding attr) {
+        if (presentationManager.supportsRecordMode()) {
             layoutMenu.add(new ToggleModeAction(this));
         }
-        if ((getDecorator().getDecoratorFeatures() & IResultSetDecorator.FEATURE_PRESENTATIONS) != 0) {
+        if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PRESENTATIONS)) {
             layoutMenu.add(ActionUtils.makeCommandContribution(site, IResultSetCommands.CMD_SWITCH_PRESENTATION));
-        }
-        if ((getDecorator().getDecoratorFeatures() & IResultSetDecorator.FEATURE_PRESENTATIONS) != 0) {
             layoutMenu.add(new Separator());
             for (ResultSetPresentationDescriptor pd : getAvailablePresentations()) {
-                Action psAction = new Action(pd.getLabel(), Action.AS_CHECK_BOX) {
-                    final ResultSetPresentationDescriptor presentation;
-                    {
-                        presentation = pd;
-                        setImageDescriptor(DBeaverIcons.getImageDescriptor(presentation.getIcon()));
-                    }
-
-                    @Override
-                    public boolean isChecked() {
-                        return activePresentationDescriptor == presentation;
-                    }
-
-                    @Override
-                    public void run() {
-                        switchPresentation(presentation);
-                    }
-                };
-                layoutMenu.add(psAction);
+                if (!hasPresentationActions(pd)) {
+                    continue;
+                }
+                String label = presentationManager.isOpen(pd) ? pd.getLabel() + OPEN_PRESENTATION_MARK : pd.getLabel();
+                MenuManager menu = new MenuManager(label, DBeaverIcons.getImageDescriptor(pd.getIcon()), pd.getId());
+                menu.setRemoveAllWhenShown(true);
+                menu.addMenuListener(manager -> fillPresentationMenu(manager, pd));
+                layoutMenu.add(menu);
             }
         }
 
@@ -4242,13 +4357,12 @@ public class ResultSetViewer extends Viewer
     @NotNull
     public IResultSetSelection getSelection()
     {
-        if (activePresentation instanceof ISelectionProvider) {
-            ISelection selection = ((ISelectionProvider) activePresentation).getSelection();
-            if (selection.isEmpty()) {
-                return new EmptySelection();
-            } else if (selection instanceof IResultSetSelection) {
-                return (IResultSetSelection) selection;
-            } else {
+        if (activePresentation instanceof ISelectionProvider provider) {
+            ISelection selection = provider.getSelection();
+            if (selection instanceof IResultSetSelection resultSetSelection) {
+                return resultSetSelection;
+            }
+            if (!selection.isEmpty()) {
                 log.debug("Bad selection type (" + selection + ") in presentation " + activePresentation);
             }
         }
@@ -4323,8 +4437,10 @@ public class ResultSetViewer extends Viewer
             DBDDataFilter dataFilter = restoreDataFilter(dataContainer);
             int segmentSize = getSegmentMaxRows();
             Runnable finalizer = () -> {
-                if (activePresentation.getControl() != null && !activePresentation.getControl().isDisposed()) {
-                    activePresentation.formatData(true);
+                for (var presentation : presentationManager.visibleInstances()) {
+                    if (presentation.getControl() != null && !presentation.getControl().isDisposed()) {
+                        presentation.formatData(true);
+                    }
                 }
 
                 if (dataFilter == null) {
@@ -4361,7 +4477,7 @@ public class ResultSetViewer extends Viewer
             if (rowIdentifier != null) {
                 getModel().resetOrdering(rowIdentifier.getAttributes());
             }
-            getActivePresentation().refreshData(false, false, true);
+            refreshPresentations(false, false, true);
             updateFiltersText();
         }
     }
@@ -4803,7 +4919,7 @@ public class ResultSetViewer extends Viewer
         this.model.clearData();
         this.curRow = null;
         this.selectedRecords = new int[0];
-        this.activePresentation.clearMetaData();
+        presentationManager.instances().forEach(IResultSetPresentation::clearMetaData);
         if (clearMetaData) {
             this.model.resetMetaData();
         }
@@ -4854,7 +4970,9 @@ public class ResultSetViewer extends Viewer
         @NotNull ResultSetSaveSettings settings,
         @Nullable final DBDDataUpdateListener listener
     ) {
-        UIUtils.syncExec(() -> getActivePresentation().applyChanges());
+        if (!Boolean.TRUE.equals(UITask.run(() -> presentationManager.applyChanges(true)))) {
+            return false;
+        }
         try {
             final ResultSetPersister persister = createDataPersister(false);
             final DBDDataUpdateListener applyListener = success -> {
@@ -4927,7 +5045,7 @@ public class ResultSetViewer extends Viewer
         if (!isDirty()) {
             return;
         }
-        UIUtils.syncExec(() -> getActivePresentation().rejectChanges());
+        UIUtils.syncExec(() -> presentationManager.instances().forEach(IResultSetPresentation::rejectChanges));
 
         //fire selection change to update selection statistics in ResultSetStatListener
         fireResultSetSelectionChange(new SelectionChangedEvent(ResultSetViewer.this, getSelection()));
@@ -5647,7 +5765,7 @@ public class ResultSetViewer extends Viewer
         private final int focusRow;
         private final boolean saveHistory;
         private final boolean scroll;
-        private final Object presentationState;
+        private final Map<IStatefulControl, Object> presentationState;
         private final Runnable finalizer;
 
         ResultSetDataPumpJob(

@@ -30,8 +30,6 @@ import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Item;
-import org.eclipse.swt.widgets.ToolBar;
-import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IPropertyListener;
 import org.jkiss.code.NotNull;
@@ -42,7 +40,6 @@ import org.jkiss.dbeaver.ui.UIColors;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.css.CSSUtils;
-import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.lang.reflect.Field;
 import java.util.Collections;
@@ -62,14 +59,11 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     private static final FieldReflection<CTabItem, Rectangle> closeRectField;
     private static final FieldReflection<Item, Image> imageField;
     private static final FieldReflection<CTabItem, Color> selectionForegroundField;
-    private static final FieldReflection<CTabFolder, ToolBar> minMaxToolBarField;
 
     private final Set<IEditorPart> observedEditors = Collections.newSetFromMap(new WeakHashMap<>());
     private final Map<Image, Image> grayscaleImages = new HashMap<>();
     private final IPropertyListener editorInputListener;
 
-    @Nullable
-    private ToolBar minMaxToolBarWithOverriddenBackground;
     @Nullable
     private Color themeHotUnselectedTabsColorBackground;
 
@@ -80,7 +74,6 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
         closeRectField = FieldReflection.of(CTabItem.class, "closeRect");
         imageField = FieldReflection.of(Item.class, "image");
         selectionForegroundField = FieldReflection.of(CTabItem.class, "selectionForeground");
-        minMaxToolBarField = FieldReflection.of(CTabFolder.class, "minMaxTb");
     }
 
     public DBeaverCTabFolderRenderer(@NotNull CTabFolder parent) {
@@ -113,7 +106,6 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
     @Override
     protected void draw(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
-        updateMinMaxToolBarBackground();
         if (part == PART_HEADER) {
             grayscaleImages.entrySet().removeIf(entry -> {
                 if (!entry.getKey().isDisposed()) {
@@ -263,42 +255,6 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     private boolean isEditorStack() {
         return parent.getData(AbstractPartRenderer.OWNING_ME) instanceof MUIElement element &&
             PartStackUtil.isEditorStack(element);
-    }
-
-    private void updateMinMaxToolBarBackground() {
-        if (!RuntimeUtils.isWindows()) {
-            return;
-        }
-
-        ToolBar toolBar = minMaxToolBarField.get(parent);
-        if (toolBar == null || toolBar.isDisposed()) {
-            minMaxToolBarWithOverriddenBackground = null;
-            return;
-        }
-
-        if (!UIStyles.isDarkTheme()) {
-            // Restore SWT defaults when switching from dark to light theme.
-            if (toolBar == minMaxToolBarWithOverriddenBackground) {
-                toolBar.setBackground(null);
-                for (ToolItem item : toolBar.getItems()) {
-                    item.setBackground(null);
-                }
-            }
-            minMaxToolBarWithOverriddenBackground = null;
-            return;
-        }
-
-        // Fix the light hover background of CTabFolder minimize/maximize buttons in dark theme.
-        Color background = parent.getBackground();
-        if (!background.equals(toolBar.getBackground())) {
-            toolBar.setBackground(background);
-        }
-        for (ToolItem item : toolBar.getItems()) {
-            if (!background.equals(item.getBackground())) {
-                item.setBackground(background);
-            }
-        }
-        minMaxToolBarWithOverriddenBackground = toolBar;
     }
 
     @Nullable

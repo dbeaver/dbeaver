@@ -677,6 +677,7 @@
                     <file type="license" path="drivers/hsqldb/LICENSE.txt" bundle="drivers.hsqldb"/>
                     <file type="jar" path="drivers/hsqldb" bundle="drivers.hsqldb"/>
 
+                    <parameter name="connection-validator" value="hsqldb_server"/>
                     <parameter name="supports-scroll" value="true"/>
                     <parameter name="supports-limits" value="true"/>
                     <parameter name="query-get-active-db" value="SELECT * FROM (VALUES (current_schema))"/>

@@ -92,7 +92,6 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
     public void createPresentation(@NotNull final IResultSetController controller, @NotNull Composite parent) {
         super.createPresentation(controller, parent);
 
-        UIUtils.createHorizontalLine(parent);
         text = new StyledText(parent, SWT.READ_ONLY | SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL);
         text.setBlockSelection(true);
         text.setCursor(parent.getDisplay().getSystemCursor(SWT.CURSOR_IBEAM));
@@ -224,7 +223,15 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
         text.setStyleRanges(ranges.toArray(new StyleRange[0]));
     }
 
+    @Override
+    protected void onPresentationFocus() {
+        onCursorChange(text.getCaretOffset());
+    }
+
     private void onCursorChange(int offset) {
+        if (controller.getActivePresentation() != this || colWidths == null) {
+            return;
+        }
         ResultSetModel model = controller.getModel();
         DBPPreferenceStore prefs = controller.getPreferenceStore();
         int lineNum = text.getLineAtOffset(offset);
@@ -312,11 +319,11 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
         if (controller.isRecordMode()) {
             printRecord();
         } else {
-            printGrid(append);
+            printGrid(append || keepState);
         }
     }
 
-    private void printGrid(boolean append) {
+    private void printGrid(boolean keepState) {
         StringBuilder grid = new StringBuilder(512);
 
         PlainTextFormatter formatter = new PlainTextFormatter(getController().getPreferenceStore());
@@ -333,11 +340,11 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
         hoverRange = null;
         text.setText(grid.toString());
 
-        if (append) {
+        if (keepState) {
             // Restore scroll and caret position
             text.setTopIndex(topIndex);
             text.setHorizontalIndex(horizontalIndex);
-            text.setCaretOffset(caretOffset);
+            text.setCaretOffset(Math.min(caretOffset, text.getCharCount()));
         }
     }
 
@@ -628,7 +635,7 @@ public class PlainTextPresentation extends AbstractPresentation implements IResu
         @Override
         public boolean isEmpty()
         {
-            return false;
+            return curSelection == null;
         }
 
         @NotNull

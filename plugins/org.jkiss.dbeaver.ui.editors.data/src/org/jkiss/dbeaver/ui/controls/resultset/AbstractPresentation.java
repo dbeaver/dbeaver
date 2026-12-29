@@ -82,6 +82,9 @@ public abstract class AbstractPresentation implements IResultSetPresentation, IS
         this.controller = controller;
     }
 
+    protected void onPresentationFocus() {
+    }
+
     protected void applyCurrentThemeSettings() {
         applyThemeSettings(UIUtils.getCurrentTheme());
     }
@@ -136,7 +139,7 @@ public abstract class AbstractPresentation implements IResultSetPresentation, IS
                 break;
         }
         if (controller.isRecordMode()) {
-            refreshData(true, false, false);
+            controller.redrawData(true, false);
         } else {
             getControl().redraw();
         }
