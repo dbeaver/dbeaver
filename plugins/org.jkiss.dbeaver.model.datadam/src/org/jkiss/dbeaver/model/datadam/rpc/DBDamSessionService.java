@@ -93,7 +93,6 @@ public final class DBDamSessionService implements AutoCloseable {
 
         @Override
         public void accessChanging() {
-            accessStatus = tokens.getStatus();
             cancelExpiry();
             rpc.suspend(false);
             rpcInitializationRetry.cancel();
@@ -167,9 +166,7 @@ public final class DBDamSessionService implements AutoCloseable {
                 DDProductConfig.getProtocolVersion()
             );
             DBDamChannel channel = new DBDamChannel(
-                URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello,
-                resource -> tokens.getStatus() == DBDamTokenManager.Status.SIGNED_IN
-                    ? tokens.getAccessTokenForResource(resource) : null);
+                URI.create(DDEndpoints.getRemoteDamWebSocketUrl()), hello, tokens);
             instance = new DBDamSessionService(tokens, channel);
             instance.preferenceStore = DBWorkbench.getPlatform().getPreferenceStore();
             instance.connectionEnabled = DDProductConfig.isIntegrationEnabled();
@@ -208,6 +205,7 @@ public final class DBDamSessionService implements AutoCloseable {
         if (closed.get() || !started.compareAndSet(false, true)) {
             return;
         }
+        accessStatus = tokens.getStatus();
         tokens.addAccessListener(accessListener);
         if (closed.get()) {
             tokens.removeAccessListener(accessListener);

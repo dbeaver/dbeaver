@@ -30,11 +30,15 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
+import org.jkiss.dbeaver.model.DBPMessageType;
+import org.jkiss.dbeaver.model.app.DBPPlatformLanguageManager;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSecretStore;
 import org.jkiss.dbeaver.model.datadam.internal.DDConnectionMessages;
 import org.jkiss.dbeaver.model.runtime.AbstractJob;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.dbeaver.runtime.DBeaverNotifications;
 import org.jkiss.utils.BaseWebSocketClient;
 import org.jkiss.utils.HttpConstants;
 
@@ -48,16 +52,21 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class DBDamChannel implements DDRemoteDamChannel {
 
     private static final Log log = Log.getLog(DBDamChannel.class);
+
+    private static final String HEADER_ACCEPT_LANGUAGE = "Accept-Language";
 
     // The limit applies to the complete UTF-8 WebSocket message, including RPC JSON and Base64 ciphertext.
     private static final int MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -69,6 +78,10 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private static final Duration HEARTBEAT_TIMEOUT = Duration.ofSeconds(90);
     private static final long RETRY_MILLIS = 5_000;
 
+    // Remote Dam also uses 1008 for authentication expiry, timeouts and Dam deletion.
+    private static final int POLICY_VIOLATION = 1008;
+    private static final String USER_DELETED = "User deleted";
+
     private final Object lock = new Object();
     private final DDConnectionMonitor monitor = new DDConnectionMonitor();
     private final URI endpoint;
@@ -77,6 +90,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     private final RegistrationProvider registrations;
     private volatile String clientDamId;
     private final Supplier<BaseWebSocketClient> clients;
+    private final Supplier<String> uiLanguageTag;
     private final Duration heartbeatTimeout;
     private final long retryDelayMillis;
     private final List<Registration<DDRemoteDamMessageListener>> messageListeners = new ArrayList<>();
@@ -97,6 +111,15 @@ public final class DBDamChannel implements DDRemoteDamChannel {
     public interface TokenProvider {
         @Nullable
         String getAccessToken(@NotNull URI resource) throws DBException;
+
+        @Nullable
+        default String refreshRejectedToken(@NotNull URI resource, @NotNull String rejectedToken) throws DBException {
+            return null;
+        }
+
+        default boolean signOutDeletedUser(@NotNull BooleanSupplier isCurrent) throws DBException {
+            return false;
+        }
     }
 
     @FunctionalInterface
@@ -143,6 +166,20 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         @NotNull Duration heartbeatTimeout,
         @NotNull Duration retryDelay
     ) throws DBException {
+        this(endpoint, hello, tokens, registrations, clients, DBDamChannel::getWorkbenchLanguageTag,
+            heartbeatTimeout, retryDelay);
+    }
+
+    DBDamChannel(
+        @NotNull URI endpoint,
+        @NotNull DDRemoteDamHandshakeRequest hello,
+        @NotNull TokenProvider tokens,
+        @NotNull RegistrationProvider registrations,
+        @NotNull Supplier<BaseWebSocketClient> clients,
+        @NotNull Supplier<String> uiLanguageTag,
+        @NotNull Duration heartbeatTimeout,
+        @NotNull Duration retryDelay
+    ) throws DBException {
         DDEndpoints.requireSecureWebSocketTransport(endpoint);
         this.endpoint = endpoint;
         this.hello = hello;
@@ -150,6 +187,7 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         this.tokens = tokens;
         this.registrations = registrations;
         this.clients = clients;
+        this.uiLanguageTag = uiLanguageTag;
         this.heartbeatTimeout = heartbeatTimeout;
         this.retryDelayMillis = retryDelay.toMillis();
         if (DDRemoteDamProtocol.encodeHandshakeRequest(hello).getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
@@ -406,10 +444,26 @@ public final class DBDamChannel implements DDRemoteDamChannel {
             }
             Map<String, String> headers = new HashMap<>();
             headers.put(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + token);
+            headers.put(HEADER_ACCEPT_LANGUAGE, uiLanguageTag.get());
             if (hello.protocolVersion() != null) {
                 headers.put(DDProtocolVersion.HTTP_HEADER, hello.protocolVersion());
             }
-            WebSocket socket = client.connect(endpoint, headers, attempt.listener);
+            WebSocket socket;
+            try {
+                socket = client.connect(endpoint, headers, attempt.listener);
+            } catch (ExecutionException e) {
+                if (!(e.getCause() instanceof WebSocketHandshakeException handshake)
+                    || handshake.getResponse().statusCode() != HttpConstants.CODE_UNAUTHORIZED || !isCurrent(attempt)) {
+                    throw e;
+                }
+                // Retry this handshake once, within the original connection deadline.
+                String renewed = tokens.refreshRejectedToken(endpoint, token);
+                if (renewed == null || renewed.isBlank() || !isCurrent(attempt)) {
+                    throw e;
+                }
+                headers.put(HttpConstants.HEADER_AUTHORIZATION, HttpConstants.BEARER_PREFIX + renewed);
+                socket = client.connect(endpoint, headers, attempt.listener);
+            }
             if (!isCurrent(attempt)) {
                 socket.abort();
             }
@@ -421,6 +475,14 @@ public final class DBDamChannel implements DDRemoteDamChannel {
         } catch (Exception e) {
             finish(attempt, !isAuthorizationFailure(e), NLS.bind(DDConnectionMessages.connect_failed, e.getClass().getSimpleName()), e);
         }
+    }
+
+    @NotNull
+    private static String getWorkbenchLanguageTag() {
+        if (DBWorkbench.isPlatformStarted() && DBWorkbench.getPlatform() instanceof DBPPlatformLanguageManager languageManager) {
+            return languageManager.getPlatformLanguage().getLanguageTag();
+        }
+        return Locale.ENGLISH.toLanguageTag();
     }
 
     @NotNull
@@ -960,6 +1022,22 @@ public final class DBDamChannel implements DDRemoteDamChannel {
 
         @Override
         protected void closed(int statusCode, @NotNull String reason) {
+            if (statusCode == POLICY_VIOLATION && USER_DELETED.equals(reason)) {
+                if (!isCurrent(attempt)) {
+                    return;
+                }
+                try {
+                    if (tokens.signOutDeletedUser(() -> isCurrent(attempt))) {
+                        DBeaverNotifications.showNotification(
+                            DBeaverNotifications.NT_GENERIC, "DataDam", DDConnectionMessages.user_deleted, DBPMessageType.WARNING, null);
+                    }
+                } catch (DBException e) {
+                    log.warn("Could not clear deleted DataDam user credentials", e);
+                } finally {
+                    finish(attempt, false, DDConnectionMessages.user_deleted);
+                }
+                return;
+            }
             if (statusCode == DDRemoteDamProtocol.RESUME_EXPIRED && restartAfterExpiredResume(attempt)) {
                 return;
             }

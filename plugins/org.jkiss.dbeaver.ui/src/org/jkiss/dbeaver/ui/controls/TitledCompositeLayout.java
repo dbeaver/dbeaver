@@ -23,7 +23,6 @@ import org.eclipse.swt.widgets.Layout;
 import org.jkiss.code.NotNull;
 
 final class TitledCompositeLayout extends Layout {
-    private static final int INDENT = 7;
     private static final int SPACING = 3;
 
     @NotNull
@@ -31,12 +30,18 @@ final class TitledCompositeLayout extends Layout {
     protected Point computeSize(@NotNull Composite composite, int wHint, int hHint, boolean flushCache) {
         var tc = (TitledComposite) composite;
         var size = tc.title.computeSize(SWT.DEFAULT, SWT.DEFAULT, flushCache);
+        var header = tc.getHeaderControl();
+        if (header != null) {
+            Point headerSize = header.computeSize(SWT.DEFAULT, SWT.DEFAULT, flushCache);
+            size.x += TitledComposite.HEADER_SPACING + headerSize.x;
+            size.y = Math.max(size.y, headerSize.y);
+        }
         if (tc.client != null) {
             Point preferredSize = tc.client.computeSize(wHint, hHint, flushCache);
             size.x = Math.max(size.x, preferredSize.x);
             size.y += preferredSize.y;
 
-            size.x += INDENT;
+            size.x += tc.clientIndent;
             size.y += SPACING;
         }
         return size;
@@ -45,18 +50,26 @@ final class TitledCompositeLayout extends Layout {
     @Override
     protected void layout(@NotNull Composite composite, boolean flushCache) {
         var tc = (TitledComposite) composite;
-        var size = tc.title.computeSize(SWT.DEFAULT, SWT.DEFAULT, flushCache);
-
-        tc.title.setBounds(0, 0, size.x, size.y);
+        var client = tc.getClientArea();
+        var titleSize = tc.title.computeSize(SWT.DEFAULT, SWT.DEFAULT, flushCache);
+        int headerHeight = titleSize.y;
+        var header = tc.getHeaderControl();
+        if (header != null) {
+            Point headerSize = header.computeSize(SWT.DEFAULT, SWT.DEFAULT, flushCache);
+            headerHeight = Math.max(headerHeight, headerSize.y);
+            int width = Math.min(headerSize.x, client.width);
+            int offset = client.width - width;
+            header.setBounds(client.x + offset, client.y + (headerHeight - headerSize.y) / 2, width, headerSize.y);
+            titleSize.x = Math.min(titleSize.x, Math.max(0, offset - TitledComposite.HEADER_SPACING));
+        }
+        tc.title.setBounds(client.x, client.y + (headerHeight - titleSize.y) / 2, titleSize.x, titleSize.y);
 
         if (tc.client != null) {
-            var client = tc.getClientArea();
-
             tc.client.setBounds(
-                client.x + INDENT,
-                client.y + size.y + SPACING,
-                client.width - INDENT,
-                client.height - size.y - SPACING
+                client.x + tc.clientIndent,
+                client.y + headerHeight + SPACING,
+                Math.max(0, client.width - tc.clientIndent),
+                Math.max(0, client.height - headerHeight - SPACING)
             );
         }
     }

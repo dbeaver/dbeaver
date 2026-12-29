@@ -19,12 +19,17 @@ package org.jkiss.dbeaver.ext.duckdb;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
+import org.jkiss.dbeaver.ext.duckdb.model.DuckDBConstants;
 import org.jkiss.dbeaver.ext.duckdb.model.DuckDBDataSource;
+import org.jkiss.dbeaver.ext.duckdb.model.DuckDBDataSourceProvider;
 import org.jkiss.dbeaver.ext.duckdb.model.DuckDBExecutionContext;
+import org.jkiss.dbeaver.ext.duckdb.model.MotherDuckConnectionValidator;
 import org.jkiss.dbeaver.ext.generic.model.meta.GenericMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.app.DBPPlatform;
 import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
+import org.jkiss.dbeaver.model.connection.DBPDriverLoader;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCRemoteInstance;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
@@ -40,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.Mockito;
 
+import java.sql.Driver;
 import java.util.List;
 import java.util.Properties;
 
@@ -50,17 +56,37 @@ public class DuckDBConnectionValidationTest {
     private final ServiceRegistry services = Mockito.mock(ServiceRegistry.class);
     private final UIServiceConnectionInit confirmation = Mockito.mock(UIServiceConnectionInit.class);
     private final DBPDataSourceContainer container = Mockito.mock(DBPDataSourceContainer.class);
+    private final DBPDriver driver = Mockito.mock(DBPDriver.class);
+    private final MotherDuckConnectionValidator validator = new MotherDuckConnectionValidator();
     private final TestDataSource dataSource = Mockito.mock(TestDataSource.class, Mockito.CALLS_REAL_METHODS);
     private final VoidProgressMonitor monitor = new VoidProgressMonitor();
     private final DBPConnectionConfiguration configuration = new DBPConnectionConfiguration();
     private StaticFieldOverride workbench;
     private StaticFieldOverride registry;
 
+    @Test
+    public void driverPropertiesUseAnIsolatedInMemoryConnection() throws Exception {
+        DBPDriverLoader loader = Mockito.mock(DBPDriverLoader.class);
+        Driver jdbc = Mockito.mock(Driver.class);
+        Mockito.when(driver.getDefaultDriverLoader()).thenReturn(loader);
+        Mockito.when(loader.getDriverInstance(monitor)).thenReturn(jdbc);
+        Mockito.when(driver.isPropagateDriverProperties()).thenReturn(true);
+        configuration.setUrl("jdbc:duckdb:sample.db");
+        configuration.setProperty("threads", "2");
+
+        new DuckDBDataSourceProvider().getConnectionProperties(monitor, driver, container, configuration);
+
+        Mockito.verify(jdbc).getPropertyInfo(DuckDBConstants.IN_MEMORY_URL, new Properties());
+        Mockito.verifyNoMoreInteractions(jdbc);
+        Assertions.assertEquals("jdbc:duckdb:sample.db", configuration.getUrl());
+    }
+
     @BeforeEach
     public void setUp() throws ReflectiveOperationException {
         workbench = new StaticFieldOverride(DBWorkbench.class, "platform", platform);
         registry = new StaticFieldOverride(ServiceRegistry.class, "instance", services);
         Mockito.doReturn(container).when(dataSource).getContainer();
+        Mockito.when(container.getDriver()).thenReturn(driver);
         Mockito.when(container.getActualConnectionConfiguration()).thenReturn(configuration);
         Mockito.when(services.getService(UIServiceConnectionInit.class)).thenReturn(confirmation);
         configuration.setUrl(URL);
@@ -70,6 +96,89 @@ public class DuckDBConnectionValidationTest {
     public void tearDown() throws IllegalAccessException {
         registry.close();
         workbench.close();
+    }
+
+    @Test
+    public void serverForcesMotherDuckSaasModeWithoutChangingSavedUrl() throws DBException {
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+        Mockito.when(driver.getId()).thenReturn(DuckDBConstants.DRIVER_MOTHER_DUCK_ID);
+        Mockito.when(driver.isSampleURLApplicable()).thenReturn(true);
+        Properties properties = new Properties();
+        properties.setProperty(DuckDBConstants.PROP_MOTHERDUCK_TOKEN, "test-token");
+        for (String database : List.of("", "sample_db-1")) {
+            String url = URL + "md:" + database;
+            configuration.setUrl(url);
+            Mockito.when(driver.getConnectionURL(configuration)).thenReturn(url);
+            String actual = dataSource.getConnectionURL(configuration);
+            Assertions.assertEquals(url + "?saas_mode=true", actual);
+            Assertions.assertEquals(url, configuration.getUrl());
+            validator.validateConnectionProperties(actual, properties);
+            validator.validateConnectionProperties(actual, new Properties());
+        }
+    }
+
+    @Test
+    public void serverPreservesSavedMotherDuckSaasUrl() throws DBException {
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+        Mockito.when(driver.getId()).thenReturn(DuckDBConstants.DRIVER_MOTHER_DUCK_ID);
+        String url = URL + "md:sample?saas_mode=true";
+        configuration.setUrl(url);
+        Mockito.when(driver.getConnectionURL(configuration)).thenReturn(url);
+
+        Assertions.assertEquals(url, dataSource.getConnectionURL(configuration));
+        Assertions.assertEquals(url, configuration.getUrl());
+    }
+
+    @Test
+    public void serverRejectsCustomMotherDuckOptionsAndSubstitutedTargets() throws DBException {
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+        Mockito.when(driver.getId()).thenReturn(DuckDBConstants.DRIVER_MOTHER_DUCK_ID);
+        Mockito.when(driver.isSampleURLApplicable()).thenReturn(true);
+        Properties properties = new Properties();
+        properties.setProperty(DuckDBConstants.PROP_MOTHERDUCK_TOKEN, "test-token");
+        for (String target : List.of(
+            "sample.db", "md:sample?saas_mode=false", "md:sample;threads=2",
+            "md:sample?saas_mode=true&saas_mode=true", "md:sample?saas_mode=true&saas_mode=false"
+        )) {
+            Mockito.when(driver.getConnectionURL(configuration)).thenReturn(URL + target);
+            Assertions.assertThrows(DBCException.class, () -> dataSource.getConnectionURL(configuration));
+            Assertions.assertThrows(DBCException.class,
+                () -> validator.validateConnectionProperties(URL + target + "?saas_mode=true", properties));
+        }
+        String url = URL + "md:sample";
+        Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(url, properties));
+        String secured = url + "?saas_mode=true";
+        properties.setProperty("motherduck_saas_mode", "false");
+        Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(secured, properties));
+        Assertions.assertThrows(DBCException.class, () -> validator.validateConnectionProperties(secured, new Properties(properties)));
+    }
+
+    @Test
+    public void serverKeepsRegularDuckDBConnectionSettings() throws DBException {
+        Mockito.when(platform.getApplication().isMultiuser()).thenReturn(true);
+        Mockito.when(driver.getId()).thenReturn("duckdb_jdbc");
+        Mockito.when(driver.isSampleURLApplicable()).thenReturn(true);
+        String url = URL + "sample.db";
+        Mockito.when(driver.getConnectionURL(configuration)).thenReturn(url);
+        Assertions.assertEquals(url, dataSource.getConnectionURL(configuration));
+        Properties properties = new Properties();
+        properties.setProperty("threads", "2");
+        dataSource.validateConnectionParameters(monitor, url, properties);
+        Assertions.assertEquals("2", properties.getProperty("threads"));
+        Assertions.assertEquals(1, properties.size());
+    }
+
+    @Test
+    public void desktopKeepsMotherDuckUrlAndProperties() throws DBException {
+        Mockito.when(driver.getId()).thenReturn(DuckDBConstants.DRIVER_MOTHER_DUCK_ID);
+        Mockito.when(driver.isSampleURLApplicable()).thenReturn(true);
+        String url = URL + "md:sample";
+        Mockito.when(driver.getConnectionURL(configuration)).thenReturn(url);
+        Assertions.assertEquals(url, dataSource.getConnectionURL(configuration));
+        Properties properties = new Properties();
+        validator.validateConnectionProperties(url, properties);
+        dataSource.validateConnectionParameters(monitor, url, properties);
+        Assertions.assertTrue(properties.isEmpty());
     }
 
     @Test
@@ -158,6 +267,12 @@ public class DuckDBConnectionValidationTest {
     public abstract static class TestDataSource extends DuckDBDataSource {
         public TestDataSource(@NotNull DBRProgressMonitor monitor, @NotNull DBPDataSourceContainer container) throws DBException {
             super(monitor, container, Mockito.mock(GenericMetaModel.class));
+        }
+
+        @Override
+        @Nullable
+        public String getConnectionURL(@NotNull DBPConnectionConfiguration connectionInfo) throws DBException {
+            return super.getConnectionURL(connectionInfo);
         }
 
         @Override

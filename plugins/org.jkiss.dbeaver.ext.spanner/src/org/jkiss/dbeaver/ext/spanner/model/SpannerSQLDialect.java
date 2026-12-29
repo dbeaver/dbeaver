@@ -37,6 +37,7 @@ public class SpannerSQLDialect extends GenericSQLDialect {
 
     public SpannerSQLDialect() {
         super("Spanner", "spanner");
+        systemCatalog = systemSchemas(INFORMATION_SCHEMA_UPPER);
     }
 
     @NotNull

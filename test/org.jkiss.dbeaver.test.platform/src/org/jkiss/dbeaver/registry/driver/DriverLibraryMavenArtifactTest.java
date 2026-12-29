@@ -20,14 +20,23 @@ import org.eclipse.core.runtime.IConfigurationElement;
 import org.jkiss.dbeaver.registry.RegistryConstants;
 import org.jkiss.dbeaver.registry.maven.MavenArtifact;
 import org.jkiss.dbeaver.registry.maven.MavenArtifactVersion;
+import org.jkiss.dbeaver.registry.maven.MavenRegistry;
+import org.jkiss.dbeaver.registry.maven.MavenRepository;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
+import org.jkiss.junit.DBeaverUnitTest;
+import org.jkiss.utils.xml.XMLUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.StringReader;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
-class DriverLibraryMavenArtifactTest {
+class DriverLibraryMavenArtifactTest extends DBeaverUnitTest {
     @Test
     void unresolvedVersionHasNoLocalFile() {
         TestDriverLibrary library = new TestDriverLibrary();
@@ -56,6 +65,37 @@ class DriverLibraryMavenArtifactTest {
     @Test
     void missingVersionHasNoLocalFile() {
         Assertions.assertNull(new TestDriverLibrary().getLocalFile());
+    }
+
+    @Test
+    void savesSnapshotRepositoryWithScopes() throws Exception {
+        var registry = MavenRegistry.getInstance();
+        var repositories = registry.getRepositories();
+        var originalRepositories = new ArrayList<>(repositories);
+        var configuration = DBWorkbench.getPlatform().getConfigurationController();
+        String configPath = MavenRegistry.MAVEN_REPOSITORIES_CONFIG;
+        String originalConfiguration = configuration.loadConfigurationFile(configPath);
+
+        var repository = new MavenRepository("scoped", "Scoped", "https://example.com/maven/", MavenRepository.RepositoryType.CUSTOM);
+        repository.setIsSnapshot(true);
+        repository.setScopes(List.of("qa.group", "qa.other"));
+        try {
+            repositories.clear();
+            repositories.add(repository);
+            registry.saveConfiguration();
+
+            String saved = configuration.loadConfigurationFile(configPath);
+            Assertions.assertNotNull(saved);
+            var document = XMLUtils.parseDocument(new StringReader(saved));
+            var element = XMLUtils.getChildElementList(document.getDocumentElement(), "repository").getFirst();
+            Assertions.assertEquals("true", element.getAttribute(RegistryConstants.ATTR_SNAPSHOT));
+            Assertions.assertEquals(List.of("qa.group", "qa.other"),
+                XMLUtils.getChildElementList(element, "scope").stream().map(scope -> scope.getAttribute("group")).toList());
+        } finally {
+            repositories.clear();
+            repositories.addAll(originalRepositories);
+            configuration.saveConfigurationFile(configPath, Objects.requireNonNullElse(originalConfiguration, ""));
+        }
     }
 
     private static class TestDriverLibrary extends DriverLibraryMavenArtifact {

@@ -69,13 +69,20 @@ public class TrinoDataSource extends GenericDataSource {
         @NotNull DBPDataSourceContainer container,
         @NotNull TrinoMetaModel metaModel
     ) throws DBException {
-        super(monitor, container, metaModel, new GenericSQLDialect() {
-            @NotNull
-            @Override
-            public SQLDialectFeatures getDialectFeatures() {
-                return DIALECT_FEATURES;
-            }
-        });
+        super(monitor, container, metaModel, new TrinoDialect());
+    }
+
+    private static final class TrinoDialect extends GenericSQLDialect {
+        private TrinoDialect() {
+            super("Generic", GenericSQLDialect.GENERIC_DIALECT_ID);
+            this.systemCatalog = GenericSQLDialect.INFORMATION_SCHEMA_IGNORE_CASE;
+        }
+
+        @NotNull
+        @Override
+        public SQLDialectFeatures getDialectFeatures() {
+            return DIALECT_FEATURES;
+        }
     }
 
     @NotNull

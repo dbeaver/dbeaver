@@ -43,6 +43,7 @@ public class DatabricksSQLDialect extends GenericSQLDialect {
 
     public DatabricksSQLDialect() {
         super("SparkSQL", "spark");
+        systemCatalog = INFORMATION_SCHEMA_IGNORE_CASE;
     }
 
     @NotNull

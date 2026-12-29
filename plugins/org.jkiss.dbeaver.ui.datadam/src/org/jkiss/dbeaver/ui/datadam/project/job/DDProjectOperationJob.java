@@ -71,6 +71,9 @@ public abstract class DDProjectOperationJob<T> extends AbstractJob {
             }
             operationResult = result;
         } catch (DBException e) {
+            if (validatedKeys != null && !uiManager.isProjectSyncReady()) {
+                return Status.CANCEL_STATUS;
+            }
             return Status.error(errorMessage, e);
         }
         return Status.OK_STATUS;
@@ -79,10 +82,8 @@ public abstract class DDProjectOperationJob<T> extends AbstractJob {
     protected boolean canRun(@NotNull DBRProgressMonitor monitor) throws DBException {
         if (validatedKeys != null) {
             var snapshot = DBDamKeyBundleService.getInstance().getBundle();
-            if (snapshot.status() == DBDamKeyBundleService.Status.MATCHES_SESSION
-                && validatedKeys.equals(snapshot.bundle())) {
-                return true;
-            }
+            // A queued batch must not prompt for new keys or continue under a different account.
+            return uiManager.isProjectSyncReady() && validatedKeys.equals(snapshot.bundle());
         }
         return DDProjectKeyUIManager.getInstance().ensureKeysReady(monitor);
     }

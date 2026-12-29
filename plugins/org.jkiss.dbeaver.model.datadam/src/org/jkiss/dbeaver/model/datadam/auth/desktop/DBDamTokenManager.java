@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.datadam.DDEndpoints;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoClient;
 import org.jkiss.dbeaver.model.datadam.auth.DBDamSsoLogin;
+import org.jkiss.dbeaver.model.datadam.transport.DBDamChannel;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.security.DBKeychainException;
 import org.jkiss.utils.CommonUtils;
@@ -36,13 +37,14 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
  * Internal owner of desktop tokens. Valid-token reads are not synchronized; expired-token refreshes are.
  * Reading status never starts a browser flow.
  */
-public class DBDamTokenManager {
+public class DBDamTokenManager implements DBDamChannel.TokenProvider {
     public enum Status { UNLOADED, SIGNED_OUT, SIGNED_IN, INVALID_TOKEN }
 
     private static final Log log = Log.getLog(DBDamTokenManager.class);
@@ -141,15 +143,28 @@ public class DBDamTokenManager {
         load(URI.create(DDEndpoints.getStorageBaseUrl()));
     }
 
+    @Override
+    @Nullable
+    public String getAccessToken(@NotNull URI resource) throws DBException {
+        return getStatus() == Status.SIGNED_IN ? getAccessTokenForResource(resource) : null;
+    }
+
     @NotNull
     public String getAccessTokenForResource(@NotNull URI resource) throws DBException {
+        return getAccessTokenForResource(resource, null);
+    }
+
+    @NotNull
+    private String getAccessTokenForResource(@NotNull URI resource, @Nullable String rejectedToken) throws DBException {
         Status previous = getStatus();
         try {
             DBDamUserToken current = requireSignedInToken();
             if (!validator.matchesResource(current, resource)) {
                 throw new DBException("DataDam token is not valid for this endpoint. Relogin to DataDam");
             }
-            if (validator.isExpired(current)) {
+            if (current.accessToken().equals(rejectedToken)) {
+                current = refresh(current);
+            } else if (validator.isExpired(current)) {
                 current = refreshIfExpired();
             }
             return current.accessToken();
@@ -159,6 +174,15 @@ public class DBDamTokenManager {
                 notifyAccessChanged();
             }
         }
+    }
+
+    @Override
+    @Nullable
+    public synchronized String refreshRejectedToken(@NotNull URI resource, @NotNull String rejectedToken) throws DBException {
+        if (token == null || (token.refreshToken() == null && token.accessToken().equals(rejectedToken))) {
+            return null;
+        }
+        return getAccessTokenForResource(resource, rejectedToken);
     }
 
     @NotNull
@@ -295,17 +319,34 @@ public class DBDamTokenManager {
     }
 
     public synchronized void signOut() throws DBException {
-        notifyListeners(DBDamAccessListener::accessChanging);
+        clearCredentials(true);
+    }
+
+    /** Check the originating connection under the same lock that protects credential replacement. */
+    @Override
+    public synchronized boolean signOutDeletedUser(@NotNull BooleanSupplier isCurrent) throws DBException {
+        if (token == null || !isCurrent.getAsBoolean()) {
+            return false;
+        }
+        clearCredentials(false);
+        return true;
+    }
+
+    private void clearCredentials(boolean revokeToken) throws DBException {
         log.debug("Signing out of DataDam desktop access");
-        DBDamUserToken previous = token;
+        final DBDamUserToken previous = token;
+        // Closing RPC wakes all pending project requests. They must already see the signed-out state.
+        status = Status.SIGNED_OUT;
+        token = null;
+        notifyListeners(DBDamAccessListener::accessChanging);
         try {
-            token = null;
-            status = Status.SIGNED_OUT;
             store.clear();
             log.debug("Cleared DataDam desktop token");
         } finally {
             notifyAccessChanged();
-            revoke(previous);
+            if (revokeToken) {
+                revoke(previous);
+            }
         }
     }
 

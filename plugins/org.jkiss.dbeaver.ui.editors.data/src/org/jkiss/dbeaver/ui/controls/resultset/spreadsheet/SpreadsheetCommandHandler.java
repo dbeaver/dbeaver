@@ -172,7 +172,7 @@ public class SpreadsheetCommandHandler extends AbstractHandler {
                     for (IGridColumn selectedColumn : selectedColumns) {
                         model.setAttributeVisibility((DBDAttributeBinding) selectedColumn.getElement(), false);
                     }
-                    spreadsheet.refreshData(true, false, true);
+                    spreadsheet.getController().redrawData(true, false);
                 }
                 break;
             }
@@ -192,7 +192,7 @@ public class SpreadsheetCommandHandler extends AbstractHandler {
                 for (DBDAttributeBinding attr : hiddenAttributes) {
                     model.setAttributeVisibility(attr, true);
                 }
-                spreadsheet.refreshData(true, false, true);
+                spreadsheet.getController().redrawData(true, false);
                 break;
             }
             case CMD_SHOW_COLUMN_CONTEXT_MENU: {
