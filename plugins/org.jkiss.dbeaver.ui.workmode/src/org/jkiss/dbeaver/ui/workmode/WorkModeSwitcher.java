@@ -61,8 +61,7 @@ public final class WorkModeSwitcher {
         var button = new ToolItem(toolbar, SWT.DROP_DOWN);
         var menu = new Menu(toolbar);
         toolbar.setMenu(menu);
-        var messages = WorkModePreferences.messages;
-        var sqlItem = addMode(menu, messages.getString("work.mode.sql"), sql);
+        var sqlItem = addMode(menu, WorkModeMessages.work_mode_sql, sql);
         var aiItem = addMode(menu, ai.getLabel(), ai);
         var aiIcon = JFaceResources.managerFor(toolbar).get(ai.getImageDescriptor());
 

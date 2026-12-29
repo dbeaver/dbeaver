@@ -16,7 +16,6 @@
  */
 package org.jkiss.dbeaver.ui.workmode;
 
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.layout.GridData;
@@ -29,14 +28,10 @@ import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.ui.IObjectPropertyConfigurator;
 import org.jkiss.dbeaver.ui.UIUtils;
-import org.osgi.framework.FrameworkUtil;
-
-import java.util.ResourceBundle;
 
 public final class WorkModePreferences implements IObjectPropertyConfigurator<IPerspectiveRegistry, DBPPreferenceStore> {
     static final String AI_FIRST = "ui.workMode.aiFirst";
     static final String SHOW_SWITCHER = "ui.workMode.showSwitcher";
-    static final ResourceBundle messages = Platform.getResourceBundle(FrameworkUtil.getBundle(WorkModePreferences.class));
 
     private Button sqlFirst;
     private Button aiFirst;
@@ -45,27 +40,33 @@ public final class WorkModePreferences implements IObjectPropertyConfigurator<IP
     @Override
     public void createControl(@NotNull Composite parent, @NotNull IPerspectiveRegistry registry, @NotNull Runnable onChange) {
         var availability = AISettingsManager.getInstance().getAvailability();
-        if (availability == null || !availability.aiEnabled()) {
+        var aiPerspective = registry.findPerspectiveWithId(AIFirstPerspective.ID);
+        if (availability == null || !availability.aiEnabled() || aiPerspective == null) {
             return;
         }
         var group = UIUtils.createTitledComposite(
             parent,
-            messages.getString("work.mode.title"),
+            WorkModeMessages.work_mode_title,
             1,
             GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_BEGINNING
         );
         var listener = SelectionListener.widgetSelectedAdapter(event -> onChange.run());
-        sqlFirst = createMode(group, "work.mode.sql", listener);
-        aiFirst = createMode(group, "work.mode.ai", listener);
-        showSwitcher = UIUtils.createCheckbox(group, messages.getString("work.mode.showSwitcher"), true);
+        sqlFirst = createMode(group, WorkModeMessages.work_mode_sql, WorkModeMessages.work_mode_sql_description, listener);
+        aiFirst = createMode(group, aiPerspective.getLabel(), WorkModeMessages.work_mode_ai_description, listener);
+        showSwitcher = UIUtils.createCheckbox(group, WorkModeMessages.work_mode_show_switcher, true);
         showSwitcher.addSelectionListener(listener);
     }
 
     @NotNull
-    private Button createMode(@NotNull Composite parent, @NotNull String key, @NotNull SelectionListener listener) {
-        var button = UIUtils.createRadioButton(parent, messages.getString(key), null, listener);
+    private Button createMode(
+        @NotNull Composite parent,
+        @NotNull String label,
+        @NotNull String descriptionText,
+        @NotNull SelectionListener listener
+    ) {
+        var button = UIUtils.createRadioButton(parent, label, null, listener);
         var description = new Label(parent, SWT.WRAP);
-        description.setText(messages.getString(key + ".description"));
+        description.setText(descriptionText);
         var data = new GridData(GridData.FILL_HORIZONTAL);
         data.widthHint = 400;
         data.horizontalIndent = 15;
