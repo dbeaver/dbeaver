@@ -768,4 +768,16 @@ public class SQLScriptParserGenericsTest extends DBeaverUnitTest {
         );
     }
 
+    /**
+     * Issue 32369.
+     * An identifier prefix before a variable must not be treated as a block keyword.
+     */
+    @Test
+    public void parseKeywordPrefixBeforeVariable() throws DBException {
+        assertParse("snowflake",
+            "SELECT 1 AS begin${suffix}; SELECT 2;",
+            new String[]{"SELECT 1 AS begin${suffix}", "SELECT 2"}
+        );
+    }
+
 }

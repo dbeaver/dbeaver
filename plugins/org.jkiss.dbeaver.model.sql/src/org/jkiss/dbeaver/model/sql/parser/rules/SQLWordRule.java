@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -73,17 +73,20 @@ public class SQLWordRule implements TPRule {
             buffer.setLength(0);
             delimiters = delimRule.getDelimiters();
             char prevC;
+            boolean variableFollows;
             do {
                 prevC = (char)c;
                 buffer.append((char) c);
                 c = scanner.read();
-            } while (c != TPCharacterScanner.EOF && isWordPart((char) c, prevC, scanner));
+                // Variable start: ${name}. It must be handled by the variable rule
+                variableFollows = c == '$' && prevC != '$' && isFollowedBy(scanner, '{');
+            } while (c != TPCharacterScanner.EOF && !variableFollows && isWordPart((char) c, prevC, scanner));
             scanner.unread();
 
             String buffer = this.buffer.toString().toLowerCase();
-            TPToken token = words.get(buffer);
+            TPToken token = variableFollows ? null : words.get(buffer);
 
-            if (functions.contains(buffer)) {
+            if (!variableFollows && functions.contains(buffer)) {
                 int length = 0;
                 while (c != TPCharacterScanner.EOF && Character.isWhitespace(c)) {
                     c = scanner.read();
@@ -119,10 +122,6 @@ public class SQLWordRule implements TPRule {
             // Double dollar. Prev dollar is also wrong char
             scanner.unread();
             buffer.setLength(buffer.length() - 1);
-            return false;
-        }
-        if (c == '$' && isFollowedBy(scanner, '{')) {
-            // Variable start: ${name}. It must be handled by the variable rule
             return false;
         }
         // Check for delimiter
