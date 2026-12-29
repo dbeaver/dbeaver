@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
  */
 package org.jkiss.dbeaver.model.impl.struct;
 
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.struct.DBSAlias;
@@ -48,7 +49,12 @@ public class RelationalObjectType extends AbstractObjectType {
 
     public static final DBSObjectType TYPE_UNKNOWN = new RelationalObjectType("Unknown", "Unknown object type", DBIcon.TYPE_OBJECT, DBSObject.class);
 
-    private RelationalObjectType(String typeName, String description, DBPImage image, Class<? extends DBSObject> objectClass) {
+    private RelationalObjectType(
+        @NotNull String typeName,
+        @NotNull String description,
+        @NotNull DBPImage image,
+        @NotNull Class<? extends DBSObject> objectClass
+    ) {
         super(typeName, description, image, objectClass);
     }
 }

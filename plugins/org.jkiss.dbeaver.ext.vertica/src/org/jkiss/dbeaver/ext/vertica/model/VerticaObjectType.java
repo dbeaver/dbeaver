@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.ext.vertica.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.GenericDataSource;
@@ -23,61 +25,69 @@ import org.jkiss.dbeaver.ext.generic.model.GenericObjectContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTable;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.model.impl.struct.AbstractObjectType;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
-import org.jkiss.dbeaver.model.struct.DBSObjectType;
 
 /**
  * VerticaObjectType
  */
-public enum VerticaObjectType implements DBSObjectType {
-
-    TABLE("Table", "Vertica table", VerticaTable.class, DBIcon.TREE_TABLE),
-    SYSTEM_TABLE("System table", "Vertica system table", VerticaSystemTable.class, DBIcon.TREE_TABLE),
-    VIEW("View", "Vertica View", VerticaView.class, DBIcon.TREE_VIEW),
-    PROJECTION("Projection", "Vertica Projection", VerticaProjection.class, DBIcon.TREE_TABLE_INDEX),
-    NODE("Node", "Vertica Node", VerticaNode.class, DBIcon.TREE_SERVERS),
-    SEQUENCE("Sequence", "Vertica Sequence", VerticaSequence.class, DBIcon.TREE_SEQUENCE);
-
-    private final String typeName;
-    private final String description;
-    private final Class<? extends DBSObject> theClass;
-    private final DBPImage icon;
+public final class VerticaObjectType extends AbstractObjectType {
     private static final Log log = Log.getLog(VerticaObjectType.class);
+    private static final Registry<VerticaObjectType> TYPES = new Registry<>(VerticaObjectType[]::new);
 
-    VerticaObjectType(String type, String description, Class<? extends DBSObject> theClass, DBPImage icon) {
-        this.typeName = type;
-        this.description = description;
-        this.theClass = theClass;
-        this.icon = icon;
+    public static final VerticaObjectType TABLE =
+        new VerticaObjectType("TABLE", "Table", "Vertica table", VerticaTable.class, DBIcon.TREE_TABLE);
+    public static final VerticaObjectType SYSTEM_TABLE =
+        new VerticaObjectType("SYSTEM_TABLE", "System table", "Vertica system table", VerticaSystemTable.class, DBIcon.TREE_TABLE);
+    public static final VerticaObjectType VIEW =
+        new VerticaObjectType("VIEW", "View", "Vertica View", VerticaView.class, DBIcon.TREE_VIEW);
+    public static final VerticaObjectType PROJECTION =
+        new VerticaObjectType("PROJECTION", "Projection", "Vertica Projection", VerticaProjection.class, DBIcon.TREE_TABLE_INDEX);
+    public static final VerticaObjectType NODE =
+        new VerticaObjectType("NODE", "Node", "Vertica Node", VerticaNode.class, DBIcon.TREE_SERVERS);
+    public static final VerticaObjectType SEQUENCE =
+        new VerticaObjectType("SEQUENCE", "Sequence", "Vertica Sequence", VerticaSequence.class, DBIcon.TREE_SEQUENCE);
+
+    private VerticaObjectType(
+        @NotNull String id,
+        @NotNull String type,
+        @NotNull String description,
+        @NotNull Class<? extends DBSObject> theClass,
+        @NotNull DBPImage icon
+    ) {
+        super(id, type, description, icon, theClass);
+        TYPES.register(this);
     }
 
+    @NotNull
+    public static VerticaObjectType valueOf(@NotNull String id) {
+        return TYPES.valueOf(id);
+    }
+
+    @NotNull
+    public static VerticaObjectType[] values() {
+        return TYPES.values();
+    }
+
+    @NotNull
     @Override
-    public String getTypeName() {
-        return typeName;
+    public String toString() {
+        return name();
     }
 
-    @Override
-    public String getDescription() {
-        return description;
-    }
-
-    @Override
-    public DBPImage getImage() {
-        return icon;
-    }
-
-    @Override
-    public Class<? extends DBSObject> getTypeClass() {
-        return theClass;
-    }
-
-    public DBSObject findObject(DBRProgressMonitor monitor, GenericObjectContainer schema, String objectName) throws DBException {
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable GenericObjectContainer schema,
+        @NotNull String objectName
+    ) throws DBException {
         if (schema == null) {
             log.debug("Null schema in table " + objectName + " search (" + objectName + ")");
             return null;
         }
 
+        Class<? extends DBSObject> theClass = getTypeClass();
         if (GenericTable.class.isAssignableFrom(theClass) || VerticaView.class.isAssignableFrom(theClass)) {
             return schema.getChild(monitor, objectName);
         }

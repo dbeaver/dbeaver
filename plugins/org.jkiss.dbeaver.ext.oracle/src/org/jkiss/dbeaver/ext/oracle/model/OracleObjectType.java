@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,256 +16,171 @@
  */
 package org.jkiss.dbeaver.ext.oracle.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.model.impl.struct.AbstractObjectType;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
-import org.jkiss.dbeaver.model.struct.DBSObjectType;
 
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Object type
- */
-public enum OracleObjectType implements DBSObjectType {
-
-	CLUSTER("CLUSTER", null, DBSObject.class, null),
-    CONSTRAINT ("CONSTRAINT", DBIcon.TREE_CONSTRAINT, OracleTableConstraint.class, null), // fake object
-	CONSUMER_GROUP("CONSUMER GROUP", null, DBSObject.class, null),
-	CONTEXT("CONTEXT", null, DBSObject.class, null),
-	DIRECTORY("DIRECTORY", null, DBSObject.class, null),
-	EVALUATION_CONTEXT("EVALUATION CONTEXT", null, DBSObject.class, null),
-    FOREIGN_KEY ("FOREIGN KEY", DBIcon.TREE_FOREIGN_KEY, OracleTableForeignKey.class, null), // fake object
-	FUNCTION("FUNCTION", DBIcon.TREE_PROCEDURE, OracleProcedureStandalone.class, new ObjectFinder() {
-        @Override
-        public OracleProcedureStandalone findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getProceduresCache().getObject(monitor, schema, objectName);
-        }
-    }),
-    UDF("UDF", DBIcon.TREE_PROCEDURE, OracleProcedureStandalone.class, new ObjectFinder() {
-        @Override
-        public OracleProcedureStandalone findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException {
-            // YashanDB UDF is same as function
-            return schema.getProceduresCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	INDEX("INDEX", DBIcon.TREE_INDEX, OracleTableIndex.class, new ObjectFinder() {
-        @Override
-        public OracleTableIndex findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getIndexCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	INDEX_PARTITION("INDEX PARTITION", null, DBSObject.class, null),
-	INDEXTYPE("INDEXTYPE", null, DBSObject.class, null),
-	JAVA_CLASS("JAVA CLASS", DBIcon.TREE_JAVA_CLASS, OracleJavaClass.class, new ObjectFinder() {
-        @Override
-        public OracleJavaClass findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.javaCache.getObject(monitor, schema, objectName);
-        }
-    }),
-	JAVA_DATA("JAVA DATA", null, DBSObject.class, null),
-	JAVA_RESOURCE("JAVA RESOURCE", null, DBSObject.class, null),
-	JOB("JOB", null, DBSObject.class, null),
-	JOB_CLASS("JOB CLASS", null, DBSObject.class, null),
-	LIBRARY("LIBRARY", null, DBSObject.class, null),
-	LOB("CONTENT", null, DBSObject.class, null),
-	MATERIALIZED_VIEW("MATERIALIZED VIEW", DBIcon.TREE_VIEW, DBSObject.class, null),
-	OPERATOR("OPERATOR", null, DBSObject.class, null),
-	PACKAGE("PACKAGE", DBIcon.TREE_PACKAGE, OraclePackage.class, new ObjectFinder() {
-        @Override
-        public OraclePackage findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getPackageCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	PACKAGE_BODY("PACKAGE BODY", DBIcon.TREE_PACKAGE, OraclePackage.class, new ObjectFinder() {
-        @Override
-        public OraclePackage findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getPackageCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	PROCEDURE("PROCEDURE", DBIcon.TREE_PROCEDURE, OracleProcedureStandalone.class, new ObjectFinder() {
-        @Override
-        public OracleProcedureStandalone findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getProceduresCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	PROGRAM("PROGRAM", null, DBSObject.class, null),
-    QUEUE("QUEUE", null, OracleQueue.class, new ObjectFinder() {
-        @Override
-        public OracleQueue findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.queueCache.getObject(monitor, schema, objectName);
-        }
-    }),
-	RULE("RULE", null, DBSObject.class, null),
-	RULE_SET("RULE SET", null, DBSObject.class, null),
-	SCHEDULE("SCHEDULE", null, DBSObject.class, null),
-	SEQUENCE("SEQUENCE", DBIcon.TREE_SEQUENCE, OracleSequence.class, new ObjectFinder() {
-        @Override
-        public OracleSequence findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.sequenceCache.getObject(monitor, schema, objectName);
-        }
-    }),
-	SYNONYM("SYNONYM", DBIcon.TREE_SYNONYM, OracleSynonym.class, new ObjectFinder() {
-        @Override
-        public OracleSynonym findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.synonymCache.getObject(monitor, schema, objectName);
-        }
-    }),
-	TABLE("TABLE", DBIcon.TREE_TABLE, OracleTable.class, new ObjectFinder() {
-        @Override
-        public OracleTableBase findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getTableCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	TABLE_PARTITION("TABLE PARTITION", null, DBSObject.class, null),
-	TRIGGER("TRIGGER", DBIcon.TREE_TRIGGER, OracleTrigger.class, new ObjectFinder() {
-        @Override
-        public OracleTrigger findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            // First we will try to find a trigger at the tables level
-            OracleTableTrigger trigger = schema.getTableTriggerCache().getObject(monitor, schema, objectName);
-            if (trigger != null) {
-                return trigger;
-            }
-            // Nope. Now we will try to find a trigger at the schemas level
-            return schema.triggerCache.getObject(monitor, schema, objectName);
-        }
-    }),
-	TYPE("TYPE", DBIcon.TREE_DATA_TYPE, OracleDataType.class, new ObjectFinder() {
-        @Override
-        public OracleDataType findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getDataTypeCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	TYPE_BODY("TYPE BODY", DBIcon.TREE_DATA_TYPE, OracleDataType.class, new ObjectFinder() {
-        @Override
-        public OracleDataType findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getDataTypeCache().getObject(monitor, schema, objectName);
-        }
-    }),
-	VIEW("VIEW", DBIcon.TREE_VIEW, OracleView.class, new ObjectFinder() {
-        @Override
-        public OracleView findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-        {
-            return schema.getTableCache().getObject(monitor, schema, objectName, OracleView.class);
-        }
-    }),
-	WINDOW("WINDOW", null, DBSObject.class, null),
-	WINDOW_GROUP("WINDOW GROUP", null, DBSObject.class, null),
-    XML_SCHEMA("XML SCHEMA", null, DBSObject.class, null),
-    SCHEMA("SCHEMA", DBIcon.TREE_SCHEMA, OracleSchema.class, (monitor, schema, objectName) -> schema, false);
-
+public final class OracleObjectType extends AbstractObjectType {
     private static final Log log = Log.getLog(OracleObjectType.class);
+    private static final Registry<OracleObjectType> TYPES = new Registry<>(OracleObjectType[]::new);
+    private static final Map<String, OracleObjectType> TYPES_BY_NAME = new HashMap<>();
 
-    private static Map<String, OracleObjectType> typeMap = new HashMap<>();
+    public static final OracleObjectType CLUSTER = new OracleObjectType("CLUSTER");
+    public static final OracleObjectType CONSTRAINT =
+        new OracleObjectType("CONSTRAINT", DBIcon.TREE_CONSTRAINT, OracleTableConstraint.class, null);
+    public static final OracleObjectType CONSUMER_GROUP = new OracleObjectType("CONSUMER GROUP");
+    public static final OracleObjectType CONTEXT = new OracleObjectType("CONTEXT");
+    public static final OracleObjectType DIRECTORY = new OracleObjectType("DIRECTORY");
+    public static final OracleObjectType EVALUATION_CONTEXT = new OracleObjectType("EVALUATION CONTEXT");
+    public static final OracleObjectType FOREIGN_KEY =
+        new OracleObjectType("FOREIGN KEY", DBIcon.TREE_FOREIGN_KEY, OracleTableForeignKey.class, null);
+    public static final OracleObjectType FUNCTION = new OracleObjectType("FUNCTION", DBIcon.TREE_PROCEDURE, OracleProcedureStandalone.class,
+        (monitor, schema, name) -> schema.getProceduresCache().getObject(monitor, schema, name));
+    public static final OracleObjectType UDF = new OracleObjectType("UDF", DBIcon.TREE_PROCEDURE, OracleProcedureStandalone.class,
+        FUNCTION.finder);
+    public static final OracleObjectType INDEX = new OracleObjectType("INDEX", DBIcon.TREE_INDEX, OracleTableIndex.class,
+        (monitor, schema, name) -> schema.getIndexCache().getObject(monitor, schema, name));
+    public static final OracleObjectType INDEX_PARTITION = new OracleObjectType("INDEX PARTITION");
+    public static final OracleObjectType INDEXTYPE = new OracleObjectType("INDEXTYPE");
+    public static final OracleObjectType JAVA_CLASS = new OracleObjectType("JAVA CLASS", DBIcon.TREE_JAVA_CLASS, OracleJavaClass.class,
+        (monitor, schema, name) -> schema.javaCache.getObject(monitor, schema, name));
+    public static final OracleObjectType JAVA_DATA = new OracleObjectType("JAVA DATA");
+    public static final OracleObjectType JAVA_RESOURCE = new OracleObjectType("JAVA RESOURCE");
+    public static final OracleObjectType JOB = new OracleObjectType("JOB");
+    public static final OracleObjectType JOB_CLASS = new OracleObjectType("JOB CLASS");
+    public static final OracleObjectType LIBRARY = new OracleObjectType("LIBRARY");
+    public static final OracleObjectType LOB = new OracleObjectType("LOB", "CONTENT", null, DBSObject.class, null, true);
+    public static final OracleObjectType MATERIALIZED_VIEW =
+        new OracleObjectType("MATERIALIZED VIEW", DBIcon.TREE_VIEW, DBSObject.class, null);
+    public static final OracleObjectType OPERATOR = new OracleObjectType("OPERATOR");
+    public static final OracleObjectType PACKAGE = new OracleObjectType("PACKAGE", DBIcon.TREE_PACKAGE, OraclePackage.class,
+        (monitor, schema, name) -> schema.getPackageCache().getObject(monitor, schema, name));
+    public static final OracleObjectType PACKAGE_BODY =
+        new OracleObjectType("PACKAGE BODY", DBIcon.TREE_PACKAGE, OraclePackage.class, PACKAGE.finder);
+    public static final OracleObjectType PROCEDURE =
+        new OracleObjectType("PROCEDURE", DBIcon.TREE_PROCEDURE, OracleProcedureStandalone.class, FUNCTION.finder);
+    public static final OracleObjectType PROGRAM = new OracleObjectType("PROGRAM");
+    public static final OracleObjectType QUEUE = new OracleObjectType("QUEUE", null, OracleQueue.class,
+        (monitor, schema, name) -> schema.queueCache.getObject(monitor, schema, name));
+    public static final OracleObjectType RULE = new OracleObjectType("RULE");
+    public static final OracleObjectType RULE_SET = new OracleObjectType("RULE SET");
+    public static final OracleObjectType SCHEDULE = new OracleObjectType("SCHEDULE");
+    public static final OracleObjectType SEQUENCE = new OracleObjectType("SEQUENCE", DBIcon.TREE_SEQUENCE, OracleSequence.class,
+        (monitor, schema, name) -> schema.sequenceCache.getObject(monitor, schema, name));
+    public static final OracleObjectType SYNONYM = new OracleObjectType("SYNONYM", DBIcon.TREE_SYNONYM, OracleSynonym.class,
+        (monitor, schema, name) -> schema.synonymCache.getObject(monitor, schema, name));
+    public static final OracleObjectType TABLE = new OracleObjectType("TABLE", DBIcon.TREE_TABLE, OracleTable.class,
+        (monitor, schema, name) -> schema.getTableCache().getObject(monitor, schema, name));
+    public static final OracleObjectType TABLE_PARTITION = new OracleObjectType("TABLE PARTITION");
+    public static final OracleObjectType TRIGGER = new OracleObjectType("TRIGGER", DBIcon.TREE_TRIGGER, OracleTrigger.class,
+        (monitor, schema, name) -> {
+            OracleTableTrigger trigger = schema.getTableTriggerCache().getObject(monitor, schema, name);
+            return trigger != null ? trigger : schema.triggerCache.getObject(monitor, schema, name);
+        });
+    public static final OracleObjectType TYPE = new OracleObjectType("TYPE", DBIcon.TREE_DATA_TYPE, OracleDataType.class,
+        (monitor, schema, name) -> schema.getDataTypeCache().getObject(monitor, schema, name));
+    public static final OracleObjectType TYPE_BODY =
+        new OracleObjectType("TYPE BODY", DBIcon.TREE_DATA_TYPE, OracleDataType.class, TYPE.finder);
+    public static final OracleObjectType VIEW = new OracleObjectType("VIEW", DBIcon.TREE_VIEW, OracleView.class,
+        (monitor, schema, name) -> schema.getTableCache().getObject(monitor, schema, name, OracleView.class));
+    public static final OracleObjectType WINDOW = new OracleObjectType("WINDOW");
+    public static final OracleObjectType WINDOW_GROUP = new OracleObjectType("WINDOW GROUP");
+    public static final OracleObjectType XML_SCHEMA = new OracleObjectType("XML SCHEMA");
+    public static final OracleObjectType SCHEMA =
+        new OracleObjectType("SCHEMA", "SCHEMA", DBIcon.TREE_SCHEMA, OracleSchema.class, (monitor, schema, name) -> schema, false);
 
-    static {
-        for (OracleObjectType type : values()) {
-            typeMap.put(type.getTypeName(), type);
-        }
-    }
-    
-    public static OracleObjectType getByType(String typeName)
-    {
-        return typeMap.get(typeName);
+    @FunctionalInterface
+    private interface ObjectFinder {
+        @Nullable
+        DBSObject findObject(
+            @NotNull DBRProgressMonitor monitor,
+            @NotNull OracleSchema schema,
+            @NotNull String objectName
+        ) throws DBException;
     }
 
-    private static interface ObjectFinder {
-        DBSObject findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException;
-    }
-    
-    private final String objectType;
-    private final DBPImage image;
-    private final Class<? extends DBSObject> typeClass;
+    @Nullable
     private final ObjectFinder finder;
     private final boolean isRealType;
 
-    <OBJECT_TYPE extends DBSObject> OracleObjectType(String objectType,
-                                                     DBPImage image,
-                                                     Class<OBJECT_TYPE> typeClass,
-                                                     ObjectFinder finder
-    ) {
-        this(objectType, image, typeClass, finder, true);
+    private OracleObjectType(@NotNull String typeName) {
+        this(typeName, null, DBSObject.class, null);
     }
 
-    <OBJECT_TYPE extends DBSObject> OracleObjectType(String objectType,
-                                                     DBPImage image,
-                                                     Class<OBJECT_TYPE> typeClass,
-                                                     ObjectFinder finder,
-                                                     boolean isRealType
+    private OracleObjectType(
+        @NotNull String typeName,
+        @Nullable DBPImage image,
+        @NotNull Class<? extends DBSObject> typeClass,
+        @Nullable ObjectFinder finder
     ) {
-        this.objectType = objectType;
-        this.image = image;
-        this.typeClass = typeClass;
+        this(typeName.replace(' ', '_'), typeName, image, typeClass, finder, true);
+    }
+
+    private OracleObjectType(
+        @NotNull String id,
+        @NotNull String typeName,
+        @Nullable DBPImage image,
+        @NotNull Class<? extends DBSObject> typeClass,
+        @Nullable ObjectFinder finder,
+        boolean isRealType
+    ) {
+        super(id, typeName, null, image, typeClass);
         this.finder = finder;
         this.isRealType = isRealType;
+        TYPES.register(this);
+        TYPES_BY_NAME.put(typeName, this);
     }
 
-    public boolean isBrowsable()
-    {
+    @NotNull
+    public static OracleObjectType valueOf(@NotNull String id) {
+        return TYPES.valueOf(id);
+    }
+
+    @NotNull
+    public static OracleObjectType[] values() {
+        return TYPES.values();
+    }
+
+    @Nullable
+    public static OracleObjectType getByType(@Nullable String typeName) {
+        return TYPES_BY_NAME.get(typeName);
+    }
+
+    public boolean isBrowsable() {
         return finder != null;
-    }
-
-    @Override
-    public String getTypeName()
-    {
-        return objectType;
-    }
-
-    @Override
-    public String getDescription()
-    {
-        return null;
-    }
-
-    @Override
-    public DBPImage getImage()
-    {
-        return image;
-    }
-
-    @Override
-    public Class<? extends DBSObject> getTypeClass()
-    {
-        return typeClass;
     }
 
     public boolean isRealType() {
         return isRealType;
     }
 
-    public DBSObject findObject(DBRProgressMonitor monitor, OracleSchema schema, String objectName) throws DBException
-    {
-        if (finder != null) {
-            return finder.findObject(monitor, schema, objectName);
-        } else {
-            return null;
-        }
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull OracleSchema schema,
+        @NotNull String objectName
+    ) throws DBException {
+        return finder == null ? null : finder.findObject(monitor, schema, objectName);
     }
 
+    @NotNull
     public static Object resolveObject(
-        DBRProgressMonitor monitor,
-        OracleDataSource dataSource,
-        String dbLink,
-        String objectTypeName,
-        String objectOwner,
-        String objectName) throws DBException
-    {
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull OracleDataSource dataSource,
+        @Nullable String dbLink,
+        @Nullable String objectTypeName,
+        @NotNull String objectOwner,
+        @NotNull String objectName
+    ) throws DBException {
         if (dbLink != null) {
             return objectName;
         }
@@ -291,11 +206,9 @@ public enum OracleObjectType implements DBSObjectType {
         return object;
     }
 
+    @NotNull
     @Override
-    public String toString()
-    {
-        return objectType;
+    public String toString() {
+        return getTypeName();
     }
-
-
 }

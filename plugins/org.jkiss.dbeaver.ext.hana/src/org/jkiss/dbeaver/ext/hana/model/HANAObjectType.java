@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,69 +16,67 @@
  */
 package org.jkiss.dbeaver.ext.hana.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.generic.model.GenericObjectContainer;
 import org.jkiss.dbeaver.ext.generic.model.GenericTable;
 import org.jkiss.dbeaver.model.DBIcon;
 import org.jkiss.dbeaver.model.DBPImage;
+import org.jkiss.dbeaver.model.impl.struct.AbstractObjectType;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSObject;
-import org.jkiss.dbeaver.model.struct.DBSObjectType;
 
-public enum HANAObjectType implements DBSObjectType {
-
-    PROCEDURE("PROCEDURE", "HANA procedure", HANAProcedure.class, DBIcon.TREE_PROCEDURE),
-    SYNONYM("SYNONYM", "HANA synonym", HANASynonym.class, DBIcon.TREE_SYNONYM),
-    TABLE("TABLE", "HANA table", GenericTable.class, DBIcon.TREE_TABLE),
-    VIEW("VIEW", "HANA view", HANAView.class, DBIcon.TREE_VIEW),
-    SCHEMA("SCHEMA", "HANA schema", HANASchema.class, DBIcon.TREE_SCHEMA);
-
-    private final String type;
-    private final String description;
-    private final Class<? extends DBSObject> theClass;
-    private final DBPImage icon;
-
+public final class HANAObjectType extends AbstractObjectType {
     private static final Log log = Log.getLog(HANAObjectType.class);
+    private static final Registry<HANAObjectType> TYPES = new Registry<>(HANAObjectType[]::new);
 
-    HANAObjectType(String type, String description, Class<? extends DBSObject> theClass, DBPImage icon) {
-        this.type = type;
-        this.description = description;
-        this.theClass = theClass;
-        this.icon = icon;
+    public static final HANAObjectType PROCEDURE =
+        new HANAObjectType("PROCEDURE", "HANA procedure", HANAProcedure.class, DBIcon.TREE_PROCEDURE);
+    public static final HANAObjectType SYNONYM = new HANAObjectType("SYNONYM", "HANA synonym", HANASynonym.class, DBIcon.TREE_SYNONYM);
+    public static final HANAObjectType TABLE = new HANAObjectType("TABLE", "HANA table", GenericTable.class, DBIcon.TREE_TABLE);
+    public static final HANAObjectType VIEW = new HANAObjectType("VIEW", "HANA view", HANAView.class, DBIcon.TREE_VIEW);
+    public static final HANAObjectType SCHEMA = new HANAObjectType("SCHEMA", "HANA schema", HANASchema.class, DBIcon.TREE_SCHEMA);
+
+    private HANAObjectType(
+        @NotNull String type,
+        @NotNull String description,
+        @NotNull Class<? extends DBSObject> theClass,
+        @NotNull DBPImage icon
+    ) {
+        super(type, description, icon, theClass);
+        TYPES.register(this);
     }
 
-    @Override
-    public String getTypeName() {
-        return type;
+    @NotNull
+    public static HANAObjectType valueOf(@NotNull String id) {
+        return TYPES.valueOf(id);
     }
 
-    @Override
-    public String getDescription() {
-        return description;
+    @NotNull
+    public static HANAObjectType[] values() {
+        return TYPES.values();
     }
 
-    @Override
-    public DBPImage getImage() {
-        return icon;
-    }
-
-    @Override
-    public Class<? extends DBSObject> getTypeClass() {
-        return theClass;
-    }
-
+    @NotNull
     @Override
     public String toString() {
-        return type;
+        return getTypeName();
     }
 
-    public DBSObject findObject(DBRProgressMonitor monitor, GenericObjectContainer schema, String objectName) throws DBException {
+    @Nullable
+    public DBSObject findObject(
+        @NotNull DBRProgressMonitor monitor,
+        @Nullable GenericObjectContainer schema,
+        @NotNull String objectName
+    ) throws DBException {
         if (schema == null) {
             log.debug("Null schema in table " + objectName + " search (" + objectName + ")");
             return null;
         }
 
+        Class<? extends DBSObject> theClass = getTypeClass();
         if (GenericTable.class.isAssignableFrom(theClass) || HANAView.class.isAssignableFrom(theClass)) {
             return schema.getChild(monitor, objectName);
         } else if (HANAProcedure.class.isAssignableFrom(theClass)) {

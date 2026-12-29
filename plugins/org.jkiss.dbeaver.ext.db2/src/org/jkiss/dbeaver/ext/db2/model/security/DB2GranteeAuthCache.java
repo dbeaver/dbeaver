@@ -224,28 +224,23 @@ public final class DB2GranteeAuthCache extends JDBCObjectCache<DB2Grantee, DB2Au
         String objectSchemaName = JDBCUtils.safeGetStringTrimmed(resultSet, "OBJ_SCHEMA");
         String objectName = JDBCUtils.safeGetStringTrimmed(resultSet, "OBJ_NAME");
 
-        DB2ObjectType objectType = CommonUtils.valueOf(DB2ObjectType.class, JDBCUtils.safeGetString(resultSet, "OBJ_TYPE"));
-
-        switch (objectType) {
-        case COLUMN:
+        String typeName = JDBCUtils.safeGetStringTrimmed(resultSet, "OBJ_TYPE");
+        DB2ObjectType objectType = DB2ObjectType.getByType(typeName);
+        if (objectType == DB2ObjectType.COLUMN) {
             String columnName = JDBCUtils.safeGetStringTrimmed(resultSet, "USAGEAUTH");
             DB2TableColumn db2TableColumn = DB2Utils.findColumnBySchemaNameAndTableNameAndName(monitor, db2DataSource,
                 objectSchemaName, objectName, columnName);
             return new DB2AuthColumn(monitor, db2Grantee, db2TableColumn, resultSet);
-
-        case INDEX:
+        } else if (objectType == DB2ObjectType.INDEX) {
             DB2Index db2Index = DB2Utils.findIndexBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
             return new DB2AuthIndex(monitor, db2Grantee, db2Index, resultSet);
-
-        case MODULE:
+        } else if (objectType == DB2ObjectType.MODULE) {
             DB2Module db2Module = DB2Utils.findModuleBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
             return new DB2AuthModule(monitor, db2Grantee, db2Module, resultSet);
-
-        case PACKAGE:
+        } else if (objectType == DB2ObjectType.PACKAGE) {
             DB2Package db2Package = DB2Utils.findPackageBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
             return new DB2AuthPackage(monitor, db2Grantee, db2Package, resultSet);
-
-        case PROCEDURE:
+        } else if (objectType == DB2ObjectType.PROCEDURE) {
             // Can be a Function or a Procedure
             DB2RoutineType routineType = CommonUtils.valueOf(DB2RoutineType.class,
                 JDBCUtils.safeGetStringTrimmed(resultSet, "USAGEAUTH"));
@@ -264,17 +259,14 @@ public final class DB2GranteeAuthCache extends JDBCObjectCache<DB2Grantee, DB2Au
             default:
                 throw new DBException(routineType + " is not a valid DB2RoutineType");
             }
-
-        case SCHEMA:
+        } else if (objectType == DB2ObjectType.SCHEMA) {
             DB2Schema db2Schema = db2DataSource.getSchema(monitor, objectName);
             return new DB2AuthSchema(monitor, db2Grantee, db2Schema, resultSet);
-
-        case SEQUENCE:
+        } else if (objectType == DB2ObjectType.SEQUENCE) {
             DB2Sequence db2Sequence = DB2Utils.findSequenceBySchemaNameAndName(monitor, db2DataSource, objectSchemaName,
                 objectName);
             return new DB2AuthSequence(monitor, db2Grantee, db2Sequence, resultSet);
-
-        case TABLE:
+        } else if (objectType == DB2ObjectType.TABLE) {
             // Can be a Table, a View or an MQT..
             DB2TableBase db2TableBase = DB2Utils.findTableBySchemaNameAndName(monitor, db2DataSource, objectSchemaName, objectName);
             if (db2TableBase != null) {
@@ -288,24 +280,18 @@ public final class DB2GranteeAuthCache extends JDBCObjectCache<DB2Grantee, DB2Au
                     return new DB2AuthMaterializedQueryTable(monitor, db2Grantee, db2TableBase, resultSet);
                 }
             }
-
-        case TABLESPACE:
+        } else if (objectType == DB2ObjectType.TABLESPACE) {
             DB2Tablespace db2Tablespace = db2DataSource.getTablespace(monitor, objectName);
             return new DB2AuthTablespace(monitor, db2Grantee, db2Tablespace, resultSet);
-
-            case VARIABLE:
-                DB2Schema variableSchema = db2DataSource.getSchema(monitor, objectSchemaName);
-                DB2Variable db2Variable = variableSchema == null ? null : variableSchema.getVariable(monitor, objectName);
-                return new DB2AuthVariable(monitor, db2Grantee, db2Variable, resultSet);
-
-        case XML_SCHEMA:
+        } else if (objectType == DB2ObjectType.VARIABLE) {
+            DB2Schema variableSchema = db2DataSource.getSchema(monitor, objectSchemaName);
+            DB2Variable db2Variable = variableSchema == null ? null : variableSchema.getVariable(monitor, objectName);
+            return new DB2AuthVariable(monitor, db2Grantee, db2Variable, resultSet);
+        } else if (objectType == DB2ObjectType.XML_SCHEMA) {
             Long xmlSchemaId = Long.valueOf(objectName);
             DB2XMLSchema db2XmlSchema = DB2Utils.findXMLSchemaByById(monitor, db2DataSource, xmlSchemaId);
             return new DB2AuthXMLSchema(monitor, db2Grantee, db2XmlSchema, resultSet);
-
-        default:
-            throw new DBException(
-                "Programming error: " + objectType + " is not supported yet and the SELECT statement must exclude it");
         }
+        throw new DBException("Programming error: " + typeName + " is not supported yet and the SELECT statement must exclude it");
     }
 }
