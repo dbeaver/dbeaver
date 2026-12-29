@@ -234,9 +234,15 @@ final class NotebookSqlEditor {
                 viewer.doOperation(ISourceViewer.CONTENTASSIST_PROPOSALS);
             }
         });
-        // Let completion proposals and linked editing consume Escape first.
+        // Let completion proposals and linked editing handle the key first.
         viewer.appendVerifyKeyListener(event -> {
-            if (event.doit && active != null && event.keyCode == SWT.ESC && event.stateMask == 0) {
+            if (!event.doit || active == null) {
+                return;
+            }
+            if (event.stateMask == SWT.MOD1 && (event.keyCode == SWT.CR || event.keyCode == SWT.KEYPAD_CR)) {
+                event.doit = false;
+                active.results.runSQL();
+            } else if (event.keyCode == SWT.ESC && event.stateMask == 0) {
                 event.doit = false;
                 host.notebook().cancelEdit(active.cell);
             }

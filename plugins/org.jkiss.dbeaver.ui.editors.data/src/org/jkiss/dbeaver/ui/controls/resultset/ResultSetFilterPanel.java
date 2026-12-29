@@ -124,6 +124,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     @NotNull
     private final ResultSetViewer viewer;
 
+    @Nullable
     private final ActiveObjectPanel activeObjectPanel;
     private final FilterExpandPanel filterExpandPanel;
     //private final RefreshPanel refreshPanel;
@@ -184,9 +185,17 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
             new CompositeBorderPainter(this.filterComposite);
 
-            this.activeObjectPanel = new ActiveObjectPanel(filterComposite, compactMode);
+            if (viewer.isEmbedded()) {
+                // The SQL cell already displays the statement directly above the filter.
+                this.activeObjectPanel = null;
+                gl.numColumns -= compactMode ? 1 : 2;
+            } else {
+                this.activeObjectPanel = new ActiveObjectPanel(filterComposite, compactMode);
+                if (!compactMode) {
+                    createQuerySash();
+                }
+            }
             if (!compactMode) {
-                createQuerySash();
                 this.filterExpandPanel = new FilterExpandPanel(filterComposite);
             } else {
                 this.filterExpandPanel = null;
@@ -1380,7 +1389,11 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         GridData gd = (GridData) filtersText.getLayoutData();
         gd.heightHint = filtersText.getLineHeight() * (filterExpanded ? 5 : 1);
         filtersText.redraw();
-        this.getParent().getParent().layout(true);
+        if (viewer.isEmbedded()) {
+            filtersText.requestLayout();
+        } else {
+            this.getParent().getParent().layout(true);
+        }
     }
 
     private abstract class ToolItemPanel extends FilterPanel {

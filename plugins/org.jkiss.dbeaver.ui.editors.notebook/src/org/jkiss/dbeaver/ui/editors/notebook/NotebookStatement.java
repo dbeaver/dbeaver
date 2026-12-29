@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.DBFetchProgress;
 import org.jkiss.dbeaver.model.DBPContextProvider;
+import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.data.DBDDataFilter;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
@@ -111,13 +112,16 @@ final class NotebookStatement extends SQLQueryDataContainer {
         return statistics;
     }
 
-    private static boolean execute(@NotNull DBCStatement statement, @NotNull SQLQuery query) throws DBCException {
-        var session = statement.getSession();
-        var container = session.getDataSource().getContainer();
+    static boolean isSmartAutoCommit(@NotNull DBPDataSourceContainer container) {
         var preferences = container.getPreferenceStore();
-        boolean smartCommit = preferences.contains(ModelPreferences.TRANSACTIONS_SMART_COMMIT)
+        return preferences.contains(ModelPreferences.TRANSACTIONS_SMART_COMMIT)
             ? preferences.getBoolean(ModelPreferences.TRANSACTIONS_SMART_COMMIT)
             : container.getConnectionConfiguration().getConnectionType().isSmartCommit();
+    }
+
+    private static boolean execute(@NotNull DBCStatement statement, @NotNull SQLQuery query) throws DBCException {
+        var session = statement.getSession();
+        boolean smartCommit = isSmartAutoCommit(session.getDataSource().getContainer());
         boolean switched = smartCommit && DBExecUtils.checkSmartAutoCommit(session, query.getText());
         try {
             return statement.executeStatement();

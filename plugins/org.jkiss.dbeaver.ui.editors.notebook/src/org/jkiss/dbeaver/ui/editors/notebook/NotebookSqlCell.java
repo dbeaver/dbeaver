@@ -40,6 +40,7 @@ final class NotebookSqlCell extends Composite {
     final NotebookCell cell;
     final Composite query;
     final StyledText preview;
+    final NotebookResult results;
     private boolean selecting;
 
     NotebookSqlCell(
@@ -69,7 +70,7 @@ final class NotebookSqlCell extends Composite {
         stack.topControl = preview;
         querySize.heightHint = editorHeight(preview);
 
-        var results = new NotebookResult(this, host, cell, height -> {
+        results = new NotebookResult(this, host, cell, height -> {
             resultSize.heightHint = height;
             resizeCell();
         });

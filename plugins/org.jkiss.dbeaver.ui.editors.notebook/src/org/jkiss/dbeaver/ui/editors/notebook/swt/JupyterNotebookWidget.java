@@ -52,6 +52,7 @@ import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.StyledTextUtils.StyledTextAction;
+import org.jkiss.dbeaver.ui.controls.lightgrid.LightGrid;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookCell;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookHost;
 import org.jkiss.dbeaver.ui.editors.notebook.NotebookTheme;
@@ -154,6 +155,19 @@ public final class JupyterNotebookWidget extends ScrolledComposite {
         addListener(SWT.Resize, event -> scheduleResize());
         addDisposeListener(event -> event.display.timerExec(-1, finishResize));
         layoutCells();
+    }
+
+    @Override
+    public void showControl(@NotNull Control control) {
+        // Cocoa can deliver FocusIn before MouseDown. Revealing the whole grid here moves
+        // the row under the pointer before the grid has a chance to select it.
+        if (control instanceof LightGrid) {
+            var bounds = getDisplay().map(control.getParent(), this, control.getBounds());
+            if (getClientArea().intersects(bounds)) {
+                return;
+            }
+        }
+        super.showControl(control);
     }
 
     @NotNull
