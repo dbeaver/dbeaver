@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.controls.resultset.panel;
 
 import org.apache.commons.jexl3.JexlExpression;
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -105,6 +106,7 @@ public class ResultSetPanelDescriptor extends AbstractContextDescriptor {
         return order;
     }
 
+    @NotNull
     public String getLabel() {
         return label;
     }
