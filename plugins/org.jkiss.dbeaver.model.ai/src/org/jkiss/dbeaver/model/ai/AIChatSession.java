@@ -16,6 +16,8 @@
  */
 package org.jkiss.dbeaver.model.ai;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import org.eclipse.osgi.util.NLS;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -33,6 +35,7 @@ import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.ai.utils.AIUtils;
 import org.jkiss.dbeaver.model.app.DBPProject;
 import org.jkiss.dbeaver.model.app.DBPWorkspace;
+import org.jkiss.dbeaver.model.data.json.JSONUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.logical.DBSLogicalDataSource;
 import org.jkiss.dbeaver.model.qm.QMUnavailableException;
@@ -160,6 +163,58 @@ public class AIChatSession {
     @NotNull
     public AIChatStorage getStorage() {
         return backend.storage();
+    }
+
+    public boolean canUseNotebook(@NotNull AIChatConversation conversation) {
+        return !conversation.isTemporary() && !conversation.isRemoved() && !conversation.getMessages().isEmpty()
+            && getStorage().supportsConversationNotebooks();
+    }
+
+    @Nullable
+    public String readNotebook(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation
+    ) throws DBException {
+        ChatBackend currentBackend = backend;
+        String sessionId = currentBackend.sessionIdProvider().getSessionId(monitor);
+        synchronized (conversation.getPersistenceLock()) {
+            checkNotebookAccess(conversation);
+            return currentBackend.storage().readConversationNotebook(sessionId, conversation.getId().toString()).content();
+        }
+    }
+
+    public void saveNotebook(
+        @NotNull DBRProgressMonitor monitor,
+        @NotNull AIChatConversation conversation,
+        @NotNull String content
+    ) throws DBException {
+        validateNotebook(content);
+        ChatBackend currentBackend = backend;
+        String sessionId = currentBackend.sessionIdProvider().getSessionId(monitor);
+        synchronized (conversation.getPersistenceLock()) {
+            checkNotebookAccess(conversation);
+            currentBackend.storage().saveConversationNotebook(
+                sessionId, conversation.getId().toString(), new AIChatStorage.ConversationNotebook(content));
+        }
+    }
+
+    private void checkNotebookAccess(@NotNull AIChatConversation conversation) throws DBException {
+        if (getConversation(conversation.getId()) != conversation || !canUseNotebook(conversation)) {
+            throw new DBException("Conversation notebook is unavailable");
+        }
+    }
+
+    private static void validateNotebook(@NotNull String content) throws DBException {
+        try {
+            JsonObject notebook = JSONUtils.GSON.fromJson(content, JsonObject.class);
+            if (notebook == null || !notebook.has("nbformat") || !"4".equals(notebook.get("nbformat").toString())
+                || !notebook.has("metadata") || !notebook.get("metadata").isJsonObject()
+                || !notebook.has("cells") || !notebook.get("cells").isJsonArray()) {
+                throw new DBException("Expected a Jupyter v4 notebook");
+            }
+        } catch (JsonParseException e) {
+            throw new DBException("Invalid notebook JSON", e);
+        }
     }
 
     @Nullable
