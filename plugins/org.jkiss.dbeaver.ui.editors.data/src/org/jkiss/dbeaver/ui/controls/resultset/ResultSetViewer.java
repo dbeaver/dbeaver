@@ -4970,13 +4970,9 @@ public class ResultSetViewer extends Viewer
         @NotNull ResultSetSaveSettings settings,
         @Nullable final DBDDataUpdateListener listener
     ) {
-        UIUtils.syncExec(() -> {
-            for (var presentation : presentationManager.instances()) {
-                if (presentation == activePresentation || presentation.isDirty()) {
-                    presentation.applyChanges();
-                }
-            }
-        });
+        if (!Boolean.TRUE.equals(UITask.run(() -> presentationManager.applyChanges(true)))) {
+            return false;
+        }
         try {
             final ResultSetPersister persister = createDataPersister(false);
             final DBDDataUpdateListener applyListener = success -> {

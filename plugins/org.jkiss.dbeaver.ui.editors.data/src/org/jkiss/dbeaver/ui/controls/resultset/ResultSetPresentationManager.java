@@ -203,14 +203,22 @@ final class ResultSetPresentationManager {
         return open(descriptor, false);
     }
 
-    boolean change(@NotNull ResultSetPresentationLayout next, @NotNull ResultSetPresentationDescriptor descriptor) {
-        if (next.equals(layout.getRoot()) || changing) {
-            return false;
-        }
+    boolean applyChanges(boolean includeActive) {
         for (var presentation : instances) {
-            if (presentation.isDirty()) {
+            if ((includeActive && presentation == viewer.getActivePresentation()) || presentation.isDirty()) {
                 presentation.applyChanges();
+                // Failed validation leaves the editor open with unapplied changes.
+                if (presentation.isDirty()) {
+                    return false;
+                }
             }
+        }
+        return true;
+    }
+
+    boolean change(@NotNull ResultSetPresentationLayout next, @NotNull ResultSetPresentationDescriptor descriptor) {
+        if (next.equals(layout.getRoot()) || changing || !applyChanges(false)) {
+            return false;
         }
         var nextPanes = new LinkedHashMap<>(panes);
         nextPanes.keySet().removeIf(id -> id == null || !next.contains(id));
