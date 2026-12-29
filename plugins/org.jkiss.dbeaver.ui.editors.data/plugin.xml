@@ -150,6 +150,9 @@
                 icon="icons/panel_metadata.svg"
                 default="false"
                 class="org.jkiss.dbeaver.ui.controls.resultset.panel.metadata.MetaDataPanel">
+            <supports type="columns"/>
+            <supports type="document"/>
+            <supports type="custom"/>
         </panel>
         <panel
                 id="results-grouping"
@@ -1333,6 +1336,10 @@
         </stylesheet>
         <stylesheet uri="css/e4-data-editor.css">
             <themeid refid="org.eclipse.e4.ui.css.theme.e4_default"/>
+        </stylesheet>
+        <stylesheet uri="css/e4-result-set.css">
+            <themeid refid="org.eclipse.e4.ui.css.theme.e4_default"/>
+            <themeid refid="org.eclipse.e4.ui.css.theme.e4_dark"/>
         </stylesheet>
     </extension>
 

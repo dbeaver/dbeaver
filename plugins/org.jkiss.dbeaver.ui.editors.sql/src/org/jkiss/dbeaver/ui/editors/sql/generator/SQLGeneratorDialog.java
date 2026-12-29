@@ -253,7 +253,7 @@ class SQLGeneratorDialog extends ViewSQLDialog {
             Button useShowFullDdl = UIUtils.createCheckbox(settings, SQLEditorMessages.sql_generator_dialog_button_show_full_DDL, sqlGenerator.isShowFullDdl());
             useShowFullDdl.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
                     sqlGenerator.setShowFullDdl(useShowFullDdl.getSelection());
-                    getDialogBoundsSettings().put(DBPScriptObject.OPTION_INCLUDE_COMMENTS, useShowFullDdl.getSelection());
+                    getDialogBoundsSettings().put(DBPScriptObject.OPTION_INCLUDE_NESTED_OBJECTS, useShowFullDdl.getSelection());
                     startGenerateJob();
                 }));
         }

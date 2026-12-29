@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.ext.mysql.MySQLConstants;
 import org.jkiss.dbeaver.ext.mysql.MySQLDataSourceProvider;
+import org.jkiss.dbeaver.ext.mysql.internal.MySQLModelMessages;
 import org.jkiss.dbeaver.ext.mysql.model.plan.MySQLPlanAnalyser;
 import org.jkiss.dbeaver.ext.mysql.model.session.MySQLSessionManager;
 import org.jkiss.dbeaver.model.*;
@@ -35,6 +36,7 @@ import org.jkiss.dbeaver.model.connection.DBPConnectionConfiguration;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
 import org.jkiss.dbeaver.model.exec.jdbc.*;
@@ -71,6 +73,7 @@ import java.sql.*;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * GenericDataSource
@@ -97,6 +100,7 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
     private SQLHelpProvider helpProvider;
     private volatile boolean hasStatistics;
     private boolean containsCheckConstraintTable;
+    private boolean partialRevokes;
 
     private transient boolean inServerTimezoneHandle;
 
@@ -422,6 +426,19 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
                 log.debug("Error reading default server charset/collation", ex);
             }
 
+            partialRevokes = false;
+            if (!isMariaDB()) {
+                try (JDBCPreparedStatement dbStat = session.prepareStatement("SHOW VARIABLES LIKE 'partial_revokes'")) {
+                    try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                        if (dbResult.next()) {
+                            partialRevokes = "ON".equalsIgnoreCase(JDBCUtils.safeGetString(dbResult, 2)); //$NON-NLS-1$
+                        }
+                    }
+                } catch (SQLException ex) {
+                    log.debug("Error reading partial_revokes", ex);
+                }
+            }
+
             // Read catalogs
             catalogCache.getAllObjects(monitor, this);
             //activeCatalogName = MySQLUtils.determineCurrentDatabase(session);
@@ -566,18 +583,62 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
         return DBUtils.findObject(getUsers(monitor), name);
     }
 
-    private List<MySQLUser> loadUsers(DBRProgressMonitor monitor)
-        throws DBException {
-        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Load users")) {
-            try (JDBCPreparedStatement dbStat = session.prepareStatement("SELECT * FROM mysql.user ORDER BY user")) {
-                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
-                    List<MySQLUser> userList = new ArrayList<>();
-                    while (dbResult.next()) {
-                        MySQLUser user = new MySQLUser(this, dbResult);
-                        userList.add(user);
-                    }
-                    return userList;
-                }
+    private static boolean isAccessDenied(@NotNull Throwable e) {
+        return JDBCUtils.matchesSQLException(e, error -> switch (error.getErrorCode()) {
+            case MySQLConstants.ER_DBACCESS_DENIED_ERROR, MySQLConstants.ER_TABLEACCESS_DENIED_ERROR,
+                 MySQLConstants.ER_COLUMNACCESS_DENIED_ERROR, MySQLConstants.ER_SPECIFIC_ACCESS_DENIED_ERROR -> true;
+            default -> false;
+        });
+    }
+
+    @NotNull
+    private List<MySQLUser> readUsers(@NotNull JDBCSession session, @NotNull String query) throws SQLException {
+        try (JDBCPreparedStatement statement = session.prepareStatement(query);
+             JDBCResultSet result = statement.executeQuery()) {
+            List<MySQLUser> userList = new ArrayList<>();
+            while (result.next()) {
+                userList.add(new MySQLUser(this, result));
+            }
+            return userList;
+        }
+    }
+
+    // A denied SELECT on mysql.global_priv can roll back a shared editor transaction before we catch the error.
+    static boolean requiresGlobalPrivIsolation(@NotNull JDBCSession session) throws SQLException {
+        return session.getDataSource().getContainer().getPreferenceStore().getBoolean(ModelPreferences.QUERY_ROLLBACK_ON_ERROR)
+            && !session.getAutoCommit();
+    }
+
+    @NotNull
+    private List<MySQLUser> readMariaDBUsers(@NotNull JDBCSession session) throws SQLException {
+        try {
+            return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS);
+        } catch (SQLException e) {
+            // MariaDB can grant access to the mysql.user view without access to its underlying table.
+            if (!isAccessDenied(e)) {
+                throw e;
+            }
+            log.debug("Can't read account lock states from mysql.global_priv", e);
+            return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+        }
+    }
+
+    @NotNull
+    private List<MySQLUser> loadUsers(@NotNull DBRProgressMonitor monitor) throws DBException {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, MySQLModelMessages.task_load_users)) {
+            if (!isMariaDB() || !supportsAccountLock()) {
+                return readUsers(session, "SELECT * FROM mysql.user ORDER BY user");
+            }
+            if (!requiresGlobalPrivIsolation(session)) {
+                return readMariaDBUsers(session);
+            }
+            if (getContainer().isForceUseSingleConnection()) {
+                return readUsers(session, MySQLConstants.QUERY_MARIADB_USERS_WITHOUT_LOCK_STATE);
+            }
+            String task = session.getTaskTitle();
+            try (DBCExecutionContext context = getDefaultInstance().openIsolatedContext(monitor, task, null);
+                 JDBCSession isolated = (JDBCSession) context.openSession(monitor, DBCExecutionPurpose.META, task)) {
+                return readMariaDBUsers(isolated);
             }
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, this);
@@ -624,6 +685,191 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
 
     public MySQLCollation getDefaultCollation() {
         return getCollation(defaultCollation);
+    }
+
+    public record ObjectGrants(
+        @NotNull List<MySQLUser> accounts,
+        @NotNull Map<MySQLUser, List<MySQLGrant>> grants,
+        boolean currentUserOnly
+    ) {
+    }
+
+    @NotNull
+    public ObjectGrants getObjectGrants(@NotNull DBRProgressMonitor monitor, @NotNull MySQLCatalog catalog) throws DBException {
+        try {
+            List<MySQLUser> accounts = getUsers(monitor);
+            Set<String> grantees = getObjectGrantees(monitor, catalog);
+            // An account created after the last users refresh can already have grants.
+            Set<String> knownAccounts = accounts.stream().map(MySQLUser::getName).collect(Collectors.toSet());
+            if (!knownAccounts.containsAll(grantees)) {
+                resetUsers();
+                accounts = getUsers(monitor);
+            }
+            Map<MySQLUser, List<MySQLGrant>> grants = new LinkedHashMap<>();
+            for (MySQLUser user : accounts) {
+                if (monitor.isCanceled()) {
+                    break;
+                }
+                if (grantees.contains(user.getName())) {
+                    // Refreshing the object does not invalidate the account's SHOW GRANTS cache.
+                    user.clearGrantsCache();
+                    grants.put(user, user.getGrants(monitor));
+                }
+            }
+            return new ObjectGrants(accounts, grants, false);
+        } catch (DBException e) {
+            if (!isAccessDenied(e)) {
+                throw e;
+            }
+            // Keep the restricted view local to this editor. Never replace the shared account cache.
+            MySQLUser current = readCurrentUser(monitor);
+            return new ObjectGrants(List.of(current), Map.of(current, current.getGrants(monitor)), true);
+        }
+    }
+
+    @NotNull
+    MySQLUser readCurrentUser(@NotNull DBRProgressMonitor monitor) throws DBException {
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Read current user grants")) {
+            return MySQLUser.readCurrentUser(monitor, this, session);
+        } catch (SQLException e) {
+            throw new DBDatabaseException(e, this);
+        }
+    }
+
+    @NotNull
+    Set<String> getObjectGrantees(@NotNull DBRProgressMonitor monitor, @NotNull MySQLCatalog catalog) throws DBException {
+        Set<String> keys = new HashSet<>();
+        String catalogName = catalog.getName();
+        try (JDBCSession session = DBUtils.openMetaSession(monitor, this, "Find users with grants on object")) {
+            if (supportsInformationSchema()) {
+                collectSchemaGrantees(session, keys, catalogName);
+                collectGrantees(session, keys,
+                    "SELECT DISTINCT GRANTEE FROM information_schema.TABLE_PRIVILEGES WHERE TABLE_SCHEMA = ?", catalogName);
+                collectGrantees(session, keys,
+                    "SELECT DISTINCT GRANTEE FROM information_schema.COLUMN_PRIVILEGES WHERE TABLE_SCHEMA = ?", catalogName);
+                // Global (*.*) grantees are intentionally not collected here: the object editor keeps
+                // only grants matching the catalog, so global grants are managed at the user level.
+            }
+            try (JDBCPreparedStatement dbStat = session.prepareStatement(
+                "SELECT DISTINCT User, Host FROM mysql.procs_priv WHERE Db = ?")) {
+                dbStat.setString(1, catalogName);
+                try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                    while (dbResult.next()) {
+                        keys.add(
+                            JDBCUtils.safeGetString(dbResult, "User") + "@" + JDBCUtils.safeGetString(dbResult, "Host"));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new DBDatabaseException(e, this);
+        }
+        return keys;
+    }
+
+    /**
+     * Schema-level grants may target a LIKE pattern (e.g. {@code `tenant\_%`.*}), so the stored
+     * schema is matched with the same LIKE semantics as {@link MySQLGrant#matches(MySQLCatalog)}.
+     */
+    private static void collectSchemaGrantees(
+        @NotNull JDBCSession session,
+        @NotNull Set<String> keys,
+        @NotNull String catalogName
+    ) throws SQLException {
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(
+            "SELECT DISTINCT GRANTEE, TABLE_SCHEMA FROM information_schema.SCHEMA_PRIVILEGES")) {
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    String schema = JDBCUtils.safeGetString(dbResult, "TABLE_SCHEMA");
+                    if (schema == null || !SQLUtils.matchesLike(catalogName, schema)) {
+                        continue;
+                    }
+                    String key = granteeToKey(JDBCUtils.safeGetString(dbResult, "GRANTEE"));
+                    if (key != null) {
+                        keys.add(key);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void collectGrantees(
+        @NotNull JDBCSession session,
+        @NotNull Set<String> keys,
+        @NotNull String sql,
+        @NotNull String catalogName
+    ) throws SQLException {
+        try (JDBCPreparedStatement dbStat = session.prepareStatement(sql)) {
+            dbStat.setString(1, catalogName);
+            try (JDBCResultSet dbResult = dbStat.executeQuery()) {
+                while (dbResult.next()) {
+                    String key = granteeToKey(JDBCUtils.safeGetString(dbResult, "GRANTEE"));
+                    if (key != null) {
+                        keys.add(key);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Converts a {@code GRANTEE} value of the INFORMATION_SCHEMA privilege views ({@code 'user'@'host'},
+     * each part an SQL string literal) to the raw {@code user@host} account key of {@link MySQLUser}.
+     */
+    @Nullable
+    static String granteeToKey(@Nullable String grantee) {
+        if (grantee == null) {
+            return null;
+        }
+        int at = grantee.lastIndexOf("@");
+        if (at < 0) {
+            return null;
+        }
+        return unquoteAccountPart(grantee.substring(0, at)) + "@" + unquoteAccountPart(grantee.substring(at + 1));
+    }
+
+    @NotNull
+    private static String unquoteAccountPart(@NotNull String value) {
+        String trimmed = value.trim();
+        if (trimmed.length() >= 2) {
+            char q = trimmed.charAt(0);
+            if ((q == '\'' || q == '`' || q == '"') && trimmed.charAt(trimmed.length() - 1) == q) {
+                String body = trimmed.substring(1, trimmed.length() - 1);
+                return q == '`' ? body.replace("``", "`") : unescapeStringLiteral(body, q);
+            }
+        }
+        return trimmed;
+    }
+
+    /**
+     * Decodes the body of a MySQL string literal: a doubled quote and the backslash escapes
+     * ({@code \'}, {@code \\}, {@code \n}, ...) stand for one character each.
+     */
+    @NotNull
+    private static String unescapeStringLiteral(@NotNull String body, char quote) {
+        StringBuilder result = new StringBuilder(body.length());
+        for (int i = 0; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (c == '\\' && i + 1 < body.length()) {
+                char next = body.charAt(++i);
+                switch (next) {
+                    case '0' -> result.append('\0');
+                    case 'b' -> result.append('\b');
+                    case 'n' -> result.append('\n');
+                    case 'r' -> result.append('\r');
+                    case 't' -> result.append('\t');
+                    case 'Z' -> result.append('\u001A');
+                    // As in LIKE patterns, \% and \_ keep the backslash
+                    case '%', '_' -> result.append(c).append(next);
+                    default -> result.append(next);
+                }
+            } else if (c == quote && i + 1 < body.length() && body.charAt(i + 1) == quote) {
+                result.append(quote);
+                i++;
+            } else {
+                result.append(c);
+            }
+        }
+        return result.toString();
     }
 
     @NotNull
@@ -930,6 +1176,14 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
             getContainer().getDriver().getDriverClassName());
     }
 
+    /**
+     * Whether the MySQL partial_revokes system variable is enabled: then {@code %} and {@code _} in schema
+     * names of schema-level GRANT/REVOKE statements are literal characters, not LIKE wildcards.
+     */
+    public boolean isPartialRevokes() {
+        return partialRevokes;
+    }
+
     @NotNull
     @Override
     public ErrorType discoverErrorType(@NotNull Throwable error) {
@@ -1003,6 +1257,13 @@ public class MySQLDataSource extends JDBCDataSource implements DBPObjectStatisti
 
     public boolean supportsUserManagement() {
         return CommonUtils.getBoolean(getContainer().getDriver().getDriverParameter("supports-users"), true);
+    }
+
+    /**
+     * ACCOUNT LOCK / ACCOUNT UNLOCK appeared in MySQL 5.7.6 and MariaDB 10.4.2
+     */
+    public boolean supportsAccountLock() {
+        return isMariaDB() ? isServerVersionAtLeast(10, 4) : isServerVersionAtLeast(5, 7);
     }
 
     public boolean supportsEvents() {
