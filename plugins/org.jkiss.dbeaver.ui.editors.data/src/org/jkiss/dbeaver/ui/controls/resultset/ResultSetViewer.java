@@ -163,6 +163,8 @@ public class ResultSetViewer extends Viewer
     private static final String CONFIRM_SERVER_SIDE_ORDERING_UNAVAILABLE = "org.jkiss.dbeaver.sql.resultset.serverSideOrderingUnavailable";
 
     private static final int THEME_UPDATE_DELAY_MS = 250;
+    static final int PANEL_MARGIN = 4;
+    private static final int VERTICAL_BUTTON_SPACING = 2;
 
     public static final String EMPTY_TRANSFORMER_NAME = "Default";
     public static final String CONTROL_ID = ResultSetViewer.class.getSimpleName();
@@ -174,6 +176,7 @@ public class ResultSetViewer extends Viewer
 
     private static final IResultSetListener[] EMPTY_LISTENERS = new IResultSetListener[0];
     private static final String CSS_CLASS_RESULT_SET_VIEWER = "ResultSetViewer";
+    private static final String CSS_CLASS_FETCH_SIZE = "resultSetFetchSize";
 
     // Cached policy value (policy check is expensive)
     public static final boolean DATA_EDIT_DISABLED = ApplicationPolicyProvider.getInstance().isPolicyEnabled(
@@ -342,8 +345,7 @@ public class ResultSetViewer extends Viewer
         }
 
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PRESENTATIONS)) {
-            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT, ResultSetPreferences.RESULT_SET_TOOLBAR);
-            this.presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
+            this.presentationSwitchFolder = createSwitchFolder(SWT.LEFT, ResultSetPreferences.RESULT_SET_TOOLBAR);
             presentationSwitchFolder.setPreferencePage(PrefPageResultSetPresentation.PAGE_ID);
             presentationSwitchFolder.setButtonMenu((button, manager) -> {
                 if (button.getData() instanceof ResultSetPresentationDescriptor pd && hasPresentationActions(pd)) {
@@ -354,7 +356,6 @@ public class ResultSetViewer extends Viewer
                     fillPresentationMenu(manager, pd);
                 }
             });
-            CSSUtils.markConnectionTypeColor(this.presentationSwitchFolder);
         } else {
             this.presentationSwitchFolder = null;
         }
@@ -366,13 +367,7 @@ public class ResultSetViewer extends Viewer
         this.viewerPanel.setRedraw(false);
         CSSUtils.setCSSClass(this.viewerPanel, CSS_CLASS_RESULT_SET_VIEWER);
 
-        if (supportsPanels) {
-            this.panelSwitchFolder = new VerticalFolder(mainPanel, SWT.RIGHT);
-            this.panelSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
-            CSSUtils.markConnectionTypeColor(this.panelSwitchFolder);
-        } else {
-            panelSwitchFolder = null;
-        }
+        this.panelSwitchFolder = supportsPanels ? createSwitchFolder(SWT.RIGHT, null) : null;
 
         try {
             this.findReplaceTarget = new DynamicFindReplaceTarget();
@@ -588,13 +583,31 @@ public class ResultSetViewer extends Viewer
             updateToolbar();
         }
 
-        UIUtils.applyMainFont(presentationSwitchFolder);
-        UIUtils.applyMainFont(panelSwitchFolder);
+        applySwitchFolderTheme(presentationSwitchFolder);
+        applySwitchFolderTheme(panelSwitchFolder);
 
         for (var presentation : presentationManager.instances()) {
             if (presentation instanceof AbstractPresentation abstractPresentation) {
                 abstractPresentation.applyThemeSettings(UIUtils.getCurrentTheme());
             }
+        }
+    }
+
+    @NotNull
+    private VerticalFolder createSwitchFolder(int side, @Nullable String preferenceKey) {
+        VerticalFolder folder = new VerticalFolder(mainPanel, side, preferenceKey);
+        GridLayout layout = (GridLayout) folder.getLayout();
+        layout.marginWidth = PANEL_MARGIN;
+        layout.verticalSpacing = VERTICAL_BUTTON_SPACING;
+        folder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
+        CSSUtils.markConnectionTypeColor(folder);
+        return folder;
+    }
+
+    private static void applySwitchFolderTheme(@Nullable VerticalFolder folder) {
+        if (folder != null && !folder.isDisposed()) {
+            UIUtils.applyMainFont(folder);
+            folder.setSelectionBackground(ResultSetThemeSettings.instance.cellHeaderBackground);
         }
     }
 
@@ -2339,6 +2352,7 @@ public class ResultSetViewer extends Viewer
             final int fontHeight = UIUtils.getFontHeight(statusBar);
 
             resultSetSize = new Text(statusBar, SWT.BORDER);
+            CSSUtils.setCSSClass(resultSetSize, CSS_CLASS_FETCH_SIZE);
             resultSetSize.setLayoutData(new RowData(5 * fontHeight, SWT.DEFAULT));
             resultSetSize.setToolTipText(DataEditorsMessages.resultset_segment_size);
             resultSetSize.addFocusListener(new FocusAdapter() {

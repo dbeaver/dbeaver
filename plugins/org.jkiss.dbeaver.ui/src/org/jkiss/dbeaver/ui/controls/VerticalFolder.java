@@ -22,6 +22,7 @@ import org.eclipse.jface.action.Separator;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.layout.GridData;
@@ -45,6 +46,8 @@ public class VerticalFolder extends Canvas {
     private boolean isLeft;
     private List<VerticalButton> items = new ArrayList<>();
     private VerticalButton selectedItem;
+    @Nullable
+    private Color selectionBackground;
     private boolean checkCommandEnablement;
 
     private final String preferenceKey;
@@ -158,6 +161,19 @@ public class VerticalFolder extends Canvas {
 
     public VerticalButton getSelection() {
         return selectedItem;
+    }
+
+    public void setSelectionBackground(@Nullable Color background) {
+        selectionBackground = background;
+        redraw();
+    }
+
+    @Nullable
+    Color getSelectionBackground() {
+        if (selectionBackground == null && getParent() instanceof VerticalFolder folder) {
+            return folder.getSelectionBackground();
+        }
+        return selectionBackground;
     }
 
     public VerticalButton[] getItems() {

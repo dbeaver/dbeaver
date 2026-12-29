@@ -44,11 +44,12 @@ import java.text.BreakIterator;
 
 public class VerticalButton extends Canvas {
 
+    public static final int BACKGROUND_ARC_SIZE = 10;
+
     private static final Insets BASE_MARGIN = new Insets(2, 2, 2, 2);
     private static final Insets TEXT_MARGIN = new Insets(4, 0, 4, 0);
     private static final int TEXT_SPACING = TEXT_MARGIN.bottom;
     private static final int MAX_HORIZONTAL_WIDTH = 80;
-    private static final int BACKGROUND_ARC_SIZE = 10;
     private static final int MIN_SELECTION_GREY_DIFFERENCE = 20;
     private static final int SELECTION_TINT_PERCENT = 15;
     private static final int HOVER_BLEND_PERCENT = 50;
@@ -290,7 +291,10 @@ public class VerticalButton extends Canvas {
         }
         e.gc.setAntialias(SWT.ON);
         if (enabled && (selected || isHover)) {
-            RGB fill = UIUtils.getColorRegistry().getRGB(isDarkBG ? UIColors.DARK_BACKGROUND : UIColors.SECONDARY_BACKGROUND);
+            Color selectionBackground = getFolder().getSelectionBackground();
+            RGB fill = selectionBackground == null
+                ? UIUtils.getColorRegistry().getRGB(isDarkBG ? UIColors.DARK_BACKGROUND : UIColors.SECONDARY_BACKGROUND)
+                : selectionBackground.getRGB();
             // The light theme can use the same background for the part sash and the button.
             if (fill == null || Math.abs(UIUtils.greyLevel(fill) - UIUtils.greyLevel(background)) < MIN_SELECTION_GREY_DIFFERENCE) {
                 Color tint = isDarkBG ? UIStyles.COLOR_WHITE : UIStyles.COLOR_BLACK;
