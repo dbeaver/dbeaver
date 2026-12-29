@@ -92,7 +92,7 @@ public class DDTrackingView extends ViewPart {
         filterText.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
         filterText.setMessage(WorkbenchMessages.FilteredTree_FilterMessage);
         UIUtils.installAndUpdateMainFont(filterText);
-        viewer = new TableViewer(content, SWT.FULL_SELECTION | SWT.SINGLE | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
+        viewer = new TableViewer(content, SWT.FULL_SELECTION | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
         viewer.setContentProvider(ArrayContentProvider.getInstance());
         viewer.addFilter(new ViewerFilter() {
             @Override

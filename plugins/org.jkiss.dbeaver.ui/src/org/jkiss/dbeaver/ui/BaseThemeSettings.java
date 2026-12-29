@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ui;
 
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.widgets.Display;
 
 /**
  * Theme settings
@@ -59,6 +60,9 @@ public class BaseThemeSettings extends ThemeListener {
     @ThemeFont(value = UIFonts.DBeaver.MAIN_FONT, italic = true)
     public volatile Font baseFontItalic;
 
+    public volatile Font smallFont;
+    public volatile Font smallFontBold;
+
     @ThemeFont(value = UIFonts.Eclipse.TREE_AND_TABLE_FONT_FOR_VIEWS)
     public volatile Font treeAndTableFont;
     @ThemeFont(value = UIFonts.Eclipse.TREE_AND_TABLE_FONT_FOR_VIEWS, bold = true)
@@ -96,4 +100,24 @@ public class BaseThemeSettings extends ThemeListener {
     public volatile Color colorBackgroundGreen;
 
     public static final BaseThemeSettings instance = new BaseThemeSettings();
+
+    public BaseThemeSettings() {
+        updateSmallFonts();
+        addPropertyListener(UIFonts.DBeaver.MAIN_FONT, property -> updateSmallFonts(), null);
+        if (baseFont.getDevice() instanceof Display display) {
+            display.disposeExec(this::disposeSmallFonts);
+        }
+    }
+
+    private void updateSmallFonts() {
+        disposeSmallFonts();
+        int sizeDelta = Math.max(-1, 1 - UIUtils.getFontHeight(baseFont));
+        smallFont = UIUtils.modifyFontSize(baseFont, sizeDelta);
+        smallFontBold = UIUtils.makeBoldFont(smallFont);
+    }
+
+    private void disposeSmallFonts() {
+        UIUtils.dispose(smallFont);
+        UIUtils.dispose(smallFontBold);
+    }
 }
