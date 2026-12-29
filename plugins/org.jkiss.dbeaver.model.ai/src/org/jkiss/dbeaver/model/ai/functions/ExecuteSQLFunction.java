@@ -38,6 +38,7 @@ import org.jkiss.dbeaver.model.exec.DBCStatistics;
 import org.jkiss.dbeaver.model.exec.output.DBCOutputSeverity;
 import org.jkiss.dbeaver.model.exec.output.DBCOutputWriter;
 import org.jkiss.dbeaver.model.impl.DataSourceContextProvider;
+import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
@@ -52,11 +53,10 @@ import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryCallModel;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
 import org.jkiss.dbeaver.model.struct.DBSAlias;
-import org.jkiss.dbeaver.model.struct.DBSDataType;
 import org.jkiss.dbeaver.model.struct.DBSEntity;
-import org.jkiss.dbeaver.model.struct.DBSEntityConstraint;
 import org.jkiss.dbeaver.model.struct.DBSEntityContainer;
 import org.jkiss.dbeaver.model.struct.DBSEntityElement;
+import org.jkiss.dbeaver.model.struct.DBSEntityType;
 import org.jkiss.dbeaver.model.struct.DBSInstance;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
@@ -66,8 +66,6 @@ import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedureContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
-import org.jkiss.dbeaver.model.struct.rdb.DBSSequence;
-import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTrigger;
 import org.jkiss.dbeaver.tools.transfer.IDataTransferConsumer;
 import org.jkiss.dbeaver.tools.transfer.registry.DataTransferProcessorDescriptor;
@@ -86,6 +84,12 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     private static final Log log = Log.getLog(ExecuteSQLFunction.class);
 
     public static final String SQL_PARAM = "sqlQuery";
+
+    private static final Map<DBSObjectType, DBSEntityType> ENTITY_TYPES = Map.of(
+        RelationalObjectType.TYPE_TABLE, DBSEntityType.TABLE,
+        RelationalObjectType.TYPE_VIEW, DBSEntityType.VIEW,
+        RelationalObjectType.TYPE_SEQUENCE, DBSEntityType.SEQUENCE
+    );
 
     private final SQLQueryCategory queryCategory;
 
@@ -337,43 +341,35 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
         @NotNull String name,
-        @NotNull String type,
+        @NotNull DBSObjectType type,
         boolean creation
     ) throws DBException {
-        DBSObjectContainer root = DBUtils.getAdapter(DBSObjectContainer.class, executionContext.getDataSource());
-        DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
-        boolean schemas = root != null && DBSSchema.class.isAssignableFrom(root.getPrimaryChildType(context.getMonitor()))
-            || defaults != null && (defaults.getDefaultSchema() != null || defaults.supportsSchemaChange());
-        if (type.equals("SCHEMA") && !schemas) {
-            type = "DATABASE";
+        if (type == RelationalObjectType.TYPE_SCHEMA) {
+            DBSObjectContainer root = DBUtils.getAdapter(DBSObjectContainer.class, executionContext.getDataSource());
+            DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
+            boolean schemas = root != null && DBSSchema.class.isAssignableFrom(root.getPrimaryChildType(context.getMonitor()))
+                || defaults != null && (defaults.getDefaultSchema() != null || defaults.supportsSchemaChange());
+            if (!schemas) {
+                type = RelationalObjectType.TYPE_CATALOG;
+            }
         }
-        if (!Set.of("OBJECT", "OTHER", "TABLE", "VIEW", "MATERIALIZED VIEW", "INDEX", "SEQUENCE", "FUNCTION", "PROCEDURE",
-            "ROUTINE", "TRIGGER", "TYPE", "DOMAIN", "SCHEMA", "DATABASE", "CATALOG", "SYNONYM", "COLUMN", "CONSTRAINT",
-            "COLLATION", "CHARACTER SET", "CHARACTER_SET", "TRANSLATION", "TRANSFORM", "ASSERTION").contains(type)
-            || creation && Set.of("DATABASE", "CATALOG").contains(type)) {
+        if (creation && type == RelationalObjectType.TYPE_CATALOG) {
             verifyDatasourceScope(context);
             return;
         }
-        if (creation && type.equals("SCHEMA") && requireDatabaseContext(context).getScope() == AIDatabaseScope.CURRENT_SCHEMA) {
+        if (creation && type == RelationalObjectType.TYPE_SCHEMA
+            && requireDatabaseContext(context).getScope() == AIDatabaseScope.CURRENT_SCHEMA) {
             throw new DBException("Creating a schema is outside the current-schema scope");
         }
         String[] parts = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect()).splitIdentifier(name);
-        if (parts.length == 0 || parts.length > (type.equals("COLUMN") ? 4 : 3)) {
+        if (parts.length == 0 || parts.length > 3) {
             throw new DBException("Cannot verify this qualified object name");
-        }
-        if (type.equals("COLUMN")) {
-            if (parts.length < 2) {
-                throw new DBException("Cannot determine the column's owning table");
-            }
-            parts = Arrays.copyOf(parts, parts.length - 1);
-            name = String.join(".", parts);
-            type = "TABLE";
         }
         DBSObject namespace = resolveNamespace(context, executionContext, parts, type, creation);
         if (namespace == null) {
             throw new DBException("Cannot determine an allowed namespace for '" + name + "'");
         }
-        if (!creation && Set.of("FUNCTION", "PROCEDURE", "ROUTINE").contains(type)) {
+        if (!creation && type == RelationalObjectType.TYPE_PROCEDURE) {
             Set<DBSObject> routines = findRoutines(context, executionContext, name);
             if (routines == null) {
                 verifyDatasourceScope(context);
@@ -386,7 +382,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
                 return;
             }
         }
-        DBSObject object = !creation && !Set.of("SCHEMA", "DATABASE", "CATALOG").contains(type)
+        DBSObject object = !creation && type != RelationalObjectType.TYPE_SCHEMA && type != RelationalObjectType.TYPE_CATALOG
             ? findDefinitionObject(context, executionContext, name, type, namespace) : null;
         if (object == null) {
             if (!coversNamespace(context, namespace)) {
@@ -451,34 +447,26 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
         @NotNull String name,
-        @NotNull String type,
+        @NotNull DBSObjectType type,
         @NotNull DBSObject namespace
     ) throws DBException {
         SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
         String[] parts = identifiers.splitIdentifier(name);
         String objectName = DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1]);
         boolean exactName = identifiers.isQuoted(parts[parts.length - 1]) || !coversNamespace(context, namespace);
-        Class<? extends DBSObject> objectClass = switch (type.replace(' ', '_')) {
-            case "TABLE", "VIEW", "MATERIALIZED_VIEW", "OBJECT" -> DBSEntity.class;
-            case "CONSTRAINT" -> DBSEntityConstraint.class;
-            case "SEQUENCE" -> DBSSequence.class;
-            case "FUNCTION", "PROCEDURE", "ROUTINE" -> DBSProcedure.class;
-            case "INDEX" -> DBSTableIndex.class;
-            case "TRIGGER" -> DBSTrigger.class;
-            case "TYPE", "DOMAIN" -> DBSDataType.class;
-            case "OTHER" -> DBSObject.class;
-            default -> null;
-        };
+        // Drivers may expose views as tables or as separate entities.
+        Class<? extends DBSObject> objectClass = type == RelationalObjectType.TYPE_TABLE || type == RelationalObjectType.TYPE_VIEW
+            ? DBSEntity.class : type.getTypeClass();
         if (namespace instanceof DBSObjectContainer container) {
             DBSObject child = container.getChild(context.getMonitor(), objectName);
-            if (child != null && objectClass != null && objectClass.isInstance(child)) {
+            if (objectClass.isInstance(child)) {
                 return child;
             }
         }
         if (namespace instanceof DBSEntityContainer container) {
+            DBSEntityType entityType = ENTITY_TYPES.get(type);
             for (var mapping : ArrayUtils.safeArray(container.getNestedEntityTypes())) {
-                if (objectClass != null && objectClass.isAssignableFrom(mapping.getEntityClass())
-                    || mapping.getEntityType().getId().equalsIgnoreCase(type)) {
+                if (objectClass.isAssignableFrom(mapping.getEntityClass()) || entityType != null && mapping.getEntityType() == entityType) {
                     DBSObject child = DBUtils.findObject(container.getEntities(context.getMonitor(), mapping.getEntityType()),
                         objectName, !exactName);
                     if (child != null) {
@@ -493,8 +481,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         }
         if (assistant != null) {
             DBSObjectType[] types = Arrays.stream(assistant.getSupportedObjectTypes())
-                .filter(candidate -> objectClass != null ? objectClass.isAssignableFrom(candidate.getTypeClass())
-                    : candidate.getTypeName().equalsIgnoreCase(type)).toArray(DBSObjectType[]::new);
+                .filter(candidate -> objectClass.isAssignableFrom(candidate.getTypeClass())).toArray(DBSObjectType[]::new);
             if (types.length != 0) {
                 DBSStructureAssistant.ObjectsSearchParams search = new DBSStructureAssistant.ObjectsSearchParams(types, objectName);
                 search.setParentObject(namespace);
@@ -507,7 +494,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
                         : objectName.equalsIgnoreCase(reference.getName());
                     if (matches) {
                         DBSObject child = reference.resolveObject(context.getMonitor());
-                        if (isWithin(child, namespace) && (objectClass == null || objectClass.isInstance(child))) {
+                        if (isWithin(child, namespace) && objectClass.isInstance(child)) {
                             return child;
                         }
                     }
@@ -519,19 +506,23 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
     @Nullable
     protected final DBSObject findObject(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         String[] parts = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect()).splitIdentifier(name);
         if (parts.length == 0 || parts.length > 3) {
-            throw new DBException("Cannot verify this qualified object name");
+            throw new DBException("Cannot verify this qualified object name: '" + name + "'");
         }
-        DBSObject namespace = resolveNamespace(context, executionContext, parts, "OBJECT", false);
+        DBSObject namespace = resolveNamespace(context, executionContext, parts, RelationalObjectType.TYPE_TABLE, false);
         return namespace instanceof DBSObjectContainer container ? container.getChild(context.getMonitor(),
             DBUtils.getUnQuotedNormalizedIdentifier(executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1])) : null;
     }
 
     protected final void verifyRoutine(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         Set<DBSObject> routines = findRoutines(context, executionContext, name);
         if (routines == null) {
@@ -548,14 +539,16 @@ public abstract class ExecuteSQLFunction implements AIFunction {
 
     @Nullable
     private Set<DBSObject> findRoutines(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         String[] parts = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect()).splitIdentifier(name);
         if (parts.length == 0 || parts.length > 3) {
             throw new DBException("Cannot verify this qualified routine name");
         }
         try {
-            DBSObject namespace = resolveNamespace(context, executionContext, parts, "FUNCTION", false);
+            DBSObject namespace = resolveNamespace(context, executionContext, parts, RelationalObjectType.TYPE_PROCEDURE, false);
             DBSProcedureContainer procedures = DBUtils.getAdapter(DBSProcedureContainer.class, namespace);
             String routineName = DBUtils.getUnQuotedNormalizedIdentifier(
                 executionContext.getDataSource().getSQLDialect(), parts[parts.length - 1]);
@@ -588,7 +581,9 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     }
 
     protected void verifyFunctionReference(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String name
+        @NotNull AIFunctionContext context,
+        @NotNull DBCExecutionContext executionContext,
+        @NotNull String name
     ) throws DBException {
         SQLIdentifierDetector identifiers = new SQLIdentifierDetector(executionContext.getDataSource().getSQLDialect());
         if (identifiers.splitIdentifier(name).length > 1) {
@@ -613,7 +608,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @NotNull AIFunctionContext context,
         @NotNull DBCExecutionContext executionContext,
         @NotNull String[] parts,
-        @NotNull String type,
+        @NotNull DBSObjectType type,
         boolean creation
     ) throws DBException {
         DBSObjectContainer root = DBUtils.getAdapter(DBSObjectContainer.class, executionContext.getDataSource());
@@ -624,7 +619,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             executionContext.getDataSource().getSQLDialect(), part)).toArray(String[]::new);
         DBCExecutionContextDefaults<?, ?> defaults = executionContext.getContextDefaults();
         Class<? extends DBSObject> childType = root.getPrimaryChildType(context.getMonitor());
-        if (type.equals("SCHEMA")) {
+        if (type == RelationalObjectType.TYPE_SCHEMA) {
             if (!creation) {
                 if (parts.length > 1 && !DBSCatalog.class.isAssignableFrom(childType)
                     && (defaults == null || defaults.getDefaultCatalog() == null
@@ -643,7 +638,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
             }
             return defaults != null && defaults.getDefaultCatalog() != null ? defaults.getDefaultCatalog() : root;
         }
-        if (type.equals("DATABASE") || type.equals("CATALOG")) {
+        if (type == RelationalObjectType.TYPE_CATALOG) {
             if (creation) {
                 return root;
             }

@@ -46,7 +46,6 @@ import java.util.ArrayDeque;
 record AIParsedQuery(
     @NotNull SQLSyntaxManager syntax,
     @NotNull STMTreeRuleNode tree,
-    @NotNull STMTreeNode statement,
     @NotNull SQLQueryCategory category
 ) {
     private static final Log log = Log.getLog(AIParsedQuery.class);
@@ -85,16 +84,13 @@ record AIParsedQuery(
             case DirectSqlDataStatementContext data -> data.selectStatement() != null ? SQLQueryCategory.DQL : SQLQueryCategory.DML;
             case ExplicitTableContext table -> SQLQueryCategory.DQL;
             case TableValueConstructorContext values -> SQLQueryCategory.DQL;
-            case ShowStatementContext show -> SQLQueryCategory.DQL;
-            case GrantStatementContext grant -> SQLQueryCategory.DCL;
-            case RevokeStatementContext revoke -> SQLQueryCategory.DCL;
             case SqlSessionStatementContext session when session.setSessionAuthorizationIdentifierStatement() != null ->
                 SQLQueryCategory.DCL;
             case CallStatementContext call -> SQLQueryCategory.DML;
             case SqlSchemaStatementContext schema -> SQLQueryCategory.DDL;
             case null, default -> throw cannotVerify(dialect);
         };
-        return new AIParsedQuery(syntax, tree, statement, category);
+        return new AIParsedQuery(syntax, tree, category);
     }
 
     @NotNull
@@ -108,9 +104,8 @@ record AIParsedQuery(
         if (monitor.isCanceled()) {
             throw new DBException("SQL verification canceled");
         }
-        // SHOW and some DDL forms have complete syntax trees but no row model.
-        if (model == null || model.getQueryModel() == null && category != SQLQueryCategory.DDL
-            && !(statement instanceof ShowStatementContext)) {
+        // Some DDL forms have complete syntax trees but no row model.
+        if (model == null || model.getQueryModel() == null && category != SQLQueryCategory.DDL) {
             throw cannotVerify(syntax.getDialect());
         }
         return model;

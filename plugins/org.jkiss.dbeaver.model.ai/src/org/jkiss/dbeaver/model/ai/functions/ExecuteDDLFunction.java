@@ -22,11 +22,13 @@ import org.jkiss.dbeaver.model.DBPDataSourcePermission;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
 import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLObjectOperation;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.semantics.SQLObjectOperationRecognizer;
 import org.jkiss.dbeaver.model.stm.STMTreeNode;
+import org.jkiss.dbeaver.model.struct.DBSObjectType;
 
 import java.util.Map;
 
@@ -53,9 +55,20 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         }
         for (int i = 0; i < operations.size(); i++) {
             SQLObjectOperation operation = operations.get(i);
-            if (operation.qualifiedNameParts().isEmpty() || operation.objectKind() == SQLObjectOperation.ObjectKind.OTHER) {
+            if (operation.qualifiedNameParts().isEmpty()) {
                 throw AIParsedQuery.cannotVerify(query.syntax().getDialect());
             }
+            DBSObjectType type = switch (operation.objectKind()) {
+                case TABLE -> RelationalObjectType.TYPE_TABLE;
+                case VIEW -> RelationalObjectType.TYPE_VIEW;
+                case INDEX -> RelationalObjectType.TYPE_INDEX;
+                case SCHEMA -> RelationalObjectType.TYPE_SCHEMA;
+                case DATABASE, CATALOG -> RelationalObjectType.TYPE_CATALOG;
+                case FUNCTION, PROCEDURE -> RelationalObjectType.TYPE_PROCEDURE;
+                case SEQUENCE -> RelationalObjectType.TYPE_SEQUENCE;
+                case SYNONYM -> RelationalObjectType.TYPE_SYNONYM;
+                case OTHER -> throw AIParsedQuery.cannotVerify(query.syntax().getDialect());
+            };
             // RENAME returns source/destination pairs, SET SCHEMA returns the old and new names.
             boolean creation = switch (operation.operation()) {
                 case CREATE -> true;
@@ -63,8 +76,7 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
                 case ALTER -> i > 0;
                 case DROP -> false;
             };
-            verifyDefinitionObject(context, executionContext, String.join(".", operation.qualifiedNameParts()),
-                operation.objectKind().name(), creation);
+            verifyDefinitionObject(context, executionContext, String.join(".", operation.qualifiedNameParts()), type, creation);
         }
         super.verifyStatement(context, executionContext, query);
     }
@@ -80,11 +92,12 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
         if (node instanceof SQLStandardParser.AlterContainerStatementContext alter) {
             var rename = alter.alterContainerAction().renameContainerAction();
             if (rename != null) {
-                String type = alter.alterContainerKind().SCHEMA() != null ? "SCHEMA" : "DATABASE";
+                DBSObjectType type = alter.alterContainerKind().SCHEMA() != null
+                    ? RelationalObjectType.TYPE_SCHEMA : RelationalObjectType.TYPE_CATALOG;
                 verifyDefinitionObject(context, executionContext, rename.qualifiedName().getText(), type, true);
             }
         } else if (node instanceof SQLStandardParser.SetTableSchemaActionContext move) {
-            verifyDefinitionObject(context, executionContext, move.schemaName().getText(), "SCHEMA", false);
+            verifyDefinitionObject(context, executionContext, move.schemaName().getText(), RelationalObjectType.TYPE_SCHEMA, false);
         }
     }
 }

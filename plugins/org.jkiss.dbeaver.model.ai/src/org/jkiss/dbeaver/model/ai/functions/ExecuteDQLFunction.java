@@ -22,7 +22,6 @@ import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.ai.utils.AIDataExportUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
@@ -63,16 +62,6 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
             throw new RejectedQueryException("A single SQL statement is required");
         }
         verifyQuery(context, executionContext, statement);
-    }
-
-    @Override
-    void verifyStatement(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery query
-    ) throws DBException {
-        if (query.statement() instanceof SQLStandardParser.ShowStatementContext show && show.tableName() == null) {
-            verifyDatasourceScope(context);
-        }
-        super.verifyStatement(context, executionContext, query);
     }
 
     int parseMaxRows(@NotNull Map<String, Object> parameters) throws DBException {

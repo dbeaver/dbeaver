@@ -202,51 +202,16 @@ public class AIObjectScopeTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void sqlSupportsShowTablesWithoutScopeRestrictions() {
-        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SHOW TABLES"));
-        Assertions.assertDoesNotThrow(() -> verifyExportQuery("SHOW TABLES LIKE 'orders%'"));
-    }
-
-    @Test
     public void sqlAllowsDelimitersInsideQuotedIdentifiers() {
         Assertions.assertDoesNotThrow(() -> verifyExportQuery("SELECT * FROM \"allowed;name\""));
-    }
-
-    @Test
-    public void sqlRejectsShowTablesWithScopeRestrictions() {
-        for (AIDatabaseScope scope : List.of(AIDatabaseScope.CURRENT_DATABASE, AIDatabaseScope.CURRENT_SCHEMA, AIDatabaseScope.CUSTOM)) {
-            Mockito.when(databaseContext.getScope()).thenReturn(scope);
-            Assertions.assertThrows(DBException.class,
-                () -> verifyExportQuery("SHOW TABLES"));
-        }
-        Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
-        Mockito.when(databaseContext.hasDataSourceCustomScope()).thenReturn(true);
-        Assertions.assertThrows(DBException.class,
-            () -> verifyExportQuery("SHOW TABLES"));
-    }
-
-    @Test
-    public void sqlChecksObjectsReferencedByShowTablesFilters() {
-        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("SHOW TABLES WHERE EXISTS (SELECT 1 FROM secret)"));
-    }
-
-    @Test
-    public void sqlSupportsShowColumnsWithoutBypassingTableScope() throws DBException {
-        verifyExportQuery("SHOW COLUMNS FROM allowed");
-        verifyExportQuery("SHOW FULL COLUMNS FROM allowed");
-        Assertions.assertThrows(DBException.class, () -> verifyExportQuery("SHOW FULL COLUMNS FROM secret"));
-        Assertions.assertThrows(DBException.class,
-            () -> verifyExportQuery("SHOW COLUMNS FROM secret"));
-        Mockito.when(databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
-        Mockito.when(databaseContext.getCustomEntities()).thenReturn(List.of(allowed));
-        verifyExportQuery("SHOW COLUMNS FROM allowed");
     }
 
     @Test
     public void sqlRejectsUnsupportedStatementsBeforeResolvingObjects() throws DBException {
         for (AIDatabaseScope scope : AIDatabaseScope.values()) {
             Mockito.when(databaseContext.getScope()).thenReturn(scope);
-            for (String sql : List.of("SHOW COLUMNS FROM secret INVALID", "SHOW TABLES LIKE")) {
+            for (String sql : List.of("SHOW TABLES", "SHOW TABLES LIKE 'orders%'", "SHOW COLUMNS FROM allowed",
+                "SHOW FULL COLUMNS FROM secret", "SHOW CREATE TABLE allowed", "SHOW TABLES WHERE EXISTS (SELECT 1 FROM secret)")) {
                 DBException failure = Assertions.assertThrows(DBException.class,
                     () -> verifyExportQuery(sql));
                 Assertions.assertTrue(failure.getMessage().contains("cannot be parsed"));

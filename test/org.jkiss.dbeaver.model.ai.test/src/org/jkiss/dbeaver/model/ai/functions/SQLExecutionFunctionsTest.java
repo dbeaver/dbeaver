@@ -47,6 +47,7 @@ import org.jkiss.dbeaver.model.struct.DBSEntityContainer;
 import org.jkiss.dbeaver.model.struct.DBSEntityType;
 import org.jkiss.dbeaver.model.struct.DBSEntityTypeMapping;
 import org.jkiss.dbeaver.model.struct.DBSInstance;
+import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
 import org.jkiss.dbeaver.model.struct.rdb.DBSCatalog;
 import org.jkiss.dbeaver.model.struct.rdb.DBSProcedure;
@@ -247,7 +248,7 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
             Assertions.assertEquals("SQL execution is restricted by read-only connection settings", error.getMessage());
         }
         Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
-        fixture.verifyQueries(new ExecuteDCLFunction(), "GRANT reporting TO reader");
+        fixture.verifyQueries(new ExecuteDCLFunction(), "SET SESSION AUTHORIZATION 'reader'");
         Mockito.when(fixture.connection.isConnectionReadOnly()).thenReturn(false);
         fixture.verifyQueries(new ExecuteDMLFunction(), "UPDATE public.orders SET id = 1");
     }
@@ -411,28 +412,30 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
     }
 
     @Test
-    void dclVerifiesObjectPrivilegesAndGlobalRoleOperations() throws Exception {
+    void sessionAuthorizationRequiresDatasourceWideScope() throws DBException {
         ScopeFixture fixture = new ScopeFixture();
         ExecuteDCLFunction function = new ExecuteDCLFunction();
-        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "GRANT SELECT ON public.orders TO reader"));
-        fixture.verify(function, "GRANT USAGE ON SCHEMA public TO reader");
-        fixture.verify(function, "GRANT SELECT, UPDATE(id) ON TABLE public.orders, public.source TO reader, editor WITH GRANT OPTION");
-        fixture.verify(function, "REVOKE GRANT OPTION FOR SELECT ON public.orders FROM reader");
-        fixture.verify(function, "GRANT ALL PRIVILEGES ON public.* TO reader");
-        fixture.assertRestricted(function, "REVOKE SELECT ON public.orders, private.orders FROM reader");
-        fixture.assertRestricted(function, "REVOKE SELECT ON public.orders FROM reader CASCADE");
-        fixture.assertRestricted(function, "GRANT ALL ON private.* TO reader");
-        fixture.assertRestricted(function, "REVOKE SELECT ON private.orders FROM reader");
-        fixture.assertRestricted(function, "GRANT USAGE ON SCHEMA private TO reader");
-        fixture.assertRestricted(function, "GRANT CONNECT ON DATABASE private TO reader");
-        fixture.assertRestricted(function, "GRANT SELECT ON public.orders, private.orders TO reader");
-        fixture.assertRestricted(function, "DENY SELECT ON OBJECT::private.orders TO reader");
-        fixture.assertRestricted(function, "GRANT reporting TO reader");
-        fixture.assertRestricted(function, "SET ROLE reader");
+        String sql = "SET SESSION AUTHORIZATION 'reader'";
+        fixture.assertRestricted(function, sql);
         Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
-        fixture.verify(function, "GRANT reporting TO reader");
-        fixture.verify(function, "REVOKE reporting FROM reader");
-        fixture.verify(function, "SET SESSION AUTHORIZATION 'reader'");
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, sql));
+        Mockito.when(fixture.databaseContext.hasDataSourceCustomScope()).thenReturn(true);
+        fixture.assertRestricted(function, sql);
+    }
+
+    @Test
+    void definitionsUseTheObjectKindWhenNamesOverlap() throws DBException {
+        ScopeFixture fixture = new ScopeFixture();
+        var schema = (DBSSchema) ((DBSObjectContainer) fixture.dataSource).getChild(null, "public");
+        var orders = schema.getChild(null, "orders");
+        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
+        Mockito.when(fixture.databaseContext.getCustomEntities()).thenReturn(List.of(orders));
+        Mockito.when(fixture.databaseContext.getCustomSchemas()).thenReturn(Set.of(schema));
+
+        var function = new ExecuteDDLFunction();
+        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "DROP TABLE public.orders"));
+        fixture.assertRestricted(function, "DROP FUNCTION public.orders");
+        fixture.assertRestricted(function, "DROP SEQUENCE public.orders");
     }
 
     @Test
@@ -454,14 +457,16 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
         Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(new MySQLDialect());
         Map<ExecuteSQLFunction, List<String>> statements = Map.of(
             new ExecuteDQLFunction(), List.of("db.products.find()", "SELECT * FROM public.orders JOIN", "SELECT 1 @@ 2",
-                "SELECT * FROM public.orders WHERE id =", "SHOW COLUMNS FROM", "SHOW TABLES WHERE"),
+                "SELECT * FROM public.orders WHERE id =", "SHOW COLUMNS FROM public.orders", "SHOW TABLES", "SHOW GRANTS"),
             new ExecuteDMLFunction(), List.of("INSERT INTO public.orders VALUES (1)",
                 "INSERT INTO public.orders SELECT * FROM public.source", "INSERT INTO public.orders (id, ) VALUES (1)",
                 "REPLACE INTO public.orders VALUES (1)", "COPY public.orders TO PROGRAM 'command'", "UPDATE public.orders SET id =",
                 "MERGE INTO public.orders t USING public.source s ON (t.id=s.id) WHEN MATCHED THEN UPDATE SET id=s.id"),
             new ExecuteDDLFunction(), List.of("CREATE TABLE", "CREATE INDEX public.idx ON public.orders(id)",
                 "CREATE SYNONYM public.orders_alias FOR public.orders", "TRUNCATE TABLE public.orders"),
-            new ExecuteDCLFunction(), List.of("GRANT SELECT ON public.orders TO", "REVOKE SELECT ON FROM reader", "SET ROLE reader")
+            new ExecuteDCLFunction(), List.of("GRANT SELECT ON public.orders TO reader", "REVOKE SELECT ON public.orders FROM reader",
+                "GRANT reporting TO reader", "REVOKE reporting FROM reader", "DENY SELECT ON OBJECT::private.orders TO reader",
+                "SET ROLE reader")
         );
         statements.forEach((function, queries) -> queries.forEach(sql -> fixture.assertUnparseable(function, sql)));
         Mockito.verify((DBSObjectContainer) fixture.dataSource, Mockito.never()).getChild(Mockito.any(), Mockito.anyString());
@@ -476,21 +481,6 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
         ));
         Assertions.assertTrue(failure.getMessage().contains("cannot be parsed"), failure.getMessage());
         Mockito.verify(fixture.executionContext, Mockito.never()).openSession(Mockito.any(), Mockito.any(), Mockito.anyString());
-    }
-
-    @Test
-    void showUsesTheParsedTableAndFilter() throws DBException {
-        ScopeFixture fixture = new ScopeFixture();
-        ExecuteDQLFunction function = new ExecuteDQLFunction();
-        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW COLUMNS FROM public.orders"));
-        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW CREATE TABLE public.orders"));
-        fixture.assertRestricted(function, "SHOW COLUMNS FROM private.orders");
-        fixture.assertRestricted(function, "SHOW FULL COLUMNS FROM public.orders WHERE EXISTS (SELECT 1 FROM private.orders)");
-        fixture.assertRestricted(function, "SHOW TABLES");
-        Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CURRENT_DATASOURCE);
-        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW TABLES LIKE 'orders%'"));
-        Assertions.assertDoesNotThrow(() -> fixture.verify(function, "SHOW GRANTS"));
-        fixture.assertRestricted(new ExecuteDMLFunction(), "SHOW TABLES");
     }
 
     @Test
@@ -547,7 +537,7 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
         Mockito.when(sequence.getParentObject()).thenReturn(schema);
         DBSEntityContainer container = (DBSEntityContainer) schema;
         Mockito.when(container.getNestedEntityTypes()).thenReturn(new DBSEntityTypeMapping[] {
-            new DBSEntityTypeMapping(DBSEntityType.SEQUENCE, DBSSequence.class)
+            new DBSEntityTypeMapping(DBSEntityType.SEQUENCE, DBSObject.class)
         });
         Mockito.doReturn(List.of(sequence)).when(container).getEntities(Mockito.any(), Mockito.eq(DBSEntityType.SEQUENCE));
         Mockito.when(fixture.databaseContext.getScope()).thenReturn(AIDatabaseScope.CUSTOM);
@@ -560,7 +550,6 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
         fixture.assertRestricted(new ExecuteDDLFunction(), "DROP SEQUENCE public.payroll_seq");
         fixture.assertRestricted(new ExecuteDDLFunction(), "CREATE TABLE public.extra (id int)");
         fixture.assertRestricted(new ExecuteDDLFunction(), "DROP SCHEMA public");
-        fixture.assertRestricted(new ExecuteDCLFunction(), "GRANT USAGE ON SCHEMA public TO reader");
         Mockito.when(fixture.databaseContext.getCustomEntities()).thenReturn(List.of(sequence));
         Assertions.assertDoesNotThrow(() -> fixture.verify(new ExecuteDDLFunction(), "DROP SEQUENCE public.payroll_seq"));
         Mockito.when(fixture.databaseContext.getCustomEntities()).thenReturn(List.of(schema));

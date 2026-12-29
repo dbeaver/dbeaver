@@ -52,17 +52,6 @@ import java.util.stream.Stream;
 
 public class SQLStandardGrammarAcceptanceTest extends DBeaverUnitTest {
     private static final List<GrammarCase> CASES = List.of(
-        new GrammarCase("object privileges",
-            "GRANT SELECT, UPDATE (title) ON TABLE music.album, music.track TO reader, editor WITH GRANT OPTION;"),
-        new GrammarCase("grant option", "REVOKE GRANT OPTION FOR SELECT ON music.album FROM reader CASCADE;"),
-        new GrammarCase("schema privileges", "GRANT USAGE ON SCHEMA music TO PUBLIC;"),
-        new GrammarCase("wildcard privileges", "GRANT ALL PRIVILEGES ON music.* TO reader;"),
-        new GrammarCase("role membership", "GRANT reporting TO reader; REVOKE reporting FROM reader;"),
-        new GrammarCase("show tables", "SHOW TABLES FROM music LIKE 'album%';"),
-        new GrammarCase("show columns", "SHOW FULL COLUMNS FROM music.album WHERE name = 'title';"),
-        new GrammarCase("show definition", "SHOW CREATE TABLE music.album;"),
-        new GrammarCase("show grants", "SHOW GRANTS FOR reader;"),
-        new GrammarCase("metadata keywords as names", "SELECT tables, columns, privileges FROM information_schema.tables;"),
         new GrammarCase("dbeaver/pro#11759 SQLite query plan", "EXPLAIN QUERY PLAN SELECT * FROM Album;"),
         new GrammarCase("dbeaver/pro#11759 SQLite explain", "EXPLAIN SELECT * FROM Album;"),
         new GrammarCase("dbeaver/pro#11759 query plan identifiers", "SELECT query, plan, explain FROM Album;"),

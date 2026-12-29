@@ -21,10 +21,8 @@ import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
-import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
 
-import java.util.Locale;
 import java.util.Map;
 
 public class ExecuteDCLFunction extends ExecuteSQLFunction {
@@ -43,33 +41,7 @@ public class ExecuteDCLFunction extends ExecuteSQLFunction {
     void verifyStatement(
         @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery query
     ) throws DBException {
-        var privileges = switch (query.statement()) {
-            case SQLStandardParser.GrantStatementContext grant -> grant.objectPrivileges();
-            case SQLStandardParser.RevokeStatementContext revoke -> {
-                if (revoke.dropBehaviour() != null && revoke.dropBehaviour().CASCADE() != null) {
-                    verifyDatasourceScope(context);
-                }
-                yield revoke.objectPrivileges();
-            }
-            default -> null;
-        };
-        if (privileges == null) {
-            // Role membership and session authorization aren't limited to individual objects.
-            verifyDatasourceScope(context);
-            return;
-        }
-        String type = privileges.privilegeObjectKind() != null
-            ? privileges.privilegeObjectKind().getText().toUpperCase(Locale.ROOT)
-            : privileges.privilege().stream().anyMatch(p -> p.EXECUTE() != null) ? "PROCEDURE" : "OBJECT";
-        for (var target : privileges.privilegeTarget()) {
-            String name = target.qualifiedName().getText();
-            if (target.Asterisk() == null) {
-                verifyDefinitionObject(context, executionContext, name, type, false);
-            } else if (name.contains("%") || name.contains("_")) {
-                verifyDatasourceScope(context);
-            } else {
-                verifyDefinitionObject(context, executionContext, name, "SCHEMA", false);
-            }
-        }
+        // SET SESSION AUTHORIZATION affects the entire session.
+        verifyDatasourceScope(context);
     }
 }

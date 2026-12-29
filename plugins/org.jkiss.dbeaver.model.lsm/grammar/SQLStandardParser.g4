@@ -286,7 +286,7 @@ options {
 sqlQueries: sqlQuery (Semicolon sqlQuery)* Semicolon? EOF; // EOF - don't stop early. must match all input
 sqlQuery: (variableStatement+ sqlQueryBody?|sqlQueryBody) anyWord??;
 sqlQueryBody: explainableSqlQueryBody|explainStatement|anonymousBlockStatement|localRelationDeclaration|cursorOperation|
-    sqlTransactionStatement|sqlSessionStatement|grantStatement|revokeStatement|showStatement;
+    sqlTransactionStatement|sqlSessionStatement;
 // Keep the explainable subset separate from session and transaction statements. The wrapper
 // preserves EXPLAIN as a statement while retaining the explained SQL for semantic analysis.
 explainableSqlQueryBody: directSqlDataStatement|callStatement|sqlSchemaStatement|cursorDeclaration|
@@ -783,7 +783,6 @@ nonReserved: COMMITTED | REPEATABLE | SERIALIZABLE | TYPE | UNCOMMITTED |
     NEW | OLD | REFERENCING | RETURN | RETURNS | ROW | SIGNAL | TRIGGER | TRY | EXPLAIN | QUALIFY | WINDOW | QUERY | PLAN |
     CURRENT | DENSE_RANK | EXCLUDE | FOLLOWING | GROUPS | KEEP | NULLS | OTHERS | PRECEDING | UNBOUNDED
     | ERROR | IGNORE | OVERFLOW | RESPECT | TRUNCATE
-    | COLUMNS | CONNECT | DATABASES | GRANT | GRANTS | PRIVILEGES | REVOKE | SCHEMAS | SHOW | TABLES | USAGE
 ;
 
 // Keep the procedural rules below in their existing relative order.
@@ -936,24 +935,3 @@ dialectKnownValuePrecision: LeftParen (UnsignedInteger | anyValue (Comma anyValu
 explainOptionValue: anyWord|literal|TRUE|FALSE|ON;
 explainTarget: qualifiedName (identifier|StringLiteralContent|Asterisk)? // EXPLAIN table [column or wildcard]
     | FOR anyWord UnsignedInteger;              // MySQL/MariaDB/TiDB FOR CONNECTION
-
-// Access control. Keep object privileges distinct from role membership.
-grantStatement: GRANT (objectPrivileges TO grantees (WITH GRANT OPTION)? | roleList TO grantees);
-revokeStatement: REVOKE ((GRANT OPTION FOR)? objectPrivileges | roleList) FROM grantees dropBehaviour?;
-objectPrivileges: (ALL PRIVILEGES? | privilege (Comma privilege)*) ON privilegeObjectKind? privilegeTarget (Comma privilegeTarget)*;
-privilege: (SELECT|INSERT|UPDATE|REFERENCES) (LeftParen columnName (Comma columnName)* RightParen)?
-    | DELETE | TRUNCATE | EXECUTE | USAGE | CREATE | CONNECT | TRIGGER;
-privilegeObjectKind: TABLE | VIEW | SCHEMA | DATABASE | SEQUENCE | FUNCTION | PROCEDURE | TYPE;
-privilegeTarget: qualifiedName (Period Asterisk)?;
-roleList: identifier (Comma identifier)*;
-grantees: authorizationIdentifier (Comma authorizationIdentifier)*;
-
-// Metadata queries
-showStatement: SHOW (
-    FULL? TABLES ((FROM|IN) schemaName)? showFilter?
-    | FULL? COLUMNS (FROM|IN) tableName showFilter?
-    | (DATABASES|SCHEMAS) showFilter?
-    | CREATE (TABLE|VIEW) tableName
-    | GRANTS (FOR authorizationIdentifier)?
-);
-showFilter: LIKE characterStringLiteral | WHERE searchCondition;
