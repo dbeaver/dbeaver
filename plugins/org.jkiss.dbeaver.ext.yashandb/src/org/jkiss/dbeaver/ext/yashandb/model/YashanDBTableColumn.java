@@ -47,4 +47,9 @@ public class YashanDBTableColumn extends OracleTableColumn {
         return ordinalPosition + 1;
     }
 
+    @Override
+    protected boolean supportsLengthUnit() {
+        return false;
+    }
+
 }

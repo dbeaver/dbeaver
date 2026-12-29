@@ -34,6 +34,9 @@ import java.sql.ResultSet;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * OracleTableColumn
@@ -42,7 +45,13 @@ public class OracleTableColumn extends JDBCTableColumn<OracleTableBase> implemen
     DBSTableColumn, DBSTypedObjectEx, DBSTypedObjectExt3, DBPHiddenObject, DBPNamedObject2, DBSTypedObjectExt4<OracleDataType>, DBPObjectWithLazyDescription, DBSDescriptionEditable
 {
 
+    // Matches a length with a unit, such as "(20 CHAR)"
+    private static final Pattern LENGTH_WITH_UNIT = Pattern.compile(
+        "\\(\\s*(\\d+)\\s+(BYTE|CHAR)\\s*\\)", Pattern.CASE_INSENSITIVE);
+
     private OracleDataType type;
+    @Nullable
+    private OracleLengthUnit lengthUnit;
     private OracleDataTypeModifier typeMod;
     private String comment;
     private boolean hidden;
@@ -78,8 +87,8 @@ public class OracleTableColumn extends JDBCTableColumn<OracleTableBase> implemen
         if (typeMod == OracleDataTypeModifier.REF) {
             this.valueType = Types.REF;
         }
-        String charUsed = JDBCUtils.safeGetString(dbResult, "CHAR_USED");
-        setMaxLength(JDBCUtils.safeGetLong(dbResult, "C".equals(charUsed) ? "CHAR_LENGTH" : "DATA_LENGTH"));
+        this.lengthUnit = OracleLengthUnit.fromCharUsed(JDBCUtils.safeGetString(dbResult, "CHAR_USED"));
+        setMaxLength(JDBCUtils.safeGetLong(dbResult, lengthUnit == OracleLengthUnit.CHAR ? "CHAR_LENGTH" : "DATA_LENGTH"));
         setRequired(!OracleConstants.RESULT_YES_VALUE.equals(JDBCUtils.safeGetString(dbResult, "NULLABLE")));
         Integer scale = JDBCUtils.safeGetInteger(dbResult, "DATA_SCALE");
         if (scale == null) {
@@ -108,6 +117,42 @@ public class OracleTableColumn extends JDBCTableColumn<OracleTableBase> implemen
     @Override
     public String getFullTypeName() {
         return DBUtils.getFullTypeName(this);
+    }
+
+    @Override
+    public void setFullTypeName(@NotNull String fullTypeName) throws DBException {
+        // The generic parser reads only numbers, so take the unit out first.
+        // A type entered without a unit leaves the choice to the database.
+        OracleLengthUnit newUnit = null;
+        Matcher matcher = LENGTH_WITH_UNIT.matcher(fullTypeName);
+        if (matcher.find()) {
+            newUnit = OracleLengthUnit.valueOf(matcher.group(2).toUpperCase(Locale.ENGLISH));
+            fullTypeName = matcher.replaceFirst("($1)");
+        }
+        super.setFullTypeName(fullTypeName);
+        this.lengthUnit = newUnit;
+    }
+
+    /**
+     * Returns the unit to declare the length in, or null if the type does not take one.
+     */
+    @Nullable
+    public OracleLengthUnit getLengthUnit() {
+        return supportsLengthUnit() ? lengthUnit : null;
+    }
+
+    public void setLengthUnit(@Nullable OracleLengthUnit lengthUnit) {
+        this.lengthUnit = lengthUnit;
+    }
+
+    protected boolean supportsLengthUnit() {
+        // NCHAR and NVARCHAR2 also have CHAR_USED = 'C', but Oracle rejects a unit in their declaration
+        return switch (CommonUtils.notEmpty(typeName).toUpperCase(Locale.ENGLISH)) {
+            case OracleConstants.TYPE_NAME_CHAR,
+                 OracleConstants.TYPE_NAME_VARCHAR,
+                 OracleConstants.TYPE_NAME_VARCHAR2 -> true;
+            default -> false;
+        };
     }
 
     @Override
