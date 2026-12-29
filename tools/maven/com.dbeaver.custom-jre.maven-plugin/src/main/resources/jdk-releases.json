@@ -1,0 +1,61 @@
+{
+  "current": 25,
+  "releases": {
+    "25": {
+      "distributions": [
+        {
+          "vendor": "semeru",
+          "vm": "openj9",
+          "javaVersion": "25.0.5.1",
+          "distributionVersion": "25.0.5.10",
+          "artifacts": [
+            {
+              "os": "linux",
+              "arch": "x86_64",
+              "url": "https://github.com/ibmruntimes/semeru25-binaries/releases/download/jdk-25.0.5.10/ibm-semeru-open-jdk_x64_linux_25.0.5.10.tar.gz",
+              "sha256": "01f6e6f694d6c24e3f10680dea6b4e640519a4a7fe3a44b5b327346ba0a16c4a"
+            },
+            {
+              "os": "linux",
+              "arch": "aarch64",
+              "url": "https://github.com/ibmruntimes/semeru25-binaries/releases/download/jdk-25.0.5.10/ibm-semeru-open-jdk_aarch64_linux_25.0.5.10.tar.gz",
+              "sha256": "a7f929ffb10c8393e90021b196c7cf49416eaa17e2e9802db04278ef81b053d7"
+            },
+            {
+              "os": "macosx",
+              "arch": "x86_64",
+              "url": "https://github.com/ibmruntimes/semeru25-binaries/releases/download/jdk-25.0.5.10/ibm-semeru-open-jdk_x64_mac_25.0.5.10.tar.gz",
+              "sha256": "c760941f0ad5b1047abf246ba5d55792894e7cd11c9d2148704efb076f489f23"
+            },
+            {
+              "os": "macosx",
+              "arch": "aarch64",
+              "url": "https://github.com/ibmruntimes/semeru25-binaries/releases/download/jdk-25.0.5.10/ibm-semeru-open-jdk_aarch64_mac_25.0.5.10.tar.gz",
+              "sha256": "14314b10cf907feb94cf49f84c32b13bd4c951c61f6e362b25ff86b0543e3206"
+            },
+            {
+              "os": "windows",
+              "arch": "x86_64",
+              "url": "https://github.com/ibmruntimes/semeru25-binaries/releases/download/jdk-25.0.5.10/ibm-semeru-open-jdk_x64_windows_25.0.5.10.zip",
+              "sha256": "c04b79872ea775ebab4e6a444e8f8dfaab7fcc0ce3d5565295ddfed054939678"
+            }
+          ]
+        },
+        {
+          "vendor": "zulu",
+          "vm": "hotspot",
+          "javaVersion": "25.0.4.1",
+          "distributionVersion": "25.36.205",
+          "artifacts": [
+            {
+              "os": "windows",
+              "arch": "aarch64",
+              "url": "https://cdn.azul.com/zulu/bin/zulu25.36.205-ca-jdk25.0.4.1-win_aarch64.zip",
+              "sha256": "654b92047fcc4e5106f7b73a2f93d9c5fcb399f4658ce4d693228c7acb52e4ad"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

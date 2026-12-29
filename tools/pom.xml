@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>org.jkiss.dbeaver</groupId>
+    <artifactId>dbeaver-tools</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <profiles>
+        <profile>
+            <id>custom-jre</id>
+            <activation>
+                <property>
+                    <name>customJre.build</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <modules>
+                <!-- Resolve the plugin parent and annotations without a prior install. -->
+                <module>../../dbeaver-common/root</module>
+                <module>../../dbeaver-common/modules/org.jkiss.utils</module>
+                <module>maven/com.dbeaver.custom-jre.maven-plugin</module>
+                <module>com.dbeaver.custom-jre.builder</module>
+            </modules>
+        </profile>
+    </profiles>
+</project>

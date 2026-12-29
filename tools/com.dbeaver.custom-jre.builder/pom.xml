@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.dbeaver.common</groupId>
+        <artifactId>root</artifactId>
+        <version>2.10.0-SNAPSHOT</version>
+        <relativePath>../../../dbeaver-common/root/pom.xml</relativePath>
+    </parent>
+    <artifactId>com.dbeaver.custom-jre.builder</artifactId>
+    <packaging>pom</packaging>
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <skipPublishing>true</skipPublishing>
+    </properties>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>com.dbeaver.common</groupId>
+                <artifactId>com.dbeaver.custom-jre.maven-plugin</artifactId>
+                <version>${project.version}</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>build</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
