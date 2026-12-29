@@ -81,6 +81,12 @@ public class SnowflakeDataSourceProvider extends GenericDataSourceProvider<Snowf
 
     @NotNull
     @Override
+    public Class<?> getQueryTransformerMetaModelClass(@NotNull DBPDriver driver) {
+        return SnowflakeMetaModel.class;
+    }
+
+    @NotNull
+    @Override
     public SnowflakeDataSource openDataSource(
         @NotNull DBRProgressMonitor monitor,
         @NotNull DBPDataSourceContainer container)

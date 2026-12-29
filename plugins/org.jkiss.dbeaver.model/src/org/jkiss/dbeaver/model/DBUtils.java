@@ -1678,19 +1678,20 @@ public final class DBUtils {
 
         DBCQueryTransformer limitTransformer = null, fetchAllTransformer = null;
         if (selectQuery) {
-            DBCQueryTransformProvider transformProvider = DBUtils.getAdapter(DBCQueryTransformProvider.class, session.getDataSource());
-            if (transformProvider != null) {
-                if (transformProvider instanceof DBCQueryTransformProviderExt qtp) {
-                    isShouldSetLimit = qtp.isLimitApplicableTo(sqlQuery);
+            DBPDataSource dataSource = session.getDataSource();
+            QueryTransformerRegistry registry = QueryTransformerRegistry.getInstance();
+            if (hasLimits || offset > 0) {
+                DBCQueryTransformer candidate = registry.create(dataSource, DBCQueryTransformType.RESULT_SET_LIMIT);
+                DBCQueryTransformerExt policy = candidate instanceof DBCQueryTransformerExt ext ? ext : null;
+                isShouldSetLimit = policy == null || policy.isStatementLimitApplicable(session, sqlQuery);
+                if (hasLimits && candidate != null &&
+                    (dataSource.getContainer().getPreferenceStore().getBoolean(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL) ||
+                        (policy != null && policy.isForceTransform(session, sqlQuery)))) {
+                    limitTransformer = candidate;
                 }
-                if (hasLimits) {
-                    if (session.getDataSource().getContainer().getPreferenceStore().getBoolean(ModelPreferences.RESULT_SET_MAX_ROWS_USE_SQL) ||
-                        (transformProvider instanceof DBCQueryTransformProviderExt qtp && qtp.isForceTransform(session, sqlQuery))) {
-                        limitTransformer = transformProvider.createQueryTransformer(DBCQueryTransformType.RESULT_SET_LIMIT);
-                    }
-                } else {
-                    fetchAllTransformer = transformProvider.createQueryTransformer(DBCQueryTransformType.FETCH_ALL_TABLE);
-                }
+            }
+            if (!hasLimits) {
+                fetchAllTransformer = registry.create(dataSource, DBCQueryTransformType.FETCH_ALL_TABLE);
             }
         }
         // Check that transformers are applicable

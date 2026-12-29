@@ -16,6 +16,10 @@
  */
 package org.jkiss.dbeaver.model.impl.sql;
 
+import org.eclipse.core.runtime.IConfigurationElement;
+import org.eclipse.core.runtime.IExecutableExtension;
+import org.jkiss.code.NotNull;
+import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
 import org.jkiss.dbeaver.model.exec.DBCStatement;
@@ -23,6 +27,7 @@ import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryType;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
+import org.jkiss.utils.CommonUtils;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -30,7 +35,7 @@ import java.util.regex.Pattern;
 /**
 * Query transformer for LIMIT
 */
-public class QueryTransformerLimit implements DBCQueryTransformer {
+public class QueryTransformerLimit implements DBCQueryTransformer, IExecutableExtension {
 
     //private static final Pattern SELECT_PATTERN = Pattern.compile("\\s*(?:select|update|delete|insert).+", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     public static final String KEYWORD_LIMIT = "LIMIT";
@@ -55,6 +60,16 @@ public class QueryTransformerLimit implements DBCQueryTransformer {
     public QueryTransformerLimit(boolean supportsExtendedLimit, boolean supportsOffsetKeyword) {
         this.supportsExtendedLimit = supportsExtendedLimit;
         this.supportsOffsetKeyword = supportsOffsetKeyword;
+    }
+
+    @Override
+    public void setInitializationData(
+        @NotNull IConfigurationElement config,
+        @Nullable String propertyName,
+        @Nullable Object data
+    ) {
+        supportsExtendedLimit = CommonUtils.getBoolean(config.getAttribute("extendedLimit"), supportsExtendedLimit);
+        supportsOffsetKeyword = CommonUtils.getBoolean(config.getAttribute("offsetKeyword"), supportsOffsetKeyword);
     }
 
     @Override

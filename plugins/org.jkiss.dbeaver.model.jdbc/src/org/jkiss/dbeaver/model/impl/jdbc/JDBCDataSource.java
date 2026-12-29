@@ -73,8 +73,7 @@ public abstract class JDBCDataSource extends AbstractDataSource
         DBPRefreshableObject,
         DBSObject,
         DBSObjectContainer,
-        DBSInstanceContainer,
-        DBCQueryTransformProvider
+        DBSInstanceContainer
 {
     private static final Log log = Log.getLog(JDBCDataSource.class);
 
@@ -753,10 +752,13 @@ public abstract class JDBCDataSource extends AbstractDataSource
         return new JDBCExecutionContext(instance, type);
     }
 
+    /**
+     * @deprecated Use {@link QueryTransformerRegistry} directly.
+     */
+    @Deprecated
     @Nullable
-    @Override
     public DBCQueryTransformer createQueryTransformer(@NotNull DBCQueryTransformType type) {
-        return null;
+        return QueryTransformerRegistry.getInstance().create(this, type);
     }
 
     private static int getValueTypeByTypeName(@NotNull String typeName, int valueType) {
@@ -938,8 +940,6 @@ public abstract class JDBCDataSource extends AbstractDataSource
                 return null;
             }
             return adapter.cast(DBUtils.getDefaultContext(getDefaultInstance(), false));
-        } else if (adapter == DBCQueryTransformProvider.class) {
-            return adapter.cast(this);
         }
         return null;
     }

@@ -519,4 +519,13 @@
 
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     dataSource="org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"/>
+        <transformer type="FETCH_ALL_TABLE"
+                     dataSource="org.jkiss.dbeaver.ext.mysql.model.MySQLDataSource"
+                     class="org.jkiss.dbeaver.ext.mysql.model.QueryTransformerFetchAll"/>
+    </extension>
+
 </plugin>

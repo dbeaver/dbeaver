@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2025 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.ext.vertica.model;
 
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.select.PlainSelect;
+import org.jkiss.code.DynamicCall;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformerExt;
 import org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
@@ -27,6 +28,7 @@ import org.jkiss.dbeaver.model.sql.SQLQuery;
  * No applicable to queries without FROM (see #8167)
 */
 public class QueryTransformerLimitVertica extends QueryTransformerLimit implements DBCQueryTransformerExt {
+    @DynamicCall
     public QueryTransformerLimitVertica() {
         super(false);
     }

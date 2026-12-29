@@ -17,13 +17,13 @@
 package org.jkiss.dbeaver.model.impl.jdbc.struct;
 
 import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.postgresql.model.PostgreDataSource;
 import org.jkiss.dbeaver.ext.postgresql.model.PostgreDialect;
 import org.jkiss.dbeaver.model.DBPContextWithAttributes;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.data.DBDDataReceiver;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
 import org.jkiss.dbeaver.model.exec.DBCExecutionSource;
-import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
 import org.jkiss.dbeaver.model.exec.DBCStatementType;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSetMetaDataSnapshot;
@@ -31,7 +31,6 @@ import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCStatement;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.jdbc.exec.JDBCFactoryDefault;
-import org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.model.struct.DBSDataContainer;
 import org.jkiss.dbeaver.tools.transfer.database.DatabaseTransferProducer;
@@ -146,16 +145,13 @@ class JDBCTableMetadataCacheTest {
 
     @Test
     void sqlLimitedSegmentUsesNoFetchingPortalOrJdbcRowLimit() throws Exception {
-        JDBCSession session = session();
+        JDBCSession session = session(PostgreDataSource.class);
         DBCExecutionSource source = source();
         ((DBPContextWithAttributes) source).setContextAttribute(
             DBSDataContainer.CONTEXT_READ_ATTEMPT_LIMIT_TRANSFORMER, Boolean.TRUE);
         ((DBPContextWithAttributes) source).setContextAttribute(
             DBSDataContainer.CONTEXT_READ_PREPARED_COLUMN_METADATA, Boolean.TRUE);
         JDBCTable<?, ?> table = table(session.getDataSource());
-        JDBCDataSource dataSource = session.getDataSource();
-        Mockito.when(dataSource.createQueryTransformer(DBCQueryTransformType.RESULT_SET_LIMIT))
-            .thenReturn(new QueryTransformerLimit(false, true));
         List<JDBCStatement> statements = new ArrayList<>();
         stubStatements(session, statements);
 
@@ -228,8 +224,13 @@ class JDBCTableMetadataCacheTest {
 
     @NotNull
     private static JDBCSession session() throws Exception {
+        return session(JDBCDataSource.class);
+    }
+
+    @NotNull
+    private static JDBCSession session(@NotNull Class<? extends JDBCDataSource> dataSourceClass) throws Exception {
         JDBCSession session = Mockito.mock(JDBCSession.class, Mockito.RETURNS_DEEP_STUBS);
-        JDBCDataSource dataSource = Mockito.mock(JDBCDataSource.class, Mockito.RETURNS_DEEP_STUBS);
+        JDBCDataSource dataSource = Mockito.mock(dataSourceClass, Mockito.RETURNS_DEEP_STUBS);
         Mockito.when(session.getDataSource()).thenReturn(dataSource);
         Mockito.when(dataSource.getDataSource()).thenReturn(dataSource);
         Mockito.when(session.getProgressMonitor()).thenReturn(Mockito.mock(DBRProgressMonitor.class));

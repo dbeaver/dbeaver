@@ -20,13 +20,16 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ModelPreferences;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.DBUtils;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformType;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformer;
 import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.exec.DBCStatement;
 import org.jkiss.dbeaver.model.exec.DBCStatementType;
+import org.jkiss.dbeaver.model.exec.QueryTransformerRegistry;
 import org.jkiss.dbeaver.model.impl.preferences.SimplePreferenceStore;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
+import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.junit.DBeaverUnitTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,10 +42,12 @@ import static org.mockito.Mockito.*;
 class ManticoreQueryTransformerLimitTest extends DBeaverUnitTest {
     @Test
     void registersOnlyFinitePagination() {
-        ManticoreDataSource dataSource = mock(ManticoreDataSource.class, CALLS_REAL_METHODS);
+        DBPDriver driver = getManticoreDriver();
+        QueryTransformerRegistry registry = QueryTransformerRegistry.getInstance();
+        assertTrue(registry.supports(driver, DBCQueryTransformType.RESULT_SET_LIMIT));
         assertInstanceOf(ManticoreQueryTransformerLimit.class,
-            dataSource.createQueryTransformer(DBCQueryTransformType.RESULT_SET_LIMIT));
-        assertNull(dataSource.createQueryTransformer(DBCQueryTransformType.FETCH_ALL_TABLE));
+            registry.create(session().getDataSource(), DBCQueryTransformType.RESULT_SET_LIMIT));
+        assertFalse(registry.supports(driver, DBCQueryTransformType.FETCH_ALL_TABLE));
     }
 
     @ParameterizedTest
@@ -216,7 +221,7 @@ class ManticoreQueryTransformerLimitTest extends DBeaverUnitTest {
         ManticoreDataSource dataSource = mock(ManticoreDataSource.class);
         when(dataSource.getContainer()).thenReturn(container);
         when(dataSource.getSQLDialect()).thenReturn(new ManticoreSQLDialect());
-        doCallRealMethod().when(dataSource).createQueryTransformer(DBCQueryTransformType.RESULT_SET_LIMIT);
+        when(dataSource.getMetaModel()).thenReturn(new ManticoreMetaModel());
         DBCSession session = mock(DBCSession.class);
         when(session.getDataSource()).thenReturn(dataSource);
         return session;
@@ -224,10 +229,15 @@ class ManticoreQueryTransformerLimitTest extends DBeaverUnitTest {
 
     @NotNull
     private static DBCQueryTransformer transformer(long offset, long length) {
-        ManticoreDataSource dataSource = mock(ManticoreDataSource.class, CALLS_REAL_METHODS);
-        DBCQueryTransformer transformer = dataSource.createQueryTransformer(DBCQueryTransformType.RESULT_SET_LIMIT);
-        assertNotNull(transformer);
+        DBCQueryTransformer transformer = new ManticoreQueryTransformerLimit();
         transformer.setParameters(offset, length);
         return transformer;
+    }
+
+    @NotNull
+    private static DBPDriver getManticoreDriver() {
+        DBPDriver driver = DBWorkbench.getPlatform().getDataSourceProviderRegistry().getDataSourceProvider("manticore").getDriver("manticore");
+        assertNotNull(driver);
+        return driver;
     }
 }

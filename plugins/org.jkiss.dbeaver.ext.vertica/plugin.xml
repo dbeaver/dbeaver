@@ -198,4 +198,10 @@
         </provider>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.vertica.model.VerticaMetaModel"
+                     class="org.jkiss.dbeaver.ext.vertica.model.QueryTransformerLimitVertica"/>
+    </extension>
+
 </plugin>

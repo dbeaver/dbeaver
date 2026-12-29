@@ -87,4 +87,15 @@
                  objectType="org.jkiss.dbeaver.ext.timeplus.model.TimeplusTableColumn"/>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     dataSource="org.jkiss.dbeaver.ext.timeplus.model.TimeplusDataSource"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"/>
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.timeplus.model.TimeplusMetaModel"
+                     class="org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit"
+                     extendedLimit="false"/>
+    </extension>
+
 </plugin>

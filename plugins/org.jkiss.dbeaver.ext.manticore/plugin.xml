@@ -69,4 +69,10 @@
                  description="Manticore Search dialect." icon="icons/manticore_icon.svg"/>
     </extension>
 
+    <extension point="org.jkiss.dbeaver.queryTransformer">
+        <transformer type="RESULT_SET_LIMIT"
+                     metaModel="org.jkiss.dbeaver.ext.manticore.model.ManticoreMetaModel"
+                     class="org.jkiss.dbeaver.ext.manticore.model.ManticoreQueryTransformerLimit"/>
+    </extension>
+
 </plugin>

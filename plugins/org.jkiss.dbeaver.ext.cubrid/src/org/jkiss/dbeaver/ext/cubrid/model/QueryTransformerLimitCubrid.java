@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ext.cubrid.model;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.select.PlainSelect;
 
+import org.jkiss.code.DynamicCall;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCQueryTransformerExt;
 import org.jkiss.dbeaver.model.impl.sql.QueryTransformerLimit;
@@ -27,6 +28,7 @@ import org.jkiss.dbeaver.model.sql.SQLQuery;
 public class QueryTransformerLimitCubrid extends QueryTransformerLimit
         implements DBCQueryTransformerExt {
 
+    @DynamicCall
     public QueryTransformerLimitCubrid() {
         super(true);
     }

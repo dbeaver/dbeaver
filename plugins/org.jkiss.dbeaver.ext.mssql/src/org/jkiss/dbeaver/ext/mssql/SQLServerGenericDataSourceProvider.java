@@ -20,7 +20,9 @@ import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.generic.GenericDataSourceProvider;
 import org.jkiss.dbeaver.ext.mssql.model.generic.SQLServerGenericDataSource;
+import org.jkiss.dbeaver.ext.mssql.model.generic.SQLServerMetaModel;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
+import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 
 public class SQLServerGenericDataSourceProvider extends GenericDataSourceProvider<SQLServerGenericDataSource> {
@@ -31,6 +33,12 @@ public class SQLServerGenericDataSourceProvider extends GenericDataSourceProvide
 
     protected SQLServerGenericDataSourceProvider(@NotNull Class<? extends SQLServerGenericDataSource> dsClass) {
         super(dsClass);
+    }
+
+    @NotNull
+    @Override
+    public Class<?> getQueryTransformerMetaModelClass(@NotNull DBPDriver driver) {
+        return SQLServerMetaModel.class;
     }
 
     @NotNull

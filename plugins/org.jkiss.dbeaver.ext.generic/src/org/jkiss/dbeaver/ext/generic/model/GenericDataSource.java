@@ -62,7 +62,8 @@ import java.util.Properties;
 /**
  * GenericDataSource
  */
-public class GenericDataSource extends JDBCDataSource implements DBPTermProvider, GenericStructContainer {
+public class GenericDataSource extends JDBCDataSource
+    implements DBPTermProvider, GenericStructContainer, DBPDataSourceMetaModelProvider<GenericMetaModel> {
     private static final Log log = Log.getLog(GenericDataSource.class);
 
     private final TableTypeCache tableTypeCache;
@@ -235,6 +236,7 @@ public class GenericDataSource extends JDBCDataSource implements DBPTermProvider
     }
 
     @NotNull
+    @Override
     public GenericMetaModel getMetaModel() {
         return metaModel;
     }
@@ -633,18 +635,6 @@ public class GenericDataSource extends JDBCDataSource implements DBPTermProvider
         this.initialize(monitor);
 
         return this;
-    }
-
-    @Nullable
-    @Override
-    public DBCQueryTransformer createQueryTransformer(@NotNull DBCQueryTransformType type) {
-        if (metaModel instanceof DBCQueryTransformProvider qtp) {
-            DBCQueryTransformer transformer = qtp.createQueryTransformer(type);
-            if (transformer != null) {
-                return transformer;
-            }
-        }
-        return super.createQueryTransformer(type);
     }
 
     /**

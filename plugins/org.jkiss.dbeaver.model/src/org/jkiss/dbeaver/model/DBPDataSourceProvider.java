@@ -71,6 +71,15 @@ public interface DBPDataSourceProvider<DATASOURCE extends DBPDataSource> extends
     Class<? extends DATASOURCE> getDataSourceClass();
 
     /**
+     * Returns the meta-model class used for offline query transformer discovery, if applicable.
+     * Implementations must not open a data source or access server metadata.
+     */
+    @Nullable
+    default Class<?> getQueryTransformerMetaModelClass(@NotNull DBPDriver driver) {
+        return null;
+    }
+
+    /**
      * Opens new data source
      * @param monitor progress monitor
      * @param container data source container

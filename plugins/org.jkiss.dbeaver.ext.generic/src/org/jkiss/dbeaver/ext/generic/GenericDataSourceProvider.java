@@ -64,6 +64,12 @@ public abstract class GenericDataSourceProvider<DATASOURCE extends GenericDataSo
         return GenericMetaModelRegistry.getInstance().getStandardMetaModel();
     }
 
+    @Nullable
+    @Override
+    public Class<?> getQueryTransformerMetaModelClass(@NotNull DBPDriver driver) {
+        return GenericMetaModelRegistry.getInstance().getMetaModelDescriptor(driver).getMetaModelClass();
+    }
+
     @NotNull
     @Override
     public DBPPropertyDescriptor[] getConnectionProperties(
