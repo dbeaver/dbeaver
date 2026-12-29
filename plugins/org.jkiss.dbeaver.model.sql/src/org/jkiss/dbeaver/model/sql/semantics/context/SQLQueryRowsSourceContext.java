@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBPIdentifierCase;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
@@ -250,12 +251,26 @@ public class SQLQueryRowsSourceContext {
         return this.hasUnresolvedSource;
     }
 
+    @NotNull
+    private String cteKey(@NotNull SQLQuerySymbolEntry name) {
+        SQLDialect dialect = getDialect();
+        String rawName = name.getRawName();
+        String identifier = DBUtils.getUnQuotedNormalizedIdentifier(dialect, rawName);
+        if (dialect.storesUnquotedCase() != DBPIdentifierCase.MIXED) {
+            return identifier;
+        }
+        // Case-preserving storage does not imply case-sensitive comparison.
+        boolean caseSensitive = dialect.isQuotedIdentifier(rawName)
+            ? dialect.supportsQuotedMixedCase() : dialect.supportsUnquotedMixedCase();
+        return caseSensitive ? identifier : identifier.toLowerCase(Locale.ROOT);
+    }
+
     /**
      * Find semantic model item responsible for the representation of the dynamic table data like CTE being treated as an extra table
      */
     @Nullable
     public SourceResolutionResult findDynamicRowsSource(@NotNull SQLQuerySymbolEntry name) {
-        SourceResolutionResult cte = this.dynamicTableSources.get(DBUtils.getUnQuotedNormalizedIdentifier(getDialect(), name.getRawName()));
+        SourceResolutionResult cte = this.dynamicTableSources.get(cteKey(name));
         if (cte != null) {
             return cte;
         }
@@ -429,7 +444,7 @@ public class SQLQueryRowsSourceContext {
                 SQLQueryRowsSourceModel sourceModel = entry.getSecond();
                 SQLQueryComplexName name = new SQLQueryComplexName(alias.getSyntaxNode(), List.of(alias), 0, null);
                 newSourceEntries.add(Map.entry(
-                    DBUtils.getUnQuotedNormalizedIdentifier(getDialect(), alias.getRawName()),
+                    cteKey(alias),
                     new SourceResolutionResult(sourceModel, name, null, alias.getSymbol())
                 ));
             }

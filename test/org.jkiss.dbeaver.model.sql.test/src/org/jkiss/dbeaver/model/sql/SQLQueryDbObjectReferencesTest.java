@@ -158,6 +158,17 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
     }
 
     @Test
+    void matchesCteNamesUsingSqlServerCaseSensitivity() {
+        var dialect = new SQLServerDialectMssql();
+        String query = "WITH Recent AS (SELECT * FROM seed) SELECT * FROM recent";
+        dialect.setSupportsUnquotedMixedCase(false);
+        Assertions.assertEquals(List.of("seed"), unresolvedTables(dialect, query));
+        Assertions.assertEquals(List.of("seed"), unresolvedTables(dialect, "WITH [Recent] AS (SELECT * FROM seed) SELECT * FROM recent"));
+        dialect.setSupportsUnquotedMixedCase(true);
+        Assertions.assertEquals(List.of("seed", "recent"), unresolvedTables(dialect, query));
+    }
+
+    @Test
     void distinguishesQuotedCteNamesAndRecursiveReferences() throws Exception {
         var metadata = new ObjectReferenceMetadata();
         var model = metadata.recognize("""
