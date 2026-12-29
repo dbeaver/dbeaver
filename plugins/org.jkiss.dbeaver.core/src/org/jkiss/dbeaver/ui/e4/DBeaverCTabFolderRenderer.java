@@ -28,12 +28,9 @@ import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
-import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Item;
-import org.eclipse.swt.widgets.ToolBar;
-import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IPropertyListener;
 import org.jkiss.code.NotNull;
@@ -71,6 +68,9 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     @Nullable
     private Color themeHotUnselectedTabsColorBackground;
 
+    @Nullable
+    private Color unselectedTabColor;
+
     static {
         selectedTabHighlightColorField = FieldReflection.of(CTabRendering.class, "selectedTabHighlightColor");
         selectedTabFillColorsField = FieldReflection.of(CTabRendering.class, "selectedTabFillColors");
@@ -82,6 +82,7 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
     public DBeaverCTabFolderRenderer(@NotNull CTabFolder parent) {
         super(parent);
+        setSelectedTabHighlightTop(true);
         editorInputListener = (source, property) -> {
             if (property == IEditorPart.PROP_INPUT && !parent.isDisposed()) {
                 parent.redraw();
@@ -109,9 +110,60 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     }
 
     @Override
+    public void setUnselectedTabsColor(@Nullable Color color) {
+        unselectedTabColor = color;
+        super.setUnselectedTabsColor(color);
+    }
+
+    private boolean isWorkbenchStack() {
+        return parent.getData(AbstractPartRenderer.OWNING_ME) instanceof MPartStack;
+    }
+
+    @Override
+    public void setSelectedTabHighlightTop(boolean ignored) {
+        // Keep the marker on the top edge. Eclipse inverts this flag for bottom tabs.
+        super.setSelectedTabHighlightTop(parent.getTabPosition() != SWT.BOTTOM);
+    }
+
+    @Override
+    public void setOuterKeyline(@Nullable Color color) {
+        if (isWorkbenchStack()) {
+            super.setOuterKeyline(color);
+        } else {
+            super.setOuterKeyline(parent.getParent().getBackground());
+            // Eclipse interprets a white outer keyline as an inactive stack and hides the divider.
+            setActive(true);
+        }
+    }
+
+    @NotNull
+    @Override
+    protected Rectangle computeTrim(int part, int state, int x, int y, int width, int height) {
+        // Start the first tab at the folder edge, without space for a leading border.
+        if (part == PART_HEADER && !isWorkbenchStack()) {
+            return new Rectangle(x, y, width, height);
+        }
+        return super.computeTrim(part, state, x, y, width, height);
+    }
+
+    @Override
     protected void draw(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
-        boolean workbenchStack = parent.getData(AbstractPartRenderer.OWNING_ME) instanceof MPartStack;
-        if (part == PART_HEADER) {
+        if (!isWorkbenchStack()) {
+            if (part == PART_BACKGROUND) {
+                gc.setBackground(parent.getParent().getBackground());
+                gc.fillRectangle(bounds);
+                return;
+            }
+            if (part >= 0 && (state & (SWT.SELECTED | SWT.HOT)) == 0) {
+                // Eclipse normally uses the inactive tab color for the entire header.
+                gc.setBackground(unselectedTabColor != null ? unselectedTabColor : parent.getBackground());
+                gc.fillRectangle(bounds);
+            }
+            if (!CSSUtils.isDatabaseColored(parent)) {
+                super.draw(part, state, bounds, gc);
+                return;
+            }
+        } else if (part == PART_HEADER) {
             grayscaleImages.entrySet().removeIf(entry -> {
                 if (!entry.getKey().isDisposed()) {
                     return false;
@@ -120,70 +172,7 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
                 return true;
             });
         }
-        if (part >= 0 && !workbenchStack && !CSSUtils.isDatabaseColored(parent)) {
-            super.draw(part, state, bounds, gc);
-        } else {
-            drawPart(part, state, bounds, gc);
-        }
-
-        // Eclipse redraws the folder outline when painting the selected tab, which SWT draws last.
-        boolean headerComplete = part == PART_HEADER && parent.getSelectionIndex() == -1
-            || part >= 0 && (state & SWT.SELECTED) != 0;
-        if (headerComplete && !workbenchStack) {
-            drawHeaderBackground(gc);
-        }
-    }
-
-    private void drawHeaderBackground(@NotNull GC gc) {
-        Rectangle tab = getLastVisibleTabBounds();
-        if (tab == null) {
-            return;
-        }
-        // Clear the leading border and the space after the tabs, keeping the divider next to the content.
-        Point size = parent.getSize();
-        int x = tab.x + tab.width;
-        boolean onBottom = parent.getTabPosition() == SWT.BOTTOM;
-        int y = onBottom ? tab.y + 1 : 0;
-        int height = onBottom ? size.y - y : tab.y + tab.height;
-        Rectangle strip = new Rectangle(x, y, size.x - x, height);
-        Color headerColor = parent.getParent().getBackground();
-        Color background = gc.getBackground();
-        gc.setBackground(headerColor);
-        gc.fillRectangle(0, y, 1, height);
-        if (!strip.isEmpty()) {
-            gc.fillRectangle(strip);
-        }
-        gc.setBackground(background);
-        if (parent.getMinimizeVisible() || parent.getMaximizeVisible()) {
-            updateHeaderToolbars(headerColor, strip);
-        }
-    }
-
-    @Nullable
-    private Rectangle getLastVisibleTabBounds() {
-        for (int i = parent.getItemCount() - 1; i >= 0; i--) {
-            CTabItem item = parent.getItem(i);
-            if (item.isShowing()) {
-                return item.getBounds();
-            }
-        }
-        return null;
-    }
-
-    private void updateHeaderToolbars(@NotNull Color color, @NotNull Rectangle strip) {
-        // SWT resets the min/max toolbar to the folder background when laying out the header.
-        for (Control child : parent.getChildren()) {
-            if (child instanceof ToolBar toolbar && toolbar.getBounds().intersects(strip)) {
-                if (!color.equals(toolbar.getBackground())) {
-                    toolbar.setBackground(color);
-                }
-                for (ToolItem item : toolbar.getItems()) {
-                    if (!color.equals(item.getBackground())) {
-                        item.setBackground(color);
-                    }
-                }
-            }
-        }
+        drawPart(part, state, bounds, gc);
     }
 
     private boolean isEditorUninitialized(@NotNull MPart part) {
