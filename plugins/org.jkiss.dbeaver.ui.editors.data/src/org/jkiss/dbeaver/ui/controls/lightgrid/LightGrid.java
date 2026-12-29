@@ -28,6 +28,7 @@ import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.ui.DBeaverIcons;
 import org.jkiss.dbeaver.ui.UIElementFontStyle;
+import org.jkiss.dbeaver.ui.UIStyles;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.controls.CustomToolTipHandler;
 import org.jkiss.dbeaver.ui.dnd.LocalObjectTransfer;
@@ -2364,7 +2365,6 @@ public abstract class LightGrid extends Canvas {
         final GridPos testPos = new GridPos(-1, -1);
         final Rectangle cellBounds = new Rectangle(0, 0, 0, 0);
         int pinnedColumnsWidth = getPinnedColumnsWidth();
-        // Leave the canvas beyond the last visible column unpainted.
         int gridEnd = isSingleCellPaint ? dataEnd : Math.min(
             dataEnd, dataStart + Math.max(pinnedColumnsWidth, getColumnsWidth() - hScrollSelectionInPixels)
         );
@@ -2498,6 +2498,11 @@ public abstract class LightGrid extends Canvas {
 
             row++;
             y += itemHeight + 1;
+        }
+
+        if (gridEnd < dataEnd && !UIStyles.isDarkTheme()) {
+            gc.setBackground(UIStyles.getDefaultWidgetBackground());
+            gc.fillRectangle(gridEnd, 0, dataEnd - gridEnd, clientArea.height);
         }
 
         // Draw lines in the end. Do not paint lines to grid cell to optimize performance
