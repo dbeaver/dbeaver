@@ -19,10 +19,8 @@ package org.jkiss.dbeaver.ext.postgresql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
-import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.postgresql.PostgreConstants;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
-import org.jkiss.dbeaver.ext.postgresql.model.jdbc.PostgreDriverWrapper;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.connection.DBPConnectionBootstrap;
 import org.jkiss.dbeaver.model.exec.*;
@@ -36,7 +34,6 @@ import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.utils.CommonUtils;
 
 import java.lang.reflect.InvocationTargetException;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,13 +43,10 @@ import java.util.stream.Collectors;
  * PostgreExecutionContext
  */
 public class PostgreExecutionContext extends JDBCExecutionContext implements DBCExecutionContextDefaults<PostgreDatabase, PostgreSchema> {
-    private static final Log log = Log.getLog(PostgreExecutionContext.class);
-
     private final List<String> searchPath = new ArrayList<>();
     private String activeUser;
     private long activeSchemaId;
     private boolean isolatedContext;
-    private PostgreDriverWrapper driverWrapper;
 
     public PostgreExecutionContext(@NotNull PostgreDatabase database, @NotNull String purpose) {
         super(database, purpose);
@@ -64,34 +58,11 @@ public class PostgreExecutionContext extends JDBCExecutionContext implements DBC
         return (PostgreDataSource) super.getDataSource();
     }
 
-    @NotNull
-    @Override
-    public TransactionState getServerTransactionState() {
-        Connection connection = getConnectionOrNull();
-        if (connection == null || !(getDataSource().getServerType() instanceof PostgreServerPostgreSQL)) {
-            return TransactionState.UNKNOWN;
-        }
-        try {
-            return getDriverWrapper(connection).getTransactionState(connection);
-        } catch (SQLException | LinkageError e) {
-            log.debug("Cannot determine PostgreSQL transaction state", e);
-            return TransactionState.UNKNOWN;
-        }
-    }
-
-    @NotNull
-    protected synchronized PostgreDriverWrapper getDriverWrapper(@NotNull Connection connection) throws SQLException {
-        if (driverWrapper == null) {
-            driverWrapper = PostgreDriverWrapper.load(connection.getClass().getClassLoader());
-        }
-        return driverWrapper;
-    }
-
     @Nullable
     @Override
     public DBCSavepoint createOperationSavepoint() throws DBCException {
         return getDataSource().getServerType() instanceof PostgreServerPostgreSQL
-            ? JDBCTransactionSavepoint.forActiveTransaction(this) : null;
+            ? JDBCTransactionSavepoint.forManualCommit(this) : null;
     }
 
     @Nullable

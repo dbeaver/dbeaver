@@ -24,7 +24,6 @@ import org.jkiss.dbeaver.model.DBPCloseableObject;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.exec.*;
-import org.jkiss.dbeaver.model.exec.DBCTransactionManager.TransactionState;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
 import org.jkiss.dbeaver.runtime.DBInterruptedException;
 
@@ -88,17 +87,11 @@ final class ExportTransaction implements DBPCloseableObject {
     private ExportTransaction(@NotNull DBCSession session, @NotNull DBCTransactionManager manager, boolean isolated) throws DBCException {
         this.session = session;
         this.manager = manager;
-        // An explicit BEGIN can leave JDBC auto-commit on.
+        // SQL BEGIN can leave JDBC auto-commit on. Only an isolated connection belongs to the exporter.
         boolean autoCommit = manager.isAutoCommit();
-        var state = isolated || !autoCommit ? null : manager.getServerTransactionState();
-        if (state == TransactionState.FAILED) {
-            throw new DBCException("Cannot export from an aborted transaction");
-        }
-        restoreAutoCommit = autoCommit && (state == null || state == TransactionState.IDLE);
-        boolean owned = isolated || restoreAutoCommit;
-        savepoint = owned || state == TransactionState.UNKNOWN ? null : manager.createOperationSavepoint();
-        // A null savepoint means a full rollback, which is safe only for our own transaction.
-        canRollback = owned || savepoint != null;
+        restoreAutoCommit = isolated && autoCommit;
+        savepoint = isolated || autoCommit ? null : manager.createOperationSavepoint();
+        canRollback = isolated || savepoint != null;
         if (restoreAutoCommit) {
             manager.setAutoCommit(session.getProgressMonitor(), false);
         }

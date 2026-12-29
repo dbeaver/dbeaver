@@ -35,12 +35,9 @@ import java.sql.Savepoint;
 public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
     private static final Log log = Log.getLog(JDBCTransactionSavepoint.class);
 
-    private static final String SQL_SAVEPOINT = "dbeaver_operation";
-
     private final Connection connection;
     @Nullable
     private final Savepoint savepoint;
-    private boolean sqlSavepoint;
 
     public JDBCTransactionSavepoint(@NotNull Connection connection) throws SQLException {
         this.connection = connection;
@@ -54,30 +51,21 @@ public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
         }
     }
 
-    /** The caller must verify that a transaction is open when JDBC auto-commit is enabled. */
-    @NotNull
-    public static DBCSavepoint forActiveTransaction(@NotNull JDBCExecutionContext context) throws DBCException {
+    @Nullable
+    public static DBCSavepoint forManualCommit(@NotNull JDBCExecutionContext context) throws DBCException {
         Connection connection = context.getConnectionOrNull();
         if (connection == null) {
             throw new DBCException("Disconnected");
         }
         try {
             var point = new JDBCTransactionSavepoint(connection);
-            if (point.savepoint == null) {
-                JDBCUtils.executeSQL(connection, "SAVEPOINT " + SQL_SAVEPOINT);
-                point.sqlSavepoint = true;
-            }
-            return new JDBCSavepointImpl(context, point);
+            return point.savepoint == null ? null : new JDBCSavepointImpl(context, point);
         } catch (SQLException e) {
             throw new DBCException("Cannot create savepoint", e);
         }
     }
 
     public void rollback() throws SQLException {
-        if (sqlSavepoint) {
-            JDBCUtils.executeSQL(connection, "ROLLBACK TO SAVEPOINT " + SQL_SAVEPOINT);
-            return;
-        }
         if (savepoint == null) {
             return;
         }
@@ -93,9 +81,7 @@ public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
     }
 
     public void release() throws SQLException {
-        if (sqlSavepoint) {
-            JDBCUtils.executeSQL(connection, "RELEASE SAVEPOINT " + SQL_SAVEPOINT);
-        } else if (savepoint != null) {
+        if (savepoint != null) {
             try {
                 connection.releaseSavepoint(savepoint);
             } catch (SQLFeatureNotSupportedException e) {
@@ -121,6 +107,6 @@ public class JDBCTransactionSavepoint implements AutoCloseable, Savepoint {
     @Nullable
     @Override
     public String getSavepointName() {
-        return sqlSavepoint ? SQL_SAVEPOINT : null;
+        return null;
     }
 }

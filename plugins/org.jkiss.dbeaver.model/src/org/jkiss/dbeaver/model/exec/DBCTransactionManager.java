@@ -35,21 +35,7 @@ public interface DBCTransactionManager {
 
     void setAutoCommit(@NotNull DBRProgressMonitor monitor, boolean autoCommit) throws DBCException;
 
-    /** Server state, including transactions started by SQL with auto-commit enabled. */
-    enum TransactionState {
-        IDLE, OPEN, FAILED, UNKNOWN
-    }
-
-    /**
-     * Returns null if only the commit mode is available. UNKNOWN means the server state
-     * could not be determined and the caller must preserve the current transaction.
-     */
-    @Nullable
-    default TransactionState getServerTransactionState() {
-        return null;
-    }
-
-    /** Creates a savepoint without changing the commit mode, or returns null if unsupported. */
+    /** Creates an internal savepoint in manual commit mode, or returns null if unavailable. */
     @Nullable
     default DBCSavepoint createOperationSavepoint() throws DBCException {
         return null;

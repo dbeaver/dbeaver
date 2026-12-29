@@ -11,22 +11,4 @@
   <artifactId>org.jkiss.dbeaver.ext.postgresql</artifactId>
   <version>2.1.267-SNAPSHOT</version>
   <packaging>eclipse-plugin</packaging>
-  <build>
-    <plugins>
-      <plugin>
-        <groupId>org.eclipse.tycho</groupId>
-        <artifactId>tycho-compiler-plugin</artifactId>
-        <configuration>
-          <!-- Compile the adapter only. At runtime the connection supplies the selected driver. -->
-          <extraClasspathElements>
-            <extraClasspathElement>
-              <groupId>org.postgresql</groupId>
-              <artifactId>postgresql</artifactId>
-              <version>42.7.15</version>
-            </extraClasspathElement>
-          </extraClasspathElements>
-        </configuration>
-      </plugin>
-    </plugins>
-  </build>
 </project>

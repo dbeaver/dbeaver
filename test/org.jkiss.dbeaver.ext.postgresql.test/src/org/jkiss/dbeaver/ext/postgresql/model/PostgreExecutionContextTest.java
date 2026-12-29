@@ -19,13 +19,11 @@ package org.jkiss.dbeaver.ext.postgresql.model;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.PostgreServerPostgreSQL;
 import org.jkiss.dbeaver.ext.postgresql.model.impls.redshift.PostgreServerRedshift;
-import org.jkiss.dbeaver.ext.postgresql.model.jdbc.PostgreDriverWrapper;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.exec.DBCException;
 import org.jkiss.dbeaver.model.exec.DBCExecutionPurpose;
 import org.jkiss.dbeaver.model.exec.DBCSavepoint;
 import org.jkiss.dbeaver.model.exec.DBCTransactionListener;
-import org.jkiss.dbeaver.model.exec.DBCTransactionManager.TransactionState;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCPreparedStatement;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCResultSet;
 import org.jkiss.dbeaver.model.exec.jdbc.JDBCSession;
@@ -92,30 +90,6 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
         Mockito.doReturn(session).when(context).getConnectionOrNull();
     }
 
-    @Test
-    public void readsCurrentDriverStateWithoutExecutingSql() throws SQLException {
-        usePostgreConnection();
-        var wrapper = Mockito.mock(PostgreDriverWrapper.class);
-        Mockito.doReturn(wrapper).when(context).getDriverWrapper(session);
-        Mockito.when(wrapper.getTransactionState(session))
-            .thenReturn(TransactionState.IDLE, TransactionState.OPEN, TransactionState.FAILED)
-            .thenThrow(new NoSuchMethodError());
-
-        Assertions.assertEquals(TransactionState.IDLE, context.getServerTransactionState());
-        Assertions.assertEquals(TransactionState.OPEN, context.getServerTransactionState());
-        Assertions.assertEquals(TransactionState.FAILED, context.getServerTransactionState());
-        Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
-        Mockito.verifyNoInteractions(session);
-    }
-
-    @Test
-    public void unavailableDriverApiNeverImpliesIdle() {
-        usePostgreConnection();
-
-        Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
-        Mockito.verifyNoInteractions(session);
-    }
-
     @NotNull
     private DBCSavepoint createSavepoint() throws DBCException {
         usePostgreConnection();
@@ -126,21 +100,14 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
     }
 
     @Test
-    public void protectsExplicitTransactionUsingSqlWithoutChangingCommitMode() throws Exception {
+    public void skipsSavepointWhenJdbcAutoCommitIsEnabled() throws Exception {
+        usePostgreConnection();
         Mockito.when(session.getAutoCommit()).thenReturn(true);
 
-        var savepoint = createSavepoint();
-        Assertions.assertEquals("dbeaver_operation", savepoint.getName());
-        context.rollback(session, savepoint);
-        context.releaseSavepoint(monitor, savepoint);
+        Assertions.assertNull(context.createOperationSavepoint());
 
-        var order = Mockito.inOrder(session);
-        order.verify(session).prepareStatement("SAVEPOINT dbeaver_operation");
-        order.verify(session).prepareStatement("ROLLBACK TO SAVEPOINT dbeaver_operation");
-        order.verify(session).prepareStatement("RELEASE SAVEPOINT dbeaver_operation");
-        Mockito.verify(session, Mockito.never()).setSavepoint();
-        Mockito.verify(session, Mockito.never()).setAutoCommit(ArgumentMatchers.anyBoolean());
-        Mockito.verify(session, Mockito.never()).rollback();
+        Mockito.verify(session).getAutoCommit();
+        Mockito.verifyNoMoreInteractions(session);
     }
 
     @Test
@@ -194,7 +161,6 @@ public class PostgreExecutionContextTest extends DBeaverUnitTest {
     public void skipsPostgreSqlSavepointOnRedshift() throws Exception {
         Mockito.when(dataSource.getServerType()).thenReturn(new PostgreServerRedshift(dataSource));
         Mockito.doReturn(session).when(context).getConnectionOrNull();
-        Assertions.assertEquals(TransactionState.UNKNOWN, context.getServerTransactionState());
         Assertions.assertNull(context.createOperationSavepoint());
         Mockito.verify(session, Mockito.never()).prepareStatement(ArgumentMatchers.anyString());
     }
