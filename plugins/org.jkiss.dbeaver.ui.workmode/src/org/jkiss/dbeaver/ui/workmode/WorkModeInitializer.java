@@ -16,7 +16,11 @@
  */
 package org.jkiss.dbeaver.ui.workmode;
 
+import org.eclipse.e4.ui.model.application.ui.SideValue;
+import org.eclipse.e4.ui.model.application.ui.basic.MTrimmedWindow;
 import org.eclipse.e4.ui.model.application.ui.basic.MWindow;
+import org.eclipse.e4.ui.model.application.ui.menu.MToolControl;
+import org.eclipse.e4.ui.workbench.IWorkbench;
 import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.ui.IPerspectiveDescriptor;
 import org.eclipse.ui.IWorkbenchPage;
@@ -52,7 +56,7 @@ public final class WorkModeInitializer extends PerspectiveAdapter implements IWo
     };
 
     private IWorkbenchWindow window;
-    private WorkModeSwitcher switcher;
+    private MToolControl switcher;
     @Nullable
     private IContextActivation context;
 
@@ -63,9 +67,15 @@ public final class WorkModeInitializer extends PerspectiveAdapter implements IWo
         store.setDefault(WorkModePreferences.AI_FIRST, false);
         store.setDefault(WorkModePreferences.SHOW_SWITCHER, true);
 
-        switcher = new WorkModeSwitcher(window);
-        switcher.setVisible(false);
-        configurer.getActionBarConfigurer().getStatusLineManager().add(switcher);
+        // Keep the switcher at the end of the bottom trim, outside the editor's status line.
+        var modelService = window.getService(EModelService.class);
+        var bottomTrim = modelService.getTrim(window.getService(MTrimmedWindow.class), SideValue.BOTTOM);
+        switcher = modelService.createModelElement(MToolControl.class);
+        switcher.setElementId("org.jkiss.dbeaver.workMode");
+        switcher.setContributionURI("bundleclass://org.jkiss.dbeaver.ui.workmode/" + WorkModeSwitcher.class.getName());
+        switcher.getPersistedState().put(IWorkbench.PERSIST_STATE, Boolean.FALSE.toString());
+        switcher.setToBeRendered(false);
+        bottomTrim.getChildren().add(switcher);
         window.addPerspectiveListener(this);
 
         DBPPreferenceListener preferences = event -> {
@@ -97,10 +107,7 @@ public final class WorkModeInitializer extends PerspectiveAdapter implements IWo
         }
         var store = DBWorkbench.getPlatform().getPreferenceStore();
         boolean visible = availability.aiEnabled() && store.getBoolean(WorkModePreferences.SHOW_SWITCHER);
-        if (visible != switcher.isVisible()) {
-            switcher.setVisible(visible);
-            switcher.getParent().update(true);
-        }
+        switcher.setToBeRendered(visible);
         String current = page.getPerspective().getId();
         if (!DBeaverPerspective.PERSPECTIVE_ID.equals(current) && !AIFirstPerspective.ID.equals(current)) {
             return;

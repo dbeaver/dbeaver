@@ -16,9 +16,10 @@
  */
 package org.jkiss.dbeaver.ui.workmode;
 
-import org.eclipse.jface.action.ContributionItem;
+import jakarta.annotation.PostConstruct;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
@@ -35,22 +36,18 @@ import org.jkiss.dbeaver.ui.UIIcon;
 import org.jkiss.dbeaver.ui.UIUtils;
 import org.jkiss.dbeaver.ui.perspective.DBeaverPerspective;
 
-final class WorkModeSwitcher extends ContributionItem {
+public final class WorkModeSwitcher {
 
-    private final IWorkbenchWindow window;
+    private IWorkbenchWindow window;
     private ToolBar toolbar;
-
-    WorkModeSwitcher(@NotNull IWorkbenchWindow window) {
-        super("org.jkiss.dbeaver.workMode");
-        this.window = window;
-    }
 
     private static boolean isAIFirst(@Nullable IPerspectiveDescriptor perspective) {
         return perspective != null && AIFirstPerspective.ID.equals(perspective.getId());
     }
 
-    @Override
-    public void fill(@NotNull Composite parent) {
+    @PostConstruct
+    public void createControls(@NotNull Composite parent, @NotNull IWorkbenchWindow window) {
+        this.window = window;
         var registry = window.getWorkbench().getPerspectiveRegistry();
         var sql = registry.findPerspectiveWithId(DBeaverPerspective.PERSPECTIVE_ID);
         var ai = registry.findPerspectiveWithId(AIFirstPerspective.ID);
@@ -58,7 +55,9 @@ final class WorkModeSwitcher extends ContributionItem {
             return;
         }
 
-        toolbar = new ToolBar(parent, SWT.FLAT | SWT.RIGHT);
+        var container = UIUtils.createPlaceholder(parent, 1);
+        ((GridLayout) container.getLayout()).marginRight = 10;
+        toolbar = new ToolBar(container, SWT.FLAT | SWT.RIGHT);
         var button = new ToolItem(toolbar, SWT.DROP_DOWN);
         var menu = new Menu(toolbar);
         toolbar.setMenu(menu);
@@ -112,7 +111,7 @@ final class WorkModeSwitcher extends ContributionItem {
             return;
         }
         page.setPerspective(perspective);
-        // Changing the active part can rebuild the entire status line.
+        // Restore focus after Eclipse activates the new perspective.
         UIUtils.asyncExec(() -> {
             if (!toolbar.isDisposed()) {
                 toolbar.setFocus();
