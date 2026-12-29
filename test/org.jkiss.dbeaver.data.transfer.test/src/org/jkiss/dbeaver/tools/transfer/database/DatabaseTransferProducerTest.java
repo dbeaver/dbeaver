@@ -249,6 +249,7 @@ class DatabaseTransferProducerTest extends DBeaverUnitTest {
         order.verify(manager).rollback(Mockito.any(), Mockito.isNull());
         order.verify(manager).setAutoCommit(monitor, true);
         order.verify(isolated).close();
+        Mockito.verify(manager, Mockito.never()).setSavepoint(Mockito.any(), Mockito.any());
     }
 
     @Test
