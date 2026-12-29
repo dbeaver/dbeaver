@@ -1,6 +1,6 @@
 /*
  * DBeaver - Universal Database Manager
- * Copyright (C) 2010-2024 DBeaver Corp and others
+ * Copyright (C) 2010-2026 DBeaver Corp and others
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,7 @@ package org.jkiss.dbeaver.ui.controls.resultset.panel;
 
 import org.apache.commons.jexl3.JexlExpression;
 import org.eclipse.core.runtime.IConfigurationElement;
+import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
@@ -26,6 +27,7 @@ import org.jkiss.dbeaver.model.DBPImage;
 import org.jkiss.dbeaver.model.connection.DBPDataSourceProviderDescriptor;
 import org.jkiss.dbeaver.model.impl.AbstractContextDescriptor;
 import org.jkiss.dbeaver.model.impl.AbstractDescriptor;
+import org.jkiss.dbeaver.registry.RegistryConstants;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetContext;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetPanel;
 import org.jkiss.dbeaver.ui.controls.resultset.IResultSetPresentation;
@@ -46,6 +48,7 @@ public class ResultSetPanelDescriptor extends AbstractContextDescriptor {
     public static final String TAG_SUPPORTS = "supports"; //$NON-NLS-1$
 
     private final String id;
+    private final int order;
     private final String label;
     private final String description;
     private final ObjectType implClass;
@@ -60,6 +63,7 @@ public class ResultSetPanelDescriptor extends AbstractContextDescriptor {
         super(config);
 
         this.id = config.getAttribute("id");
+        this.order = CommonUtils.toInt(config.getAttribute(RegistryConstants.ATTR_ORDER), Integer.MAX_VALUE);
         this.label = config.getAttribute("label");
         this.description = config.getAttribute("description");
         this.implClass = new ObjectType(config.getAttribute("class"));
@@ -98,6 +102,11 @@ public class ResultSetPanelDescriptor extends AbstractContextDescriptor {
         return id;
     }
 
+    public int getOrder() {
+        return order;
+    }
+
+    @NotNull
     public String getLabel() {
         return label;
     }
