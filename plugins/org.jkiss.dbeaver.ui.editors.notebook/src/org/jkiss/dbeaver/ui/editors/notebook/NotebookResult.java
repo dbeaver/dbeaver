@@ -628,6 +628,7 @@ final class NotebookResult extends Composite implements IResultSetContainer, DBC
                 return features | FEATURE_FILTERS | (context == host.getExecutionContext() ? FEATURE_EDIT : 0);
             }
 
+            @NotNull
             @Override
             public Boolean getAutoRecordMode() {
                 return false;
