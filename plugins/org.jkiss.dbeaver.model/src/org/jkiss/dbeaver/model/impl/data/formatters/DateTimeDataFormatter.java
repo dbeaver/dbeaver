@@ -26,19 +26,26 @@ import org.jkiss.utils.time.ExtendedDateFormat;
 import java.text.DateFormat;
 import java.text.FieldPosition;
 import java.text.ParseException;
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
+import java.time.format.TextStyle;
 import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAccessor;
 import java.time.temporal.TemporalQuery;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class DateTimeDataFormatter implements DBDDataFormatter {
 
@@ -47,6 +54,9 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
 
     // Pattern letters whose output never starts with a digit: am/pm, era, offsets and zone names
     private static final String TEXT_LETTERS = "aGXZz";
+
+    private static final Pattern TRAILING_OFFSET = Pattern.compile(
+        "(.+?)\\s*((?<!\\p{L})Z|[+-](?:0\\d|1[0-4])(?::?[0-5]\\d)?)\\s*");
 
     private String pattern;
     private ZoneId zone;
@@ -152,6 +162,54 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         }
     }
 
+    /**
+     * Reads back the text {@link #formatValue} prints for an instant when a timezone is set.
+     * A zone in the pattern or an offset at the end of the text is used, any other text is local time in the configured timezone.
+     *
+     * @return null if no timezone is set
+     */
+    @Nullable
+    public ZonedDateTime parseZonedValue(@NotNull String value) throws ParseException {
+        if (zone == null) {
+            return null;
+        }
+        Matcher matcher = TRAILING_OFFSET.matcher(value);
+        if (matcher.matches()) {
+            String localText = matcher.group(1);
+            try {
+                // The offset can also be the end of a zone name, as in "GMT+03:00". Then the rest still has the zone "GMT"
+                if (!hasOwnZone(localText)) {
+                    return parseZonedValue(localText, ZoneOffset.of(matcher.group(2)));
+                }
+            } catch (ParseException ignored) {
+                // The pattern itself has an offset or ends with something similar
+            }
+        }
+        return parseZonedValue(value, zone);
+    }
+
+    /**
+     * Tells whether the text is the same instant in any timezone
+     */
+    private boolean hasOwnZone(@NotNull String value) throws ParseException {
+        return parseZonedValue(value, ZoneOffset.UTC).toInstant().equals(parseZonedValue(value, ZoneOffset.MAX).toInstant());
+    }
+
+    @NotNull
+    private ZonedDateTime parseZonedValue(@NotNull String value, @NotNull ZoneId localZone) throws ParseException {
+        try {
+            return parseTemporal(value, temporal -> temporal.isSupported(ChronoField.INSTANT_SECONDS)
+                ? ZonedDateTime.from(temporal)
+                // Timestamp.valueOf also takes the later instant when clocks go back
+                : LocalDateTime.from(temporal).atZone(localZone).withLaterOffsetAtOverlap());
+        } catch (DateTimeException e) {
+            // Such as a pattern without time. The shared format must stay in the default timezone
+            DateFormat zonedFormat = (DateFormat) dateFormat.clone();
+            zonedFormat.setTimeZone(TimeZone.getTimeZone(localZone));
+            return ZonedDateTime.ofInstant(zonedFormat.parse(value).toInstant(), localZone);
+        }
+    }
+
     @NotNull
     private <T> T parseTemporal(@NotNull String value, @NotNull TemporalQuery<T> query) {
         try {
@@ -181,13 +239,14 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
      * Builds a java.time formatter from an ExtendedDateFormat pattern.
      * There each 'f' is one digit of the fraction of second, while java.time 'n' is the nano-of-second
      * number without leading zeros, so every run of 'f' becomes a fixed-width fraction.
+     * A parsed zone name with several meanings, such as CST, is the configured timezone if that has the same name.
      *
      * @param skipOptionalFraction drop optional sections holding only 'f' and literals, as ExtendedDateFormat does for zero nanos
      * @param forParse accept a fraction of 1 to 9 digits, unless a pattern letter sits directly before it
      *                 or what follows it may start with a digit (see isFollowedByDigits)
      */
     @NotNull
-    private static DateTimeFormatter buildJavaTimeFormatter(
+    private DateTimeFormatter buildJavaTimeFormatter(
         @NotNull String pattern,
         @NotNull Locale locale,
         boolean skipOptionalFraction,
@@ -218,6 +277,14 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
                     && !(i > 0 && isAsciiLetter(pattern.charAt(i - 1)))
                     && !isFollowedByDigits(pattern, end);
                 builder.appendFraction(ChronoField.NANO_OF_SECOND, flexible ? 1 : width, flexible ? 9 : width, false);
+                i = end - 1;
+            } else if (c == 'z' && zone != null) {
+                int end = i;
+                while (end < length && pattern.charAt(end) == 'z') {
+                    end++;
+                }
+                flushPattern(builder, chunk);
+                builder.appendZoneText(end - i < 4 ? TextStyle.SHORT : TextStyle.FULL, Set.of(zone));
                 i = end - 1;
             } else if (c == '[' && skipOptionalFraction && (sectionEnd = getFractionSectionEnd(pattern, i)) > 0) {
                 // Flush first, so the tokens around the dropped section keep their boundaries

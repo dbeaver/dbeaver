@@ -816,7 +816,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
                             if (settings.isInsertNulls() && settings.getNullValueMark().equalsIgnoreCase(value)) {
                                 newValue = null;
                             } else {
-                                newValue = attr.getValueHandler().getValueFromObject(session, attr.getAttribute(), value, true, false);
+                                newValue = attr.getValueHandler().getValueFromDisplayText(session, attr.getAttribute(), value, true, false);
                             }
                             new SpreadsheetValueController(
                                 controller,

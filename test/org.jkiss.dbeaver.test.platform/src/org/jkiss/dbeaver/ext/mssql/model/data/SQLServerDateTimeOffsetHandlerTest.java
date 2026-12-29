@@ -21,6 +21,7 @@ import org.jkiss.dbeaver.model.data.DBDDataFormatter;
 import org.jkiss.dbeaver.model.data.DBDDataFormatterProfile;
 import org.jkiss.dbeaver.model.data.DBDDisplayFormat;
 import org.jkiss.dbeaver.model.data.DBDFormatSettings;
+import org.jkiss.dbeaver.model.exec.DBCSession;
 import org.jkiss.dbeaver.model.impl.data.formatters.DateTimeDataFormatter;
 import org.jkiss.dbeaver.model.struct.DBSTypedObject;
 import org.jkiss.junit.DBeaverUnitTest;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -96,5 +98,30 @@ public class SQLServerDateTimeOffsetHandlerTest extends DBeaverUnitTest {
     public void preservesNativeNull() {
         Assertions.assertEquals("", handler.getValueDisplayString(column, null, DBDDisplayFormat.NATIVE));
         verifyNoInteractions(formatter);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "yyyy-MM-dd HH:mm:ss Z, Asia/Tokyo, 2022-12-16 08:09:05 +1215, 2022-12-16T08:09:05+12:15",
+        "yyyy-MM-dd HH:mm:ss, Asia/Tokyo, 2022-12-16 08:09:05+05:30, 2022-12-16T08:09:05+05:30",
+        "yyyy-MM-dd HH:mm:ss, Asia/Tokyo, 2022-12-16 08:09:05, 2022-12-16T08:09:05+09:00",
+        // The local mean time offset +00:53:28 has seconds
+        "yyyy-MM-dd HH:mm:ss, Europe/Berlin, 0001-01-01 00:53:28, 0001-01-01T00:00Z"
+    })
+    public void readsDisplayTextWithOffset(
+        @NotNull String pattern,
+        @NotNull String display,
+        @NotNull String text,
+        @NotNull String expected
+    ) throws Exception {
+        formatter.init(
+            column,
+            Locale.ROOT,
+            Map.of(DateTimeDataFormatter.PROP_PATTERN, pattern, DateTimeDataFormatter.PROP_TIMEZONE, display)
+        );
+        Assertions.assertEquals(
+            OffsetDateTime.parse(expected),
+            handler.getValueFromDisplayText(mock(DBCSession.class), column, text, false, true)
+        );
     }
 }

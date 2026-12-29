@@ -190,7 +190,8 @@ public class DateTimeInlineEditor extends BaseValueEditor<Control> {
         try (DBCSession session = valueController.getExecutionContext().openSession(new VoidProgressMonitor(), DBCExecutionPurpose.UTIL, "Make datetime value from editor")) {
             if (!isCalendarMode()) {
                 final String strValue = timeEditor.getValueAsString();
-                return valueController.getValueHandler().getValueFromObject(session, valueController.getValueType(), strValue, false, true);
+                return valueController.getValueHandler().getValueFromDisplayText(
+                    session, valueController.getValueType(), strValue, false, true);
             } else {
                 final Date dateValue = timeEditor.getValueAsDate();
                 return valueController.getValueHandler().getValueFromObject(session, valueController.getValueType(), dateValue, false, true);

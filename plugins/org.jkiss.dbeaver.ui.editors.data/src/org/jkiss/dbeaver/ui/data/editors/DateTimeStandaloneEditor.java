@@ -103,7 +103,8 @@ public class DateTimeStandaloneEditor extends ValueViewDialog {
         )) {
             if (!isCalendarMode()) {
                 final String strValue = timeEditor.getValueAsString();
-                return valueController.getValueHandler().getValueFromObject(session, valueController.getValueType(), strValue, false, true);
+                return valueController.getValueHandler().getValueFromDisplayText(
+                    session, valueController.getValueType(), strValue, false, true);
             } else {
                 final Date dateValue = timeEditor.getValueAsDate();
                 return valueController.getValueHandler().getValueFromObject(session, valueController.getValueType(), dateValue, false, true);
