@@ -135,32 +135,39 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
     }
 
     private void drawHeaderBackground(@NotNull GC gc) {
-        for (int i = parent.getItemCount() - 1; i >= 0; i--) {
-            CTabItem item = parent.getItem(i);
-            if (!item.isShowing()) {
-                continue;
-            }
-            // Clear the leading border and the space after the tabs, keeping the divider next to the content.
-            Rectangle tab = item.getBounds();
-            Point size = parent.getSize();
-            int x = tab.x + tab.width;
-            boolean onBottom = parent.getTabPosition() == SWT.BOTTOM;
-            int y = onBottom ? tab.y + 1 : 0;
-            int height = onBottom ? size.y - y : tab.y + tab.height;
-            Rectangle strip = new Rectangle(x, y, size.x - x, height);
-            Color headerColor = parent.getParent().getBackground();
-            Color background = gc.getBackground();
-            gc.setBackground(headerColor);
-            gc.fillRectangle(0, y, 1, height);
-            if (!strip.isEmpty()) {
-                gc.fillRectangle(strip);
-            }
-            gc.setBackground(background);
-            if (parent.getMinimizeVisible() || parent.getMaximizeVisible()) {
-                updateHeaderToolbars(headerColor, strip);
-            }
+        Rectangle tab = getLastVisibleTabBounds();
+        if (tab == null) {
             return;
         }
+        // Clear the leading border and the space after the tabs, keeping the divider next to the content.
+        Point size = parent.getSize();
+        int x = tab.x + tab.width;
+        boolean onBottom = parent.getTabPosition() == SWT.BOTTOM;
+        int y = onBottom ? tab.y + 1 : 0;
+        int height = onBottom ? size.y - y : tab.y + tab.height;
+        Rectangle strip = new Rectangle(x, y, size.x - x, height);
+        Color headerColor = parent.getParent().getBackground();
+        Color background = gc.getBackground();
+        gc.setBackground(headerColor);
+        gc.fillRectangle(0, y, 1, height);
+        if (!strip.isEmpty()) {
+            gc.fillRectangle(strip);
+        }
+        gc.setBackground(background);
+        if (parent.getMinimizeVisible() || parent.getMaximizeVisible()) {
+            updateHeaderToolbars(headerColor, strip);
+        }
+    }
+
+    @Nullable
+    private Rectangle getLastVisibleTabBounds() {
+        for (int i = parent.getItemCount() - 1; i >= 0; i--) {
+            CTabItem item = parent.getItem(i);
+            if (item.isShowing()) {
+                return item.getBounds();
+            }
+        }
+        return null;
     }
 
     private void updateHeaderToolbars(@NotNull Color color, @NotNull Rectangle strip) {
