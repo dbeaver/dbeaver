@@ -8,7 +8,8 @@ Require-Bundle: org.jkiss.dbeaver.model;visibility:=reexport,
  org.jkiss.dbeaver.model.sql,
  org.jkiss.dbeaver.data.gis;visibility:=reexport,
  org.jkiss.dbeaver.registry,
- org.jkiss.dbeaver.tasks.native
+ org.jkiss.dbeaver.tasks.native,
+ org.antlr.antlr4-runtime
 Bundle-ActivationPolicy: lazy
 Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: DBeaver Corp

@@ -22,6 +22,7 @@ import org.jkiss.dbeaver.DBDatabaseException;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.ext.mysql.MySQLMessages;
+import org.jkiss.dbeaver.ext.mysql.MySQLUtils;
 import org.jkiss.dbeaver.model.DBPEvaluationContext;
 import org.jkiss.dbeaver.model.DBPNamedObject2;
 import org.jkiss.dbeaver.model.DBPRefreshableObject;
@@ -160,7 +161,7 @@ public abstract class MySQLTableBase extends JDBCTable<MySQLDataSource, MySQLCat
             String ddl = readDDL(session);
             // Only a backslash immediately before a quote can change where a string ends.
             boolean backslashEscapes = !ddl.contains("\\'") ||
-                !CommonUtils.notEmpty(JDBCUtils.queryString(session, "SELECT @@SESSION.sql_mode")).contains("NO_BACKSLASH_ESCAPES");
+                !CommonUtils.notEmpty(MySQLUtils.readSessionSqlMode(session)).contains("NO_BACKSLASH_ESCAPES");
             return MySQLTableIndex.findIndexDefinition(ddl, indexName, backslashEscapes);
         } catch (SQLException ex) {
             throw new DBDatabaseException(ex, getDataSource());

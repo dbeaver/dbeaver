@@ -26,6 +26,8 @@ public class MySQLMessages extends NLS {
 
     public static String exception_direct_database_rename;
 
+    public static String task_read_session_sql_mode;
+    public static String task_replace_routine;
     public static String task_retrieve_index_ddl;
 
     static {
