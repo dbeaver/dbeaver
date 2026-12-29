@@ -41,14 +41,16 @@ public class StringValueManager extends ContentValueManager {
     @NotNull
     @Override
     public IValueController.EditType[] getSupportedEditTypes() {
-        return new IValueController.EditType[] {IValueController.EditType.INLINE, IValueController.EditType.PANEL, IValueController.EditType.EDITOR};
+        return new IValueController.EditType[] {
+            IValueController.EditType.INLINE,
+            IValueController.EditType.PANEL,
+            IValueController.EditType.EDITOR
+        };
     }
 
     @Nullable
     @Override
-    public IValueEditor createEditor(@NotNull IValueController controller)
-        throws DBException
-    {
+    public IValueEditor createEditor(@NotNull IValueController controller) throws DBException {
         DBPDataKind dataKind = controller.getValueType().getDataKind();
         switch (controller.getEditType()) {
             case INLINE:

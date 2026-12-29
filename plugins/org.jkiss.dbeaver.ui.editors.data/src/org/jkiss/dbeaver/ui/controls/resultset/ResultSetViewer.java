@@ -1498,10 +1498,10 @@ public class ResultSetViewer extends Viewer
             Composite trControl = new ConComposite(panelComposite, SWT.NONE) {
                 @NotNull
                 @Override
-                public Point computeSize(int wHint, int hHint, boolean changed) {
-                    Point size = super.computeSize(wHint, hHint, changed);
+                public Point computeSize(int widthHint, int heightHint, boolean changed) {
+                    Point size = super.computeSize(widthHint, heightHint, changed);
                     // SWT gives toolbars with drop-down actions more height than simple toolbars.
-                    if (hHint == SWT.DEFAULT) {
+                    if (heightHint == SWT.DEFAULT) {
                         size.y = Math.max(size.y, MIN_PANEL_TOOLBAR_HEIGHT);
                     }
                     return size;
