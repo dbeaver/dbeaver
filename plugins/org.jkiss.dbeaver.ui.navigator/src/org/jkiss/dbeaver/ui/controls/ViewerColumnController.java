@@ -348,7 +348,7 @@ public class ViewerColumnController<COLUMN, ELEMENT> {
     }
 
     private void fitDefaultTreeColumns(@NotNull Tree tree, @NotNull ColumnInfo first, @NotNull ColumnInfo second, double ratio) {
-        int width = tree.getClientArea().width;
+        int width = UIUtils.getColumnPackingWidth(tree);
         if (width <= 0 || isPacking || width == first.width + second.width) {
             return;
         }

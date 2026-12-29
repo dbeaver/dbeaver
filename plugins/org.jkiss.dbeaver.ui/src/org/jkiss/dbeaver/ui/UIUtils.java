@@ -396,7 +396,7 @@ public class UIUtils {
         }
     }
 
-    private static int getColumnPackingWidth(@NotNull Scrollable control) {
+    public static int getColumnPackingWidth(@NotNull Scrollable control) {
         Rectangle clientArea = control.getClientArea();
         if (clientArea.isEmpty()) {
             return 0;
