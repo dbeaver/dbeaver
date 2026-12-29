@@ -18,6 +18,7 @@ package org.jkiss.dbeaver.model.security.user;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.DBPNamedObject;
 import org.jkiss.dbeaver.model.DBPPage;
 
 public record SMTeamFilter(
@@ -25,8 +26,21 @@ public record SMTeamFilter(
     @Nullable SortOrder<SortField> sort,
     @NotNull DBPPage page
 ) {
-    public enum SortField {
-        TEAM_ID,
-        TEAM_NAME
+    public enum SortField implements DBPNamedObject {
+        TEAM_ID("teamId"),
+        TEAM_NAME("teamName");
+
+        @NotNull
+        private final String name;
+
+        SortField(@NotNull String name) {
+            this.name = name;
+        }
+
+        @NotNull
+        @Override
+        public String getName() {
+            return name;
+        }
     }
 }

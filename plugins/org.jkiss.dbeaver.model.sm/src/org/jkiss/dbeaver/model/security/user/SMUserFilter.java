@@ -18,15 +18,29 @@ package org.jkiss.dbeaver.model.security.user;
 
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
+import org.jkiss.dbeaver.model.DBPNamedObject;
 import org.jkiss.dbeaver.model.DBPPage;
 
 import java.util.Set;
 
 public class SMUserFilter {
-    public enum SortField {
-        USER_ID,
-        ENABLED,
-        LAST_LOGIN
+    public enum SortField implements DBPNamedObject {
+        USER_ID("userId"),
+        ENABLED("enabled"),
+        LAST_LOGIN("lastLoginTime");
+
+        @NotNull
+        private final String name;
+
+        SortField(@NotNull String name) {
+            this.name = name;
+        }
+
+        @NotNull
+        @Override
+        public String getName() {
+            return name;
+        }
     }
 
     @Nullable
