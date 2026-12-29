@@ -138,6 +138,8 @@ public class OracleSQLDialect extends JDBCSQLDialect
 
     public OracleSQLDialect() {
         super("Oracle", "oracle");
+        // The navigator also hides IX, an Oracle sample schema that contains application data.
+        systemCatalog = systemSchemas(OracleConstants.SYSTEM_SCHEMAS).and((schema, table) -> !"IX".equals(schema));
         setUnquotedIdentCase(DBPIdentifierCase.UPPER);
     }
 

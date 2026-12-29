@@ -565,7 +565,7 @@ public class DBeaverApplication extends DesktopApplicationImpl implements DBPApp
                         // Can't lock specified path
                         int msgResult = showMessageBox(
                             CoreApplicationMessages.workspace_lock_error_title,
-                            NLS.bind(CoreApplicationMessages.workspace_lock_error_message, defaultHomePath),
+                            NLS.bind(CoreApplicationMessages.workspace_lock_error_message, getDefaultInstanceLocation()),
                             SWT.ICON_WARNING | SWT.IGNORE | SWT.RETRY | SWT.ABORT);
 
                         switch (msgResult) {

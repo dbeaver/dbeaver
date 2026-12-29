@@ -25,6 +25,7 @@ public class TiDBLakeSQLDialect extends JDBCSQLDialect {
 
     public TiDBLakeSQLDialect() {
         super("TiDBLake SQL", "tidblake");
+        systemCatalog = systemSchemas("system");
     }
 
     @Override

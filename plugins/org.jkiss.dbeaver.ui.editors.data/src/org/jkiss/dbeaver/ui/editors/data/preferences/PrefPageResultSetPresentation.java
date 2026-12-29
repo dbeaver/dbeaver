@@ -28,8 +28,11 @@ import org.jkiss.dbeaver.model.DBPDataSourceContainer;
 import org.jkiss.dbeaver.model.preferences.DBPPreferenceStore;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
 import org.jkiss.dbeaver.ui.UIUtils;
+import org.jkiss.dbeaver.ui.controls.VerticalButtonFolderAppearance;
 import org.jkiss.dbeaver.ui.controls.resultset.ResultSetPreferences;
+import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
+import org.jkiss.dbeaver.ui.internal.UIMessages;
 import org.jkiss.dbeaver.ui.preferences.TargetPrefPage;
 import org.jkiss.dbeaver.utils.PrefUtils;
 import org.jkiss.utils.CommonUtils;
@@ -52,6 +55,9 @@ public class PrefPageResultSetPresentation extends TargetPrefPage {
     private Button rightJustifyNumbers;
     private Button rightJustifyDateTime;
     private Button autoCompleteProposal;
+    private Combo toolbarLabels;
+    private Button toolbarIcons;
+    private boolean iconsWithLabels;
 
     public PrefPageResultSetPresentation() {
         super();
@@ -131,12 +137,50 @@ public class PrefPageResultSetPresentation extends TargetPrefPage {
                 true, 2);
         }
 
+        if (!isDataSourcePreferencePage()) {
+            createToolbarGroup(composite);
+        }
         return composite;
+    }
+
+    private void createToolbarGroup(@NotNull Composite parent) {
+        Composite options = UIUtils.createTitledComposite(parent, ResultSetMessages.presentation_toolbar_left, 2);
+        toolbarLabels = UIUtils.createLabelCombo(options, ResultSetMessages.presentation_toolbar_labels, SWT.READ_ONLY);
+        toolbarLabels.setItems(
+            DataEditorsMessages.pref_page_result_selector_none,
+            ResultSetMessages.presentation_toolbar_horizontal,
+            ResultSetMessages.presentation_toolbar_vertical
+        );
+        toolbarIcons = UIUtils.createCheckbox(options, UIMessages.vertical_folder_show_icons, null, true, 2);
+        toolbarLabels.addListener(SWT.Selection, event -> updateToolbarIcons());
+        toolbarIcons.addListener(SWT.Selection, event -> iconsWithLabels = toolbarIcons.getSelection());
+    }
+
+    private void setToolbarAppearance(@NotNull VerticalButtonFolderAppearance appearance) {
+        toolbarLabels.select(appearance.labels().ordinal());
+        iconsWithLabels = appearance.icons();
+        updateToolbarIcons();
+    }
+
+    @NotNull
+    private VerticalButtonFolderAppearance getToolbarAppearance() {
+        return new VerticalButtonFolderAppearance(
+            VerticalButtonFolderAppearance.Labels.values()[toolbarLabels.getSelectionIndex()], iconsWithLabels
+        );
+    }
+
+    private void updateToolbarIcons() {
+        var appearance = getToolbarAppearance();
+        toolbarIcons.setEnabled(appearance.showLabels());
+        toolbarIcons.setSelection(appearance.showIcons());
     }
 
     @Override
     protected void loadPreferences(@NotNull DBPPreferenceStore store) {
         try {
+            if (toolbarLabels != null) {
+                setToolbarAppearance(VerticalButtonFolderAppearance.read(store, ResultSetPreferences.RESULT_SET_TOOLBAR));
+            }
             autoSwitchMode.setSelection(store.getBoolean(ResultSetPreferences.RESULT_SET_AUTO_SWITCH_MODE));
             showFiltersInSingleTabMode.setSelection(store.getBoolean(ResultSetPreferences.RESULT_SET_SHOW_FILTERS_IN_SINGLE_TAB_MODE));
             showFilterPanel.setSelection(store.getBoolean(ResultSetPreferences.RESULT_SET_SHOW_FILTER_PANEL));
@@ -161,6 +205,9 @@ public class PrefPageResultSetPresentation extends TargetPrefPage {
     @Override
     protected void savePreferences(@NotNull DBPPreferenceStore store) {
         try {
+            if (toolbarLabels != null) {
+                getToolbarAppearance().save(store, ResultSetPreferences.RESULT_SET_TOOLBAR);
+            }
             store.setValue(ResultSetPreferences.RESULT_SET_AUTO_SWITCH_MODE, autoSwitchMode.getSelection());
             store.setValue(ResultSetPreferences.RESULT_SET_SHOW_FILTERS_IN_SINGLE_TAB_MODE, showFiltersInSingleTabMode.getSelection());
             store.setValue(ResultSetPreferences.RESULT_SET_SHOW_FILTER_PANEL, showFilterPanel.getSelection());
@@ -213,6 +260,9 @@ public class PrefPageResultSetPresentation extends TargetPrefPage {
         rightJustifyNumbers.setSelection(store.getDefaultBoolean(ResultSetPreferences.RESULT_SET_RIGHT_JUSTIFY_NUMBERS));
         rightJustifyDateTime.setSelection(store.getDefaultBoolean(ResultSetPreferences.RESULT_SET_RIGHT_JUSTIFY_DATETIME));
         autoCompleteProposal.setSelection(store.getDefaultBoolean(ResultSetPreferences.RESULT_SET_FILTER_AUTO_COMPLETE_PROPOSIAL));
+        if (toolbarLabels != null) {
+            setToolbarAppearance(VerticalButtonFolderAppearance.readDefault(store, ResultSetPreferences.RESULT_SET_TOOLBAR));
+        }
         super.performDefaults();
     }
 

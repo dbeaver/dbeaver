@@ -29,6 +29,7 @@ public class GBase8sDialect extends GenericSQLDialect {
 
     public GBase8sDialect() {
         super("GBase 8s", "gbase8s");
+        systemCatalog = systemSchemas("sys");
     }
 
     @Override

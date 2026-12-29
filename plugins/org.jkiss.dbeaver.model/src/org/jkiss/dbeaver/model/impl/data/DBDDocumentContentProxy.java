@@ -24,6 +24,7 @@ import org.jkiss.dbeaver.model.data.DBDContentStorage;
 import org.jkiss.dbeaver.model.data.DBDDocument;
 import org.jkiss.dbeaver.model.data.storage.StringContentStorage;
 import org.jkiss.dbeaver.model.runtime.DBRProgressMonitor;
+import org.jkiss.dbeaver.model.runtime.DBRRunnable;
 import org.jkiss.utils.IOUtils;
 
 import java.io.IOException;
@@ -85,8 +86,13 @@ public abstract class DBDDocumentContentProxy implements DBDDocument {
     @Override
     public void updateDocument(@NotNull DBRProgressMonitor monitor, @NotNull Reader reader) throws IOException, DBException {
         var data = IOUtils.readToString(reader);
-        content.updateContents(monitor, new StringContentStorage(data));
-        document.updateDocument(monitor, new StringReader(data));
+        DBRRunnable saveContent = () -> content.updateContents(monitor, new StringContentStorage(data));
+        if (document instanceof DBDDocumentXML xml) {
+            xml.updateDocument(new StringReader(data), saveContent);
+        } else {
+            saveContent.run();
+            document.updateDocument(monitor, new StringReader(data));
+        }
     }
 
     @Nullable

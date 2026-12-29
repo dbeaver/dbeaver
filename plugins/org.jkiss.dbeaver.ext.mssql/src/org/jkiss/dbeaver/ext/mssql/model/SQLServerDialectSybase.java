@@ -16,9 +16,28 @@
  */
 package org.jkiss.dbeaver.ext.mssql.model;
 
+import org.jkiss.code.NotNull;
+import org.jkiss.dbeaver.ext.mssql.SQLServerConstants;
+
+import java.util.Locale;
+import java.util.Set;
+
 public class SQLServerDialectSybase extends SQLServerDialectMssql {
+
+    private static final Set<String> SYSTEM_RELATIONS = Set.of(
+        "systab", "sysremark", "syssequence", "sysprocedure", "syssource"
+    );
+
     public SQLServerDialectSybase() {
-        super();
+        systemCatalog = this::isSybaseSystemRelation;
+    }
+
+    private boolean isSybaseSystemRelation(@NotNull String namespace, @NotNull String name) {
+        // Only SAP IQ reserves the whole SYS schema. ASE's dbo also owns ordinary user tables.
+        if (SQLServerConstants.SQL_SERVER_SYSTEM_SCHEMA.equalsIgnoreCase(namespace)) {
+            return isSapIQ() || SYSTEM_RELATIONS.contains(name.toLowerCase(Locale.ROOT));
+        }
+        return SQLServerConstants.SYBASE_SYSTEM_SCHEMA.equals(namespace) && "sysobjects".equals(name);
     }
 
     // It is not supported in older version of Sybase

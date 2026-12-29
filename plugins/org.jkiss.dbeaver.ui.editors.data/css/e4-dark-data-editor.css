@@ -75,3 +75,8 @@ ColorDefinition#org-jkiss-dbeaver-sql-resultset-color-numeric-foreground {
 ColorDefinition#org-jkiss-dbeaver-sql-resultset-color-string-foreground {
     color: #d0d0d0;
 }
+
+ResultSetFilterPanel > Composite > *,
+.MPart ResultSetFilterPanel > Composite > StyledText {
+    background-color: '#org-jkiss-dbeaver-sql-resultset-color-header-background';
+}
