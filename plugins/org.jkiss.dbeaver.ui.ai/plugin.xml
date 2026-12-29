@@ -135,17 +135,6 @@
                 <visibleWhen checkEnabled="true"/>
             </command>
         </menuContribution>
-        <menuContribution allPopups="false" locationURI="toolbar:org.jkiss.dbeaver.ui.editors.sql.toolbar.side.top?after=tools" >
-            <command commandId="org.jkiss.dbeaver.ui.ai.showCompletion">
-                <visibleWhen>
-                    <and>
-                        <reference definitionId="org.jkiss.dbeaver.core.ai.completion.enabled.by.user"/>
-                        <reference definitionId="org.jkiss.dbeaver.core.ai.completion.enabled.by.policy"/>
-                        <test property="org.jkiss.dbeaver.ui.toolbar.configuration.visible" args="sqlEditor.side.top,org.jkiss.dbeaver.ui.ai.showCompletion"/>
-                    </and>
-                </visibleWhen>
-            </command>
-        </menuContribution>
         <menuContribution allPopups="false" locationURI="menu:window?before=primary.views">
             <command commandId="com.dbeaver.ai.chat.toggle" style="toggle">
                 <visibleWhen checkEnabled="true"/>
@@ -228,13 +217,6 @@
         <key commandId="com.dbeaver.ai.chat.deleteConversation" contextId="com.dbeaver.ai.chat" schemeId="org.eclipse.ui.defaultAcceleratorConfiguration" sequence="M1+M2+DEL"/>
         <key commandId="com.dbeaver.ai.chat.openSettings" contextId="com.dbeaver.ai.chat" schemeId="org.eclipse.ui.defaultAcceleratorConfiguration" sequence="M1+M2+S"/>
         <key commandId="com.dbeaver.ai.chat.openFilters" contextId="com.dbeaver.ai.chat" schemeId="org.eclipse.ui.defaultAcceleratorConfiguration" sequence="M1+M2+F"/>
-    </extension>
-
-
-    <extension point="org.jkiss.dbeaver.toolBarConfiguration">
-        <toolBar key="sqlEditor.side.top">
-            <item commandId="org.jkiss.dbeaver.ui.ai.showCompletion" defaultVisibility="true"/>
-        </toolBar>
     </extension>
 
     <extension point="org.eclipse.ui.keywords">
