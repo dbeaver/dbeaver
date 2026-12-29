@@ -16,25 +16,20 @@
  */
 package org.jkiss.dbeaver.model.ai.functions;
 
-import net.sf.jsqlparser.statement.ShowColumnsStatement;
-import net.sf.jsqlparser.statement.Statement;
-import net.sf.jsqlparser.statement.select.Select;
-import net.sf.jsqlparser.statement.show.ShowTablesStatement;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.model.ai.AIFunctionContext;
 import org.jkiss.dbeaver.model.ai.AIFunctionResult;
 import org.jkiss.dbeaver.model.ai.utils.AIDataExportUtils;
 import org.jkiss.dbeaver.model.exec.DBCExecutionContext;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.SQLQuery;
 import org.jkiss.dbeaver.model.sql.SQLQueryCategory;
-import org.jkiss.dbeaver.model.sql.parser.SQLSemanticProcessor;
+import org.jkiss.dbeaver.model.sql.parser.SQLScriptParser;
 import org.jkiss.utils.CommonUtils;
 
 import java.math.BigDecimal;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public class ExecuteDQLFunction extends ExecuteSQLFunction {
     public static final String MAX_ROWS_PARAM = "maxRows";
@@ -61,25 +56,23 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
         @NotNull DBCExecutionContext executionContext,
         @NotNull SQLQuery query
     ) throws DBException {
-        var dialect = executionContext.getDataSource().getSQLDialect();
-        rejectExecutableCommentMarkers(dialect, query.getText());
-        List<Statement> statements = SQLSemanticProcessor.parseQueries(dialect, query.getText());
-        if (statements.size() != 1) {
-            throw new DBException("A single SQL statement is required for transfer or export");
+        var dataSource = executionContext.getDataSource();
+        rejectExecutableCommentMarkers(dataSource.getSQLDialect(), query.getText());
+        var statements = SQLScriptParser.parseScript(dataSource, query.getText());
+        if (statements.size() != 1 || !(statements.getFirst() instanceof SQLQuery statement)) {
+            throw new RejectedQueryException("A single SQL statement is required");
         }
-        switch (statements.getFirst()) {
-            case ShowColumnsStatement columns -> verifyObject(context, executionContext, columns.getTableName());
-            case ShowTablesStatement tables -> {
-                verifyDatasourceScope(context);
-                if (tables.getLikeExpression() != null) {
-                    verifyExpressionObjects(context, executionContext, tables.getLikeExpression());
-                }
-                if (tables.getWhereCondition() != null) {
-                    verifyExpressionObjects(context, executionContext, tables.getWhereCondition());
-                }
-            }
-            default -> verifyStatement(context, executionContext, query);
+        verifyQuery(context, executionContext, statement);
+    }
+
+    @Override
+    void verifyStatement(
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AISQLQuery query
+    ) throws DBException {
+        if (query.statement() instanceof SQLStandardParser.ShowStatementContext show && show.tableName() == null) {
+            verifyDatasourceScope(context);
         }
+        super.verifyStatement(context, executionContext, query);
     }
 
     int parseMaxRows(@NotNull Map<String, Object> parameters) throws DBException {
@@ -98,25 +91,5 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
         } catch (NumberFormatException | ArithmeticException e) {
             throw new DBException("Parameter '" + MAX_ROWS_PARAM + "' must be a valid integer", e);
         }
-    }
-
-    @Override
-    protected void verifyStatement(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull SQLQuery query
-    ) throws DBException {
-        requireStatement(query.getStatement() instanceof Select && !query.isModifying(), SQLQueryCategory.DQL);
-        verifyStatementObjects(context, executionContext, query.getStatement());
-    }
-
-    @Override
-    protected void verifyQueryText(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull String queryText
-    ) throws DBException {
-        List<String> tokens = tokenize(executionContext.getDataSource().getSQLDialect(), queryText);
-        requireStatement(Set.of("SELECT", "VALUES", "TABLE").contains(firstKeyword(tokens)) && !containsKeyword(tokens, Set.of(
-            "INSERT", "UPDATE", "DELETE", "MERGE", "INTO", "CREATE", "ALTER", "DROP", "TRUNCATE", "RENAME", "COMMENT",
-            "CALL", "EXEC", "EXECUTE", "COPY", "LOAD", "GRANT", "REVOKE", "DENY", "REPLACE", "UPSERT", "DO"
-        )), SQLQueryCategory.DQL);
-        verifyTextObjects(context, executionContext, tokens, Set.of("FROM", "JOIN", "TABLE"));
     }
 }

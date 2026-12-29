@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.Log;
 import org.jkiss.dbeaver.model.DBPDataSource;
+import org.jkiss.dbeaver.model.DBUtils;
 import org.jkiss.dbeaver.model.sql.SQLDialect;
 import org.jkiss.dbeaver.model.sql.SQLDialectFeatures;
 import org.jkiss.dbeaver.model.sql.SQLUtils;
@@ -254,7 +255,7 @@ public class SQLQueryRowsSourceContext {
      */
     @Nullable
     public SourceResolutionResult findDynamicRowsSource(@NotNull SQLQuerySymbolEntry name) {
-        SourceResolutionResult cte = this.dynamicTableSources.get(name.getName().toLowerCase());
+        SourceResolutionResult cte = this.dynamicTableSources.get(DBUtils.getUnQuotedNormalizedIdentifier(getDialect(), name.getRawName()));
         if (cte != null) {
             return cte;
         }
@@ -428,7 +429,7 @@ public class SQLQueryRowsSourceContext {
                 SQLQueryRowsSourceModel sourceModel = entry.getSecond();
                 SQLQueryComplexName name = new SQLQueryComplexName(alias.getSyntaxNode(), List.of(alias), 0, null);
                 newSourceEntries.add(Map.entry(
-                    alias.getName().toLowerCase(),
+                    DBUtils.getUnQuotedNormalizedIdentifier(getDialect(), alias.getRawName()),
                     new SourceResolutionResult(sourceModel, name, null, alias.getSymbol())
                 ));
             }

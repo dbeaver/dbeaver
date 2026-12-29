@@ -64,7 +64,9 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
               AND EXISTS (SELECT 1 FROM app.orders) AND EXISTS (SELECT 1 FROM app.missing)
             """);
 
-        var entityReferences = model.collectDbObjectReferences(Set.of(DBSEntity.class));
+        List<String> unresolved = new ArrayList<>();
+        var entityReferences = model.collectDbObjectReferences(Set.of(DBSEntity.class), unresolved::add);
+        Assertions.assertEquals(List.of("app.missing"), unresolved);
         Assertions.assertEquals(2, entityReferences.length);
         Assertions.assertEquals(Set.of(orders, items), new HashSet<>(metadata.resolve(entityReferences)));
         Assertions.assertEquals(List.of(orderId), metadata.resolve(model.collectDbObjectReferences(Set.of(DBSTableColumn.class))));
@@ -80,6 +82,55 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
             tableNames.add(reference.getName());
         }
         Assertions.assertEquals(Set.of("ORDERS", "ITEMS"), tableNames);
+    }
+
+    @Test
+    void collectsDmlCteSourcesAndPhysicalTargets() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var orders = metadata.table("ORDERS");
+        var items = metadata.table("ITEMS");
+        metadata.column(orders, "ID");
+        metadata.column(items, "ID");
+
+        for (String statement : List.of(
+            "INSERT INTO app.orders (id) SELECT id FROM recent",
+            "UPDATE app.orders SET id = recent.id FROM recent",
+            "DELETE FROM app.orders WHERE EXISTS (SELECT 1 FROM recent)"
+        )) {
+            var model = metadata.recognize("WITH initial_rows AS (SELECT id FROM app.items), "
+                + "recent AS (SELECT id FROM initial_rows) " + statement);
+            List<String> unresolved = new ArrayList<>();
+            var references = model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
+            Assertions.assertEquals(List.of(), unresolved, statement);
+            Assertions.assertEquals(Set.of(orders, items), new HashSet<>(metadata.resolve(references)), statement);
+        }
+    }
+
+    @Test
+    void distinguishesCteAliasesFromUnresolvedTablesWithTheSameName() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        for (String sql : List.of(
+            "WITH missing AS (SELECT * FROM missing) SELECT * FROM missing",
+            "WITH missing AS (SELECT 1) UPDATE missing SET id=1",
+            "WITH missing AS (SELECT 1) DELETE FROM missing",
+            "WITH missing AS (SELECT 1) INSERT INTO missing (id) SELECT * FROM missing"
+        )) {
+            List<String> unresolved = new ArrayList<>();
+            metadata.recognize(sql).collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
+            Assertions.assertEquals(List.of("missing"), unresolved, sql);
+        }
+    }
+
+    @Test
+    void distinguishesQuotedCteNamesAndRecursiveReferences() throws Exception {
+        var metadata = new ObjectReferenceMetadata();
+        var model = metadata.recognize("""
+            WITH RECURSIVE "Recent" (id) AS (SELECT 1 UNION ALL SELECT id FROM "Recent")
+            SELECT * FROM "Recent" JOIN "recent" ON 1=1
+            """);
+        List<String> unresolved = new ArrayList<>();
+        model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
+        Assertions.assertEquals(List.of("\"recent\""), unresolved);
     }
 
     @Test
@@ -181,6 +232,9 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
         SQLQueryModel model = SQLQueryModelRecognizer.recognizeQuery(context, "SELECT id FROM orders");
         Assertions.assertNotNull(model);
         Assertions.assertEquals(0, model.collectDbObjectReferences(Set.of(DBSObject.class)).length);
+        List<String> unresolved = new ArrayList<>();
+        model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
+        Assertions.assertEquals(List.of("orders"), unresolved);
     }
 
     @Test

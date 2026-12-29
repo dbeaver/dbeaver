@@ -31,6 +31,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Query model for recognition
@@ -69,7 +70,20 @@ public class SQLQueryModel extends SQLQueryNodeModel {
      */
     @NotNull
     public DBSObjectReference[] collectDbObjectReferences(@NotNull Set<Class<? extends DBSObject>> objectTypes) {
-        return SQLQueryDbObjectCollector.collect(this, objectTypes);
+        return SQLQueryDbObjectCollector.collect(this, objectTypes, null);
+    }
+
+    /**
+     * Also reports physical table names for which recognition found no real metadata, including when
+     * metadata lookup was disabled. CTE references and DDL definition targets are not missing tables.
+     * The type filter applies only to resolved objects.
+     */
+    @NotNull
+    public DBSObjectReference[] collectDbObjectReferences(
+        @NotNull Set<Class<? extends DBSObject>> objectTypes,
+        @NotNull Consumer<String> unresolvedTable
+    ) {
+        return SQLQueryDbObjectCollector.collect(this, objectTypes, unresolvedTable);
     }
 
     @Nullable

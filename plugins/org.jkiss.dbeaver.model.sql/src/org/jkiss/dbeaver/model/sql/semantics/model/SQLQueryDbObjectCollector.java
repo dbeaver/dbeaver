@@ -20,6 +20,7 @@ import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.model.impl.struct.DirectObjectReference;
 import org.jkiss.dbeaver.model.impl.struct.RelationalObjectType;
+import org.jkiss.dbeaver.model.lsm.sql.impl.syntax.SQLStandardParser;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolByDbObjectDefinition;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolDefinition;
 import org.jkiss.dbeaver.model.sql.semantics.SQLQuerySymbolEntry;
@@ -31,12 +32,16 @@ import org.jkiss.dbeaver.model.sql.semantics.model.expressions.*;
 import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryRoutineStatementModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.*;
 import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryVariableDeclarationStatement;
+import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
+import org.jkiss.dbeaver.model.stm.STMTreeNode;
+import org.jkiss.dbeaver.model.stm.STMUtils;
 import org.jkiss.dbeaver.model.struct.DBSObject;
 import org.jkiss.dbeaver.model.struct.DBSObjectReference;
 import org.jkiss.dbeaver.model.struct.DBSObjectType;
 import org.jkiss.dbeaver.model.struct.rdb.DBSView;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
  * Collects objects from resolved symbols and model nodes without invoking recognition again.
@@ -62,18 +67,25 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
     private final Set<Class<? extends DBSObject>> objectTypes;
     @NotNull
     private final Set<DBSObject> objects = new HashSet<>();
+    @Nullable
+    private final Set<STMTreeNode> accountedNames;
 
-    private SQLQueryDbObjectCollector(@NotNull Set<Class<? extends DBSObject>> objectTypes) {
+    private SQLQueryDbObjectCollector(@NotNull Set<Class<? extends DBSObject>> objectTypes, boolean trackNames) {
         this.objectTypes = objectTypes;
+        this.accountedNames = trackNames ? new HashSet<>() : null;
     }
 
     @NotNull
-    static DBSObjectReference[] collect(@NotNull SQLQueryModel model, @NotNull Set<Class<? extends DBSObject>> objectTypes) {
-        if (objectTypes.isEmpty()) {
+    static DBSObjectReference[] collect(
+        @NotNull SQLQueryModel model,
+        @NotNull Set<Class<? extends DBSObject>> objectTypes,
+        @Nullable Consumer<String> unresolvedTable
+    ) {
+        if (objectTypes.isEmpty() && unresolvedTable == null) {
             return new DBSObjectReference[0];
         }
 
-        SQLQueryDbObjectCollector collector = new SQLQueryDbObjectCollector(objectTypes);
+        SQLQueryDbObjectCollector collector = new SQLQueryDbObjectCollector(objectTypes, unresolvedTable != null);
         Set<SQLQuerySymbolDefinition> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         model.getAllSymbols().forEach(entry -> collector.collectDefinition(entry, seen));
 
@@ -90,6 +102,9 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
             }
         }
 
+        if (unresolvedTable != null) {
+            collector.reportUnresolvedTables(model, unresolvedTable);
+        }
         return collector.objects.stream()
             .map(SQLQueryDbObjectCollector::makeReference)
             .toArray(DBSObjectReference[]::new);
@@ -124,6 +139,28 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
     private void collectTable(@NotNull SQLQueryRowsTableDataModel table) {
         this.add(table.getImmediateTargetObject());
         this.add(table.getTable());
+        var name = table.getName();
+        if (accountedNames != null && name != null && (table.getReferencedSource() != null
+            || table.getTable() != null && !SQLQueryConnectionDummyContext.isDummyObject(table.getTable()))) {
+            accountedNames.add(name.syntaxNode);
+        }
+    }
+
+    private void reportUnresolvedTables(@NotNull SQLQueryModel model, @NotNull Consumer<String> unresolvedTable) {
+        // Some statements (e.g. SHOW) have no rows model. Check coverage by occurrence, not by
+        // name: the same spelling can be a CTE in one scope and a physical table in another.
+        for (var node : STMUtils.expandSubtree(model.getSyntaxNode(), null, Set.of(STMKnownRuleNames.tableName))) {
+            if (node instanceof SQLStandardParser.TableNameContext table && !accountedNames.contains(table)) {
+                switch (table.getParent()) {
+                    case SQLStandardParser.CreateTableStatementContext _, SQLStandardParser.CreateViewStatementContext _,
+                        SQLStandardParser.AlterTableStatementContext _, SQLStandardParser.DropTableStatementContext _,
+                        SQLStandardParser.DropViewStatementContext _ -> {
+                        // Definition targets are described by SQLObjectOperationRecognizer.
+                    }
+                    default -> unresolvedTable.accept(table.getText());
+                }
+            }
+        }
     }
 
     private void collectType(@Nullable SQLQueryExprType type) {

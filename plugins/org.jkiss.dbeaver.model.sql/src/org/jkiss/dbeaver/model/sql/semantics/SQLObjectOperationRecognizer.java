@@ -116,8 +116,9 @@ public final class SQLObjectOperationRecognizer {
         return recognizeTree(tree);
     }
 
+    /** Recognizes the DDL operations in an already parsed statement. */
     @NotNull
-    private static List<SQLObjectOperation> recognizeTree(@NotNull STMTreeNode root) {
+    public static List<SQLObjectOperation> recognizeTree(@NotNull STMTreeNode root) {
         if (hasErrors(root) || root.getNodeName().equals(STMKnownRuleNames.sqlQueries) &&
             root.findChildrenOfName(STMKnownRuleNames.sqlQuery).size() != 1) {
             return List.of();

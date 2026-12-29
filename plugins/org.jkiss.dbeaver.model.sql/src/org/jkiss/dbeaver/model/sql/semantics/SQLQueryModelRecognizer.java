@@ -49,9 +49,10 @@ import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryDeleteModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryInsertModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.dml.SQLQueryUpdateModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.expressions.*;
+import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryProgrammaticalStatementModel;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteSubqueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
-import org.jkiss.dbeaver.model.sql.semantics.model.programmaticals.SQLQueryProgrammaticalStatementModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.statements.SQLQueryStatementModel;
 import org.jkiss.dbeaver.model.stm.*;
 import org.jkiss.dbeaver.model.struct.DBSObjectContainer;
@@ -104,12 +105,25 @@ public class SQLQueryModelRecognizer {
         LSMAnalyzer analyzer = LSMDialectRegistry.getInstance().getAnalyzerFactoryForDialect(this.dialect)
             .createAnalyzer(LSMAnalyzerParameters.forDialect(this.dialect, this.recognitionContext.getSyntaxManager()));
         STMTreeRuleNode tree = analyzer.parseSqlQueryTree(querySource, new STMSkippingErrorListener());
+        return tree == null ? null : recognizeTree(tree, variables, forVariablesTracking);
+    }
 
+    /** Resolves a syntax tree already parsed with the recognition context's dialect and syntax settings. */
+    @Nullable
+    public static SQLQueryModel recognizeParsedQuery(
+        @NotNull SQLQueryRecognitionContext recognitionContext,
+        @NotNull STMTreeRuleNode tree
+    ) {
+        return new SQLQueryModelRecognizer(recognitionContext).recognizeTree(tree, SQLQueryVariablesSubset.EMPTY, false);
+    }
+
+    @Nullable
+    private SQLQueryModel recognizeTree(
+        @NotNull STMTreeRuleNode tree,
+        @NotNull SQLQueryVariablesSubset variables,
+        boolean forVariablesTracking
+    ) {
         if (this.recognitionContext.getMonitor().isCanceled()) {
-            return null;
-        }
-
-        if (tree == null) {
             return null;
         }
         boolean hasVariableStatements = !tree.findChildrenOfName(STMKnownRuleNames.variableStatement).isEmpty();
@@ -189,7 +203,6 @@ public class SQLQueryModelRecognizer {
         return switch (queryNode.getNodeKindId()) {
             case SQLStandardParser.RULE_directSqlDataStatement -> {
                 STMTreeNode stmtBodyNode = queryNode.findLastNonErrorChild();
-                // TODO collect CTE for insert-update-delete as well as recursive CTE
                 yield stmtBodyNode == null ? null : switch (stmtBodyNode.getNodeKindId()) {
                     case SQLStandardParser.RULE_deleteStatement -> SQLQueryDeleteModel.recognize(this, stmtBodyNode);
                     case SQLStandardParser.RULE_insertStatement -> SQLQueryInsertModel.recognize(this, stmtBodyNode);
@@ -619,6 +632,18 @@ public class SQLQueryModelRecognizer {
     private static final Set<String> actualTableNameContainers = Set.of(
         STMKnownRuleNames.tableName
     );
+
+    @NotNull
+    public List<SQLQueryRowsCteSubqueryModel> collectDmlCtes(@NotNull STMTreeNode statement) {
+        if (statement.getParentNode() instanceof SQLStandardParser.DirectSqlDataStatementContext data
+            && data.withClause() != null && data.withClause().cteList() != null) {
+            return data.withClause().cteList().with_list_element().stream()
+                .filter(item -> item.subquery() != null)
+                .map(item -> SQLQueryExpressionMapper.collectCte(item, this.collectQueryExpression(item.subquery()), this))
+                .toList();
+        }
+        return List.of();
+    }
 
     @NotNull
     public SQLQueryRowsTableDataModel collectTableReference(@NotNull STMTreeNode node, boolean forDDL) {

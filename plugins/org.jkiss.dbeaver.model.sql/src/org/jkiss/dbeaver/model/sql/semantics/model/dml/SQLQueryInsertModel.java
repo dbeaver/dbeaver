@@ -25,6 +25,7 @@ import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsDataContext;
 import org.jkiss.dbeaver.model.sql.semantics.context.SQLQueryRowsSourceContext;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryModelContent;
 import org.jkiss.dbeaver.model.sql.semantics.model.SQLQueryNodeModelVisitor;
+import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsCteSubqueryModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsSourceModel;
 import org.jkiss.dbeaver.model.sql.semantics.model.select.SQLQueryRowsTableDataModel;
 import org.jkiss.dbeaver.model.stm.STMKnownRuleNames;
@@ -72,22 +73,20 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
             insertColumnsScope = null;
         }
 
-        return new SQLQueryInsertModel(node, tableModel, columnNames, valuesRows, insertColumnsScope);
+        return new SQLQueryInsertModel(node, recognizer.collectDmlCtes(node), tableModel, columnNames, valuesRows, insertColumnsScope);
     }
 
     private SQLQueryInsertModel(
         @NotNull STMTreeNode syntaxNode,
+        @NotNull List<SQLQueryRowsCteSubqueryModel> ctes,
         @Nullable SQLQueryRowsTableDataModel tableModel,
         @Nullable List<SQLQuerySymbolEntry> columnNames,
         @Nullable SQLQueryRowsSourceModel valuesRows,
         @Nullable SQLQueryLexicalScope columnsScope) {
-        super(syntaxNode, tableModel);
+        super(syntaxNode, ctes, tableModel, valuesRows);
         this.columnNames = columnNames;
         this.valuesRows = valuesRows;
         this.columnsScope = columnsScope;
-        if (valuesRows != null) {
-            this.registerSubnode(valuesRows);
-        }
         if (columnsScope != null) {
             this.registerLexicalScope(columnsScope);
         }
@@ -105,6 +104,7 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
 
     @Override
     protected void resolveRowsReferencesImpl(@NotNull SQLQueryRowsSourceContext context, @NotNull SQLQueryRecognitionContext statistics) {
+        context = resolveCteSources(context, statistics);
         if (this.valuesRows != null) {
             this.valuesRows.resolveRowSources(context, statistics);
         }
@@ -112,6 +112,9 @@ public class SQLQueryInsertModel extends SQLQueryDMLStatementModel {
 
     @Override
     public boolean tryResolveValueRelations(@NotNull SQLQueryRowsDataContext context, @NotNull SQLQueryRecognitionContext statistics) {
+        if (!tryResolveCteValues(context, statistics)) {
+            return false;
+        }
         if (this.getTableModel() != null) {
             if (!this.getTableModel().tryResolveValueRelations(context, statistics)) {
                 return false;
