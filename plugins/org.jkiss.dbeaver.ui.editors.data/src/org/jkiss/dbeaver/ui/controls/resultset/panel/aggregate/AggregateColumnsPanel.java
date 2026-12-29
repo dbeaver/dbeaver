@@ -25,6 +25,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.*;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
@@ -49,6 +50,7 @@ import org.jkiss.dbeaver.ui.controls.resultset.*;
 import org.jkiss.dbeaver.ui.controls.resultset.internal.ResultSetMessages;
 import org.jkiss.dbeaver.ui.controls.resultset.panel.ResultSetPanelBase;
 import org.jkiss.dbeaver.ui.internal.UIMessages;
+import org.jkiss.dbeaver.utils.RuntimeUtils;
 
 import java.util.List;
 import java.util.*;
@@ -91,9 +93,11 @@ public class AggregateColumnsPanel extends ResultSetPanelBase {
 
         this.aggregateTable = new Tree(parent, SWT.SINGLE | SWT.FULL_SELECTION);
         this.aggregateTable.setHeaderVisible(true);
-        this.aggregateTable.setLinesVisible(true);
+        NativeThemeUtils.installTreeSelectionFix(aggregateTable);
+        UIUtils.installAndUpdateMainFont(aggregateTable);
         new TreeColumn(this.aggregateTable, SWT.LEFT).setText(ResultSetMessages.aggregate_columns_function_text);
         new TreeColumn(this.aggregateTable, SWT.LEFT).setText(ResultSetMessages.aggregate_columns_value_text);
+        aggregateTable.addListener(SWT.Resize, e -> UIUtils.packColumns(aggregateTable, true, null));
 
         if (this.presentation instanceof ISelectionProvider selectionProvider) {
             ISelectionChangedListener listener = event -> {
@@ -117,8 +121,14 @@ public class AggregateColumnsPanel extends ResultSetPanelBase {
         this.aggregateTable.setMenu(menuMgr.createContextMenu(this.aggregateTable));
         this.aggregateTable.addDisposeListener(e -> menuMgr.dispose());
 
-        aggregateTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e ->
-            presentation.getController().updatePanelActions()));
+        aggregateTable.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+            presentation.getController().updatePanelActions();
+            if (RuntimeUtils.isWindows()) {
+                // SWT draws the separator at the bottom of a partial repaint. Include the whole native header.
+                Rectangle bounds = aggregateTable.getBounds();
+                parent.redraw(bounds.x, bounds.y, bounds.width, aggregateTable.getHeaderHeight() + 1, true);
+            }
+        }));
 
         return this.aggregateTable;
     }
@@ -208,7 +218,6 @@ public class AggregateColumnsPanel extends ResultSetPanelBase {
                     aggregateSelection((IResultSetSelection)selection);
                 }
             }
-            UIUtils.packColumns(aggregateTable, false, null);
         } finally {
             aggregateTable.setRedraw(true);
         }
@@ -437,7 +446,7 @@ public class AggregateColumnsPanel extends ResultSetPanelBase {
 
     private class RemoveFunctionAction extends Action {
         public RemoveFunctionAction() {
-            super(ResultSetMessages.aggregate_columns_remove_function_text, DBeaverIcons.getImageDescriptor(UIIcon.DELETE));
+            super(ResultSetMessages.aggregate_columns_remove_function_text, DBeaverIcons.getImageDescriptor(UIIcon.ROW_DELETE));
         }
 
         @Override
@@ -457,7 +466,7 @@ public class AggregateColumnsPanel extends ResultSetPanelBase {
 
     private class ResetFunctionsAction extends Action {
         public ResetFunctionsAction() {
-            super(ResultSetMessages.aggregate_columns_reset_text, DBeaverIcons.getImageDescriptor(UIIcon.CANCEL));
+            super(ResultSetMessages.aggregate_columns_reset_text, DBeaverIcons.getImageDescriptor(UIIcon.ARROW_RESET));
         }
 
         @Override

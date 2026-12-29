@@ -217,7 +217,7 @@ public class MetaDataPanel extends ResultSetPanelBase {
 
     private class MetaDataTable extends DatabaseObjectListControl<DBDAttributeBinding> {
         MetaDataTable(Composite parent) {
-            super(parent, SWT.SHEET | SWT.BORDER, presentation.getController().getSite(), new TreeContentProvider() {
+            super(parent, SWT.SHEET, presentation.getController().getSite(), new TreeContentProvider() {
                 @Override
                 public Object[] getChildren(Object parentElement) {
                     List<DBDAttributeBinding> nested = ((DBDAttributeBinding) parentElement).getNestedBindings();

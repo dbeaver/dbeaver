@@ -162,6 +162,7 @@ public class ResultSetViewer extends Viewer
 
     private static final String CONFIRM_SERVER_SIDE_ORDERING_UNAVAILABLE = "org.jkiss.dbeaver.sql.resultset.serverSideOrderingUnavailable";
 
+    private static final int MIN_PANEL_TOOLBAR_HEIGHT = 28;
     private static final int THEME_UPDATE_DELAY_MS = 250;
 
     public static final String EMPTY_TRANSFORMER_NAME = "Default";
@@ -1494,7 +1495,18 @@ public class ResultSetViewer extends Viewer
             layout.marginWidth = 0;
             layout.marginHeight = 0;
             layout.verticalSpacing = 0;
-            Composite trControl = new ConComposite(panelComposite, SWT.NONE);
+            Composite trControl = new ConComposite(panelComposite, SWT.NONE) {
+                @NotNull
+                @Override
+                public Point computeSize(int wHint, int hHint, boolean changed) {
+                    Point size = super.computeSize(wHint, hHint, changed);
+                    // SWT gives toolbars with drop-down actions more height than simple toolbars.
+                    if (hHint == SWT.DEFAULT) {
+                        size.y = Math.max(size.y, MIN_PANEL_TOOLBAR_HEIGHT);
+                    }
+                    return size;
+                }
+            };
             trControl.setLayout(layout);
             trControl.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
             if (panel.needsSeparator()) {
@@ -1528,7 +1540,7 @@ public class ResultSetViewer extends Viewer
                 panelInfo.actionToolBar = new ToolBarManager(SWT.HORIZONTAL | SWT.RIGHT | SWT.FLAT);
                 panel.contributeActions(panelInfo.actionToolBar);
                 ToolBar toolBar = panelInfo.actionToolBar.createControl(trControl);
-                toolBar.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
+                toolBar.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, true));
             }
             {
                 ToolBarManager panelToolBar = new ToolBarManager(SWT.HORIZONTAL | SWT.RIGHT | SWT.FLAT);
