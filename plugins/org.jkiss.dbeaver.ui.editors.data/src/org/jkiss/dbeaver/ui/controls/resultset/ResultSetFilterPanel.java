@@ -400,6 +400,9 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
         // The companion panels copy the text background, so style their source before styling them.
         CSSUtils.applyStyles(filtersText);
+        if (!UIStyles.isDarkTheme()) {
+            filtersText.setBackground(UIStyles.getDefaultTextBackground());
+        }
         CSSUtils.applyStyles(filterComposite);
 
         enablePanelControls(false);
@@ -549,7 +552,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         sash.setLayoutData(sashData);
         sash.addPaintListener(e -> {
             Point size = sash.getSize();
-            e.gc.setBackground(activeObjectPanel.getBackground());
+            e.gc.setBackground(filtersText.getBackground());
             e.gc.fillRectangle(0, 0, size.x, size.y);
             if (activeObjectPanel.hover) {
                 e.gc.setBackground(getQueryHoverColor());
@@ -952,11 +955,15 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     private class FilterPanel extends Canvas implements ICSSBackgroundMimicControl {
         protected boolean hover = false;
         FilterPanel(Composite parent, int style) {
-            super(parent, style);
+            super(parent, style | SWT.DOUBLE_BUFFERED);
 
             GridData gd = new GridData(GridData.VERTICAL_ALIGN_BEGINNING | GridData.FILL_VERTICAL);
             setLayoutData(gd);
-            addPaintListener(this::paintPanel);
+            addPaintListener(e -> {
+                e.gc.setBackground(filtersText.getBackground());
+                e.gc.fillRectangle(e.x, e.y, e.width, e.height);
+                paintPanel(e);
+            });
             trackHover(this);
         }
 
