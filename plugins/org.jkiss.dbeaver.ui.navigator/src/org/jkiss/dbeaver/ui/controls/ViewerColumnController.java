@@ -67,7 +67,6 @@ public class ViewerColumnController<COLUMN, ELEMENT> {
 
     private transient ObjectViewerRenderer cellRenderer;
     private transient Listener menuListener;
-    private Listener autoSizeListener;
 
     private int selectedColumnNumber;
 
@@ -136,15 +135,14 @@ public class ViewerColumnController<COLUMN, ELEMENT> {
     }
 
     public void dispose() {
+        clearColumns();
         final Control control = this.viewer.getControl();
         if (!control.isDisposed()) {
-            stopAutoSizing(control);
             if (menuListener != null) {
                 control.removeListener(SWT.MenuDetect, menuListener);
                 menuListener = null;
             }
         }
-        clearColumns();
     }
 
     public void setIsColumnVisible(int index, boolean visible) {
@@ -300,7 +298,6 @@ public class ViewerColumnController<COLUMN, ELEMENT> {
         control.setRedraw(false);
         isInitializing = true;
         try {
-            stopAutoSizing(control);
             boolean needRefresh = false;
             for (ColumnInfo columnInfo : columns) {
                 boolean columnExists = (columnInfo.column != null);
@@ -320,17 +317,6 @@ public class ViewerColumnController<COLUMN, ELEMENT> {
             boolean allSized = isAllSized();
             if (pack && !allSized) {
                 repackColumns();
-                if (forceAutoSize && control instanceof Tree tree && tree.getColumnCount() == 2) {
-                    // Keep the packed proportions as the workbench lays out the view, until a manual resize.
-                    List<ColumnInfo> visible = getVisibleColumns();
-                    ColumnInfo first = visible.getFirst();
-                    ColumnInfo second = visible.getLast();
-                    double ratio = (double) first.width / (first.width + second.width);
-                    autoSizeListener = event -> fitDefaultTreeColumns(tree, first, second, ratio);
-                    tree.addListener(SWT.Resize, autoSizeListener);
-                    fitDefaultTreeColumns(tree, first, second, ratio);
-                    return;
-                }
                 control.addControlListener(new ControlAdapter() {
                     @Override
                     public void controlResized(ControlEvent e) {
@@ -344,30 +330,6 @@ public class ViewerColumnController<COLUMN, ELEMENT> {
         } finally {
             control.setRedraw(true);
             isInitializing = false;
-        }
-    }
-
-    private void fitDefaultTreeColumns(@NotNull Tree tree, @NotNull ColumnInfo first, @NotNull ColumnInfo second, double ratio) {
-        int width = UIUtils.getColumnPackingWidth(tree);
-        if (width <= 0 || isPacking || width == first.width + second.width) {
-            return;
-        }
-        int minimum = Math.min(MIN_COLUMN_AUTO_WIDTH, width / 2);
-        isPacking = true;
-        try {
-            first.width = Math.clamp(Math.round(width * ratio), minimum, width - minimum);
-            second.width = width - first.width;
-            ((TreeColumn) first.column).setWidth(first.width);
-            ((TreeColumn) second.column).setWidth(second.width);
-        } finally {
-            isPacking = false;
-        }
-    }
-
-    private void stopAutoSizing(@NotNull Control control) {
-        if (autoSizeListener != null) {
-            control.removeListener(SWT.Resize, autoSizeListener);
-            autoSizeListener = null;
         }
     }
 
@@ -473,7 +435,6 @@ public class ViewerColumnController<COLUMN, ELEMENT> {
                     @Override
                     public void controlResized(ControlEvent e) {
                         if (!isInitializing && !isPacking) {
-                            stopAutoSizing(column.getParent());
                             columnInfo.width = column.getWidth();
                             if (getRowCount() > 0) {
                                 saveColumnConfig();

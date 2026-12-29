@@ -396,15 +396,17 @@ public class UIUtils {
         }
     }
 
-    public static int getColumnPackingWidth(@NotNull Scrollable control) {
+    private static int getColumnPackingWidth(@NotNull Scrollable control) {
         Rectangle clientArea = control.getClientArea();
         if (clientArea.isEmpty()) {
             return 0;
         }
-        ScrollBar verticalBar = control.getVerticalBar();
-        return RuntimeUtils.isMacOS() && verticalBar != null
-            ? clientArea.width - verticalBar.getSize().x
-            : clientArea.width;
+        if (RuntimeUtils.isMacOS() && control.getVerticalBar() != null) {
+            // Cocoa can report a zero-width scrollbar during packing. Trim includes it and the control borders.
+            int trimmedWidth = control.getSize().x - control.computeTrim(0, 0, 0, 0).width;
+            return Math.min(clientArea.width, trimmedWidth);
+        }
+        return clientArea.width;
     }
 
     private static void fitPackedColumns(
