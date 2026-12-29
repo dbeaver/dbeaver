@@ -625,9 +625,9 @@ public class SQLExecutionFunctionsTest extends DBeaverUnitTest {
         for (String prefix : List.of("/*!", "/*M!", "/*m!")) {
             String sql = "SELECT 1 " + prefix + " + 1 */";
             Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(mysql);
-            Assertions.assertThrows(DBException.class, () -> AISQLQuery.parse(fixture.dataSource, sql));
+            Assertions.assertThrows(DBException.class, () -> AIParsedQuery.parse(fixture.dataSource, sql));
             Mockito.when(fixture.dataSource.getSQLDialect()).thenReturn(BasicSQLDialect.INSTANCE);
-            Assertions.assertDoesNotThrow(() -> AISQLQuery.parse(fixture.dataSource, sql));
+            Assertions.assertDoesNotThrow(() -> AIParsedQuery.parse(fixture.dataSource, sql));
         }
     }
 

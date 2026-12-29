@@ -45,16 +45,16 @@ public class ExecuteDDLFunction extends ExecuteSQLFunction {
 
     @Override
     void verifyStatement(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AISQLQuery query
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery query
     ) throws DBException {
         var operations = SQLObjectOperationRecognizer.recognizeTree(query.tree());
         if (operations.isEmpty()) {
-            throw AISQLQuery.cannotVerify(query.syntax().getDialect());
+            throw AIParsedQuery.cannotVerify(query.syntax().getDialect());
         }
         for (int i = 0; i < operations.size(); i++) {
             SQLObjectOperation operation = operations.get(i);
             if (operation.qualifiedNameParts().isEmpty() || operation.objectKind() == SQLObjectOperation.ObjectKind.OTHER) {
-                throw AISQLQuery.cannotVerify(query.syntax().getDialect());
+                throw AIParsedQuery.cannotVerify(query.syntax().getDialect());
             }
             // RENAME returns source/destination pairs, SET SCHEMA returns the old and new names.
             boolean creation = switch (operation.operation()) {

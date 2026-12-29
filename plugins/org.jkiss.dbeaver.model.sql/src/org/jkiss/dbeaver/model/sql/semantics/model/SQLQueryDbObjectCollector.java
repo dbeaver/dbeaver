@@ -151,14 +151,16 @@ final class SQLQueryDbObjectCollector implements SQLQueryNodeModelVisitor<Void, 
         // name: the same spelling can be a CTE in one scope and a physical table in another.
         for (var node : STMUtils.expandSubtree(model.getSyntaxNode(), null, Set.of(STMKnownRuleNames.tableName))) {
             if (node instanceof SQLStandardParser.TableNameContext table && !accountedNames.contains(table)) {
-                switch (table.getParent()) {
-                    case SQLStandardParser.CreateTableStatementContext _, SQLStandardParser.CreateViewStatementContext _,
-                        SQLStandardParser.AlterTableStatementContext _, SQLStandardParser.DropTableStatementContext _,
-                        SQLStandardParser.DropViewStatementContext _ -> {
-                        // Definition targets are described by SQLObjectOperationRecognizer.
-                    }
-                    default -> unresolvedTable.accept(table.getText());
+                // Definition targets are described by SQLObjectOperationRecognizer.
+                var parent = table.getParent();
+                if (parent instanceof SQLStandardParser.CreateTableStatementContext
+                    || parent instanceof SQLStandardParser.CreateViewStatementContext
+                    || parent instanceof SQLStandardParser.AlterTableStatementContext
+                    || parent instanceof SQLStandardParser.DropTableStatementContext
+                    || parent instanceof SQLStandardParser.DropViewStatementContext) {
+                    continue;
                 }
+                unresolvedTable.accept(table.getText());
             }
         }
     }

@@ -67,7 +67,7 @@ public class ExecuteDQLFunction extends ExecuteSQLFunction {
 
     @Override
     void verifyStatement(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AISQLQuery query
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery query
     ) throws DBException {
         if (query.statement() instanceof SQLStandardParser.ShowStatementContext show && show.tableName() == null) {
             verifyDatasourceScope(context);

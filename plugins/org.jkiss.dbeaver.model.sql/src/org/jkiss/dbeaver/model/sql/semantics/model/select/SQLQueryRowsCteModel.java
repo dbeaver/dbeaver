@@ -91,6 +91,7 @@ public class SQLQueryRowsCteModel extends SQLQueryRowsSourceModel {
         return context;
     }
 
+    @NotNull
     @Override
     protected SQLQueryRowsDataContext resolveRowDataImpl(
         @NotNull SQLQueryRowsDataContext context,

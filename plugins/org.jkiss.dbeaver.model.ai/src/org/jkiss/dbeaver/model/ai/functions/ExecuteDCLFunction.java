@@ -41,7 +41,7 @@ public class ExecuteDCLFunction extends ExecuteSQLFunction {
 
     @Override
     void verifyStatement(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AISQLQuery query
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery query
     ) throws DBException {
         var privileges = switch (query.statement()) {
             case SQLStandardParser.GrantStatementContext grant -> grant.objectPrivileges();

@@ -43,16 +43,16 @@ import org.jkiss.dbeaver.model.stm.*;
 import java.util.ArrayDeque;
 
 /** Parse and classify a complete tool statement before attempting metadata resolution. */
-record AISQLQuery(
+record AIParsedQuery(
     @NotNull SQLSyntaxManager syntax,
     @NotNull STMTreeRuleNode tree,
     @NotNull STMTreeNode statement,
     @NotNull SQLQueryCategory category
 ) {
-    private static final Log log = Log.getLog(AISQLQuery.class);
+    private static final Log log = Log.getLog(AIParsedQuery.class);
 
     @NotNull
-    static AISQLQuery parse(@NotNull DBPDataSource dataSource, @NotNull String sql) throws DBException {
+    static AIParsedQuery parse(@NotNull DBPDataSource dataSource, @NotNull String sql) throws DBException {
         SQLDialect dialect = dataSource.getSQLDialect();
         ExecuteSQLFunction.rejectExecutableCommentMarkers(dialect, sql);
         LSMDialectRegistry registry = LSMDialectRegistry.getInstance();
@@ -83,15 +83,18 @@ record AISQLQuery(
         }
         SQLQueryCategory category = switch (statement) {
             case DirectSqlDataStatementContext data -> data.selectStatement() != null ? SQLQueryCategory.DQL : SQLQueryCategory.DML;
-            case ExplicitTableContext _, TableValueConstructorContext _, ShowStatementContext _ -> SQLQueryCategory.DQL;
-            case GrantStatementContext _, RevokeStatementContext _ -> SQLQueryCategory.DCL;
+            case ExplicitTableContext table -> SQLQueryCategory.DQL;
+            case TableValueConstructorContext values -> SQLQueryCategory.DQL;
+            case ShowStatementContext show -> SQLQueryCategory.DQL;
+            case GrantStatementContext grant -> SQLQueryCategory.DCL;
+            case RevokeStatementContext revoke -> SQLQueryCategory.DCL;
             case SqlSessionStatementContext session when session.setSessionAuthorizationIdentifierStatement() != null ->
                 SQLQueryCategory.DCL;
-            case CallStatementContext _ -> SQLQueryCategory.DML;
-            case SqlSchemaStatementContext _ -> SQLQueryCategory.DDL;
+            case CallStatementContext call -> SQLQueryCategory.DML;
+            case SqlSchemaStatementContext schema -> SQLQueryCategory.DDL;
             case null, default -> throw cannotVerify(dialect);
         };
-        return new AISQLQuery(syntax, tree, statement, category);
+        return new AIParsedQuery(syntax, tree, statement, category);
     }
 
     @NotNull
@@ -140,6 +143,9 @@ record AISQLQuery(
                     case SQLStandardLexer.RightParen -> parentheses--;
                     case SQLStandardLexer.LeftBracket -> brackets++;
                     case SQLStandardLexer.RightBracket -> brackets--;
+                    default -> {
+                        // Only delimiters affect balance.
+                    }
                 }
             }
             pending.addAll(node.getChildren());
@@ -148,14 +154,21 @@ record AISQLQuery(
     }
 
     private static boolean isIncomplete(@NotNull STMTreeNode node) {
+        if (node instanceof AnyUnexpectedContext || node instanceof AnyWordsWithPropertyContext
+            || node instanceof TableReferenceHintsContext || node instanceof DdlStatementTailContext
+            || node instanceof ContainerStatementTailContext || node instanceof NonRenameContainerTailContext
+            || node instanceof RoutineDefinitionContext || node instanceof SchemaElementContext
+            || node instanceof SelectIntoClauseContext || node instanceof CreateIndexStatementContext) {
+            return true;
+        }
         return switch (node) {
-            case AnyUnexpectedContext _, AnyWordsWithPropertyContext _, TableReferenceHintsContext _,
-                DdlStatementTailContext _, ContainerStatementTailContext _, NonRenameContainerTailContext _,
-                RoutineDefinitionContext _, SchemaElementContext _, SelectIntoClauseContext _, CreateIndexStatementContext _ -> true;
             case SqlQueryContext query -> query.anyWord() != null || !query.variableStatement().isEmpty();
-            case TableReferenceContext _, SelectSublistContext _ -> node.getChildCount() == 0;
-            case WhereClauseContext _, HavingClauseContext _, JoinConditionContext _, ComparisonPredicateContext _ ->
-                node.getChildCount() < 2;
+            case TableReferenceContext table -> table.getChildCount() == 0;
+            case SelectSublistContext select -> select.getChildCount() == 0;
+            case WhereClauseContext where -> where.getChildCount() < 2;
+            case HavingClauseContext having -> having.getChildCount() < 2;
+            case JoinConditionContext join -> join.getChildCount() < 2;
+            case ComparisonPredicateContext comparison -> comparison.getChildCount() < 2;
             case InPredicateContext in -> in.inPredicateValue() == null;
             case LikePredicateContext like -> like.pattern() == null;
             case BetweenPredicateContext between -> between.characterValueExpression().size() != 2;
@@ -163,8 +176,11 @@ record AISQLQuery(
             case QualifiedNameContext name -> name.Period().size() >= name.identifier().size();
             case ColumnNameListContext list -> list.columnName().size() != list.Comma().size() + 1;
             case ValueRefMemberStepContext member -> member.identifier() == null;
-            case ExplicitTableContext _, CreateTableStatementContext _, DropTableStatementContext _,
-                DropViewStatementContext _, DeleteStatementContext _ -> node.findFirstChildOfName(STMKnownRuleNames.tableName) == null;
+            case ExplicitTableContext table -> table.tableName() == null;
+            case CreateTableStatementContext create -> create.tableName() == null;
+            case DropTableStatementContext drop -> drop.tableName().isEmpty();
+            case DropViewStatementContext drop -> drop.tableName().isEmpty();
+            case DeleteStatementContext delete -> delete.tableName() == null;
             case AlterTableStatementContext alter -> alter.alterTableAction().isEmpty() || !alter.anyWord().isEmpty();
             case AlterNamedObjectStatementContext alter -> alter.setTableSchemaAction() == null;
             case CreateNamedObjectStatementContext create -> create.createObjectKind().SEQUENCE() == null;

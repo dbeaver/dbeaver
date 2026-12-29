@@ -121,7 +121,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     ) throws DBException {
         DBPDataSource dataSource = executionContext.getDataSource();
         try {
-            AISQLQuery statement = AISQLQuery.parse(dataSource, query.getText());
+            AIParsedQuery statement = AIParsedQuery.parse(dataSource, query.getText());
             dataSource.getSQLDialect().validateSQLToolStatement(query.getText(), queryCategory);
             if (dataSource.getContainer().isConnectionReadOnly()
                 && (statement.category() == SQLQueryCategory.DML || statement.category() == SQLQueryCategory.DDL)) {
@@ -140,12 +140,12 @@ public abstract class ExecuteSQLFunction implements AIFunction {
     }
 
     void verifyStatement(
-        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AISQLQuery statement
+        @NotNull AIFunctionContext context, @NotNull DBCExecutionContext executionContext, @NotNull AIParsedQuery statement
     ) throws DBException {
         SQLQueryModel model = statement.recognize(context.getMonitor(), executionContext, useQueryMetadata());
         if (model.getQueryModel() instanceof SQLQueryCallModel call) {
             if (call.getObject() == null) {
-                throw AISQLQuery.cannotVerify(statement.syntax().getDialect());
+                throw AIParsedQuery.cannotVerify(statement.syntax().getDialect());
             }
             verifyRoutine(context, executionContext, call.getObject().getName().getNameString());
         }
@@ -211,7 +211,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         @Nullable DataTransferProcessorDescriptor processor
     ) throws DBException {
         if (queries.isEmpty()) {
-            throw AISQLQuery.cannotVerify(executionContext.getDataSource().getSQLDialect());
+            throw AIParsedQuery.cannotVerify(executionContext.getDataSource().getSQLDialect());
         }
         if (processor != null && queries.size() > 1 && !processor.isAppendable()) {
             throw new DBException("Format '" + processor.getAIFormatId() + "' supports only one statement per call");
@@ -234,7 +234,7 @@ public abstract class ExecuteSQLFunction implements AIFunction {
         List<SQLQuery> queries = new ArrayList<>();
         for (var element : SQLScriptParser.parseScript(dataSource, sql)) {
             if (!(element instanceof SQLQuery query)) {
-                throw AISQLQuery.cannotVerify(dataSource.getSQLDialect());
+                throw AIParsedQuery.cannotVerify(dataSource.getSQLDialect());
             }
             queries.add(query);
         }
