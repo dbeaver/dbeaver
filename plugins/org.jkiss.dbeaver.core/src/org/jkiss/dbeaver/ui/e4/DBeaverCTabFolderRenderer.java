@@ -20,6 +20,7 @@ import org.eclipse.e4.ui.internal.workbench.PartStackUtil;
 import org.eclipse.e4.ui.internal.workbench.swt.AbstractPartRenderer;
 import org.eclipse.e4.ui.model.application.ui.MUIElement;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
+import org.eclipse.e4.ui.model.application.ui.basic.MPartStack;
 import org.eclipse.e4.ui.workbench.renderers.swt.CTabRendering;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
@@ -27,9 +28,12 @@ import org.eclipse.swt.custom.CTabItem;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Item;
+import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IPropertyListener;
 import org.jkiss.code.NotNull;
@@ -106,6 +110,7 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
 
     @Override
     protected void draw(int part, int state, @NotNull Rectangle bounds, @NotNull GC gc) {
+        boolean workbenchStack = parent.getData(AbstractPartRenderer.OWNING_ME) instanceof MPartStack;
         if (part == PART_HEADER) {
             grayscaleImages.entrySet().removeIf(entry -> {
                 if (!entry.getKey().isDisposed()) {
@@ -115,7 +120,63 @@ public final class DBeaverCTabFolderRenderer extends CTabRendering {
                 return true;
             });
         }
-        drawPart(part, state, bounds, gc);
+        if (part >= 0 && !workbenchStack && !CSSUtils.isDatabaseColored(parent)) {
+            super.draw(part, state, bounds, gc);
+        } else {
+            drawPart(part, state, bounds, gc);
+        }
+
+        // Eclipse redraws the folder outline when painting the selected tab, which SWT draws last.
+        boolean headerComplete = part == PART_HEADER && parent.getSelectionIndex() == -1
+            || part >= 0 && (state & SWT.SELECTED) != 0;
+        if (headerComplete && !workbenchStack) {
+            drawHeaderBackground(gc);
+        }
+    }
+
+    private void drawHeaderBackground(@NotNull GC gc) {
+        for (int i = parent.getItemCount() - 1; i >= 0; i--) {
+            CTabItem item = parent.getItem(i);
+            if (!item.isShowing()) {
+                continue;
+            }
+            // Clear the leading border and the space after the tabs, keeping the divider next to the content.
+            Rectangle tab = item.getBounds();
+            Point size = parent.getSize();
+            int x = tab.x + tab.width;
+            boolean onBottom = parent.getTabPosition() == SWT.BOTTOM;
+            int y = onBottom ? tab.y + 1 : 0;
+            int height = onBottom ? size.y - y : tab.y + tab.height;
+            Rectangle strip = new Rectangle(x, y, size.x - x, height);
+            Color headerColor = parent.getParent().getBackground();
+            Color background = gc.getBackground();
+            gc.setBackground(headerColor);
+            gc.fillRectangle(0, y, 1, height);
+            if (!strip.isEmpty()) {
+                gc.fillRectangle(strip);
+            }
+            gc.setBackground(background);
+            if (parent.getMinimizeVisible() || parent.getMaximizeVisible()) {
+                updateHeaderToolbars(headerColor, strip);
+            }
+            return;
+        }
+    }
+
+    private void updateHeaderToolbars(@NotNull Color color, @NotNull Rectangle strip) {
+        // SWT resets the min/max toolbar to the folder background when laying out the header.
+        for (Control child : parent.getChildren()) {
+            if (child instanceof ToolBar toolbar && toolbar.getBounds().intersects(strip)) {
+                if (!color.equals(toolbar.getBackground())) {
+                    toolbar.setBackground(color);
+                }
+                for (ToolItem item : toolbar.getItems()) {
+                    if (!color.equals(item.getBackground())) {
+                        item.setBackground(color);
+                    }
+                }
+            }
+        }
     }
 
     private boolean isEditorUninitialized(@NotNull MPart part) {
