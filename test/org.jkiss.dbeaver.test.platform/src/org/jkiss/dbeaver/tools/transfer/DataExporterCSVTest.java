@@ -39,6 +39,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.ArgumentsProvider;
 import org.junit.jupiter.params.provider.ArgumentsSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 import org.mockito.Mock;
 
@@ -340,6 +341,20 @@ public class DataExporterCSVTest extends DBeaverUnitTest {
             "\"'\tab\t\",c,d", valueSeparator, quoteSeparator, rowContentCreator, new String[][]{
                 {"\nab\n", "c", "d"}
             }
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"$", "$0", "\\"})
+    public void testLineFeedReplacementIsLiteral(@NotNull String replacement) throws DBException, IOException {
+        properties.put(DataExporterCSV.PROP_LINE_FEED_ESCAPE_STRING, replacement);
+
+        assertRowsEquals(
+            "\"a" + replacement + "b" + replacement + "c\"",
+            DEFAULT_VALUE_SEPARATOR,
+            DEFAULT_QUOTE,
+            RowContentCreator.PLAIN_STRING,
+            new String[][]{{"a\nb\r\nc"}}
         );
     }
 

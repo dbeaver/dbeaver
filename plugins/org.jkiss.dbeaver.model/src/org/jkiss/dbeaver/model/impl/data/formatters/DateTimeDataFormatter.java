@@ -71,9 +71,9 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
         dateFormat.setLenient(false);
         buffer = new StringBuffer();
         position = new FieldPosition(0);
-        dateTimeFormatter = buildJavaTimeFormatter(pattern, false, false);
-        zeroNanosFormatter = buildJavaTimeFormatter(pattern, true, false);
-        parseFormatter = buildJavaTimeFormatter(pattern, false, true);
+        dateTimeFormatter = buildJavaTimeFormatter(pattern, locale, false, false);
+        zeroNanosFormatter = buildJavaTimeFormatter(pattern, locale, true, false);
+        parseFormatter = buildJavaTimeFormatter(pattern, locale, false, true);
     }
 
     @Nullable
@@ -95,7 +95,9 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
     @Override
     public String formatValue(Object value)
     {
-        if (value instanceof Date && zone != null) {
+        // java.sql.Time and java.sql.Date hold a clock time and a calendar day, not an instant to convert to the timezone,
+        // and their toInstant() throws UnsupportedOperationException
+        if (value instanceof Date && !(value instanceof java.sql.Time) && !(value instanceof java.sql.Date) && zone != null) {
             return formatTemporal(ZonedDateTime.ofInstant(((Date) value).toInstant(), zone));
         }
         if (value instanceof TemporalAccessor) {
@@ -184,6 +186,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
     @NotNull
     private static DateTimeFormatter buildJavaTimeFormatter(
         @NotNull String pattern,
+        @NotNull Locale locale,
         boolean skipOptionalFraction,
         boolean forParse
     ) {
@@ -222,7 +225,7 @@ public class DateTimeDataFormatter implements DBDDataFormatter {
             }
         }
         flushPattern(builder, chunk);
-        return builder.toFormatter();
+        return builder.toFormatter(locale);
     }
 
     private static void flushPattern(@NotNull DateTimeFormatterBuilder builder, @NotNull StringBuilder chunk) {

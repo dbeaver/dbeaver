@@ -21,6 +21,14 @@ import org.eclipse.osgi.util.NLS;
 public class UIMessages extends NLS {
     static final String BUNDLE_NAME = "org.jkiss.dbeaver.ui.internal.UIMessages"; //$NON-NLS-1$
 
+    public static String vertical_folder_appearance;
+    public static String vertical_folder_icons_only;
+    public static String vertical_folder_horizontal_labels;
+    public static String vertical_folder_vertical_labels;
+    public static String vertical_folder_show_icons;
+    public static String vertical_folder_defaults;
+    public static String vertical_folder_preferences;
+
     public static String task_error_title;
     public static String task_error_message;
     public static String command_execute_error_title;
