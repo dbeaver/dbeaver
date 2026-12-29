@@ -75,6 +75,12 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
         if ((style & SWT.BORDER) != 0) {
             new CompositeBorderPainter(this);
         }
+        addListener(SWT.Paint, event -> {
+            if (hasFocus && isEnabled()) {
+                Rectangle clientArea = getClientArea();
+                event.gc.drawFocus(0, 0, clientArea.width, clientArea.height);
+            }
+        });
 
         GridLayout gridLayout = new GridLayout(3, false);
         gridLayout.marginHeight = 2;
@@ -97,12 +103,6 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
         this.text.setCaret(caret);
         this.text.addListener(SWT.Selection, event ->
             this.text.setSelection(this.text.getCaretOffset()));
-        this.text.addListener(SWT.Paint, event -> {
-            if (this.hasFocus && this.text.isEnabled()) {
-                Rectangle clientArea = this.text.getClientArea();
-                event.gc.drawFocus(0, 0, clientArea.width - 1, clientArea.height - 1);
-            }
-        });
         GridData gd = new GridData(GridData.FILL_HORIZONTAL | GridData.VERTICAL_ALIGN_CENTER);
         this.text.setLayoutData(gd);
 
@@ -468,7 +468,7 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
                     return;
                 }
                 this.hasFocus = true;
-                this.text.redraw();
+                redraw();
                 Shell shell = getShell();
                 shell.removeListener(SWT.Deactivate, this.listener);
                 shell.addListener(SWT.Deactivate, this.listener);
@@ -492,7 +492,7 @@ public class CSmartCombo<ITEM_TYPE> extends Composite {
                     return;
                 }
                 this.hasFocus = false;
-                this.text.redraw();
+                redraw();
                 Shell shell = getShell();
                 shell.removeListener(SWT.Deactivate, this.listener);
                 Display display = getDisplay();
