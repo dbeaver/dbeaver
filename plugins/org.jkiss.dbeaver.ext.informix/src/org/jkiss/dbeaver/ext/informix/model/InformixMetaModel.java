@@ -77,15 +77,6 @@ public class InformixMetaModel extends GenericMetaModel
         super();
     }
 
-    @NotNull
-    @Override
-    public GenericDataSource createDataSourceImpl(
-        @NotNull DBRProgressMonitor monitor,
-        @NotNull DBPDataSourceContainer container
-    ) throws DBException {
-        return new GenericDataSource(monitor, container, this, new GenericSQLDialect());
-    }
-
     public String getViewDDL(
         @NotNull DBRProgressMonitor monitor,
         @NotNull GenericView sourceObject,

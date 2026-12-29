@@ -59,7 +59,7 @@ public final class DuckDBSQLDialect extends GenericSQLDialect implements TPRuleP
     }
 
     @Override
-    public void initDriverSettings(JDBCSession session, JDBCDataSource dataSource, JDBCDatabaseMetaData metaData) {
+    public void initDriverSettings(@NotNull JDBCSession session, @NotNull JDBCDataSource dataSource, @NotNull JDBCDatabaseMetaData metaData) {
         super.initDriverSettings(session, dataSource, metaData);
         addSQLKeywords(DUCKDB_KEYWORDS);
     }

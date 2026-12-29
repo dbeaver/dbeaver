@@ -47,7 +47,11 @@ public class H2SQLDialect extends GenericSQLDialect {
             return Set.of("GEOMETRY", "JSON", "UUID");
         }
 
-        /** @see <a href="https://h2database.com/html/grammar.html#array_value_constructor_by_query">H2 array value constructor by query</a> */
+        /**
+         * H2 requires a single-column query in an array constructor.
+         *
+         * @see <a href="https://h2database.com/html/grammar.html#array_value_constructor_by_query">H2 array value constructor by query</a>
+         */
         @NotNull
         @Override
         public ArraySubquerySemantics getArraySubquerySemantics() {

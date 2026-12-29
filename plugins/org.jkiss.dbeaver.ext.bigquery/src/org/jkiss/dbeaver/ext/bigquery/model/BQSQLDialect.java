@@ -162,7 +162,11 @@ public class BQSQLDialect extends GenericSQLDialect {
             return CollectionConstructorSyntax.GOOGLESQL;
         }
 
-        /** @see <a href="https://cloud.google.com/bigquery/docs/reference/standard-sql/array_functions#array">GoogleSQL ARRAY function</a> */
+        /**
+         * GoogleSQL does not permit arrays of arrays.
+         *
+         * @see <a href="https://cloud.google.com/bigquery/docs/reference/standard-sql/array_functions#array">GoogleSQL ARRAY function</a>
+         */
         @NotNull
         @Override
         public ArraySubquerySemantics getArraySubquerySemantics() {
