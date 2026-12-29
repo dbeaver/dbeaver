@@ -19,7 +19,9 @@ package org.jkiss.dbeaver.model.sql;
 import org.jkiss.code.NotNull;
 import org.jkiss.dbeaver.DBException;
 import org.jkiss.dbeaver.ext.mssql.model.SQLServerDialectMssql;
+import org.jkiss.dbeaver.ext.mysql.model.MySQLDialect;
 import org.jkiss.dbeaver.ext.oracle.model.OracleSQLDialect;
+import org.jkiss.dbeaver.ext.postgresql.model.PostgreDialect;
 import org.jkiss.dbeaver.model.DBPDataKind;
 import org.jkiss.dbeaver.model.DBPDataSource;
 import org.jkiss.dbeaver.model.DBPDataSourceContainer;
@@ -124,18 +126,33 @@ public class SQLQueryDbObjectReferencesTest extends DBeaverUnitTest {
     }
 
     @Test
+    void forwardCteReferencesDependOnTheDialectAndRecursiveKeyword() {
+        String query = "a AS (SELECT * FROM b), b AS (SELECT * FROM seed) SELECT * FROM a";
+        var postgres = new PostgreDialect();
+        Assertions.assertEquals(List.of("seed"), unresolvedTables(postgres, "WITH RECURSIVE " + query));
+        Assertions.assertEquals(List.of("b", "seed"), unresolvedTables(postgres, "WITH " + query));
+        Assertions.assertEquals(List.of("b", "seed"), unresolvedTables(new MySQLDialect(), "WITH RECURSIVE " + query));
+    }
+
+    @NotNull
+    private static List<String> unresolvedTables(@NotNull SQLDialect dialect, @NotNull String sql) {
+        var syntax = new SQLSyntaxManager();
+        syntax.init(dialect, DBWorkbench.getPlatform().getPreferenceStore());
+        var context = new SQLQueryRecognitionContext(new VoidProgressMonitor(), null, false, false, syntax, dialect);
+        var model = SQLQueryModelRecognizer.recognizeQuery(context, sql);
+        Assertions.assertNotNull(model);
+        List<String> unresolved = new ArrayList<>();
+        model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
+        return unresolved;
+    }
+
+    @Test
     void resolvesImplicitRecursiveCtesInSqlServerAndOracle() {
         for (SQLDialect dialect : List.of(new SQLServerDialectMssql(), new OracleSQLDialect())) {
-            var syntax = new SQLSyntaxManager();
-            syntax.init(dialect, DBWorkbench.getPlatform().getPreferenceStore());
-            var context = new SQLQueryRecognitionContext(new VoidProgressMonitor(), null, false, false, syntax, dialect);
-            var model = SQLQueryModelRecognizer.recognizeQuery(context, """
+            var unresolved = unresolvedTables(dialect, """
                 WITH numbers(n) AS (SELECT id FROM seed UNION ALL SELECT n + 1 FROM numbers WHERE n < 3)
                 SELECT * FROM numbers
                 """);
-            Assertions.assertNotNull(model);
-            List<String> unresolved = new ArrayList<>();
-            model.collectDbObjectReferences(Set.of(DBSTable.class), unresolved::add);
             Assertions.assertEquals(List.of("seed"), unresolved, dialect.getDialectName());
         }
     }

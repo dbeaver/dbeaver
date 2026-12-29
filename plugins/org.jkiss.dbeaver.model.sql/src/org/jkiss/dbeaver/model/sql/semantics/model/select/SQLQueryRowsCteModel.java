@@ -83,8 +83,17 @@ public class SQLQueryRowsCteModel extends SQLQueryRowsSourceModel {
             return context;
         }
         var list = subqueries.getFirst().getSyntaxNode().getParentNode();
-        boolean recursive = context.getDialect().getDialectFeatures().supportsImplicitRecursiveCte()
+        var features = context.getDialect().getDialectFeatures();
+        boolean recursive = features.supportsImplicitRecursiveCte()
             || list != null && list.getParentNode() instanceof SQLStandardParser.WithClauseContext with && with.RECURSIVE() != null;
+        if (recursive && features.supportsForwardCteReferences()) {
+            var all = context.appendCteSources(subqueries.stream()
+                .map(cte -> Pair.of(cte.subqueryName, (SQLQueryRowsSourceModel) cte)).toList());
+            for (var cte : subqueries) {
+                cte.resolveRowSources(all.reset(), statistics);
+            }
+            return all;
+        }
         for (var cte : subqueries) {
             // A non-recursive CTE may read a physical table with its own name.
             var next = context.appendCteSources(List.of(Pair.of(cte.subqueryName, cte)));
