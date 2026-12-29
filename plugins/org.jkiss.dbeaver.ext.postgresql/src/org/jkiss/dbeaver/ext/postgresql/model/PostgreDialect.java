@@ -69,7 +69,11 @@ public class PostgreDialect extends JDBCSQLDialect implements TPRuleProvider, SQ
             return true;
         }
 
-        /** @see <a href="https://www.postgresql.org/docs/current/sql-expressions.html#SQL-SYNTAX-ARRAY-CONSTRUCTORS">PostgreSQL array constructors</a> */
+        /**
+         * PostgreSQL adds a dimension when an array constructor's subquery returns arrays.
+         *
+         * @see <a href="https://www.postgresql.org/docs/current/sql-expressions.html#SQL-SYNTAX-ARRAY-CONSTRUCTORS">Array constructors</a>
+         */
         @NotNull
         @Override
         public ArraySubquerySemantics getArraySubquerySemantics() {
