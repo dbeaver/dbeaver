@@ -119,6 +119,7 @@ import org.jkiss.dbeaver.ui.data.IValueController;
 import org.jkiss.dbeaver.ui.dialogs.ConfirmationDialog;
 import org.jkiss.dbeaver.ui.editors.data.internal.DataEditorsMessages;
 import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetMain;
+import org.jkiss.dbeaver.ui.editors.data.preferences.PrefPageResultSetPresentation;
 import org.jkiss.dbeaver.ui.editors.text.DynamicFindReplaceTarget;
 import org.jkiss.dbeaver.ui.navigator.NavigatorCommands;
 import org.jkiss.dbeaver.utils.GeneralUtils;
@@ -181,7 +182,7 @@ public class ResultSetViewer extends Viewer
     private IResultSetFilterManager filterManager;
     @NotNull
     private final IWorkbenchPartSite site;
-    private final ConComposite mainPanel;
+    private final Composite mainPanel;
     private final Composite viewerPanel;
     private final IResultSetDecorator decorator;
     @Nullable
@@ -301,9 +302,14 @@ public class ResultSetViewer extends Viewer
 
         boolean supportsPanels = supportsDecoratorFeature(IResultSetDecorator.FEATURE_PANELS);
 
-        this.mainPanel = new ConComposite(parent);
-        this.mainPanel.setGridLayout(supportsPanels ? 3 : 2);
-        ((GridLayout) this.mainPanel.getLayout()).verticalSpacing = 0;
+        if (parent instanceof CTabFolder) {
+            // Match the theme's Composite page rules instead of showing the tab strip background.
+            this.mainPanel = new Composite(parent, SWT.NONE);
+            CSSUtils.markConnectionTypeColor(mainPanel);
+        } else {
+            this.mainPanel = new ConComposite(parent);
+        }
+        GridLayoutFactory.fillDefaults().numColumns(supportsPanels ? 3 : 2).spacing(0, 0).applyTo(mainPanel);
 
         this.autoRefreshControl = new AutoRefreshControl(
             this.mainPanel, ResultSetViewer.class.getSimpleName(), monitor -> refreshData(null));
@@ -336,8 +342,18 @@ public class ResultSetViewer extends Viewer
         }
 
         if (supportsDecoratorFeature(IResultSetDecorator.FEATURE_PRESENTATIONS)) {
-            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT);
+            this.presentationSwitchFolder = new VerticalFolder(mainPanel, SWT.LEFT, ResultSetPreferences.RESULT_SET_TOOLBAR);
             this.presentationSwitchFolder.setLayoutData(new GridData(GridData.FILL_VERTICAL));
+            presentationSwitchFolder.setPreferencePage(PrefPageResultSetPresentation.PAGE_ID);
+            presentationSwitchFolder.setButtonMenu((button, manager) -> {
+                if (button.getData() instanceof ResultSetPresentationDescriptor pd && hasPresentationActions(pd)) {
+                    var header = ActionUtils.makeContribution(pd.getLabel());
+                    header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
+                    manager.add(header);
+                    manager.add(new Separator());
+                    fillPresentationMenu(manager, pd);
+                }
+            });
             CSSUtils.markConnectionTypeColor(this.presentationSwitchFolder);
         } else {
             this.presentationSwitchFolder = null;
@@ -1006,21 +1022,16 @@ public class ResultSetViewer extends Viewer
                     setAccessibleName(item, pd.getLabel());
                     item.setData(pd);
                     item.addSelectionListener(SelectionListener.widgetSelectedAdapter(event -> selectOnlyPresentation(pd)));
-                    MenuManager menu = new MenuManager();
-                    menu.setRemoveAllWhenShown(true);
-                    menu.addMenuListener(manager -> {
-                        var header = ActionUtils.makeContribution(pd.getLabel());
-                        header.getAction().setImageDescriptor(DBeaverIcons.getImageDescriptor(pd.getIcon()));
-                        manager.add(header);
-                        manager.add(new Separator());
-                        fillPresentationMenu(manager, pd);
-                    });
-                    item.setMenu(menu.createContextMenu(item));
-                    item.addDisposeListener(event -> menu.dispose());
                 }
-                UIUtils.createEmptyLabel(presentationSwitchFolder, 1, 1).setLayoutData(new GridData(GridData.FILL_VERTICAL));
+                presentationSwitchFolder.addVerticalGap();
                 recordModeButton = new VerticalButton(presentationSwitchFolder, SWT.LEFT | SWT.CHECK);
                 var recordAction = new ToggleModeAction(this);
+                String tooltip = recordAction.getToolTipText();
+                if (CommonUtils.isEmpty(tooltip)) {
+                    recordAction.setToolTipText(recordAction.getText());
+                } else if (!tooltip.contains(recordAction.getText())) {
+                    recordAction.setToolTipText(recordAction.getText() + "\n" + tooltip);
+                }
                 recordModeButton.setAction(recordAction, true);
                 setAccessibleName(recordModeButton, recordAction.getText());
                 updatePresentationButtons();
@@ -1057,7 +1068,11 @@ public class ResultSetViewer extends Viewer
                 button.setVisible(open || !recordMode || descriptor.supportsRecordMode());
             }
         }
-        recordModeButton.setVisible(presentationManager.supportsRecordMode());
+        boolean recordSupported = presentationManager.supportsRecordMode();
+        if (recordModeButton.getEnabled() != recordSupported) {
+            recordModeButton.setEnabled(recordSupported);
+            recordModeButton.redraw();
+        }
     }
 
     void activatePresentation(@NotNull ResultSetPresentationManager.Pane pane) {
@@ -1266,6 +1281,11 @@ public class ResultSetViewer extends Viewer
         if (layout != null) {
             changePresentationLayout(layout.selectOnly(descriptor.getId()), descriptor);
         }
+    }
+
+    private boolean hasPresentationActions(@NotNull ResultSetPresentationDescriptor descriptor) {
+        var layout = presentationManager.getLayout();
+        return layout != null && !descriptor.getId().equals(layout.id());
     }
 
     private void fillPresentationMenu(@NotNull IMenuManager menu, @NotNull ResultSetPresentationDescriptor descriptor) {
@@ -3750,6 +3770,9 @@ public class ResultSetViewer extends Viewer
             layoutMenu.add(ActionUtils.makeCommandContribution(site, IResultSetCommands.CMD_SWITCH_PRESENTATION));
             layoutMenu.add(new Separator());
             for (ResultSetPresentationDescriptor pd : getAvailablePresentations()) {
+                if (!hasPresentationActions(pd)) {
+                    continue;
+                }
                 String label = presentationManager.isOpen(pd) ? pd.getLabel() + OPEN_PRESENTATION_MARK : pd.getLabel();
                 MenuManager menu = new MenuManager(label, DBeaverIcons.getImageDescriptor(pd.getIcon()), pd.getId());
                 menu.setRemoveAllWhenShown(true);

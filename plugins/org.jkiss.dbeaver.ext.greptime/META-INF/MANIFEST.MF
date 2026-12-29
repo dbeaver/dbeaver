@@ -2,8 +2,8 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: DBeaver GreptimeDB Support
 Bundle-SymbolicName: org.jkiss.dbeaver.ext.greptime;singleton:=true
-Bundle-Version: 1.0.3.qualifier
-Bundle-Release-Date: 20270104
+Bundle-Version: 1.0.4.qualifier
+Bundle-Release-Date: 20270118
 Bundle-Vendor: DBeaver Corp
 Bundle-Localization: OSGI-INF/l10n/bundle
 Require-Bundle: org.jkiss.dbeaver.model,
