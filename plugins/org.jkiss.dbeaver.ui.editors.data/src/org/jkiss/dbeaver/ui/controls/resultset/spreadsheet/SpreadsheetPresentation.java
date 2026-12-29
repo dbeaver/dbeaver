@@ -411,8 +411,7 @@ public class SpreadsheetPresentation extends AbstractPresentation
             controller.updatePanelsContent(false);
 
             if (recordMode) {
-                // Refresh meta if we are in record mode
-                refreshData(true, false, true);
+                controller.redrawData(true, false);
             }
         } finally {
             spreadsheet.setRedraw(true);
@@ -535,7 +534,16 @@ public class SpreadsheetPresentation extends AbstractPresentation
         spreadsheet.setDefaultFocusRow();
     }
 
+    @Override
+    protected void onPresentationFocus() {
+        updateGridCursor(spreadsheet.getCursorCell());
+        controller.updatePanelsContent(false);
+    }
+
     private void updateGridCursor(@Nullable GridCell cell) {
+        if (controller.getActivePresentation() != this) {
+            return;
+        }
         boolean changed;
         IGridColumn newCol;
         IGridRow newRow;
@@ -2980,19 +2988,9 @@ public class SpreadsheetPresentation extends AbstractPresentation
                 }
             }
 
-            if (!controller.isRecordMode() && showOddRows && !isHighContrastTheme) {
-                // Determine odd/even row
-                if (rowBatchSize < 1) {
-                    rowBatchSize = 1;
-                }
-
-                int rowNumber = row.getVisualNumber();
-                int rowRelativeNumber = rowNumber % (rowBatchSize * 2);
-
-                boolean odd = rowRelativeNumber < rowBatchSize;
-                if (odd) {
-                    return ResultSetThemeSettings.instance.backgroundOdd;
-                }
+            if (!controller.isRecordMode() && showOddRows && !isHighContrastTheme
+                && SpreadsheetBase.isOddRow(row.getVisualNumber(), rowBatchSize)) {
+                return ResultSetThemeSettings.instance.backgroundOdd;
             }
 
             if (backgroundDefault == null) {

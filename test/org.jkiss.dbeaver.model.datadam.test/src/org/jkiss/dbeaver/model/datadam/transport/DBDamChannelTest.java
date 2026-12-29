@@ -517,7 +517,8 @@ public class DBDamChannelTest extends DBeaverUnitTest {
     void sendsHelloBeforeMessagesAndWaitsForReady() throws Exception {
         Clients clients = new Clients();
         Events events = new Events();
-        try (var channel = channel(clients, resource -> "token")) {
+        try (var channel = new DBDamChannel(ENDPOINT, HELLO, resource -> "token", REGISTRATION, clients,
+            () -> "zh-TW", Duration.ofSeconds(90), Duration.ofMillis(10))) {
             channel.observeState(events);
             fails(channel.send(MESSAGE));
             channel.start();
@@ -527,6 +528,7 @@ public class DBDamChannelTest extends DBeaverUnitTest {
             expectHello(peer.nextSent());
             Assertions.assertEquals(Map.of(
                 "Authorization", "Bearer token",
+                "Accept-Language", "zh-TW",
                 DDProtocolVersion.HTTP_HEADER, HELLO.protocolVersion()), peer.headers);
             Assertions.assertEquals(ENDPOINT, peer.endpoint);
             Assertions.assertTrue(events.connected.isEmpty());

@@ -68,9 +68,9 @@ import org.jkiss.dbeaver.runtime.ui.UIServiceSQL;
 import org.jkiss.dbeaver.ui.*;
 import org.jkiss.dbeaver.ui.contentassist.ContentAssistUtils;
 import org.jkiss.dbeaver.ui.contentassist.ContentProposalExt;
-import org.jkiss.dbeaver.ui.controls.DoubleClickMouseAdapter;
 import org.jkiss.dbeaver.ui.controls.ListContentProvider;
 import org.jkiss.dbeaver.ui.controls.StyledTextUtils;
+import org.jkiss.dbeaver.ui.controls.VerticalButton;
 import org.jkiss.dbeaver.ui.controls.findandreplace.FindReplaceOverlay;
 import org.jkiss.dbeaver.ui.controls.resultset.actions.FilterResetAllPinsAction;
 import org.jkiss.dbeaver.ui.controls.resultset.actions.FilterResetAllSettingsAction;
@@ -101,6 +101,7 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
     private static final int MIN_FILTER_TEXT_WIDTH = 50;
     private static final int MIN_FILTER_TEXT_HEIGHT = 20;
+    private static final int QUERY_DIVIDER_WIDTH = 7;
     private static final int MAX_HISTORY_PANEL_HEIGHT = 200;
 
     private final FindReplaceOverlay.EventListener findReplaceOverlayListener = new FindReplaceOverlay.EventListener() {
@@ -124,6 +125,8 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     private final ResultSetViewer viewer;
 
     private final ActiveObjectPanel activeObjectPanel;
+    @Nullable
+    private final Sash querySash;
     private final FilterExpandPanel filterExpandPanel;
     //private final RefreshPanel refreshPanel;
     private final HistoryPanel historyPanel;
@@ -142,6 +145,8 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     private ToolItem historyBackButton;
     private ToolItem historyForwardButton;
     private ToolItem openFindReplaceButton;
+    @Nullable
+    private FindReplaceOverlay activeFindReplaceOverlay;
 
     private final Composite filterComposite;
 
@@ -161,37 +166,32 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         CSSUtils.markConnectionTypeColor(this);
 
         GridLayout gl = new GridLayout(2, false);
-        gl.marginHeight = 3;
-        gl.marginWidth = 3;
+        gl.marginHeight = ResultSetViewer.PANEL_MARGIN;
+        gl.marginWidth = ResultSetViewer.PANEL_MARGIN;
         this.setLayout(gl);
 
         this.shadowColor = getDisplay().getSystemColor(SWT.COLOR_WIDGET_NORMAL_SHADOW);
 
         {
-            this.filterComposite = new Composite(this, SWT.NONE);
+            this.filterComposite = new Composite(this, SWT.DOUBLE_BUFFERED);
             CSSUtils.setExcludeFromStyling(this.filterComposite);
 
-            gl = new GridLayout(compactMode ? 4 : 5, false);
+            gl = new GridLayout(compactMode ? 4 : 6, false);
             gl.marginHeight = 2;
-            gl.marginWidth = 2;
+            gl.marginWidth = VerticalButton.BACKGROUND_ARC_SIZE / 2;
             gl.horizontalSpacing = 0;
             gl.verticalSpacing = 0;
             this.filterComposite.setLayout(gl);
-            this.filterComposite.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-
-            new CompositeBorderPainter(this.filterComposite);
+            this.filterComposite.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
 
             this.activeObjectPanel = new ActiveObjectPanel(filterComposite, compactMode);
-            if (!compactMode) {
-                this.filterExpandPanel = new FilterExpandPanel(filterComposite);
-            } else {
-                //this.activeObjectPanel = null;
-                this.filterExpandPanel = null;
-            }
+            this.querySash = compactMode ? null : createQuerySash();
+            this.filterExpandPanel = compactMode ? null : new FilterExpandPanel(filterComposite);
 
             this.filtersTextViewer = new TextViewer(filterComposite, SWT.MULTI);
             this.filtersTextViewer.setDocument(new Document());
             this.filtersText = this.filtersTextViewer.getTextWidget();
+            this.filterComposite.addPaintListener(this::paintFilterBackground);
 
             this.filtersIme = new IME(this.filtersText, SWT.NONE);
 
@@ -399,8 +399,10 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
         // The companion panels copy the text background, so style their source before styling them.
         CSSUtils.applyStyles(filtersText);
+        if (!UIStyles.isDarkTheme()) {
+            filtersText.setBackground(UIStyles.getDefaultTextBackground());
+        }
         CSSUtils.applyStyles(filterComposite);
-        filterComposite.setBackground(filtersText.getBackground());
 
         enablePanelControls(false);
 
@@ -414,10 +416,15 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     }
 
     void resultsetPresentationChanged(@NotNull IResultSetPresentation activePresentation) {
-        FindReplaceOverlay findReplaceOverlay = activePresentation.getFindReplaceOverlay();
-        if (findReplaceOverlay != null) {
-            findReplaceOverlay.addEventListener(this.findReplaceOverlayListener);
-            this.setFindReplaceButtonSelection(findReplaceOverlay);
+        if (activeFindReplaceOverlay != null) {
+            activeFindReplaceOverlay.removeEventListener(findReplaceOverlayListener);
+        }
+        activeFindReplaceOverlay = activePresentation.getFindReplaceOverlay();
+        if (activeFindReplaceOverlay != null) {
+            activeFindReplaceOverlay.addEventListener(findReplaceOverlayListener);
+            setFindReplaceButtonSelection(activeFindReplaceOverlay);
+        } else if (openFindReplaceButton != null && !openFindReplaceButton.isDisposed()) {
+            openFindReplaceButton.setSelection(false);
         }
     }
 
@@ -479,7 +486,6 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
                 }
             }
         }
-        filterComposite.setBackground(filtersText.getBackground());
 
         {
             String displayName = getActiveSourceQueryNormalized(true);
@@ -496,6 +502,89 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
 
         filterComposite.layout();
         redrawPanels();
+    }
+
+    private void paintFilterBackground(@NotNull PaintEvent event) {
+        Rectangle area = filterComposite.getClientArea();
+        GC gc = event.gc;
+        gc.setBackground(getBackground());
+        gc.fillRectangle(area);
+        gc.setAntialias(SWT.ON);
+        int arc = VerticalButton.BACKGROUND_ARC_SIZE;
+        if (activeObjectPanel.hover) {
+            // Continue the query highlight through the padding, retaining only the outer rounded corners.
+            int divider = Math.clamp(getQueryDividerX(), 0, area.width);
+            gc.setClipping(0, 0, divider, area.height);
+            gc.setBackground(getQueryHoverColor());
+            gc.fillRoundRectangle(0, 0, area.width, area.height, arc, arc);
+            gc.setClipping(divider, 0, area.width - divider, area.height);
+        }
+        gc.setBackground(filtersText.getBackground());
+        gc.fillRoundRectangle(0, 0, area.width, area.height, arc, arc);
+        gc.setClipping((Rectangle) null);
+    }
+
+    private int getQueryDividerX() {
+        if (querySash != null) {
+            Rectangle bounds = querySash.getBounds();
+            return bounds.x + bounds.width / 2;
+        }
+        Rectangle bounds = activeObjectPanel.getBounds();
+        int textWidth = bounds.width - QUERY_DIVIDER_WIDTH;
+        return bounds.x + textWidth + QUERY_DIVIDER_WIDTH / 2;
+    }
+
+    @NotNull
+    private Color getQueryHoverColor() {
+        RGB background = filtersText.getBackground().getRGB();
+        Color tint = UIUtils.isDark(background) ? UIStyles.COLOR_WHITE : UIStyles.COLOR_BLACK;
+        return UIUtils.getSharedTextColors().getColor(UIUtils.blend(background, tint.getRGB(), 90));
+    }
+
+    @NotNull
+    private Sash createQuerySash() {
+        Sash sash = new Sash(filterComposite, SWT.VERTICAL | SWT.SMOOTH);
+        activeObjectPanel.trackHover(sash);
+        GridData sashData = new GridData(SWT.CENTER, SWT.FILL, false, false);
+        sashData.widthHint = QUERY_DIVIDER_WIDTH;
+        sashData.heightHint = MIN_FILTER_TEXT_HEIGHT;
+        sash.setLayoutData(sashData);
+        sash.addPaintListener(e -> {
+            Point size = sash.getSize();
+            e.gc.setBackground(filtersText.getBackground());
+            e.gc.fillRectangle(0, 0, size.x, size.y);
+            if (activeObjectPanel.hover) {
+                e.gc.setBackground(getQueryHoverColor());
+                e.gc.fillRectangle(0, 0, size.x / 2, size.y);
+            }
+            paintDivider(e.gc, size.x / 2, size.y);
+        });
+        GridData queryData = (GridData) activeObjectPanel.getLayoutData();
+        sash.addListener(SWT.Selection, event -> {
+            int width = activeObjectPanel.getSize().x + event.x - sash.getLocation().x;
+            queryData.widthHint = Math.clamp(width, MIN_FILTER_TEXT_WIDTH, getMaxQueryWidth(sash));
+            filterComposite.layout();
+            event.x = sash.getLocation().x;
+        });
+        filterComposite.addListener(SWT.Resize, event -> {
+            if (queryData.widthHint != SWT.DEFAULT) {
+                queryData.widthHint = Math.min(queryData.widthHint, getMaxQueryWidth(sash));
+                filterComposite.layout();
+            }
+        });
+        return sash;
+    }
+
+    private void paintDivider(@NotNull GC gc, int x, int height) {
+        gc.setForeground(shadowColor);
+        gc.drawLine(x, 2, x, height - 4);
+    }
+
+    private int getMaxQueryWidth(@NotNull Sash sash) {
+        GridLayout layout = (GridLayout) filterComposite.getLayout();
+        int available = filterComposite.getClientArea().width - 2 * layout.marginWidth
+            - filterExpandPanel.getSize().x - sash.getSize().x - executePanel.getSize().x - historyPanel.getSize().x;
+        return Math.max(MIN_FILTER_TEXT_WIDTH, available - MIN_FILTER_TEXT_WIDTH);
     }
 
     public void updateActiveQueryDisplayText(String displayName) {
@@ -865,30 +954,30 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
     private class FilterPanel extends Canvas implements ICSSBackgroundMimicControl {
         protected boolean hover = false;
         FilterPanel(Composite parent, int style) {
-            super(parent, style);
+            super(parent, style | SWT.DOUBLE_BUFFERED);
 
             GridData gd = new GridData(GridData.VERTICAL_ALIGN_BEGINNING | GridData.FILL_VERTICAL);
             setLayoutData(gd);
-            addPaintListener(this::paintPanel);
-            addMouseMoveListener(e -> {
-                if (!hover) {
-                    hover = true;
-                    redraw();
-                }
+            addPaintListener(e -> {
+                e.gc.setBackground(filtersText.getBackground());
+                e.gc.fillRectangle(e.x, e.y, e.width, e.height);
+                paintPanel(e);
             });
-            addMouseTrackListener(new MouseTrackAdapter() {
-                @Override
-                public void mouseEnter(MouseEvent e) {
-                    hover = true;
-                    redraw();
-                }
+            trackHover(this);
+        }
 
-                @Override
-                public void mouseExit(MouseEvent e) {
-                    hover = false;
-                    redraw();
-                }
-            });
+        protected final void trackHover(@NotNull Control control) {
+            control.addListener(SWT.MouseEnter, this::updateHover);
+            control.addListener(SWT.MouseMove, this::updateHover);
+            control.addListener(SWT.MouseExit, this::updateHover);
+        }
+
+        protected void updateHover(@NotNull Event event) {
+            boolean hovered = event.type != SWT.MouseExit;
+            if (hover != hovered) {
+                hover = hovered;
+                redraw();
+            }
         }
 
         @NotNull
@@ -911,31 +1000,40 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         private Shell popup;
         private final boolean compactMode;
 
-        ActiveObjectPanel(Composite addressBar, boolean compactMode) {
+        ActiveObjectPanel(@NotNull Composite addressBar, boolean compactMode) {
             super(addressBar, SWT.NO_FOCUS);
             this.compactMode = compactMode;
+            trackHover(addressBar);
+            addListener(SWT.Resize, event -> {
+                if (hover) {
+                    addressBar.redraw();
+                }
+            });
             setToolTipText(ResultSetMessages.sql_editor_resultset_filter_panel_btn_open_console);
             //setLayoutData(new GridData(GridData.FILL_BOTH));
 
-            this.addMouseListener(new DoubleClickMouseAdapter() {
-                @Override
-                public void onMouseDoubleClick(@NotNull MouseEvent e) {
-                    openEditorForActiveQuery();
+            addMouseListener(MouseListener.mouseUpAdapter(e -> {
+                if (e.button == 1 && getClientArea().contains(e.x, e.y)) {
+                    showObjectInfoPopup(e);
                 }
-
-                @Override
-                public void onMouseSingleClick(@NotNull MouseEvent e) {
-                    UIUtils.asyncExec(() -> showObjectInfoPopup(e));
-                }
-            });
+            }));
         }
 
         @Override
-        public void dispose() {
-            super.dispose();
+        protected void updateHover(@NotNull Event event) {
+            Point cursor = getDisplay().map((Control) event.widget, filterComposite, event.x, event.y);
+            boolean hovered = filterComposite.getClientArea().contains(cursor) && cursor.x < getQueryDividerX();
+            if (hover != hovered) {
+                hover = hovered;
+                redraw();
+                filterComposite.redraw();
+                if (querySash != null) {
+                    querySash.redraw();
+                }
+            }
         }
 
-        private void showObjectInfoPopup(MouseEvent e) {
+        private void showObjectInfoPopup(@NotNull MouseEvent e) {
             if (popup != null) {
                 popup.dispose();
             }
@@ -1001,48 +1099,39 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
             if (textSize.x < maxFilterTextWidth) {
                 maxFilterTextWidth = textSize.x;
             }
+            int padding = 3 + (compactMode ? QUERY_DIVIDER_WIDTH : 0);
             return new Point(
-                Math.max(maxFilterTextWidth, Math.min(textSize.x + 10, maxWidth)),
+                wHint == SWT.DEFAULT ? Math.max(maxFilterTextWidth, Math.min(textSize.x + padding, maxWidth)) : wHint,
                 filterExpanded ? filtersText.getSize().y : Math.min(textSize.y + 6, MIN_FILTER_TEXT_HEIGHT));
         }
 
         @Override
-        protected void paintPanel(PaintEvent e) {
-            Point hintSize = computeSize(SWT.DEFAULT, SWT.DEFAULT);
-            int panelHeight = hintSize.y;
+        protected void paintPanel(@NotNull PaintEvent e) {
+            Point size = getSize();
+            int textWidth = size.x - (compactMode ? QUERY_DIVIDER_WIDTH : 0);
+            int divider = textWidth + QUERY_DIVIDER_WIDTH / 2;
             e.gc.setFont(BaseThemeSettings.instance.baseFont);
-            e.gc.setForeground(shadowColor);
             if (hover) {
-                Color background = e.gc.getBackground();
-                boolean isDarkBG = UIUtils.isDark(background.getRGB());
-                RGB blendRGB = isDarkBG ? new RGB(255, 255, 255) : new RGB(0, 0, 0);
-                RGB hoverRgb = UIUtils.blend(background.getRGB(), blendRGB, 90);
-                Color hoverBgColor = UIUtils.getSharedTextColors().getColor(hoverRgb);
-
-                e.gc.setBackground(hoverBgColor);
-                e.gc.fillRectangle(e.x, e.y, e.width - 3, panelHeight);
-                e.gc.drawLine(
-                    e.x + e.width - 4, e.y + 2,
-                    e.x + e.width - 4, e.y + e.height - 4);
-            } else {
-                e.gc.drawLine(
-                    e.x + e.width - 4, e.y + 2,
-                    e.x + e.width - 4, e.y + e.height - 4);
+                e.gc.setBackground(getQueryHoverColor());
+                e.gc.fillRectangle(0, 0, compactMode ? divider : textWidth, size.y);
+            }
+            if (compactMode) {
+                paintDivider(e.gc, divider, size.y);
             }
 
             e.gc.setForeground(ResultSetThemeSettings.instance.dataPanelForegroundColor);
-            e.gc.setClipping(e.x, e.y, e.width - 8, e.height);
+            e.gc.setClipping(0, 0, textWidth - 1, size.y);
 
             int textOffset = 2;
             DBPImage activeObjectImage = getActiveObjectImage();
             if (activeObjectImage != null) {
                 Image icon = DBeaverIcons.getImage(activeObjectImage);
                 Rectangle iconBounds = icon.getBounds();
-                e.gc.drawImage(icon, 2, (e.height - iconBounds.height) / 2);
+                e.gc.drawImage(icon, 2, (size.y - iconBounds.height) / 2);
                 textOffset += iconBounds.width + 2;
             }
             int textHeight = e.gc.getFontMetrics().getHeight();
-            e.gc.drawText(activeDisplayName, textOffset, (e.height - textHeight) / 2);
+            e.gc.drawText(activeDisplayName, textOffset, (size.y - textHeight) / 2, true);
             e.gc.setClipping((Rectangle) null);
         }
     }
@@ -1074,16 +1163,9 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         }
 
         @Override
-        protected void paintPanel(PaintEvent e) {
-            e.gc.setForeground(shadowColor);
-            e.gc.drawLine(
-                    e.x + 2, e.y + 2,
-                    e.x + 2, e.y + e.height - 4);
-            if (hover) {
-                e.gc.drawImage(dropImageE, e.x + 4, e.y + 2);
-            } else {
-                e.gc.drawImage(dropImageD, e.x + 4, e.y + 2);
-            }
+        protected void paintPanel(@NotNull PaintEvent e) {
+            paintDivider(e.gc, 2, getSize().y);
+            e.gc.drawImage(hover ? dropImageE : dropImageD, 4, 2);
         }
 
         private void showFilterHistoryPopup() {
@@ -1328,12 +1410,12 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         }
 
         @Override
-        protected void paintPanel(PaintEvent e) {
-            e.gc.setForeground(shadowColor);
+        protected void paintPanel(@NotNull PaintEvent e) {
+            // During a sash drag the paint event may cover only a strip of the button.
             if (hover) {
-                e.gc.drawImage(filterExpanded ? enabledImageCollapse : enabledImageExpand, e.x, e.y + 2);
+                e.gc.drawImage(filterExpanded ? enabledImageCollapse : enabledImageExpand, 0, 2);
             } else {
-                e.gc.drawImage(filterExpanded ? disabledImageCollapse : disabledImageExpand, e.x, e.y + 2);
+                e.gc.drawImage(filterExpanded ? disabledImageCollapse : disabledImageExpand, 0, 2);
             }
         }
     }
@@ -1377,24 +1459,23 @@ class ResultSetFilterPanel extends Composite implements IContentProposalProvider
         }
 
         @Override
-        protected void paintPanel(PaintEvent e) {
-            e.gc.setForeground(shadowColor);
-            int x = e.x;
+        protected void paintPanel(@NotNull PaintEvent e) {
+            int x = 0;
             if ((this.style & SWT.LEFT) == SWT.LEFT) {
                 x += 4;
-                e.gc.drawLine(x, e.y + 2, x, e.y + e.height - 4);
+                paintDivider(e.gc, x, getSize().y);
                 x += 6;
             }
             if (viewer.isRefreshInProgress()) {
-                e.gc.drawImage(DBeaverIcons.getImage(UIIcon.CLOSE), x, e.y + 2);
+                e.gc.drawImage(DBeaverIcons.getImage(UIIcon.CLOSE), x, 2);
             } else if (isItemEnabled()) {
-                e.gc.drawImage(enabledImage, x, e.y + 2);
+                e.gc.drawImage(enabledImage, x, 2);
             } else {
-                e.gc.drawImage(disabledImage, x, e.y + 2);
+                e.gc.drawImage(disabledImage, x, 2);
             }
             if ((this.style & SWT.RIGHT) == SWT.RIGHT) {
                 x += enabledImage.getBounds().width + 4;
-                e.gc.drawLine(x, e.y + 2, x, e.y + e.height - 4);
+                paintDivider(e.gc, x, getSize().y);
             }
         }
 
