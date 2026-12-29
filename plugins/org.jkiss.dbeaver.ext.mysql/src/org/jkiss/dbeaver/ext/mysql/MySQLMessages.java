@@ -16,25 +16,13 @@
  */
 package org.jkiss.dbeaver.ext.mysql;
 
-import org.eclipse.osgi.util.NLS;
-
-public class MySQLMessages extends NLS {
-    private static final String BUNDLE_NAME = "org.jkiss.dbeaver.ext.mysql.MySQLMessages";
-
-    public static String create_foreign_key_title;
-    public static String create_foreign_key_myisam_error;
-
-    public static String exception_direct_database_rename;
-
-    public static String task_retrieve_index_ddl;
-    public static String task_load_users;
-    public static String task_read_account_lock_state;
-
-    static {
-        NLS.initializeMessages(BUNDLE_NAME, MySQLMessages.class);
-    }
-
+/**
+ * Keeps the original class name for compiled plug-ins.
+ *
+ * @deprecated MySQL messages are internal to the driver.
+ */
+@Deprecated
+public class MySQLMessages extends org.jkiss.dbeaver.ext.mysql.internal.MySQLMessages {
     private MySQLMessages() {
     }
-
 }
