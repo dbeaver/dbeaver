@@ -45,6 +45,7 @@ import org.jkiss.dbeaver.model.struct.*;
 import org.jkiss.dbeaver.model.struct.rdb.DBSSchema;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTable;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKey;
+import org.jkiss.dbeaver.model.struct.rdb.DBSTableForeignKeyColumn;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndex;
 import org.jkiss.dbeaver.model.struct.rdb.DBSTableIndexColumn;
 import org.jkiss.dbeaver.runtime.DBWorkbench;
@@ -111,6 +112,59 @@ public class AISchemaDDLFilterTest extends DBeaverUnitTest {
         String unfiltered = new AISchemaGeneratorImpl().generateSchema(monitor, null, options(false).build(), table);
         Assertions.assertTrue(unfiltered.contains("REFERENCES payroll"), unfiltered);
         Assertions.assertTrue(unfiltered.contains("secret_column"), unfiltered);
+    }
+
+    @Test
+    public void compactForeignKeyQualifiesReferencedTable() throws DBException {
+        DBSTable tickets = table("tickets");
+        DBSTable customers = table("customers");
+        Mockito.when(tickets.getFullyQualifiedName(DBPEvaluationContext.DDL)).thenReturn("crm.tickets");
+        Mockito.when(customers.getFullyQualifiedName(DBPEvaluationContext.DDL)).thenReturn("shop.customers");
+        DBSEntityAttribute customerId = tickets.getAttributes(monitor).getFirst();
+        Mockito.when(customerId.getName()).thenReturn("customer_id");
+        DBSTableForeignKey key = foreignKey(tickets, customers, "tickets_customer_id_fkey");
+        Mockito.doReturn(List.of(key)).when(tickets).getAssociations(monitor);
+        DBSTableForeignKeyColumn mapping = Mockito.mock(DBSTableForeignKeyColumn.class);
+        Mockito.when(mapping.getAttribute()).thenReturn(customerId);
+        DBSEntityAttribute id = customers.getAttributes(monitor).getFirst();
+        Mockito.when(mapping.getReferencedColumn()).thenReturn(id);
+        Mockito.doReturn(List.of(mapping)).when(key).getAttributeReferences(monitor);
+
+        AISchemaGenerationOptions options = options(false).withUseFQN(true).build();
+        String ddl = new AISchemaGeneratorImpl().generateSchema(monitor, null, options, tickets);
+        Assertions.assertTrue(ddl.contains("CREATE TABLE crm.tickets"), ddl);
+        Assertions.assertTrue(ddl.contains("FOREIGN KEY (\"customer_id\") REFERENCES shop.customers(\"id\")"), ddl);
+    }
+
+    @Test
+    public void compactForeignKeyPreservesMappingOrderAndOmitsIncompleteTargets() throws DBException {
+        DBSTable owner = table("orders");
+        DBSTable target = table("customers");
+        Mockito.when(target.getFullyQualifiedName(DBPEvaluationContext.DDL)).thenReturn("shop.customers");
+        Mockito.doReturn(Mockito.mock(DBSSchema.class)).when(target).getParentObject();
+        DBCExecutionContext context = Mockito.mock(DBCExecutionContext.class);
+        Mockito.doReturn(Mockito.mock(DBCExecutionContextDefaults.class)).when(context).getContextDefaults();
+        DBSTableForeignKey key = foreignKey(owner, target, "customer_fk");
+        Mockito.doReturn(List.of(key)).when(owner).getAssociations(monitor);
+        DBSTableForeignKeyColumn first = Mockito.mock(DBSTableForeignKeyColumn.class);
+        DBSTableForeignKeyColumn second = Mockito.mock(DBSTableForeignKeyColumn.class);
+        DBSEntityAttribute tenant = Mockito.mock(DBSEntityAttribute.class);
+        Mockito.doReturn(owner.getDataSource()).when(tenant).getDataSource();
+        Mockito.when(tenant.getName()).thenReturn("tenant");
+        Mockito.doReturn(tenant).when(first).getAttribute();
+        Mockito.doReturn(tenant).when(first).getReferencedColumn();
+        Mockito.doReturn(owner.getAttributes(monitor).getFirst()).when(second).getAttribute();
+        Mockito.doReturn(target.getAttributes(monitor).getFirst()).when(second).getReferencedColumn();
+        Mockito.doReturn(List.of(first, second)).when(key).getAttributeReferences(monitor);
+
+        AISchemaGeneratorImpl generator = new AISchemaGeneratorImpl();
+        String ddl = generator.generateSchema(monitor, context, options(false).build(), owner);
+        Assertions.assertTrue(ddl.contains("FOREIGN KEY (\"tenant\", \"id\") REFERENCES shop.customers(\"tenant\", \"id\")"), ddl);
+
+        Mockito.when(second.getReferencedColumn()).thenReturn(null);
+        String fallback = generator.generateSchema(monitor, context, options(false).build(), owner);
+        Assertions.assertTrue(fallback.contains("REFERENCES shop.customers"), fallback);
+        Assertions.assertFalse(fallback.contains("REFERENCES shop.customers("), fallback);
     }
 
     @Test
