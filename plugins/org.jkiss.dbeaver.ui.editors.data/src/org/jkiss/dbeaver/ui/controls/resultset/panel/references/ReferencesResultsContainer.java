@@ -18,13 +18,19 @@ package org.jkiss.dbeaver.ui.controls.resultset.panel.references;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.ActionContributionItem;
+import org.eclipse.jface.action.ControlContribution;
+import org.eclipse.jface.action.IContributionManager;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Image;
-import org.eclipse.swt.layout.FillLayout;
-import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Listener;
+import org.eclipse.swt.widgets.ToolBar;
+import org.eclipse.swt.widgets.ToolItem;
 import org.jkiss.code.NotNull;
 import org.jkiss.code.Nullable;
 import org.jkiss.dbeaver.DBException;
@@ -62,9 +68,11 @@ class ReferencesResultsContainer implements IResultSetContainer {
     private static final String V_PROP_ACTIVE_ASSOCIATIONS = "ref-panel-associations";
 
     private final IResultSetController parentController;
-    private final Composite mainComposite;
-    private final CSmartCombo<ReferenceKey> fkCombo;
     private final ResultSetViewer dataViewer;
+    private final ControlContribution keySelector = new ReferenceSelector();
+    private final ActionContributionItem openItem;
+    @Nullable
+    private CSmartCombo<ReferenceKey> fkCombo;
 
     private DBSDataContainer parentDataContainer;
 
@@ -78,27 +86,55 @@ class ReferencesResultsContainer implements IResultSetContainer {
 
     private DBSDataContainer dataContainer;
 
-    private final List<ReferenceKey> referenceKeys = new ArrayList<>();
+    private List<ReferenceKey> referenceKeys = List.of();
     private ReferenceKey activeReferenceKey;
 
     private List<ResultSetRow> lastSelectedRows;
 
-    ReferencesResultsContainer(Composite parent, IResultSetController parentController) {
+    ReferencesResultsContainer(@NotNull Composite parent, @NotNull IResultSetController parentController) {
         this.parentController = parentController;
+        this.dataViewer = new ResultSetViewer(parent, parentController.getSite(), this);
+        this.openItem = new ActionContributionItem(new Action(
+            ResultSetMessages.refs_open_target, DBeaverIcons.getImageDescriptor(DBIcon.TREE_TABLE)
+        ) {
+            @Override
+            public void run() {
+                if (activeReferenceKey == null || activeReferenceKey.targetEntity == null) {
+                    return;
+                }
+                DBSEntity target = activeReferenceKey.targetEntity;
+                UIUtils.runUIJob("Open object editor", monitor -> {
+                    final DBNDatabaseNode node = DBNUtils.getNodeByObject(monitor, target, true);
+                    if (node != null) {
+                        NavigatorUtils.openNavigatorNode(node, UIUtils.getActiveWorkbenchWindow());
+                    }
+                });
+            }
+        });
+        openItem.getAction().setToolTipText(ResultSetMessages.refs_open_target_tip);
+        openItem.setMode(ActionContributionItem.MODE_FORCE_TEXT);
+    }
 
-        this.mainComposite = UIUtils.createPlaceholder(parent, 1);
+    void contributeActions(@NotNull IContributionManager manager) {
+        manager.add(keySelector);
+        manager.add(openItem);
+    }
 
-        Composite keySelectorPanel = UIUtils.createComposite(this.mainComposite, 3);
-        GridData gd = new GridData(GridData.FILL_HORIZONTAL);
-        gd.verticalIndent = 3;
-        gd.horizontalIndent = 3;
-        keySelectorPanel.setLayoutData(gd);
+    private class ReferenceSelector extends ControlContribution {
+        ReferenceSelector() {
+            super("referenceSelector");
+        }
 
-        fkCombo = new CSmartCombo<>(keySelectorPanel, SWT.BORDER | SWT.DROP_DOWN | SWT.READ_ONLY, new RefKeyLabelProvider());
-        fkCombo.addItem(null);
-        fkCombo.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
-        fkCombo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-                activeReferenceKey = fkCombo.getSelectedItem();
+        @NotNull
+        @Override
+        protected Control createControl(@NotNull Composite parent) {
+            var combo = new CSmartCombo<ReferenceKey>(parent, SWT.BORDER | SWT.DROP_DOWN | SWT.READ_ONLY, new RefKeyLabelProvider());
+            fkCombo = combo;
+            CSSUtils.setExcludeFromStyling(combo);
+            UIUtils.installAndUpdateMainFont(combo);
+            fillKeysCombo();
+            combo.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+                activeReferenceKey = combo.getSelectedItem();
                 if (activeReferenceKey == null) {
                     return;
                 }
@@ -117,36 +153,23 @@ class ReferencesResultsContainer implements IResultSetContainer {
                         }
                     }
                 }
-            }
-        ));
-        CSSUtils.setExcludeFromStyling(fkCombo);
+            }));
+            Listener resize = e -> update();
+            parent.addListener(SWT.Resize, resize);
+            combo.addDisposeListener(e -> parent.removeListener(SWT.Resize, resize));
+            return combo;
+        }
 
-        UIUtils.createPushButton(
-            keySelectorPanel,
-            ResultSetMessages.refs_open_target,
-            ResultSetMessages.refs_open_target_tip,
-            DBIcon.TREE_TABLE,
-            SelectionListener.widgetSelectedAdapter(e -> {
-                    if (activeReferenceKey == null || activeReferenceKey.targetEntity == null) {
-                        return;
-                    }
-                    UIUtils.runUIJob("Open object editor", monitor -> {
-                        final DBNDatabaseNode node = DBNUtils.getNodeByObject(monitor, activeReferenceKey.targetEntity, true);
-                        if (node != null) {
-                            NavigatorUtils.openNavigatorNode(node, UIUtils.getActiveWorkbenchWindow());
-                        }
-                    });
+        @Override
+        protected int computeWidth(@NotNull Control control) {
+            ToolBar toolbar = (ToolBar) control.getParent();
+            int width = toolbar.getClientArea().width;
+            for (ToolItem item : toolbar.getItems()) {
+                if (item.getControl() != control) {
+                    width -= item.getWidth();
                 }
-            ));
-
-        UIUtils.installAndUpdateMainFont(keySelectorPanel);
-        {
-            Composite viewerContainer = new Composite(mainComposite, SWT.NONE);
-            gd = new GridData(GridData.FILL_BOTH);
-            gd.verticalIndent = 3;
-            viewerContainer.setLayoutData(gd);
-            viewerContainer.setLayout(new FillLayout());
-            this.dataViewer = new ResultSetViewer(viewerContainer, parentController.getSite(), this);
+            }
+            return Math.max(1, width);
         }
     }
 
@@ -192,8 +215,9 @@ class ReferencesResultsContainer implements IResultSetContainer {
         return new ReferencesResultsDecorator(this);
     }
 
+    @NotNull
     public Composite getControl() {
-        return mainComposite;
+        return dataViewer.getControl();
     }
 
     void refreshReferences(boolean force) {
@@ -218,12 +242,11 @@ class ReferencesResultsContainer implements IResultSetContainer {
      * Load list of referencing keys
      */
     private void refreshReferenceKeyList() {
-        activeReferenceKey = null;
-        referenceKeys.clear();
-
         UIUtils.syncExec(() -> {
+            activeReferenceKey = null;
+            referenceKeys = List.of();
             dataViewer.clearData(false);
-            fkCombo.removeAll();
+            fillKeysCombo();
             dataViewer.showEmptyPresentation();
         });
         List<DBDAttributeBinding> visibleAttributes = parentController.getModel().getVisibleAttributes();
@@ -266,6 +289,7 @@ class ReferencesResultsContainer implements IResultSetContainer {
         }
 
         if (!allEntities.isEmpty()) {
+            DBSDataContainer source = parentDataContainer;
             new AbstractJob("Load reference keys") {
                 @NotNull
                 @Override
@@ -322,29 +346,21 @@ class ReferencesResultsContainer implements IResultSetContainer {
                             }
                             monitor.worked(1);
                         }
-                        synchronized (referenceKeys) {
-                            referenceKeys.clear();
-                            referenceKeys.addAll(refs);
-
-                            // Detect active ref key from memo
-                            if (!referenceKeys.isEmpty()) {
-                                if (!refKeyMemos.isEmpty()) {
-                                    for (ReferenceKey key : referenceKeys) {
-                                        for (ReferenceKeyMemo memo : refKeyMemos) {
-                                            if (key.matches(memo)) {
-                                                activeReferenceKey = key;
-                                                break;
-                                            }
-                                        }
-                                        if (activeReferenceKey != null) break;
-                                    }
-                                }
-                                if (activeReferenceKey == null) {
-                                    activeReferenceKey = referenceKeys.getFirst();
-                                }
+                        ReferenceKey selectedKey = refs.stream()
+                            .filter(key -> refKeyMemos.stream().anyMatch(key::matches))
+                            .findFirst()
+                            .orElse(refs.isEmpty() ? null : refs.getFirst());
+                        UIUtils.syncExec(() -> {
+                            if (getControl().isDisposed() || parentDataContainer != source) {
+                                return;
                             }
-                        }
-                        UIUtils.syncExec(() -> fillKeysCombo());
+                            referenceKeys = refs;
+                            activeReferenceKey = selectedKey;
+                            fillKeysCombo();
+                            if (activeReferenceKey != null) {
+                                refreshKeyValues(true);
+                            }
+                        });
                     } catch (DBException e) {
                         log.debug("Error reading references", e);
                         // Do not show errors. References or FKs may be unsupported by current database
@@ -358,7 +374,7 @@ class ReferencesResultsContainer implements IResultSetContainer {
     }
 
     private void fillKeysCombo() {
-        if (fkCombo.isDisposed()) {
+        if (fkCombo == null || fkCombo.isDisposed()) {
             return;
         }
         fkCombo.removeAll();
@@ -370,10 +386,6 @@ class ReferencesResultsContainer implements IResultSetContainer {
             if (key == activeReferenceKey) {
                 fkCombo.select(key);
             }
-        }
-
-        if (activeReferenceKey != null) {
-            refreshKeyValues(true);
         }
     }
 
